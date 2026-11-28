@@ -35,11 +35,6 @@ type PublicClassroom = {
   seatsLeft: number | null;
 };
 
-type ParentEmail = {
-  role: "FATHER" | "MOTHER" | "GUARDIAN" | "STUDENT";
-  email: string;
-};
-
 /**
  * Public student application portal (/apply/:slug).
  * Same applicant fields as Registrar Direct Admission.
@@ -54,6 +49,13 @@ export default function PublicApplyPage() {
   const [loading, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
   const [result, setResult] = React.useState<any>(null);
+  const [verificationRecipient, setVerificationRecipient] = React.useState("");
+  const [verificationCode, setVerificationCode] = React.useState("");
+  const [verificationError, setVerificationError] = React.useState("");
+  const [verified, setVerified] = React.useState(false);
+  const [verifying, setVerifying] = React.useState(false);
+  const [resending, setResending] = React.useState(false);
+  const [resendMessage, setResendMessage] = React.useState("");
   const [grades, setGrades] = React.useState<any[]>([]);
   const [gradesLoading, setGradesLoading] = React.useState(false);
   const [gradesError, setGradesError] = React.useState("");
@@ -202,11 +204,101 @@ export default function PublicApplyPage() {
         throw new Error(translateApiError(data) || data.error || t("public:apply.failed"));
       }
       if (slug && data?.applicationNumber) saveReference(slug, data.applicationNumber);
+      const firstEmail = Array.isArray(data?.parentEmails)
+        ? String(data.parentEmails[0]?.email || "")
+        : "";
+      setVerificationRecipient(firstEmail);
+      setVerificationCode("");
+      setVerificationError("");
+      setVerified(false);
+      setResendMessage("");
       setResult(data);
     } catch (err: any) {
       setError(translateApiError(err) || err.message);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const resendVerificationCode = async () => {
+    if (!result?.id || !verificationRecipient.trim()) {
+      setVerificationError(
+        t("public:apply.verificationEmailRequired", "Enter the email address that received the code.")
+      );
+      return;
+    }
+    setResending(true);
+    setVerificationError("");
+    setResendMessage("");
+    try {
+      const response = await fetch(
+        `/api/public/applications/${encodeURIComponent(String(result.id))}/email-verification/send`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            recipient: verificationRecipient.trim(),
+            schoolId: result.schoolId || school?.id,
+            website,
+          }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        if (data?.retryAfterSeconds) {
+          setResendMessage(
+            t(
+              "public:apply.verificationResendWait",
+              "Please wait {{seconds}} seconds before requesting another code.",
+              { seconds: data.retryAfterSeconds }
+            )
+          );
+        }
+        throw new Error(translateApiError(data) || data.error || t("public:apply.verificationResendFailed"));
+      }
+      setResendMessage(
+        t("public:apply.verificationCodeSent", "A new verification code has been sent.")
+      );
+    } catch (err: any) {
+      setVerificationError(translateApiError(err) || err.message);
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const confirmVerificationCode = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!result?.id || !verificationRecipient.trim() || verificationCode.trim().length !== 6) {
+      setVerificationError(
+        t("public:apply.verificationInvalidForm", "Enter the email and the 6-digit code.")
+      );
+      return;
+    }
+    setVerifying(true);
+    setVerificationError("");
+    try {
+      const response = await fetch(
+        `/api/public/applications/${encodeURIComponent(String(result.id))}/email-verification/confirm`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            recipient: verificationRecipient.trim(),
+            code: verificationCode.trim(),
+            schoolId: result.schoolId || school?.id,
+          }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(translateApiError(data) || data.error || t("public:apply.verificationFailed"));
+      }
+      setVerified(true);
+      setResendMessage("");
+    } catch (err: any) {
+      setVerificationError(translateApiError(err) || err.message);
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -280,33 +372,20 @@ export default function PublicApplyPage() {
     );
   }
 
+  const publicInput =
+    "w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-medium text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white";
+
   if (result) {
     const kind =
       result.applicantType === "RETURNING"
         ? t("public:apply.kindReturning")
         : t("public:apply.kindNew");
     const number = result.applicationNumber ? ` (${result.applicationNumber})` : "";
-    const parentEmails: ParentEmail[] = Array.isArray(result.parentEmails) ? result.parentEmails : [];
-    const roleLabel = (role: ParentEmail["role"]) =>
-      role === "FATHER"
-        ? t("public:apply.roleFather", "Father")
-        : role === "MOTHER"
-          ? t("public:apply.roleMother", "Mother")
-          : role === "GUARDIAN"
-            ? t("public:apply.roleGuardian", "Guardian")
-            : t("public:apply.roleStudent", "Student");
-    const deliveryText = parentEmails.length
-      ? t("public:apply.detailsSentTo", "Admission details were sent to: {{details}}", {
-          details: parentEmails.map((item) => `${roleLabel(item.role)} — ${item.email}`).join("; "),
-        })
-      : t(
-          "public:apply.noParentEmail",
-          "No parent email was provided — please contact the school for your details."
-        );
-    const entranceUrl =
-      result.entranceEnabled && result.entranceToken && slug
-        ? `/entrance/${encodeURIComponent(slug)}/${encodeURIComponent(String(result.entranceToken))}`
-        : "";
+    const parentEmailOptions = Array.isArray(result.parentEmails)
+      ? result.parentEmails
+          .map((entry: any) => String(entry?.email || "").trim())
+          .filter(Boolean)
+      : [];
     return (
       <div className="relative min-h-screen overflow-hidden">
         <PublicApplyBackground className="pointer-events-none absolute inset-0" imageSrc={school?.backgroundImageUrl} />
@@ -350,38 +429,121 @@ export default function PublicApplyPage() {
               </div>
             </div>
 
-            <Link
-              to={buildStatusUrl(slug || "")}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white hover:bg-indigo-700"
-            >
-              {t("public:apply.checkAdmissionStatus", "Check my admission status")}
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            {entranceUrl ? (
-              <Link
-                to={entranceUrl}
-                className="inline-flex items-center gap-2 font-semibold text-indigo-600 hover:text-indigo-700"
-              >
-                {t("public:apply.scheduleEntrance", "Schedule my entrance")}
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            ) : null}
-            {result.entranceAvailability?.note ? (
-              <p className="text-xs leading-relaxed text-slate-600">
-                {t("public:applyStatus.entranceAvailabilityNote", "School note: {{note}}", {
-                  note: result.entranceAvailability.note,
-                })}
-              </p>
-            ) : null}
-            <p className="text-sm font-medium text-slate-600">{deliveryText}</p>
+            {verified ? (
+              <div className="space-y-4" aria-live="polite">
+                <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm font-medium text-emerald-800">
+                  {t(
+                    "public:apply.emailVerified",
+                    "Your email is verified. Application details and the scheduling link have been sent to {{email}}.",
+                    { email: verificationRecipient }
+                  )}
+                </div>
+                <Link
+                  to={buildStatusUrl(slug || "")}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white hover:bg-indigo-700"
+                >
+                  {t("public:apply.checkAdmissionStatus", "Check my admission status")}
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+                {result.entranceAvailability?.note ? (
+                  <p className="text-xs leading-relaxed text-slate-600">
+                    {t("public:applyStatus.entranceAvailabilityNote", "School note: {{note}}", {
+                      note: result.entranceAvailability.note,
+                    })}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <form onSubmit={confirmVerificationCode} className="space-y-4">
+                <div className="rounded-2xl border border-amber-100 bg-amber-50 p-4 text-sm font-medium text-amber-900">
+                  {t(
+                    "public:apply.verifyEmailIntro",
+                    "We sent a 6-digit verification code to each parent email address. Enter the code for the address below. Application details and scheduling are sent only after verification."
+                  )}
+                </div>
+                <label className="block">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    {t("public:apply.verificationEmail", "Parent email")}
+                  </span>
+                  {parentEmailOptions.length ? (
+                    <select
+                      value={verificationRecipient}
+                      onChange={(e) => setVerificationRecipient(e.target.value)}
+                      className={`${publicInput} mt-1`}
+                      required
+                    >
+                      {parentEmailOptions.map((email: string) => (
+                        <option key={email} value={email}>
+                          {email}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="email"
+                      value={verificationRecipient}
+                      onChange={(e) => setVerificationRecipient(e.target.value)}
+                      className={`${publicInput} mt-1`}
+                      autoComplete="email"
+                      required
+                    />
+                  )}
+                </label>
+                <label className="block">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    {t("public:apply.verificationCode", "6-digit code")}
+                  </span>
+                  <input
+                    value={verificationCode}
+                    onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    className={`${publicInput} mt-1 font-mono tracking-[0.35em]`}
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    autoComplete="one-time-code"
+                    placeholder="000000"
+                    required
+                  />
+                </label>
+                {verificationError ? (
+                  <p className="text-sm font-semibold text-rose-600" role="alert">
+                    {verificationError}
+                  </p>
+                ) : null}
+                {resendMessage ? (
+                  <p className="text-sm font-medium text-slate-600" role="status">
+                    {resendMessage}
+                  </p>
+                ) : null}
+                <button
+                  type="submit"
+                  disabled={verifying}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-400"
+                >
+                  {verifying
+                    ? t("common:actions.working", "Working…")
+                    : t("public:apply.verifyEmail", "Verify email")}
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void resendVerificationCode()}
+                  disabled={resending}
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-600 hover:text-indigo-700 disabled:text-slate-400"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  {resending
+                    ? t("common:actions.working", "Working…")
+                    : t("public:apply.resendVerificationCode", "Resend verification code")}
+                </button>
+              </form>
+            )}
           </motion.div>
         </div>
       </div>
     );
   }
 
-  const publicInput =
-    "w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-medium text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white";
   const selectedClassroom = classrooms.find((item) => item.id === form.classroomId) || null;
 
   return (

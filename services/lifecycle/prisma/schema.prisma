@@ -54,6 +54,13 @@ model AdmissionApplication {
   entranceResult    String?
   entranceCompletedBy String?
   admissionDecision String?
+  entranceMode      String?
+  entrancePublishedAt DateTime?
+  entrancePassedAt  DateTime?
+  entranceInviteSentAt DateTime?
+  parentEmailVerifiedAt DateTime?
+  documentsRequestedAt DateTime?
+  credentialsSentAt DateTime?
   reviewedBy        String?
   reviewedAt        DateTime?
   enrolledAt        DateTime?
@@ -80,6 +87,10 @@ model AdmissionDocument {
   fileName        String?
   mimeType        String?
   sizeBytes       Int?
+  storageKey      String?
+  uploadTokenHash String?
+  scanStatus      String?
+  scannedAt       DateTime?
   uploadedBy      String?
   reviewedBy      String?
   reviewedAt      DateTime?
@@ -91,6 +102,170 @@ model AdmissionDocument {
 
   @@index([applicationId])
   @@index([schoolId])
+  @@schema("lifecycle")
+}
+
+model AdmissionEntranceSubject {
+  id            String   @id @default(uuid())
+  schoolId      String
+  applicationId String?
+  name          String
+  code          String?
+  sortOrder     Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdBy     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([schoolId, isActive, sortOrder])
+  @@index([applicationId])
+  @@schema("lifecycle")
+}
+
+model AdmissionEntranceQuestion {
+  id               String   @id @default(uuid())
+  schoolId         String
+  subjectId        String
+  source           String
+  sourceQuestionId String?
+  snapshotJson     Json
+  sortOrder        Int      @default(0)
+  createdBy        String?
+  createdAt        DateTime @default(now())
+
+  @@index([schoolId, subjectId, sortOrder])
+  @@schema("lifecycle")
+}
+
+model AdmissionEntranceResult {
+  id            String    @id @default(uuid())
+  schoolId      String
+  applicationId String
+  subjectId     String
+  attempt       Int       @default(1)
+  marksObtained Decimal?
+  maxMarks      Decimal?
+  outcome       String
+  notes         String?
+  recordedBy    String
+  recordedAt    DateTime  @default(now())
+
+  @@unique([applicationId, subjectId, attempt])
+  @@index([schoolId, applicationId])
+  @@schema("lifecycle")
+}
+
+model AdmissionDocumentRequest {
+  id              String    @id @default(uuid())
+  schoolId        String
+  applicationId   String
+  docType         String
+  required        Boolean   @default(true)
+  status          String    @default("REQUESTED")
+  dueAt           DateTime?
+  requestedBy     String
+  requestedAt     DateTime  @default(now())
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  rejectionReason String?
+
+  @@unique([applicationId, docType])
+  @@index([schoolId, status])
+  @@schema("lifecycle")
+}
+
+model AdmissionEmailVerification {
+  id            String    @id @default(uuid())
+  schoolId      String
+  applicationId String
+  purpose       String    @default("APPLICATION_PARENT_EMAIL")
+  recipient     String
+  codeHash      String
+  attempts      Int       @default(0)
+  resendCount   Int       @default(0)
+  sentAt        DateTime  @default(now())
+  expiresAt     DateTime
+  consumedAt    DateTime?
+
+  @@index([schoolId, applicationId, purpose])
+  @@index([applicationId, recipient])
+  @@schema("lifecycle")
+}
+
+model AdmissionVerifiedEmail {
+  id            String   @id @default(uuid())
+  schoolId      String
+  applicationId String
+  email         String
+  verifiedAt    DateTime @default(now())
+  verifiedBy    String?
+
+  @@unique([applicationId, email])
+  @@index([schoolId, applicationId])
+  @@schema("lifecycle")
+}
+
+model AdmissionEntranceInvite {
+  id            String   @id @default(uuid())
+  schoolId      String
+  applicationId String
+  recipient     String
+  tokenHash     String   @unique
+  expiresAt     DateTime?
+  createdAt     DateTime @default(now())
+
+  @@index([schoolId, applicationId])
+  @@index([applicationId, recipient])
+  @@schema("lifecycle")
+}
+
+model AdmissionEmailDelivery {
+  id                String   @id @default(uuid())
+  schoolId          String
+  applicationId     String
+  templateKey       String
+  recipient         String
+  subject           String
+  bodyPreview       String
+  encryptedBody     String?
+  provider          String?
+  providerMessageId String?
+  status            String
+  sentBy            String?
+  sentAt            DateTime @default(now())
+  error             String?
+
+  @@index([schoolId, applicationId, sentAt])
+  @@schema("lifecycle")
+}
+
+model AdmissionStageEvent {
+  id            String   @id @default(uuid())
+  schoolId      String
+  applicationId String
+  fromStage     String?
+  toStage       String
+  action        String
+  actorId       String?
+  actorRole     String?
+  metadataJson  Json?
+  createdAt     DateTime @default(now())
+
+  @@index([schoolId, applicationId, createdAt])
+  @@schema("lifecycle")
+}
+
+model AdmissionMutationIdempotency {
+  id             String   @id @default(uuid())
+  schoolId       String
+  applicationId  String
+  action         String
+  idempotencyKey String
+  resultJson     Json?
+  createdAt      DateTime @default(now())
+
+  @@unique([applicationId, action, idempotencyKey])
+  @@index([schoolId, applicationId])
   @@schema("lifecycle")
 }
 

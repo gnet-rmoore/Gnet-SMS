@@ -6,7 +6,7 @@ export const mailController = {
   /** Internal: other services send transactional mail via Identity mailer. */
   async sendInternal(req: Request, res: Response) {
     try {
-      const { to, subject, text, html } = req.body || {};
+      const { to, subject, text, html, sensitive } = req.body || {};
       const recipient = String(to || "").trim();
       if (!recipient || !subject || !text) {
         return res.status(400).json({ error: "to, subject, and text are required" });
@@ -16,6 +16,7 @@ export const mailController = {
         subject: String(subject).slice(0, 200),
         text: String(text).slice(0, 8000),
         html: html ? String(html).slice(0, 16000) : undefined,
+        sensitive: sensitive === true,
       });
       res.json(result);
     } catch (err: any) {

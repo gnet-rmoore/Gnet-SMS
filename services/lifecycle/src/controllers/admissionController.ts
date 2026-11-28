@@ -4,6 +4,18 @@ import {
   allowPublicApply,
   applicationsToCsv,
 } from "../domain/admissionReporting";
+import {
+  confirmApplicationEmailVerification,
+  resendApplicationDetailsToVerifiedRecipients,
+  sendApplicationEmailVerification,
+  startApplicationEmailVerification,
+} from "../services/emailVerificationService";
+
+function publicApplicationPayload(application: any) {
+  if (!application) return application;
+  const { statusToken, accessToken, entranceToken, ...safe } = application;
+  return safe;
+}
 
 export const admissionController = {
   async getMyApplications(req: Request, res: Response) {
@@ -119,18 +131,13 @@ export const admissionController = {
     const { schoolId } = req.params;
     try {
       const application = await admissionService.createApplication(schoolId, req.body, "STAFF_DIRECT");
-      res.json(application);
-      const { getIdentitySchool } = await import("../lib/identityClient");
-      const { sendApplicationReceivedEmail } = await import("../lib/applicationEmail");
-      const school = await getIdentitySchool(schoolId);
-      void sendApplicationReceivedEmail({
-        schoolName: school?.name || "School",
-        slug: school?.slug || schoolId,
-        locale: school?.defaultLocale || null,
-        application: {
-          ...application,
-          entranceAvailabilityNote: application.entranceAvailability?.note,
-        },
+      res.json(publicApplicationPayload(application));
+      void startApplicationEmailVerification(
+        application,
+        application.parentEmails,
+        (req as any).user?.id
+      ).catch((err: any) => {
+        console.warn("[lifecycle] application verification start failed:", err?.message || err);
       });
     } catch (err: any) {
       console.error(err);
@@ -198,6 +205,18 @@ export const admissionController = {
         code: err.code,
         reason: err.reason,
       });
+    }
+  },
+
+  async resendEntranceInvite(req: Request, res: Response) {
+    try {
+      const result = await resendApplicationDetailsToVerifiedRecipients(
+        req.params.id,
+        (req as any).user?.id
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message, code: err.code });
     }
   },
 
@@ -309,27 +328,60 @@ export const admissionController = {
       const applicantType =
         String(req.body?.applicantType || "").toUpperCase() === "RETURNING" ? "RETURNING" : "NEW";
       const { assertPublicApplyAllowed } = await import("../lib/identityClient");
-      const { school } = await assertPublicApplyAllowed(schoolId, applicantType);
+      await assertPublicApplyAllowed(schoolId, applicantType);
       const application = await admissionService.createApplication(
         schoolId,
         { ...req.body, applicantType },
         "PUBLIC"
       );
-      res.status(201).json(application);
+      res.status(201).json(publicApplicationPayload(application));
 
-      // Fire-and-forget: email every parent the reference number and secure status/entrance links.
-      const { sendApplicationReceivedEmail } = await import("../lib/applicationEmail");
-      void sendApplicationReceivedEmail({
-        schoolName: school.name,
-        slug: school.slug || schoolId,
-        locale: school.defaultLocale || null,
-        application: {
-          ...application,
-          entranceAvailabilityNote: application.entranceAvailability?.note,
-        },
+      void startApplicationEmailVerification(application, application.parentEmails).catch((err: any) => {
+        console.warn("[lifecycle] public verification start failed:", err?.message || err);
       });
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message, code: err.code });
+    }
+  },
+
+  async publicSendApplicationEmailVerification(req: Request, res: Response) {
+    try {
+      if (req.body?.website) return res.status(400).json({ error: "Invalid submission" });
+      const ip = String(req.ip || req.headers["x-forwarded-for"] || "unknown");
+      const { allowPublicApply } = await import("../lib/captcha");
+      if (!allowPublicApply(ip)) {
+        return res.status(429).json({ error: "Too many requests. Try again shortly." });
+      }
+      const result = await sendApplicationEmailVerification({
+        applicationId: String(req.params.id || ""),
+        recipient: String(req.body?.recipient || ""),
+        schoolId: String(req.body?.schoolId || req.query.schoolId || ""),
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to send verification code",
+        code: err.code,
+        retryAfterSeconds: err.retryAfterSeconds,
+      });
+    }
+  },
+
+  async publicConfirmApplicationEmailVerification(req: Request, res: Response) {
+    try {
+      const result = await confirmApplicationEmailVerification({
+        applicationId: String(req.params.id || ""),
+        recipient: String(req.body?.recipient || ""),
+        code: String(req.body?.code || ""),
+        schoolId: String(req.body?.schoolId || req.query.schoolId || ""),
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to verify email",
+        code: err.code,
+        attemptsRemaining: err.attemptsRemaining,
+      });
     }
   },
 

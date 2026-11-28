@@ -7,6 +7,8 @@ export type AdmissionEntranceSlot = {
   capacity: number;
   location?: string | null;
   instructions?: string | null;
+  mode?: "ON_CAMPUS" | "ONLINE";
+  joinUrl?: string | null;
 };
 
 export type AdmissionPolicy = {
@@ -29,6 +31,16 @@ export type AdmissionPolicy = {
   entranceAvailableWeekdays: number[];
   /** School-written rule shown to families on the entrance booking page. */
   entranceAvailabilityNote: string | null;
+  entranceRequired: boolean;
+  entranceMode: "ON_CAMPUS" | "ONLINE";
+  entranceSchedulingMode: "SELF_SERVICE" | "REGISTRAR_ONLY";
+  entranceRequiresSubjects: boolean;
+  onlineEntranceInstructions: string | null;
+  entrancePassingScorePercent: number;
+  credentialEmailEnabled: boolean;
+  parentEmailVerificationTtlMinutes: number;
+  parentEmailVerificationResendCooldownSeconds: number;
+  parentEmailVerificationMaxAttempts: number;
 };
 
 /** Fields required to decide whether entrance-fee gating is enabled. */
@@ -64,6 +76,16 @@ export const DEFAULT_ADMISSION_POLICY: AdmissionPolicy = {
   entranceAvailableTo: null,
   entranceAvailableWeekdays: [1, 2, 3, 4, 5],
   entranceAvailabilityNote: null,
+  entranceRequired: true,
+  entranceMode: "ON_CAMPUS",
+  entranceSchedulingMode: "REGISTRAR_ONLY",
+  entranceRequiresSubjects: true,
+  onlineEntranceInstructions: null,
+  entrancePassingScorePercent: 50,
+  credentialEmailEnabled: true,
+  parentEmailVerificationTtlMinutes: 10,
+  parentEmailVerificationResendCooldownSeconds: 60,
+  parentEmailVerificationMaxAttempts: 5,
 };
 
 function parseDateOnly(value: unknown): string | null {
@@ -145,6 +167,8 @@ export function parseAdmissionPolicy(raw: unknown): AdmissionPolicy {
             capacity: Number(slot?.capacity || 0),
             location: slot?.location ? String(slot.location) : null,
             instructions: slot?.instructions ? String(slot.instructions) : null,
+            mode: slot?.mode === "ONLINE" ? "ONLINE" : "ON_CAMPUS",
+            joinUrl: slot?.joinUrl ? String(slot.joinUrl) : null,
           }))
           .filter((slot: AdmissionEntranceSlot) => slot.id && slot.startAt && slot.endAt && slot.capacity > 0)
       : [],
@@ -160,6 +184,42 @@ export function parseAdmissionPolicy(raw: unknown): AdmissionPolicy {
     entranceAvailableTo: parseDateOnly(parsed.entranceAvailableTo),
     entranceAvailableWeekdays: parseWeekdays(parsed.entranceAvailableWeekdays),
     entranceAvailabilityNote: parseAvailabilityNote(parsed.entranceAvailabilityNote),
+    entranceRequired:
+      parsed.entranceRequired !== undefined
+        ? Boolean(parsed.entranceRequired)
+        : DEFAULT_ADMISSION_POLICY.entranceRequired,
+    entranceMode: parsed.entranceMode === "ONLINE" ? "ONLINE" : "ON_CAMPUS",
+    entranceSchedulingMode:
+      parsed.entranceSchedulingMode === "SELF_SERVICE" ? "SELF_SERVICE" : "REGISTRAR_ONLY",
+    entranceRequiresSubjects:
+      parsed.entranceRequiresSubjects !== undefined
+        ? Boolean(parsed.entranceRequiresSubjects)
+        : DEFAULT_ADMISSION_POLICY.entranceRequiresSubjects,
+    onlineEntranceInstructions:
+      typeof parsed.onlineEntranceInstructions === "string" && parsed.onlineEntranceInstructions.trim()
+        ? parsed.onlineEntranceInstructions.trim().slice(0, 1000)
+        : null,
+    entrancePassingScorePercent:
+      Number(parsed.entrancePassingScorePercent) >= 0 &&
+      Number(parsed.entrancePassingScorePercent) <= 100
+        ? Number(parsed.entrancePassingScorePercent)
+        : DEFAULT_ADMISSION_POLICY.entrancePassingScorePercent,
+    credentialEmailEnabled:
+      parsed.credentialEmailEnabled !== undefined
+        ? Boolean(parsed.credentialEmailEnabled)
+        : DEFAULT_ADMISSION_POLICY.credentialEmailEnabled,
+    parentEmailVerificationTtlMinutes:
+      Number(parsed.parentEmailVerificationTtlMinutes) > 0
+        ? Number(parsed.parentEmailVerificationTtlMinutes)
+        : DEFAULT_ADMISSION_POLICY.parentEmailVerificationTtlMinutes,
+    parentEmailVerificationResendCooldownSeconds:
+      Number(parsed.parentEmailVerificationResendCooldownSeconds) >= 0
+        ? Number(parsed.parentEmailVerificationResendCooldownSeconds)
+        : DEFAULT_ADMISSION_POLICY.parentEmailVerificationResendCooldownSeconds,
+    parentEmailVerificationMaxAttempts:
+      Number(parsed.parentEmailVerificationMaxAttempts) > 0
+        ? Number(parsed.parentEmailVerificationMaxAttempts)
+        : DEFAULT_ADMISSION_POLICY.parentEmailVerificationMaxAttempts,
   };
 }
 

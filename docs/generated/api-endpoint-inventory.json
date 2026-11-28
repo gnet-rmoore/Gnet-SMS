@@ -1,7 +1,7 @@
 {
   "generatedAt": "2026-11-28T15:12:38.459Z",
-  "total": 640,
-  "publicOrSchool": 573,
+  "total": 643,
+  "publicOrSchool": 576,
   "internal": 67,
   "byService": {
     "academic": 201,
@@ -10,7 +10,7 @@
     "comms": 33,
     "finance": 49,
     "identity": 187,
-    "lifecycle": 39,
+    "lifecycle": 42,
     "ops": 22,
     "staff": 26
   },
@@ -3957,6 +3957,13 @@
       "internal": false
     },
     {
+      "method": "POST",
+      "path": "/api/applications/:id/entrance/invite/resend",
+      "service": "lifecycle",
+      "file": "services/lifecycle/src/routes/admissionRoutes.ts",
+      "internal": false
+    },
+    {
       "method": "GET",
       "path": "/api/applications/:id/next-action",
       "service": "lifecycle",
@@ -4022,6 +4029,20 @@
     {
       "method": "POST",
       "path": "/api/public/applications/:id/documents/presign",
+      "service": "lifecycle",
+      "file": "services/lifecycle/src/routes/admissionRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/public/applications/:id/email-verification/confirm",
+      "service": "lifecycle",
+      "file": "services/lifecycle/src/routes/admissionRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/public/applications/:id/email-verification/send",
       "service": "lifecycle",
       "file": "services/lifecycle/src/routes/admissionRoutes.ts",
       "internal": false

@@ -39,6 +39,7 @@
     "test:fee-partial": "tsx tests/fee-partial-payments.test.ts",
     "test:fee-invoice-amounts": "tsx tests/fee-invoice-amounts.test.ts",
     "test:admission-funnel": "tsx tests/admission-funnel.test.ts",
+    "test:admission-email-verification": "tsx tests/admission-email-verification.test.ts",
     "test:admission-document-eligibility": "tsx tests/admission-document-eligibility.test.ts",
     "test:enroll-approval-path": "tsx tests/enroll-approval-path.test.ts",
     "test:class-capacity": "tsx tests/class-capacity.test.ts",

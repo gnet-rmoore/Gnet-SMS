@@ -16,6 +16,7 @@ export type TransactionalEmailInput = {
   subject: string;
   text: string;
   html?: string;
+  sensitive?: boolean;
 };
 
 export async function sendTransactionalEmail(
@@ -25,7 +26,7 @@ export async function sendTransactionalEmail(
     const res = await fetch(`${IDENTITY_URL}/api/internal/mail/send`, {
       method: "POST",
       headers: internalHeaders(),
-      body: JSON.stringify(input),
+      body: JSON.stringify({ ...input, sensitive: input.sensitive === true }),
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => "");

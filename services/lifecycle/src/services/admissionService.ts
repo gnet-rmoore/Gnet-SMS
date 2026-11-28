@@ -25,7 +25,8 @@ import {
 import { notifyAdmissionStatusChange } from "../lib/admissionNotifications";
 import { getParentChildIds } from "../lib/identityClient";
 import { nextActionFor } from "../domain/admissionFunnel";
-import { buildEntranceUrl, normalizeParentEmails } from "../lib/applicationEmail";
+import { normalizeParentEmails } from "../lib/applicationEmail";
+import { createFeeCheckoutToken, verifyFeeCheckoutToken } from "../lib/tokenSigning";
 import { entranceService } from "./entranceService";
 import {
   documentEligibilityFor,
@@ -174,19 +175,18 @@ async function formatPublicStatus(app: {
   gradeLevelName: string | null;
   appliedAt: Date;
   feePaymentId: string | null;
-  accessToken?: string | null;
   parentContacts?: string | null;
+  parentEmailVerifiedAt?: Date | null;
   entranceStatus?: string | null;
   studentUserId?: string | null;
   entranceCompletedAt?: Date | null;
   entranceResult?: string | null;
   admissionDecision?: string | null;
-  entranceToken?: string | null;
   entranceSlotId?: string | null;
   entranceScheduledAt?: Date | null;
   entranceLocation?: string | null;
   admissionDocuments?: { docType: string; status: string }[];
-}) {
+}, opts?: { requireEmailVerification?: boolean }) {
   let fee: {
     id: string;
     status: string | null;
@@ -234,16 +234,9 @@ async function formatPublicStatus(app: {
     }
   }
   let entrance: Awaited<ReturnType<typeof entranceService.publicSummary>> | null = null;
-  let entranceUrl: string | null = null;
   try {
-    const [policy, school] = await Promise.all([
-      loadSchoolPolicy(app.schoolId),
-      getIdentitySchool(app.schoolId),
-    ]);
+    const policy = await loadSchoolPolicy(app.schoolId);
     entrance = await entranceService.publicSummary(app, policy);
-    if (entrance?.enabled && app.entranceToken && school?.slug) {
-      entranceUrl = buildEntranceUrl(school.slug, app.entranceToken);
-    }
   } catch (err: any) {
     console.warn("[lifecycle] public entrance summary failed:", err?.message || err);
   }
@@ -265,6 +258,13 @@ async function formatPublicStatus(app: {
     student
   );
 
+  const verifiedEmails = await prisma.admissionVerifiedEmail.findMany({
+    where: { applicationId: app.id },
+    select: { email: true },
+  });
+
+  const emailVerified = verifiedEmails.length > 0;
+  const revealEmailDetails = !opts?.requireEmailVerification || emailVerified;
   return {
     id: app.id,
     applicationNumber: app.applicationNumber,
@@ -275,15 +275,17 @@ async function formatPublicStatus(app: {
     appliedAt: app.appliedAt,
     documents: documentEligibility.eligible ? (app.admissionDocuments ?? []) : [],
     feePaymentId: app.feePaymentId,
-    parentEmails: parseParentContacts(app.parentContacts),
+    parentEmails: revealEmailDetails ? parseParentContacts(app.parentContacts) : [],
     entrance,
     entranceAvailability: entrance?.availability || null,
     entranceStatus: entrance?.status || "NOT_SCHEDULED",
     entranceBooking: entrance?.booking || null,
-    entranceUrl,
-    accessToken: app.accessToken || null,
+    parentEmailVerifiedAt: app.parentEmailVerifiedAt || null,
+    emailVerified,
+    verifiedRecipients: revealEmailDetails ? verifiedEmails.map((entry) => entry.email) : [],
+    checkoutToken: app.feePaymentId ? createFeeCheckoutToken(app.id, app.feePaymentId) : null,
     fee,
-    receipt,
+    receipt: revealEmailDetails ? receipt : null,
     documentEligibility,
   };
 }
@@ -598,10 +600,8 @@ export const admissionService = {
     const rawStatusToken = crypto.randomBytes(24).toString("hex");
     const parentContacts = parentContactsFromData(data);
     const policy = await loadSchoolPolicy(schoolId).catch(() => parseAdmissionPolicy(null));
-    let rawEntranceToken: string | null = null;
     let entranceTokenExpiresAt: Date | null = null;
     if (policy.entranceSchedulingEnabled) {
-      rawEntranceToken = crypto.randomBytes(24).toString("hex");
       const deadline = parseDateSafely(policy.entranceBookingDeadline);
       if (deadline) entranceTokenExpiresAt = deadline;
     }
@@ -633,8 +633,8 @@ export const admissionService = {
           statusTokenHash: hashToken(rawStatusToken),
           accessToken: rawStatusToken,
           parentContacts: JSON.stringify(parentContacts),
-          entranceTokenHash: rawEntranceToken ? hashToken(rawEntranceToken) : null,
-          entranceToken: rawEntranceToken,
+          entranceTokenHash: null,
+          entranceToken: null,
           entranceTokenExpiresAt,
           entranceStatus: "NOT_SCHEDULED",
           classroomId: data.classroomId || null,
@@ -643,10 +643,7 @@ export const admissionService = {
       })
       .then((app) => ({
         ...app,
-        statusToken: rawStatusToken,
-        accessToken: rawStatusToken,
-        entranceToken: rawEntranceToken,
-        entranceEnabled: Boolean(rawEntranceToken),
+        entranceEnabled: Boolean(policy.entranceSchedulingEnabled),
         entranceDeadline: policy.entranceBookingDeadline || null,
         entranceAvailability: {
           from: policy.entranceAvailableFrom,
@@ -1119,7 +1116,14 @@ export const admissionService = {
       where: { id },
       include: { admissionDocuments: { select: { docType: true, status: true } } },
     });
-    if (!app || !app.statusTokenHash || app.statusTokenHash !== hashToken(rawToken)) {
+    const checkoutAuthorized = Boolean(
+      app?.feePaymentId && verifyFeeCheckoutToken(rawToken, app.id, app.feePaymentId)
+    );
+    if (
+      !app ||
+      !app.statusTokenHash ||
+      (app.statusTokenHash !== hashToken(rawToken) && !checkoutAuthorized)
+    ) {
       throw Object.assign(new Error("Not found"), { status: 404 });
     }
     return formatPublicStatus(app);
@@ -1140,7 +1144,7 @@ export const admissionService = {
       include: { admissionDocuments: { select: { docType: true, status: true } } },
     });
     if (!app) throw Object.assign(new Error("Not found"), { status: 404 });
-    return formatPublicStatus(app);
+    return formatPublicStatus(app, { requireEmailVerification: true });
   },
 
   async listPublicClassrooms(slug: string, gradeLevelId?: string | null) {

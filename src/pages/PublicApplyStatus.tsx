@@ -61,7 +61,7 @@ type StatusPayload = {
   gradeLevelName?: string | null;
   appliedAt?: string;
   feePaymentId?: string | null;
-  accessToken?: string | null;
+  checkoutToken?: string | null;
   fee?: StatusFee | null;
   receipt?: StatusReceipt | null;
   entranceStatus?: string | null;
@@ -161,7 +161,7 @@ export default function PublicApplyStatusPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             applicationId: data.id,
-            token: data.accessToken || "",
+            token: data.checkoutToken || "",
             successUrl: returnUrl,
             cancelUrl: returnUrl,
           }),

@@ -99,7 +99,7 @@ export async function sendApplicationReceivedEmail(opts: {
     entranceAvailabilityNote?: string | null;
     parentEmails?: ParentEmailRecipient[];
   };
-}): Promise<void> {
+}): Promise<boolean> {
   try {
     const { application, schoolName, slug, locale } = opts;
     const recipients = normalizeParentEmails(application.parentEmails, application.parentEmail);
@@ -116,6 +116,7 @@ export async function sendApplicationReceivedEmail(opts: {
     const availabilityLine = availabilityNote
       ? `\n\n${AVAILABILITY_LABEL[lang] || AVAILABILITY_LABEL.en}: ${availabilityNote}`
       : "";
+    let delivered = 0;
 
     await Promise.all(
       recipients.map(async (recipient) => {
@@ -136,16 +137,20 @@ export async function sendApplicationReceivedEmail(opts: {
         );
         if (!rendered) return;
         const text = `${rendered.text}${availabilityLine}`;
-        await sendTransactionalEmail({
+        const result = await sendTransactionalEmail({
           to: recipient.email,
           subject: rendered.subject,
           text,
           html: textToHtml(text),
+          sensitive: true,
         });
+        if (result.ok) delivered += 1;
       })
     );
+    return delivered > 0;
   } catch (err: any) {
     console.warn("[lifecycle] application-received email failed:", err?.message || err);
+    return false;
   }
 }
 

@@ -1,6 +1,5 @@
-import crypto from "node:crypto";
 import prisma from "../lib/prisma";
-import { getIdentitySchool, getPublicSchoolBySlug } from "../lib/identityClient";
+import { getIdentitySchool } from "../lib/identityClient";
 import {
   isEntranceSlotWithinPolicy,
   parseAdmissionPolicy,
@@ -14,10 +13,7 @@ import {
   type ParentEmailRecipient,
 } from "../lib/applicationEmail";
 import { notifyEntranceChange } from "../lib/admissionNotifications";
-
-function hashToken(raw: string) {
-  return crypto.createHash("sha256").update(raw).digest("hex");
-}
+import { resolveVerifiedEntranceApplication } from "./emailVerificationService";
 
 function parseParentContacts(rows: unknown): ParentEmailRecipient[] {
   return normalizeParentEmails(rows);
@@ -128,19 +124,14 @@ async function bookingFor(
 async function resolveByToken(rawToken: string) {
   const token = String(rawToken || "").trim();
   if (!token) throw Object.assign(new Error("Not found"), { status: 404 });
-  const app = await prisma.admissionApplication.findUnique({
-    where: { entranceTokenHash: hashToken(token) },
-  });
-  if (!app || !app.entranceTokenHash) {
-    throw Object.assign(new Error("Not found"), { status: 404 });
-  }
-  if (app.entranceTokenExpiresAt && app.entranceTokenExpiresAt.getTime() < Date.now()) {
+  const resolved = await resolveVerifiedEntranceApplication(token);
+  if (resolved.expiresAt && resolved.expiresAt.getTime() < Date.now()) {
     throw Object.assign(new Error("Enrollment link has expired. Contact the school."), {
       status: 410,
       code: "ENTRANCE_LINK_EXPIRED",
     });
   }
-  return app;
+  return resolved;
 }
 
 async function afterBookingChange(app: any, action: "BOOKED" | "RESCHEDULED" | "CANCELLED", slot?: AdmissionEntranceSlot) {
@@ -187,11 +178,10 @@ async function afterBookingChange(app: any, action: "BOOKED" | "RESCHEDULED" | "
 }
 
 export const entranceService = {
-  async getPublicEntrance(slug: string, rawToken: string) {
-    const school = await getPublicSchoolBySlug(slug);
+  async getPublicEntrance(rawToken: string) {
+    const { app } = await resolveByToken(rawToken);
+    const school = await getIdentitySchool(app.schoolId);
     if (!school) throw Object.assign(new Error("School not found"), { status: 404 });
-    const app = await resolveByToken(rawToken);
-    if (app.schoolId !== school.id) throw Object.assign(new Error("Not found"), { status: 404 });
     const policy = await loadPolicy(app.schoolId);
     if (!policy.entranceSchedulingEnabled) {
       throw Object.assign(new Error("Entrance scheduling is not enabled"), {
@@ -209,14 +199,14 @@ export const entranceService = {
       canReschedule: canReschedule(policy, app.entranceScheduledAt),
       booking: await bookingFor(app, slots),
       slots,
-      statusUrl: buildStatusUrl(school.slug),
+      statusUrl: buildStatusUrl(school.slug || app.schoolId),
     };
   },
 
   async reschedule(rawToken: string, slotId: string, action: "BOOK" | "RESCHEDULE") {
     const token = String(rawToken || "").trim();
     if (!token) throw Object.assign(new Error("Not found"), { status: 404 });
-    const preliminary = await resolveByToken(token);
+    const { app: preliminary, expiresAt } = await resolveByToken(token);
     const policy = await loadPolicy(preliminary.schoolId);
     const slot = policy.entranceSlots.find((s) => s.id === String(slotId || ""));
     if (!slot) throw Object.assign(new Error("Entrance slot not found"), { status: 404 });
@@ -227,8 +217,8 @@ export const entranceService = {
         code: "ENTRANCE_BOOKING_CLOSED",
       });
     }
-    if (action === "RESCHEDULE" && !canReschedule(policy, preliminary.entranceScheduledAt)) {
-      throw Object.assign(new Error("This appointment can no longer be rescheduled"), {
+    if (!canReschedule(policy, preliminary.entranceScheduledAt)) {
+      throw Object.assign(new Error("This appointment can no longer be changed"), {
         status: 409,
         code: "ENTRANCE_RESCHEDULE_CUTOFF",
       });
@@ -239,17 +229,17 @@ export const entranceService = {
         "entrance-slot:" + preliminary.schoolId + ":" + slot.id
       }))`;
       const app = await tx.admissionApplication.findUnique({
-        where: { entranceTokenHash: hashToken(token) },
+        where: { id: preliminary.id },
       });
       if (!app) throw Object.assign(new Error("Not found"), { status: 404 });
-      if (app.entranceTokenExpiresAt && app.entranceTokenExpiresAt.getTime() < Date.now()) {
+      if (expiresAt && expiresAt.getTime() < Date.now()) {
         throw Object.assign(new Error("Enrollment link has expired. Contact the school."), {
           status: 410,
           code: "ENTRANCE_LINK_EXPIRED",
         });
       }
-      if (action === "RESCHEDULE" && !canReschedule(policy, app.entranceScheduledAt)) {
-        throw Object.assign(new Error("This appointment can no longer be rescheduled"), {
+      if (!canReschedule(policy, app.entranceScheduledAt)) {
+        throw Object.assign(new Error("This appointment can no longer be changed"), {
           status: 409,
           code: "ENTRANCE_RESCHEDULE_CUTOFF",
         });
@@ -297,7 +287,7 @@ export const entranceService = {
   },
 
   async cancel(rawToken: string) {
-    const preliminary = await resolveByToken(rawToken);
+    const { app: preliminary } = await resolveByToken(rawToken);
     const policy = await loadPolicy(preliminary.schoolId);
     if (!preliminary.entranceSlotId) {
       throw Object.assign(new Error("No entrance appointment to cancel"), {

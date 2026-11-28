@@ -110,6 +110,14 @@ router.post(
   admissionController.completeEntrance
 );
 
+router.post(
+  "/api/applications/:id/entrance/invite/resend",
+  authenticate,
+  requireCapability("action.admissions.manage", STAFF),
+  requireResourceTenant(resourceLoaders.application),
+  admissionController.resendEntranceInvite
+);
+
 router.delete(
   "/api/applications/:id",
   authenticate,
@@ -180,6 +188,14 @@ router.post("/api/public/entrance/:token/book", entranceController.book);
 router.post("/api/public/entrance/:token/reschedule", entranceController.reschedule);
 router.post("/api/public/entrance/:token/cancel", entranceController.cancel);
 router.post("/api/public/applications", admissionController.publicCreate);
+router.post(
+  "/api/public/applications/:id/email-verification/send",
+  admissionController.publicSendApplicationEmailVerification
+);
+router.post(
+  "/api/public/applications/:id/email-verification/confirm",
+  admissionController.publicConfirmApplicationEmailVerification
+);
 router.post("/api/public/applications/verify-returning", admissionController.publicVerifyReturning);
 router.get("/api/public/applications/lookup", admissionController.publicStatusLookup);
 router.get("/api/public/applications/:id/status", admissionController.publicStatus);
