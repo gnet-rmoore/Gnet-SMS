@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-11-26T13:40:27.532Z",
-  "total": 631,
-  "publicOrSchool": 564,
+  "generatedAt": "2026-11-28T11:33:24.268Z",
+  "total": 637,
+  "publicOrSchool": 570,
   "internal": 67,
   "byService": {
-    "academic": 198,
+    "academic": 201,
     "campus": 33,
     "classroom": 50,
     "comms": 33,
     "finance": 49,
-    "identity": 181,
+    "identity": 184,
     "lifecycle": 39,
     "ops": 22,
     "staff": 26
@@ -963,6 +963,27 @@
     {
       "method": "POST",
       "path": "/api/schools/:schoolId/gradebook/component-grades/bulk",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/gradebook/import",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/gradebook/import/preview",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/gradebook/import/template",
       "service": "academic",
       "file": "services/academic/src/routes/examRoutes.ts",
       "internal": false
@@ -3212,6 +3233,27 @@
       "path": "/api/schools/:schoolId/subscription",
       "service": "identity",
       "file": "services/identity/src/routes/schoolRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/teachers/import",
+      "service": "identity",
+      "file": "services/identity/src/routes/userRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/teachers/import/preview",
+      "service": "identity",
+      "file": "services/identity/src/routes/userRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/teachers/import/template.csv",
+      "service": "identity",
+      "file": "services/identity/src/routes/userRoutes.ts",
       "internal": false
     },
     {

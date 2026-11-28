@@ -14,6 +14,7 @@ import type { ClassroomSummary } from "./types";
 import { ClassRoomCard, durationByClassroom, type ClassDurationInfo } from "./ClassRoomCard";
 import { useTranslation } from "react-i18next";
 import { canonicalGradeName } from "../academics-shared/gradeSubjectLabels";
+import { ImportGradesModal } from "../grade-import/ImportGradesModal";
 
 export function ClassroomWorkspaceList() {
   const { t } = useTranslation(["pages", "nav"]);
@@ -22,12 +23,14 @@ export function ClassroomWorkspaceList() {
   const { toast, showToast } = usePageToast();
   const [classrooms, setClassrooms] = useState<ClassroomSummary[]>([]);
   const [durationMap, setDurationMap] = useState<Map<string, ClassDurationInfo>>(new Map());
+  const [gradeImportRoom, setGradeImportRoom] = useState<ClassroomSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const { children, studentId, selectChild } = useParentChild();
 
   const isStudent = user?.role === "STUDENT";
   const isTeacher = user?.role === "TEACHER";
   const isParent = user?.role === "PARENT";
+  const canImportGrades = ["SCHOOL_ADMIN", "PRINCIPAL"].includes(user?.role || "");
 
   useEffect(() => {
     let cancelled = false;
@@ -194,6 +197,8 @@ export function ClassroomWorkspaceList() {
                     index={index}
                     duration={durationMap.get(room.id) || null}
                     studentView={isStudent}
+                    canImportGrades={canImportGrades}
+                    onImportGrades={setGradeImportRoom}
                   />
                 ))}
               </div>
@@ -201,6 +206,18 @@ export function ClassroomWorkspaceList() {
           ))}
         </div>
       )}
+
+      {gradeImportRoom && school?.id ? (
+        <ImportGradesModal
+          open
+          schoolId={school.id}
+          classId={gradeImportRoom.id}
+          className={gradeImportRoom.name}
+          initialSubjectId={gradeImportRoom.subject?.id}
+          onClose={() => setGradeImportRoom(null)}
+          onImported={() => showToast(t("pages:gradesImport.importComplete"), "success")}
+        />
+      ) : null}
     </div>
   );
 }

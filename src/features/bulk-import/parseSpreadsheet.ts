@@ -136,6 +136,7 @@ export function credentialsToCsv(
     name?: string;
     email: string;
     role?: string;
+    employeeId?: string | null;
     studentIdNumber?: string | null;
     temporaryPassword: string;
     parentName?: string | null;
@@ -151,7 +152,7 @@ export function credentialsToCsv(
   }>
 ): string {
   const header =
-    "name,email,role,studentIdNumber,temporaryPassword,parentName,parentEmail,parentTemporaryPassword,parentAccessCode,parent2Name,parent2Email,parent2TemporaryPassword,parent2AccessCode";
+    "name,email,role,employeeId,studentIdNumber,temporaryPassword,parentName,parentEmail,parentTemporaryPassword,parentAccessCode,parent2Name,parent2Email,parent2TemporaryPassword,parent2AccessCode";
   const escape = (v: unknown) => {
     const s = String(v ?? "");
     if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
@@ -163,8 +164,10 @@ export function credentialsToCsv(
         r.name || "",
         r.email,
         r.role || "",
+        r.employeeId || "",
         r.studentIdNumber || "",
         r.temporaryPassword,
+        "",
         "",
         "",
         "",
@@ -182,6 +185,7 @@ export function credentialsToCsv(
         "PARENT",
         "",
         "",
+        "",
         r.parentName || r.parentEmail,
         r.parentEmail,
         r.parentCreated ? r.parentTemporaryPassword || "" : "",
@@ -197,6 +201,7 @@ export function credentialsToCsv(
         r.parent2Name || r.parent2Email,
         r.parent2Email,
         "PARENT",
+        "",
         "",
         "",
         "",

@@ -1,7 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "motion/react";
-import { ArrowRight, Clock, FileText, Users } from "lucide-react";
+import { ArrowRight, Clock, FileText, Upload, Users } from "lucide-react";
 import { UserAvatar } from "../../components/UserAvatar";
 import { getTeachersForClassGroup } from "../classrooms/utils";
 import type { ClassroomSummary } from "./types";
@@ -24,6 +24,8 @@ type Props = {
   index?: number;
   duration?: ClassDurationInfo | null;
   studentView?: boolean;
+  canImportGrades?: boolean;
+  onImportGrades?: (room: ClassroomSummary) => void;
 };
 
 export function ClassRoomCard({
@@ -32,6 +34,8 @@ export function ClassRoomCard({
   index = 0,
   duration = null,
   studentView = false,
+  canImportGrades = false,
+  onImportGrades,
 }: Props) {
   const teachers = getTeachersForClassGroup(room as any);
   const primaryTeacher = teachers[0] || null;
@@ -156,7 +160,7 @@ export function ClassRoomCard({
         ) : null}
       </div>
 
-      <div className="pt-1 mt-auto">
+      <div className="pt-1 mt-auto space-y-2">
         <Link
           to={to}
           className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 transition-colors"
@@ -164,6 +168,16 @@ export function ClassRoomCard({
           Open class
           <ArrowRight className="w-4 h-4" />
         </Link>
+        {canImportGrades && onImportGrades ? (
+          <button
+            type="button"
+            onClick={() => onImportGrades(room)}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full border border-indigo-200 text-indigo-700 text-sm font-bold hover:bg-indigo-50 transition-colors"
+          >
+            <Upload className="w-4 h-4" />
+            Import grades
+          </button>
+        ) : null}
       </div>
     </motion.article>
   );

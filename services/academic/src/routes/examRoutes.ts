@@ -8,6 +8,7 @@ import {
   gradeEntryUpsertSchema,
   gradeEntryBulkSchema,
   componentGradeBulkSchema,
+  gradeImportRowsSchema,
   examScheduleCreateSchema,
   examScheduleUpdateSchema,
 } from "../validation/schemas";
@@ -20,6 +21,7 @@ const EXAM_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
 const EXAM_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
 /** Exam sitting schedules are managed by school leadership only — not teachers. */
 const SCHEDULE_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
+const GRADE_IMPORT_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL"];
 
 router.get(
   "/api/students/:studentId/grades",
@@ -174,6 +176,32 @@ router.get(
   requireTenant,
   requireRoles(EXAM_WRITE_ROLES),
   examController.getAssessmentGrades
+);
+
+router.get(
+  "/api/schools/:schoolId/gradebook/import/template",
+  authenticate,
+  requireTenant,
+  requireRoles(GRADE_IMPORT_ROLES),
+  examController.getGradeImportTemplate
+);
+
+router.post(
+  "/api/schools/:schoolId/gradebook/import/preview",
+  authenticate,
+  requireTenant,
+  requireRoles(GRADE_IMPORT_ROLES),
+  validateBody(gradeImportRowsSchema),
+  examController.previewGradeImport
+);
+
+router.post(
+  "/api/schools/:schoolId/gradebook/import",
+  authenticate,
+  requireTenant,
+  requireRoles(GRADE_IMPORT_ROLES),
+  validateBody(gradeImportRowsSchema),
+  examController.commitGradeImport
 );
 
 router.post(

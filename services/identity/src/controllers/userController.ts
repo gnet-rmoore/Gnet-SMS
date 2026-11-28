@@ -4,6 +4,11 @@ import { fetchStudentGrades } from "../lib/academicClient";
 import { temporaryPasswordService } from "../services/temporaryPasswordService";
 import { logSystemEvent } from "../utils/logger";
 
+function sanitizeImportFileName(raw: unknown): string {
+  const base = String(raw || "unknown").split(/[\\/]/).pop() || "unknown";
+  return base.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 255) || "unknown";
+}
+
 /** Ported from src/server/controllers/userController.ts */
 export const userController = {
   async getStudents(req: any, res: any) {
@@ -831,6 +836,103 @@ export const userController = {
         return res.status(err.status || 400).json(err.preview);
       }
       res.status(err.status || 400).json({ error: err.message || "Import failed" });
+    }
+  },
+
+  async teacherImportTemplate(req: any, res: any) {
+    const { schoolId } = req.params;
+    if (req.user?.schoolId !== schoolId && req.user?.role !== "SUPER_ADMIN") {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    const csv = bulkImportService.teacherTemplateCsv();
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="teacher-import-template.csv"');
+    res.send(csv);
+  },
+
+  async previewTeacherImport(req: any, res: any) {
+    const { schoolId } = req.params;
+    try {
+      if (req.user?.schoolId !== schoolId && req.user?.role !== "SUPER_ADMIN") {
+        return res.status(403).json({ error: "Unauthorized" });
+      }
+      const preview = await bulkImportService.previewTeachers(schoolId, req.body);
+      res.json(preview);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Preview failed" });
+    }
+  },
+
+  async importTeacherImport(req: any, res: any) {
+    const { schoolId } = req.params;
+    const sourceFileName = sanitizeImportFileName(req.body?.sourceFileName);
+    try {
+      if (req.user?.schoolId !== schoolId && req.user?.role !== "SUPER_ADMIN") {
+        return res.status(403).json({ error: "Unauthorized" });
+      }
+      const result = await bulkImportService.importTeachers(schoolId, req.body);
+      try {
+        await logSystemEvent(
+          "bulk_teachers_imported",
+          "USERS",
+          `Teacher roster imported: ${result.createdCount} created (${sourceFileName})`,
+          "INFO",
+          req,
+          {
+            category: "USER_MGMT",
+            entityType: "User",
+            schoolId,
+            outcome: "SUCCESS",
+            dataSensitivity: "PII",
+            after: {
+              sourceFileName,
+              rowCount: result.rowCount,
+              createdCount: result.createdCount,
+              createdIds: result.created.map((row: any) => row.id),
+            },
+            tags: ["user", "teacher", "bulk-import"],
+          }
+        );
+      } catch (logErr: any) {
+        console.error("Failed to audit teacher import success", logErr?.message || logErr);
+      }
+      res.json(result);
+    } catch (err: any) {
+      const reason =
+        err?.code === "QUOTA_EXCEEDED"
+          ? "Staff seat limit reached"
+          : err?.code === "VALIDATION_FAILED"
+            ? "Teacher import validation failed"
+            : "Teacher import failed";
+      try {
+        await logSystemEvent(
+          "bulk_teachers_import_failed",
+          "USERS",
+          `Teacher roster import failed (${sourceFileName}): ${reason}`,
+          "WARNING",
+          req,
+          {
+            category: "USER_MGMT",
+            entityType: "User",
+            schoolId,
+            outcome: "FAILURE",
+            dataSensitivity: "PII",
+            after: { sourceFileName, reason, code: err?.code || "IMPORT_FAILED" },
+            tags: ["user", "teacher", "bulk-import", "failure"],
+          }
+        );
+      } catch (logErr: any) {
+        console.error("Failed to audit teacher import failure", logErr?.message || logErr);
+      }
+      if (err.preview) {
+        return res.status(err.status || 400).json({
+          ...err.preview,
+          error: reason,
+          code: err.code,
+          details: err.details,
+        });
+      }
+      res.status(err.status || 400).json({ error: reason, code: err.code });
     }
   },
 };

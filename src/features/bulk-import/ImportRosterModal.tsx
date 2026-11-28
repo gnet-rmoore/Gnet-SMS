@@ -35,6 +35,7 @@ export type BulkImportCreated = {
   name: string;
   email: string;
   role: string;
+  employeeId?: string | null;
   studentIdNumber?: string | null;
   temporaryPassword: string;
   parentName?: string | null;
@@ -64,7 +65,7 @@ export type BulkImportImportResult = {
 };
 
 type Props = {
-  kind: "student" | "staff";
+  kind: "student" | "staff" | "teacher";
   open: boolean;
   onClose: () => void;
   onDownloadTemplate: () => Promise<void> | void;
@@ -122,15 +123,21 @@ export function ImportRosterModal({
   if (!open) return null;
 
   const title =
-    kind === "student" ? t("pages:bulkImport.titleStudents") : t("pages:bulkImport.titleStaff");
+    kind === "student"
+      ? t("pages:bulkImport.titleStudents")
+      : kind === "teacher"
+        ? t("pages:bulkImport.titleTeachers")
+        : t("pages:bulkImport.titleStaff");
   const canCommit = preview ? (preview.canImport ?? preview.ok) : false;
   const commitCount = preview?.importableCount ?? preview?.validCount ?? 0;
   const blockedMessage =
     kind === "student" && preview?.importableCount === 0
       ? t("pages:bulkImport.noSeats")
-      : (preview?.validCount ?? 0) === 0
-        ? t("pages:bulkImport.noValidRows")
-        : t("pages:bulkImport.fixErrors");
+      : kind === "teacher" && preview?.importableCount === 0
+        ? t("pages:bulkImport.noSeatsTeachers")
+        : (preview?.validCount ?? 0) === 0
+          ? t("pages:bulkImport.noValidRows")
+          : t("pages:bulkImport.fixErrors");
 
   const handleFile = async (file: File | null) => {
     if (!file) return;
@@ -163,14 +170,22 @@ export function ImportRosterModal({
   const handleCommit = async () => {
     if (!canCommit || !rows.length) return;
     const ok = await confirmAction({
-      title: t("pages:bulkImport.confirmTitle", {
-        count: commitCount,
-        kind: kind === "student" ? t("pages:students.title") : t("pages:staff.titleDirectory"),
-      }),
+      title:
+        kind === "teacher"
+          ? t("pages:bulkImport.confirmTitleTeacher", { count: commitCount })
+          : t("pages:bulkImport.confirmTitle", {
+              count: commitCount,
+              kind:
+                kind === "student"
+                  ? t("pages:students.title")
+                  : t("pages:staff.titleDirectory"),
+            }),
       text:
         kind === "student"
           ? t("pages:bulkImport.confirmTextStudents")
-          : t("pages:bulkImport.confirmTextStaff"),
+          : kind === "teacher"
+            ? t("pages:bulkImport.confirmTextTeachers")
+            : t("pages:bulkImport.confirmTextStaff"),
       confirmText: t("common:import"),
     });
     if (!ok) return;
@@ -193,7 +208,9 @@ export function ImportRosterModal({
           err?.code === "QUOTA_EXCEEDED" || err?.details?.reason === "QUOTA_EXCEEDED";
         setError(
           quotaFailure
-            ? t("pages:bulkImport.noSeats")
+            ? kind === "teacher"
+              ? t("pages:bulkImport.noSeatsTeachers")
+              : t("pages:bulkImport.noSeats")
             : translateApiError(err) || err?.message || t("pages:bulkImport.noValidRows")
         );
         setStep("preview");
@@ -227,7 +244,9 @@ export function ImportRosterModal({
         subtitle={
           kind === "student"
             ? t("pages:bulkImport.subtitleStudents")
-            : t("pages:bulkImport.subtitleStaff")
+            : kind === "teacher"
+              ? t("pages:bulkImport.subtitleTeachers")
+              : t("pages:bulkImport.subtitleStaff")
         }
         eyebrow={t("pages:bulkImport.eyebrow")}
         onClose={onClose}
@@ -311,9 +330,11 @@ export function ImportRosterModal({
                   <Download className="w-4 h-4" />
                   {t("pages:bulkImport.downloadTemplate")}
                 </button>
-                {kind === "student" ? (
+                {kind === "student" || kind === "teacher" ? (
                   <p className="text-xs text-slate-500 font-medium">
-                    {t("pages:bulkImport.downloadTemplateHint")}
+                    {kind === "teacher"
+                      ? t("pages:bulkImport.downloadTeacherTemplateHint")
+                      : t("pages:bulkImport.downloadTemplateHint")}
                   </p>
                 ) : null}
               </div>
@@ -413,7 +434,9 @@ export function ImportRosterModal({
               <p className="text-lg font-extrabold tracking-tight text-slate-900">
                 {kind === "student"
                   ? t("pages:bulkImport.importedStudents", { count: created.length })
-                  : t("pages:bulkImport.importedStaff", { count: created.length })}
+                  : kind === "teacher"
+                    ? t("pages:bulkImport.importedTeachers", { count: created.length })
+                    : t("pages:bulkImport.importedStaff", { count: created.length })}
               </p>
               {rowCount > 0 ? (
                 <p className="text-sm font-medium text-slate-600">
@@ -449,7 +472,9 @@ export function ImportRosterModal({
                 </div>
               ) : null}
               <p className="text-sm text-slate-600 font-medium max-w-md mx-auto">
-                {t("pages:bulkImport.credentialsHint")}
+                {kind === "teacher"
+                  ? t("pages:bulkImport.credentialsHintTeachers")
+                  : t("pages:bulkImport.credentialsHint")}
               </p>
             </div>
           )}

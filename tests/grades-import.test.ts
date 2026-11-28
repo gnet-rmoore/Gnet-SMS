@@ -1,0 +1,186 @@
+import {
+  GRADE_IMPORT_MAX_ROWS,
+  GRADE_IMPORT_ROLES,
+  gradeImportEntryKey,
+  isGradeImportRole,
+  mapGradeImportSheetRow,
+  normalizeGradeImportRows,
+} from "../services/academic/src/domain/gradeImport.ts";
+import {
+  buildGradeImportRows,
+  GRADE_IMPORT_HEADERS,
+} from "../src/features/grade-import/gradeImportTemplate.ts";
+import { parseCsvRecords } from "../src/features/grade-import/parseGradeTemplate.ts";
+import type { GradeImportTemplatePayload } from "../src/features/grade-import/types.ts";
+
+let failed = 0;
+function assert(cond: boolean, msg: string) {
+  if (!cond) {
+    console.error(`FAILED: ${msg}`);
+    failed++;
+  } else {
+    console.log(`PASSED: ${msg}`);
+  }
+}
+
+console.log("=========================================");
+console.log(" GRADES IMPORT TESTS");
+console.log("=========================================\n");
+
+assert(GRADE_IMPORT_MAX_ROWS === 2000, "import row limit is 2000");
+assert(
+  GRADE_IMPORT_ROLES.join(",") === "SCHOOL_ADMIN,PRINCIPAL",
+  "only school admins and principals can import"
+);
+assert(isGradeImportRole("SCHOOL_ADMIN"), "school admin allowed");
+assert(isGradeImportRole("PRINCIPAL"), "principal allowed");
+assert(!isGradeImportRole("TEACHER"), "teacher blocked");
+assert(!isGradeImportRole("VPI"), "VPI blocked");
+
+{
+  const mapped = mapGradeImportSheetRow({
+    "Student ID": "stu-1",
+    "Grading Class ID": "room-1",
+    "Column Code": "midterm",
+    Score: 18,
+    Incomplete: "yes",
+  });
+  assert(mapped.studentId === "stu-1", "student id header mapped");
+  assert(mapped.gradingClassroomId === "room-1", "grading class header mapped");
+  assert(mapped.columnCode === "midterm", "column code header mapped");
+  assert(mapped.grade === 18, "score header mapped to grade");
+  assert(mapped.isIncomplete === "yes", "incomplete header mapped");
+  assert(
+    mapGradeImportSheetRow({ Notes: "kept" }).notes === "kept",
+    "notes header mapped separately from incomplete note"
+  );
+}
+
+{
+  const rows = normalizeGradeImportRows([
+    { studentId: "s1", grade: "1,000", __sourceRow: 2 },
+    { studentId: "s2", grade: "12,5", __sourceRow: 3 },
+    { studentId: "s3", grade: "95.5", notes: "hello", __sourceRow: 4 },
+    { studentId: "s4", grade: 10, __sourceRow: 5 },
+  ]);
+  assert(rows[0].grade === 1000, "grouped thousands are parsed correctly");
+  assert(rows[1].errors.some((error) => error.includes("number")), "decimal comma is rejected");
+  assert(rows[2].notes === "hello" && rows[2].notesProvided, "uploaded notes are tracked");
+  assert(!rows[3].notesProvided, "missing notes column is tracked");
+
+  const strict = normalizeGradeImportRows([
+    { studentId: "s5", grade: "0x10" },
+    { studentId: "s6", grade: "1e3" },
+    { studentId: "s7", grade: "12.5" },
+    { studentId: "s8", grade: "", notes: "" },
+  ]);
+  assert(strict[0].errors.length > 0 && strict[1].errors.length > 0, "hex and exponent scores are rejected");
+  assert(strict[2].grade === 12.5, "plain decimals remain valid");
+  assert(strict[3].notesProvided && strict[3].notes === null, "blank notes clear an existing note");
+}
+
+{
+  const records = parseCsvRecords('Score,Notes\n10,"line one\nline two"\n12,ok\n');
+  assert(records.length === 3, "quoted newlines do not split CSV records");
+  assert(records[1][1] === "line one\nline two", "quoted multiline notes are preserved");
+}
+
+{
+  const rows = normalizeGradeImportRows([
+    { studentId: "s1", subjectId: "sub", grade: 17, __sourceRow: 2 },
+    { studentId: "s2", subjectId: "sub", grade: "", __sourceRow: 3 },
+    { studentId: "s3", subjectId: "sub", grade: "abc", __sourceRow: 4 },
+  ]);
+  assert(rows[0].grade === 17 && rows[0].rowNumber === 2, "numeric score normalized");
+  assert(rows[1].blankScore && rows[1].grade === null, "blank score skipped");
+  assert(rows[2].errors.some((error) => error.includes("number")), "invalid score reported");
+}
+
+{
+  const key = gradeImportEntryKey({
+    studentId: "s1",
+    subjectId: "sub",
+    gradingClassroomId: "room",
+    assessmentId: "a1",
+    structureColumnId: "col",
+  });
+  assert(key === "s1:sub:room:a1:col", "entry key uses canonical identifiers");
+}
+
+const template: GradeImportTemplatePayload = {
+  class: { id: "class-1", name: "Grade 10A", schoolYearId: "year-1" },
+  subject: { id: "subject-1", name: "Math" },
+  gradingClassroom: {
+    id: "room-1",
+    name: "Math 10A",
+    subjectId: "subject-1",
+    parentClassroomId: "class-1",
+  },
+  availableSubjects: [{ id: "subject-1", name: "Math", gradingClassroomId: "room-1" }],
+  scope: {
+    academicYearId: "year-1",
+    periodId: "term-1",
+    assessments: [
+      {
+        id: "assessment-1",
+        label: "Midterm",
+        shortCode: "M1",
+        periodId: "term-1",
+        periodLabel: "Term 1",
+        structureSource: "school",
+        gradeSubmissionDeadline: null,
+      },
+    ],
+  },
+  columns: [
+    {
+      key: "assessment-1::col-1",
+      assessmentId: "assessment-1",
+      assessmentLabel: "Midterm",
+      structureColumnId: "col-1",
+      code: "MID",
+      label: "Midterm score",
+      componentType: "EXAM",
+      legendCategory: "CLASS",
+      weightPct: 100,
+      maxScore: 20,
+      isActive: true,
+      structureSource: "school",
+    },
+  ],
+  students: [{ studentId: "student-1", name: "Ada", studentNumber: "001" }],
+  cells: {
+    "student-1:subject-1:assessment-1::col-1": {
+      grade: 18,
+      status: "DRAFT",
+      isLocked: false,
+      isIncomplete: false,
+      incompleteNote: null,
+      notes: "Existing note",
+    },
+  },
+  legend: [
+    { category: "CLASS", minScore: 90, maxScore: 100, gradeLetter: "A" },
+    { category: "CLASS", minScore: 0, maxScore: 89, gradeLetter: "F" },
+  ],
+  limits: { maxRows: 2000, maxFileBytes: 5 * 1024 * 1024, estimatedRows: 1 },
+};
+
+{
+  const rows = buildGradeImportRows(template);
+  assert(rows.length === 1, "template has one row per student/column");
+  assert(rows[0].grade === 18, "existing grade exported");
+  assert(rows[0].letter === "A", "letter derived from percent score");
+  assert(rows[0].notes === "Existing note", "existing notes are exported for round-trip");
+  assert(
+    GRADE_IMPORT_HEADERS.indexOf("Notes") === GRADE_IMPORT_HEADERS.indexOf("Note") + 1,
+    "Notes column follows incomplete Note column"
+  );
+}
+
+console.log("\n=========================================");
+if (failed > 0) {
+  console.error(`${failed} test(s) failed`);
+  process.exit(1);
+}
+console.log("All grades-import tests passed");

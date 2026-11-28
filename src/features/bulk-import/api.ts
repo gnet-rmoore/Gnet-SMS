@@ -87,4 +87,19 @@ export const bulkImportApi = {
       `/api/schools/${schoolId}/staff/import/template.csv`,
       "staff-import-template.csv"
     ),
+
+  previewTeachers: (schoolId: string, rows: Record<string, unknown>[], sourceFileName: string) =>
+    api.post(`/api/schools/${schoolId}/teachers/import/preview`, {
+      rows,
+      sourceFileName,
+    }) as Promise<BulkImportPreview>,
+
+  importTeachers: (schoolId: string, rows: Record<string, unknown>[], sourceFileName: string) =>
+    postImport(`/api/schools/${schoolId}/teachers/import`, rows, sourceFileName),
+
+  downloadTeacherTemplate: (schoolId: string) =>
+    downloadTemplate(
+      `/api/schools/${schoolId}/teachers/import/template.csv`,
+      "teacher-import-template.csv"
+    ),
 };

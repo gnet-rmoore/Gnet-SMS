@@ -22,6 +22,7 @@ export type ClassroomRef = {
   subjectId: string | null;
   gradeLevelId: string | null;
   schoolYearId?: string | null;
+  parentClassroomId?: string | null;
   ownerTeacherId: string | null;
   _count?: { members: number };
 };
@@ -86,6 +87,16 @@ export async function listClassroomsBySchool(
   if (!res.ok) throw new Error(`Classroom listBySchool failed: ${res.status} ${await res.text()}`);
   const data = await res.json();
   return Array.isArray(data) ? data : [];
+}
+
+export async function listSubjectRooms(
+  schoolId: string,
+  classGroupId: string
+): Promise<ClassroomRef[]> {
+  const rooms = await listClassroomsBySchool(schoolId);
+  return rooms.filter(
+    (room) => room.parentClassroomId === classGroupId && Boolean(room.subjectId)
+  );
 }
 
 export async function getClassroomsOwnedByTeacher(

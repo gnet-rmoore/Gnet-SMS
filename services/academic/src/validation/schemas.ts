@@ -46,6 +46,38 @@ export const componentGradeBulkSchema = z.object({
     .max(2000),
 });
 
+export const gradeImportRowsSchema = z.object({
+  classId: z.string().min(1),
+  gradingClassroomId: z.string().min(1),
+  subjectId: z.string().min(1),
+  sourceFileName: z.string().max(200).default("grades-import.xlsx"),
+  academicYearId: z.string().max(80).optional(),
+  periodId: z.string().max(80).optional(),
+  rows: z
+    .array(
+      z.object({
+        studentId: z.string().min(1),
+        studentName: z.string().max(200).optional().nullable(),
+        studentNumber: z.string().max(80).optional().nullable(),
+        subjectId: z.string().min(1),
+        subjectName: z.string().max(200).optional().nullable(),
+        gradingClassroomId: z.string().min(1),
+        assessmentId: z.string().min(1),
+        assessmentLabel: z.string().max(200).optional().nullable(),
+        structureColumnId: z.string().min(1),
+        columnCode: z.string().max(80).optional().nullable(),
+        columnLabel: z.string().max(200).optional().nullable(),
+        grade: z.union([z.string().max(50), z.number(), z.null()]).optional(),
+        isIncomplete: z.boolean().optional(),
+        incompleteNote: z.string().max(500).optional().nullable(),
+        notes: z.string().max(500).optional().nullable(),
+        __sourceRow: z.coerce.number().int().positive().optional().nullable(),
+      })
+    )
+    .min(1)
+    .max(5000),
+});
+
 export const onlineExamKioskConfigSchema = z.object({
   requireFullscreen: z.boolean().optional(),
   requireScreenShare: z.boolean().optional(),

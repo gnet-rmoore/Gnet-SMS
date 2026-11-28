@@ -575,7 +575,8 @@ assert(BULK_IMPORT_MAX_ROWS === 1500, "max rows constant");
 {
   const routes = readFileSync("services/identity/src/routes/userRoutes.ts", "utf8");
   const staffRoutesStart = routes.indexOf("/api/schools/:schoolId/staff/import/template.csv");
-  const staffRoutes = routes.slice(staffRoutesStart, staffRoutesStart + 1400);
+  const staffRoutesEnd = routes.indexOf("/api/schools/:schoolId/teachers/import/template.csv");
+  const staffRoutes = routes.slice(staffRoutesStart, staffRoutesEnd);
   assert(
     staffRoutes.includes('requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"])') &&
       !staffRoutes.includes('requireCapability("action.bulk_import.roster"'),
@@ -619,7 +620,9 @@ assert(BULK_IMPORT_MAX_ROWS === 1500, "max rows constant");
   assert(
     gateway.includes("createApiProxy(300_000)") &&
       gateway.includes("IMPORT_PATH.test(pathnameOf(req))") &&
-      gateway.includes('IMPORT_PATH = /^\\/api\\/schools\\/[^/]+\\/(?:students|staff)\\/import(?:\\/|$)/'),
+      gateway.includes(
+        'IMPORT_PATH = /^\\/api\\/schools\\/[^/]+\\/(?:students|staff|teachers)\\/import(?:\\/|$)/'
+      ),
     "bulk imports get a longer proxy timeout"
   );
 

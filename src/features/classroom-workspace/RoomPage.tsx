@@ -18,6 +18,7 @@ import {
   Paperclip,
   Plus,
   Send,
+  Upload,
   Users,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
@@ -62,6 +63,7 @@ import type {
   RoomTab,
 } from "./types";
 import { useClassroomSocket } from "./useClassroomSocket";
+import { ImportGradesModal } from "../grade-import/ImportGradesModal";
 
 const STAFF_ROLES = new Set([
   "TEACHER",
@@ -147,6 +149,7 @@ export function ClassroomRoomPage() {
     "ALL" | "ASSIGNMENT" | "MATERIAL" | "DUE_SOON" | "OVERDUE"
   >("ALL");
 
+  const [gradeImportOpen, setGradeImportOpen] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeType, setComposeType] = useState<"ANNOUNCEMENT" | "ASSIGNMENT" | "MATERIAL">(
     "ANNOUNCEMENT"
@@ -207,6 +210,8 @@ export function ClassroomRoomPage() {
   const isParent = user?.role === "PARENT";
   const readOnly = isParent;
   const canCompose = STAFF_ROLES.has(user?.role || "") && !readOnly;
+  const canImportGrades =
+    ["SCHOOL_ADMIN", "PRINCIPAL"].includes(user?.role || "") && !readOnly && !isParent;
   const isStudent = user?.role === "STUDENT";
   const showPersonalMarks = isStudent || isParent;
   // Teachers view People only; school staff add/remove students & co-teachers.
@@ -361,6 +366,16 @@ export function ClassroomRoomPage() {
   );
 
   useClassroomSocket(id, handleSocketEvent);
+
+  const handleGradesImported = useCallback(async () => {
+    if (!id) return;
+    try {
+      setMarks(await workspaceApi.fetchMarks(id, studentId));
+      showToast(t("pages:gradesImport.importComplete"), "success");
+    } catch (e: any) {
+      showToast(e?.message || t("classroomWorkspace.toast.loadMarksFailed"), "error");
+    }
+  }, [id, studentId, showToast, t]);
 
   const openPost = async (postId: string) => {
     setActivePostId(postId);
@@ -1296,15 +1311,27 @@ export function ClassroomRoomPage() {
             title={t("classroomWorkspace.marks.title")}
             description={t("classroomWorkspace.marks.hint")}
             action={
-              canCompose ? (
-                <Link
-                  to={`/${slug}/gradebook`}
-                  className={`${buttonClass.base} ${buttonClass.secondary} ${buttonClass.sizeCompact}`}
-                >
-                  <GraduationCap className="h-3.5 w-3.5" />
-                  {t("classroomWorkspace.marks.openGradebook")}
-                </Link>
-              ) : null
+              <div className="flex flex-wrap gap-2">
+                {canImportGrades ? (
+                  <button
+                    type="button"
+                    onClick={() => setGradeImportOpen(true)}
+                    className={`${buttonClass.base} ${buttonClass.secondary} ${buttonClass.sizeCompact}`}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    {t("pages:gradesImport.importGrades")}
+                  </button>
+                ) : null}
+                {canCompose ? (
+                  <Link
+                    to={`/${slug}/gradebook`}
+                    className={`${buttonClass.base} ${buttonClass.secondary} ${buttonClass.sizeCompact}`}
+                  >
+                    <GraduationCap className="h-3.5 w-3.5" />
+                    {t("classroomWorkspace.marks.openGradebook")}
+                  </Link>
+                ) : null}
+              </div>
             }
           />
 
@@ -2260,6 +2287,18 @@ export function ClassroomRoomPage() {
             )}
           </div>
       </DetailDrawerShell>
+
+      {gradeImportOpen && school?.id && id ? (
+        <ImportGradesModal
+          open
+          schoolId={school.id}
+          classId={id}
+          className={classroom?.name || "class"}
+          initialSubjectId={classroom?.subject?.id}
+          onClose={() => setGradeImportOpen(false)}
+          onImported={() => void handleGradesImported()}
+        />
+      ) : null}
     </div>
   );
 }

@@ -39,10 +39,16 @@ export async function assertStudentQuota(schoolId: string) {
   );
 }
 
+type StaffQuotaClient = {
+  school: { findUnique: (args: any) => Promise<any> };
+  user: { groupBy: (args: any) => Promise<any> };
+};
+
 export async function staffQuotaHeadroom(
-  schoolId: string
+  schoolId: string,
+  client: StaffQuotaClient = prisma
 ): Promise<{ limit: number; remaining: number } | null> {
-  const school = await prisma.school.findUnique({
+  const school = await client.school.findUnique({
     where: { id: schoolId },
     select: { planCode: true, quotaOverrides: true },
   });
@@ -52,7 +58,7 @@ export async function staffQuotaHeadroom(
   const quotas = resolveQuotas(school.planCode, school.quotaOverrides);
   if (quotas.maxStaff == null) return null;
 
-  const rows = await prisma.user.groupBy({
+  const rows = await client.user.groupBy({
     by: ["schoolId", "role"],
     where: { schoolId, isActive: true, NOT: { role: { in: ["STUDENT", "PARENT", "SUPER_ADMIN"] } } },
     _count: { _all: true },

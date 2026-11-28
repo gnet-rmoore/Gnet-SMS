@@ -59,6 +59,7 @@ function schoolSuffixSegment(rest: string): string {
 const SCHOOL_SUFFIX_TO_SERVICE: Record<string, ServiceKey> = {
   "": "identity",
   staff: "identity",
+  teachers: "identity",
   students: "identity",
   users: "identity",
   "role-audit": "identity",
@@ -479,7 +480,7 @@ function createApiProxy(timeoutMs: number) {
 
 const importProxy = createApiProxy(300_000);
 const standardProxy = createApiProxy(120_000);
-const IMPORT_PATH = /^\/api\/schools\/[^/]+\/(?:students|staff)\/import(?:\/|$)/;
+const IMPORT_PATH = /^\/api\/schools\/[^/]+\/(?:students|staff|teachers)\/import(?:\/|$)/;
 
 app.use("/api", (req, res, next) => {
   const proxy = IMPORT_PATH.test(pathnameOf(req)) ? importProxy : standardProxy;

@@ -17,9 +17,11 @@ import {
   staffRolesAllowedForActor,
   studentImportKeysCsv,
   studentImportTemplateCsv,
+  teacherImportTemplateCsv,
   type StudentImportKeyRow,
   validateStaffRows,
   validateStudentRows,
+  validateTeacherRows,
   type BulkImportPreviewResult,
   type PreparedStaffRow,
   type PreparedStudentRow,
@@ -922,6 +924,238 @@ export const bulkImportService = {
 
     const warnings = [...validated.warnings];
     if (verifyEmails) {
+      warnings.push(
+        ...(await sendVerificationEmailsInBatches(
+          created.map((user) => ({ id: user.id, email: user.email }))
+        ))
+      );
+    }
+
+    return {
+      ok: true,
+      rowCount: rows.length,
+      validCount: validated.validCount,
+      createdCount: created.length,
+      failedCount: 0,
+      created,
+      warnings,
+    };
+  },
+
+  teacherTemplateCsv: teacherImportTemplateCsv,
+
+  async previewTeachers(schoolId: string, body: any) {
+    const rows = extractRows(body);
+    if (!rows.length) {
+      return {
+        ok: false,
+        canImport: false,
+        rowCount: 0,
+        validCount: 0,
+        errorCount: 0,
+        warnings: [],
+        rows: [{ index: 0, ok: false, errors: ["No data rows found"] }],
+      };
+    }
+    const normalizedEmails = rows
+      .map((r) => {
+        const { row } = normalizeRowKeys(r, "staff");
+        return String(row.email || "")
+          .trim()
+          .toLowerCase();
+      })
+      .filter(Boolean);
+    const existingAll = await existingEmailSet(normalizedEmails);
+    const existingEmployeeIds = await existingEmployeeIdSet(
+      schoolId,
+      normalizedImportEmployeeIds(rows)
+    );
+    const policy = await loadPasswordPolicy(schoolId);
+    const result = validateTeacherRows({
+      rows,
+      existingEmails: existingAll,
+      existingEmployeeIds,
+      passwordPolicy: policy,
+    });
+    const preview = previewPayload(result);
+    const headroom = await staffQuotaHeadroom(schoolId);
+    if (headroom) {
+      preview.importableCount = Math.min(preview.validCount, headroom.remaining);
+      if (preview.validCount > headroom.remaining) {
+        preview.canImport = false;
+        preview.warnings = [
+          ...preview.warnings,
+          `Staff seat limit allows ${headroom.remaining} more teacher(s); reduce the file size or upgrade your plan.`,
+        ];
+      }
+      if (preview.importableCount === 0) preview.canImport = false;
+    }
+    return preview;
+  },
+
+  async importTeachers(schoolId: string, body: any) {
+    const rows = extractRows(body);
+    if (!rows.length) {
+      const err: any = new Error("No data rows found");
+      err.status = 400;
+      err.code = "VALIDATION_FAILED";
+      err.preview = {
+        ok: false,
+        canImport: false,
+        rowCount: 0,
+        validCount: 0,
+        errorCount: 0,
+        warnings: [],
+        rows: [{ index: 0, ok: false, errors: ["No data rows found"] }],
+      };
+      throw err;
+    }
+
+    const normalizedEmails = rows
+      .map((r) => {
+        const { row } = normalizeRowKeys(r, "staff");
+        return String(row.email || "")
+          .trim()
+          .toLowerCase();
+      })
+      .filter(Boolean);
+    const existingAll = await existingEmailSet(normalizedEmails);
+    const existingEmployeeIds = await existingEmployeeIdSet(
+      schoolId,
+      normalizedImportEmployeeIds(rows)
+    );
+    const policy = await loadPasswordPolicy(schoolId);
+    const validated = validateTeacherRows({
+      rows,
+      existingEmails: existingAll,
+      existingEmployeeIds,
+      passwordPolicy: policy,
+    });
+    if (!validated.ok) {
+      const err: any = new Error("Import validation failed");
+      err.status = 400;
+      err.code = "VALIDATION_FAILED";
+      err.preview = previewPayload(validated);
+      throw err;
+    }
+
+    const headroom = await staffQuotaHeadroom(schoolId);
+    const quotaWarning = headroom
+      ? `Staff seat limit allows ${headroom.remaining} more teacher(s); reduce the file size or upgrade your plan.`
+      : null;
+    if (headroom && validated.prepared.length > headroom.remaining) {
+      const err: any = new Error("Staff seat limit reached");
+      err.status = 403;
+      err.code = "QUOTA_EXCEEDED";
+      err.preview = {
+        ...previewPayload(validated),
+        canImport: false,
+        importableCount: Math.max(0, headroom.remaining),
+        warnings: [...validated.warnings, quotaWarning || ""],
+      };
+      err.details = { reason: "QUOTA_EXCEEDED", failedCount: validated.prepared.length };
+      throw err;
+    }
+
+    const hashedRows = await Promise.all(
+      validated.prepared.map(async (row) => ({
+        row,
+        passwordHash: await bcrypt.hash(row.temporaryPassword, 10),
+      }))
+    );
+    let created: Array<{
+      id: string;
+      name: string;
+      email: string;
+      employeeId: string | null;
+      role: "TEACHER";
+      temporaryPassword: string;
+    }>;
+    try {
+      created = await prisma.$transaction(
+        async (tx) => {
+          const txHeadroom = await staffQuotaHeadroom(schoolId, tx);
+          if (txHeadroom && hashedRows.length > txHeadroom.remaining) {
+            throw Object.assign(new Error("Staff seat limit reached"), {
+              status: 403,
+              code: "QUOTA_EXCEEDED",
+            });
+          }
+          const out: Array<{
+            id: string;
+            name: string;
+            email: string;
+            employeeId: string | null;
+            role: "TEACHER";
+            temporaryPassword: string;
+          }> = [];
+          for (const { row, passwordHash } of hashedRows) {
+            const clash = await tx.user.findUnique({
+              where: { email: row.email },
+              select: { id: true },
+            });
+            if (clash) {
+              throw Object.assign(new Error("email already exists"), {
+                status: 400,
+                code: "VALIDATION_FAILED",
+              });
+            }
+            if (row.employeeId) {
+              const idClash = await tx.user.findFirst({
+                where: { schoolId, employeeId: row.employeeId } as any,
+                select: { id: true },
+              });
+              if (idClash) {
+                throw Object.assign(new Error("employeeId already exists"), {
+                  status: 400,
+                  code: "VALIDATION_FAILED",
+                });
+              }
+            }
+            const user = await tx.user.create({
+              data: {
+                name: row.name,
+                email: row.email,
+                passwordHash,
+                role: "TEACHER",
+                schoolId,
+                employeeId: row.employeeId,
+                department: row.department,
+                designation: row.designation,
+                phone: row.phone,
+                address: row.address,
+                dob: row.dob,
+                gender: row.gender,
+                joiningDate: row.joiningDate,
+                ...temporaryPasswordFields(row.temporaryPassword),
+                isActive: true,
+                mustChangePassword: true,
+              } as any,
+              select: {
+                id: true,
+                name: true,
+                email: true,
+                employeeId: true,
+                role: true,
+              } as any,
+            });
+            out.push({
+              ...user,
+              role: "TEACHER" as const,
+              temporaryPassword: row.temporaryPassword,
+            } as any);
+          }
+          return out;
+        },
+        { timeout: 300_000 }
+      );
+    } catch (err: any) {
+      if (!err.preview) err.preview = previewPayload(validated);
+      throw err;
+    }
+
+    const warnings = [...validated.warnings];
+    if (await emailAuthService.isEmailVerificationRequired()) {
       warnings.push(
         ...(await sendVerificationEmailsInBatches(
           created.map((user) => ({ id: user.id, email: user.email }))

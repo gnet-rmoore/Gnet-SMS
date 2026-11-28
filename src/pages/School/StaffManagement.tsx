@@ -40,6 +40,7 @@ export const StaffManagement = () => {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showTeacherImportModal, setShowTeacherImportModal] = useState(false);
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [selectedStaff, setSelectedStaff] = useState<any>(null);
   const [assignData, setAssignData] = useState({
@@ -108,6 +109,12 @@ export const StaffManagement = () => {
     user?.role === "PRINCIPAL" ||
     user?.role === "VPA" ||
     user?.role === "SUPER_ADMIN";
+  const canImportTeachers = hasCapabilityOrRole(
+    capabilities,
+    "action.bulk_import.roster",
+    ["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"],
+    user?.role
+  );
   const canChangeRoles = user?.role === "SCHOOL_ADMIN";
   const canResetPasswords = user?.role === "SCHOOL_ADMIN" || user?.role === "IT_ADMIN";
   const canRevealTemporaryPassword = hasCapabilityOrRole(
@@ -445,7 +452,7 @@ export const StaffManagement = () => {
                 : t("pages:staff.subtitle")}
           </p>
         </div>
-        {(canManage || canImportStaff) && (
+        {(canManage || canImportStaff || canImportTeachers) && (
           <div className="flex flex-col sm:flex-row gap-2">
             {canImportStaff && (
               <button
@@ -455,6 +462,16 @@ export const StaffManagement = () => {
               >
                 <Upload className="w-5 h-5" />
                 {t("pages:staff.import")}
+              </button>
+            )}
+            {canImportStaff && canImportTeachers && (
+              <button
+                type="button"
+                onClick={() => setShowTeacherImportModal(true)}
+                className="flex items-center gap-2 px-6 py-3 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 rounded-xl text-sm font-bold transition-colors"
+              >
+                <Upload className="w-5 h-5" />
+                {t("pages:bulkImport.titleTeachers")}
               </button>
             )}
             {canManage && (
@@ -487,6 +504,32 @@ export const StaffManagement = () => {
             onImported={(result) => {
               fetchData();
               const message = t("pages:bulkImport.importedStaff", {
+                count: result.createdCount ?? result.created.length,
+              });
+              showToast(
+                result.failedCount
+                  ? `${message} · ${t("pages:bulkImport.partialImported", { count: result.failedCount })}`
+                  : message,
+                "success"
+              );
+            }}
+          />
+        ) : null}
+        {showTeacherImportModal && school?.id ? (
+          <ImportRosterModal
+            kind="teacher"
+            open={showTeacherImportModal}
+            onClose={() => setShowTeacherImportModal(false)}
+            onDownloadTemplate={() => bulkImportApi.downloadTeacherTemplate(school.id)}
+            onPreview={(rows, sourceFileName) =>
+              bulkImportApi.previewTeachers(school.id, rows, sourceFileName)
+            }
+            onImport={(rows, sourceFileName) =>
+              bulkImportApi.importTeachers(school.id, rows, sourceFileName)
+            }
+            onImported={(result) => {
+              fetchData();
+              const message = t("pages:bulkImport.importedTeachers", {
                 count: result.createdCount ?? result.created.length,
               });
               showToast(

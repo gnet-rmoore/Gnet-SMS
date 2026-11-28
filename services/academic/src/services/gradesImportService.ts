@@ -1,0 +1,862 @@
+import prisma from "../lib/prisma";
+import {
+  getClassroomById,
+  getClassroomMembers,
+  listClassroomsBySchool,
+  listSubjectRooms,
+  type ClassroomRef,
+} from "../lib/classroomClient";
+import { getIdentityUsersByIds, getSchoolGradebookConfig } from "../lib/identityClient";
+import { assertTeacherClassAccess } from "../lib/gradeAccess";
+import { gradeEditGrantService } from "./gradeEditGrantService";
+import { examService } from "./examService";
+import {
+  defaultMaxScoreForColumn,
+  legendCategoryForColumn,
+  resolveEffectiveAssessmentStructure,
+} from "../lib/assessmentStructure";
+import {
+  GRADE_IMPORT_MAX_ROWS,
+  appendImportError,
+  gradeImportEntryKey,
+  isGradeImportRole,
+  normalizeGradeImportRows,
+  type GradeImportLegendCategory,
+  type GradeImportRowInput,
+  type NormalizedGradeImportRow,
+} from "../domain/gradeImport";
+
+type Actor = { id: string; role: string };
+
+type ScopeInput = {
+  classId: string;
+  subjectId?: string | null;
+  gradingClassroomId?: string | null;
+};
+
+type SubjectScope = {
+  class: { id: string; name: string; schoolYearId: string | null };
+  subject: { id: string; name: string; code?: string | null };
+  gradingClassroom: ClassroomRef | null;
+  availableSubjects: Array<{ id: string; name: string; gradingClassroomId: string }>;
+  students: Array<{
+    studentId: string;
+    name: string;
+    studentNumber: string | null;
+    email?: string;
+  }>;
+  rosterIds: Set<string>;
+  needsSubject: boolean;
+};
+
+type ImportColumn = {
+  key: string;
+  assessmentId: string;
+  assessmentLabel: string;
+  structureColumnId: string;
+  code: string;
+  label: string;
+  componentType: string | null;
+  legendCategory: GradeImportLegendCategory;
+  weightPct: number;
+  maxScore: number;
+  isActive: true;
+  structureSource: "school" | "assessment" | "default";
+};
+
+type ImportAssessment = {
+  id: string;
+  label: string;
+  shortCode: string;
+  periodId: string;
+  periodLabel: string;
+  structureSource: "school" | "assessment" | "default";
+  gradeSubmissionDeadline: string | null;
+};
+
+type PreparedRow = {
+  row: NormalizedGradeImportRow;
+  key: string;
+  column: ImportColumn;
+  existing: any;
+};
+
+type ValidationResult = {
+  normalized: NormalizedGradeImportRow[];
+  rows: Array<{
+    index: number;
+    rowNumber?: number;
+    ok: boolean;
+    errors: string[];
+    normalized?: NormalizedGradeImportRow;
+  }>;
+  prepared: PreparedRow[];
+  errorCount: number;
+  validCount: number;
+  skippedBlankCount: number;
+  warnings: string[];
+  scope: SubjectScope;
+};
+
+const DEFAULT_LEGEND = [
+  { category: "CLASS", minScore: 90, maxScore: 100, gradeLetter: "A" },
+  { category: "CLASS", minScore: 80, maxScore: 89, gradeLetter: "B" },
+  { category: "CLASS", minScore: 70, maxScore: 79, gradeLetter: "C" },
+  { category: "CLASS", minScore: 60, maxScore: 69, gradeLetter: "D" },
+  { category: "CLASS", minScore: 0, maxScore: 59, gradeLetter: "F" },
+  { category: "ASSIGNMENT", minScore: 90, maxScore: 100, gradeLetter: "A" },
+  { category: "ASSIGNMENT", minScore: 80, maxScore: 89, gradeLetter: "B" },
+  { category: "ASSIGNMENT", minScore: 70, maxScore: 79, gradeLetter: "C" },
+  { category: "ASSIGNMENT", minScore: 60, maxScore: 69, gradeLetter: "D" },
+  { category: "ASSIGNMENT", minScore: 0, maxScore: 59, gradeLetter: "F" },
+  { category: "QUIZ", minScore: 90, maxScore: 100, gradeLetter: "A" },
+  { category: "QUIZ", minScore: 80, maxScore: 89, gradeLetter: "B" },
+  { category: "QUIZ", minScore: 70, maxScore: 79, gradeLetter: "C" },
+  { category: "QUIZ", minScore: 60, maxScore: 69, gradeLetter: "D" },
+  { category: "QUIZ", minScore: 0, maxScore: 59, gradeLetter: "F" },
+];
+
+function httpError(message: string, status: number, code?: string) {
+  return Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+}
+
+function first(value: unknown): string | undefined {
+  if (Array.isArray(value)) return first(value[0]);
+  if (typeof value === "string" && value.trim()) return value.trim();
+  if (typeof value === "number") return String(value);
+  return undefined;
+}
+
+async function subjectInfo(schoolId: string, subjectId: string) {
+  const subject = await prisma.subject.findFirst({
+    where: { id: subjectId, schoolId },
+    select: { id: true, name: true, code: true },
+  });
+  return subject
+    ? { id: subject.id, name: subject.name, code: subject.code }
+    : { id: subjectId, name: subjectId, code: null };
+}
+
+async function resolveSubjectScope(
+  schoolId: string,
+  actor: Actor,
+  input: ScopeInput
+): Promise<SubjectScope> {
+  if (!isGradeImportRole(actor.role)) {
+    throw httpError("Only school admins and principals can import grades", 403, "GRADE_IMPORT_FORBIDDEN");
+  }
+
+  const classRoom = await getClassroomById(input.classId);
+  if (!classRoom || classRoom.schoolId !== schoolId) {
+    throw httpError("Class not found", 404, "CLASSROOM_NOT_FOUND");
+  }
+
+  const allRooms = await listClassroomsBySchool(schoolId).catch(() => [] as ClassroomRef[]);
+  const childRooms = (await listSubjectRooms(schoolId, classRoom.id)).filter((room) =>
+    allRooms.length ? allRooms.some((candidate) => candidate.id === room.id) : true
+  );
+
+  let gradingClassroom: ClassroomRef | null = null;
+  if (input.gradingClassroomId) {
+    gradingClassroom = await getClassroomById(input.gradingClassroomId);
+    if (!gradingClassroom || gradingClassroom.schoolId !== schoolId) {
+      throw httpError("Grading classroom not found", 404, "CLASSROOM_NOT_FOUND");
+    }
+    const belongs =
+      gradingClassroom.id === classRoom.id ||
+      gradingClassroom.parentClassroomId === classRoom.id ||
+      classRoom.parentClassroomId === gradingClassroom.id;
+    if (!belongs) {
+      throw httpError("Grading classroom is not part of this class", 400, "GRADING_CLASSROOM_MISMATCH");
+    }
+  } else if (classRoom.subjectId) {
+    gradingClassroom = classRoom;
+  } else if (input.subjectId) {
+    gradingClassroom =
+      childRooms.find((room) => room.subjectId === input.subjectId) || null;
+    if (!gradingClassroom) {
+      throw httpError("Subject classroom not found", 404, "SUBJECT_CLASSROOM_NOT_FOUND");
+    }
+  }
+
+  const availableSubjects = classRoom.subjectId
+    ? [
+        {
+          id: classRoom.subjectId,
+          name: (await subjectInfo(schoolId, classRoom.subjectId)).name,
+          gradingClassroomId: classRoom.id,
+        },
+      ]
+    : childRooms.map((room) => ({
+        id: room.subjectId as string,
+        name: room.name,
+        gradingClassroomId: room.id,
+      }));
+
+  if (!gradingClassroom) {
+    return {
+      class: {
+        id: classRoom.id,
+        name: classRoom.name,
+        schoolYearId: classRoom.schoolYearId || null,
+      },
+      subject: { id: "", name: "" },
+      gradingClassroom: null,
+      availableSubjects,
+      students: [],
+      rosterIds: new Set<string>(),
+      needsSubject: true,
+    };
+  }
+
+  const subjectId = gradingClassroom.subjectId || input.subjectId || "";
+  if (!subjectId) {
+    throw httpError("Select a subject classroom before importing grades", 400, "SUBJECT_REQUIRED");
+  }
+  if (input.subjectId && gradingClassroom.subjectId && input.subjectId !== gradingClassroom.subjectId) {
+    throw httpError("Subject does not match the grading classroom", 400, "SUBJECT_MISMATCH");
+  }
+  if (input.subjectId && !gradingClassroom.subjectId && input.subjectId !== subjectId) {
+    throw httpError("Subject does not match the grading classroom", 400, "SUBJECT_MISMATCH");
+  }
+
+  await assertTeacherClassAccess(actor.id, gradingClassroom.id, actor.role);
+
+  const members = await getClassroomMembers(gradingClassroom.id, "STUDENT");
+  const users = await getIdentityUsersByIds(members.map((m) => m.userId));
+  const students = members
+    .map((member) => {
+      const user = users.get(member.userId);
+      return {
+        studentId: member.userId,
+        name: user?.name || "Unknown student",
+        studentNumber: null,
+        email: user?.email || undefined,
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.name.localeCompare(b.name) ||
+        String(a.studentNumber || "").localeCompare(String(b.studentNumber || ""))
+    );
+
+  return {
+    class: {
+      id: classRoom.id,
+      name: classRoom.name,
+      schoolYearId: classRoom.schoolYearId || null,
+    },
+    subject: await subjectInfo(schoolId, subjectId),
+    gradingClassroom,
+    availableSubjects,
+    students,
+    rosterIds: new Set(students.map((student) => student.studentId)),
+    needsSubject: false,
+  };
+}
+
+async function legendBands(schoolId: string) {
+  const legends = await prisma.gradeLegend.findMany({
+    where: { schoolId },
+    include: { scales: true },
+  });
+  const bands: Array<{
+    category: string;
+    minScore: number;
+    maxScore: number;
+    gradeLetter: string;
+    gpaPoints?: number | null;
+    remark?: string | null;
+  }> = [];
+  for (const legend of legends) {
+    for (const scale of legend.scales) {
+      bands.push({
+        category: legend.category || "CLASS",
+        minScore: Number(scale.minScore),
+        maxScore: Number(scale.maxScore),
+        gradeLetter: scale.gradeLetter,
+        gpaPoints: scale.gpaPoints ?? null,
+        remark: scale.remark ?? null,
+      });
+    }
+  }
+  return bands.length ? bands : DEFAULT_LEGEND;
+}
+
+async function resolveAssessmentColumns(
+  components: any[],
+  schoolGradebookConfig: string | null
+): Promise<{ columns: ImportColumn[]; byAssessment: Map<string, ImportColumn[]>; sources: Map<string, ImportAssessment["structureSource"]> }> {
+  const columns: ImportColumn[] = [];
+  const byAssessment = new Map<string, ImportColumn[]>();
+  const sources = new Map<string, ImportAssessment["structureSource"]>();
+
+  for (const component of components) {
+    const resolved = resolveEffectiveAssessmentStructure({
+      componentStructureRaw: component.gradebookStructure,
+      schoolGradebookConfigRaw: schoolGradebookConfig,
+      structureCustom: component.gradebookStructureCustom,
+    });
+    sources.set(component.id, resolved.source);
+    const assessmentColumns: ImportColumn[] = [];
+
+    for (const column of resolved.columns) {
+      if (column.isActive === false) continue;
+      const structureColumnId =
+        column.id || column.shortCode || column.code || `col-${assessmentColumns.length}`;
+      const code = column.shortCode || column.code || structureColumnId;
+      assessmentColumns.push({
+        key: `${component.id}::${structureColumnId}`,
+        assessmentId: component.id,
+        assessmentLabel: component.label,
+        structureColumnId,
+        code,
+        label: column.label || column.name || code,
+        componentType: column.componentType || null,
+        legendCategory: legendCategoryForColumn(column) as GradeImportLegendCategory,
+        weightPct: Number(column.weightPct) || 0,
+        maxScore: defaultMaxScoreForColumn(column),
+        isActive: true,
+        structureSource: resolved.source,
+      });
+    }
+
+    byAssessment.set(component.id, assessmentColumns);
+    columns.push(...assessmentColumns);
+  }
+
+  return { columns, byAssessment, sources };
+}
+
+async function loadComponents(
+  schoolId: string,
+  periodIds: string[] | null,
+  assessmentIds?: string[]
+) {
+  return prisma.examComponent.findMany({
+    where: {
+      schoolId,
+      isGraded: true,
+      ...(periodIds ? { periodId: { in: periodIds } } : {}),
+      ...(assessmentIds?.length ? { id: { in: assessmentIds } } : {}),
+    },
+    include: { period: true },
+  });
+}
+
+function sortComponents(components: any[]) {
+  return components.sort(
+    (a, b) =>
+      (a.period?.orderIndex ?? 0) - (b.period?.orderIndex ?? 0) ||
+      (a.orderIndex ?? 0) - (b.orderIndex ?? 0) ||
+      String(a.label || "").localeCompare(String(b.label || ""))
+  );
+}
+
+async function buildTemplate(
+  schoolId: string,
+  actor: Actor,
+  query: Record<string, unknown>
+) {
+  const scope = await resolveSubjectScope(schoolId, actor, {
+    classId: first(query.classId) || "",
+    subjectId: first(query.subjectId),
+    gradingClassroomId: first(query.gradingClassroomId),
+  });
+
+  const years = await prisma.academicYear.findMany({
+    where: { schoolId },
+    orderBy: { yearKey: "asc" },
+    select: { id: true, yearKey: true, label: true, status: true },
+  });
+  const availableAcademicYears = years.map((year) => ({
+    id: year.id,
+    label: year.label || year.yearKey,
+    status: year.status,
+  }));
+  const activeYearId = years.find((year) => year.status === "ACTIVE")?.id || "CURRENT_YEAR";
+  const academicYearId = first(query.academicYearId) || activeYearId;
+  const selectedPeriodIdRaw = first(query.periodId);
+  const selectedPeriodId =
+    selectedPeriodIdRaw && selectedPeriodIdRaw !== "all" ? selectedPeriodIdRaw : null;
+
+  const basePayload = {
+    class: scope.class,
+    subject: scope.subject,
+    gradingClassroom: scope.gradingClassroom
+      ? {
+          id: scope.gradingClassroom.id,
+          name: scope.gradingClassroom.name,
+          subjectId: scope.gradingClassroom.subjectId,
+          parentClassroomId: scope.gradingClassroom.parentClassroomId || null,
+        }
+      : null,
+    availableSubjects: scope.availableSubjects,
+    availableAcademicYears,
+    availablePeriods: [] as Array<{ id: string; label: string; orderIndex: number }>,
+    needsSubject: scope.needsSubject,
+    scope: {
+      academicYearId,
+      periodId: selectedPeriodId,
+      assessments: [] as ImportAssessment[],
+    },
+    columns: [] as ImportColumn[],
+    students: scope.students,
+    cells: {} as Record<
+      string,
+      {
+        grade: number | null;
+        status: string;
+        isLocked: boolean;
+        isIncomplete: boolean;
+        incompleteNote: string | null;
+        notes: string | null;
+      }
+    >,
+    legend: await legendBands(schoolId),
+    limits: {
+      maxRows: GRADE_IMPORT_MAX_ROWS,
+      maxFileBytes: 5 * 1024 * 1024,
+      estimatedRows: 0,
+    },
+  };
+
+  if (scope.needsSubject || !scope.gradingClassroom) return basePayload;
+
+  const patterns = await prisma.academicCalendarPattern.findMany({
+    where: {
+      schoolId,
+      ...(academicYearId === "CURRENT_YEAR"
+        ? { schoolYearId: null }
+        : { OR: [{ schoolYearId: academicYearId }, { schoolYearId: null }] }),
+    },
+    include: {
+      periods: { orderBy: { orderIndex: "asc" as const } },
+    },
+  });
+  const periods = patterns.flatMap((pattern) => pattern.periods);
+  if (selectedPeriodId && !periods.some((period) => period.id === selectedPeriodId)) {
+    throw httpError("Period not found in this academic year", 404, "PERIOD_NOT_FOUND");
+  }
+
+  const requestedIds = first(query.assessmentIds)
+    ?.split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const components = sortComponents(
+    await loadComponents(
+      schoolId,
+      selectedPeriodId ? [selectedPeriodId] : periods.length ? periods.map((period) => period.id) : null,
+      requestedIds
+    )
+  );
+  const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
+  const resolved = await resolveAssessmentColumns(components, schoolGradebookConfig);
+
+  const assessments: ImportAssessment[] = components.map((component) => ({
+    id: component.id,
+    label: component.label,
+    shortCode: component.shortCode,
+    periodId: component.periodId,
+    periodLabel: component.period?.label || "",
+    structureSource: resolved.sources.get(component.id) || "default",
+    gradeSubmissionDeadline: component.gradeSubmissionDeadline?.toISOString?.() || null,
+  }));
+
+  const existingGrades = components.length
+    ? await prisma.gradeEntry.findMany({
+        where: {
+          schoolId,
+          classId: scope.gradingClassroom.id,
+          subjectId: scope.subject.id,
+          examComponentId: { in: components.map((component) => component.id) },
+        },
+      })
+    : [];
+
+  const cells = basePayload.cells;
+  for (const grade of existingGrades) {
+    const assessmentColumns = resolved.byAssessment.get(grade.examComponentId || "") || [];
+    const matching =
+      assessmentColumns.find((column) => column.structureColumnId === grade.structureColumnId) ||
+      (grade.structureColumnId == null
+        ? assessmentColumns.find((column) =>
+            String(column.componentType || "").toUpperCase().includes("EXAM")
+          ) || assessmentColumns[assessmentColumns.length - 1]
+        : undefined);
+    if (!matching) continue;
+    const key = `${grade.studentId}:${scope.subject.id}:${matching.key}`;
+    if (!cells[key]) {
+      cells[key] = {
+        grade: grade.score ?? null,
+        status: grade.status,
+        isLocked: Boolean(grade.isLocked),
+        isIncomplete: Boolean(grade.isIncomplete),
+        incompleteNote: grade.incompleteNote || null,
+        notes: grade.notes || null,
+      };
+    }
+  }
+
+  const estimatedRows = scope.students.length * resolved.columns.length;
+  if (estimatedRows > GRADE_IMPORT_MAX_ROWS) {
+    throw httpError(
+      `Template would contain ${estimatedRows} rows. Narrow the term or select fewer assessments (max ${GRADE_IMPORT_MAX_ROWS}).`,
+      413,
+      "TOO_MANY_IMPORT_ROWS"
+    );
+  }
+
+  return {
+    ...basePayload,
+    availablePeriods: periods.map((period) => ({
+      id: period.id,
+      label: period.label || period.id,
+      orderIndex: period.orderIndex ?? 0,
+    })),
+    scope: { academicYearId, periodId: selectedPeriodId, assessments },
+    columns: resolved.columns,
+    cells,
+    limits: { ...basePayload.limits, estimatedRows },
+  };
+}
+
+async function validateImport(
+  schoolId: string,
+  actor: Actor,
+  body: {
+    classId: string;
+    gradingClassroomId: string;
+    subjectId: string;
+    sourceFileName: string;
+    academicYearId?: string;
+    periodId?: string;
+    rows: GradeImportRowInput[];
+  }
+): Promise<ValidationResult> {
+  if (!isGradeImportRole(actor.role)) {
+    throw httpError("Only school admins and principals can import grades", 403, "GRADE_IMPORT_FORBIDDEN");
+  }
+  if (body.rows.length > GRADE_IMPORT_MAX_ROWS) {
+    throw httpError(`Maximum ${GRADE_IMPORT_MAX_ROWS} rows per import`, 413, "TOO_MANY_IMPORT_ROWS");
+  }
+
+  const scope = await resolveSubjectScope(schoolId, actor, {
+    classId: body.classId,
+    subjectId: body.subjectId,
+    gradingClassroomId: body.gradingClassroomId,
+  });
+  if (!scope.gradingClassroom || scope.needsSubject) {
+    throw httpError("Select a subject classroom before importing grades", 400, "SUBJECT_REQUIRED");
+  }
+  if (body.gradingClassroomId !== scope.gradingClassroom.id) {
+    throw httpError("Grading classroom does not match this class", 400, "GRADING_CLASSROOM_MISMATCH");
+  }
+  if (body.subjectId !== scope.subject.id) {
+    throw httpError("Subject does not match the grading classroom", 400, "SUBJECT_MISMATCH");
+  }
+
+  const assessmentIds = [...new Set(body.rows.map((row) => String(row.assessmentId || "")).filter(Boolean))];
+  if (!assessmentIds.length) {
+    throw httpError("No assessment IDs were supplied", 400);
+  }
+
+  const activeYear = await prisma.academicYear.findFirst({
+    where: { schoolId, status: "ACTIVE" },
+    select: { id: true },
+  });
+  const effectiveYearId = body.academicYearId || activeYear?.id || "CURRENT_YEAR";
+  const patterns = await prisma.academicCalendarPattern.findMany({
+    where: {
+      schoolId,
+      ...(effectiveYearId === "CURRENT_YEAR"
+        ? { schoolYearId: null }
+        : { OR: [{ schoolYearId: effectiveYearId }, { schoolYearId: null }] }),
+    },
+    include: { periods: { select: { id: true } } },
+  });
+  const allowedPeriodIds = patterns.length
+    ? patterns.flatMap((pattern) => pattern.periods.map((period) => period.id))
+    : null;
+
+  const components = sortComponents(await loadComponents(schoolId, allowedPeriodIds, assessmentIds));
+  const componentMap = new Map(components.map((component) => [component.id, component]));
+  if (body.periodId && body.periodId !== "all") {
+    for (const component of components) {
+      if (component.periodId !== body.periodId) {
+        throw httpError("Assessment is outside the selected term", 400, "ASSESSMENT_SCOPE_MISMATCH");
+      }
+    }
+  }
+
+  const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
+  const resolved = await resolveAssessmentColumns(components, schoolGradebookConfig);
+  const columnMap = new Map<string, ImportColumn>();
+  for (const column of resolved.columns) columnMap.set(column.key, column);
+
+  const existingGrades = await prisma.gradeEntry.findMany({
+    where: {
+      schoolId,
+      classId: scope.gradingClassroom.id,
+      subjectId: scope.subject.id,
+      examComponentId: { in: assessmentIds },
+    },
+  });
+  const existingMap = new Map<string, any>();
+  for (const grade of existingGrades) {
+    const key = [
+      grade.studentId,
+      grade.subjectId,
+      grade.classId,
+      grade.examComponentId,
+      grade.structureColumnId || "",
+    ].join(":");
+    if (!existingMap.has(key)) existingMap.set(key, grade);
+  }
+
+  const normalized = normalizeGradeImportRows(body.rows);
+  const warnings: string[] = [];
+  const rows: ValidationResult["rows"] = [];
+  const prepared: PreparedRow[] = [];
+  const seen = new Set<string>();
+  let errorCount = 0;
+  let validCount = 0;
+  let skippedBlankCount = 0;
+  let unchangedCount = 0;
+
+  for (const row of normalized) {
+    const errors = row.errors;
+    let component: any = null;
+    let column: ImportColumn | undefined;
+    let existing: any = null;
+
+    if (!row.studentId) appendImportError(row, "Student ID is required");
+    if (!row.subjectId) appendImportError(row, "Subject ID is required");
+    if (!row.gradingClassroomId) appendImportError(row, "Grading Class ID is required");
+    if (!row.assessmentId) appendImportError(row, "Assessment ID is required");
+    if (!row.structureColumnId) appendImportError(row, "Column ID is required");
+
+    if (row.gradingClassroomId && row.gradingClassroomId !== scope.gradingClassroom.id) {
+      appendImportError(row, "Grading Class ID does not match this class");
+    }
+    if (row.subjectId && row.subjectId !== scope.subject.id) {
+      appendImportError(row, "Subject ID does not match the grading classroom");
+    }
+    if (row.studentId && !scope.rosterIds.has(row.studentId)) {
+      appendImportError(row, "Student is not on this grading class roster");
+    }
+
+    component = componentMap.get(row.assessmentId);
+    if (!component) {
+      appendImportError(row, "Assessment is not in the selected school scope");
+    } else {
+      column = columnMap.get(`${row.assessmentId}::${row.structureColumnId}`);
+      if (!column) {
+        appendImportError(row, "Column is not active in this assessment's gradebook structure");
+      } else if (row.grade !== null && (row.grade < 0 || row.grade > column.maxScore)) {
+        appendImportError(row, `Score must be between 0 and ${column.maxScore}`);
+      }
+    }
+
+    const key = gradeImportEntryKey({
+      studentId: row.studentId,
+      subjectId: row.subjectId,
+      gradingClassroomId: row.gradingClassroomId,
+      assessmentId: row.assessmentId,
+      structureColumnId: row.structureColumnId,
+    });
+    if (seen.has(key)) {
+      appendImportError(row, "Duplicate student, assessment and column in this upload");
+    } else {
+      seen.add(key);
+    }
+
+    existing =
+      existingMap.get(
+        [
+          row.studentId,
+          row.subjectId,
+          row.gradingClassroomId,
+          row.assessmentId,
+          row.structureColumnId,
+        ].join(":")
+      ) || null;
+
+    const skipped =
+      errors.length === 0 && row.blankScore && !row.isIncomplete && !row.incompleteNote && !existing;
+    const sameGradeValues =
+      Boolean(existing) &&
+      existing.score === row.grade &&
+      Boolean(existing.isIncomplete) === row.isIncomplete &&
+      (existing.incompleteNote || null) === row.incompleteNote &&
+      (existing.notes || null) === (row.notesProvided ? row.notes : existing.notes || null);
+    const changed = Boolean(existing) && (existing.source !== "IMPORT" || !sameGradeValues);
+
+    if (changed && existing?.isLocked) {
+      appendImportError(row, "Grade is locked and cannot be modified");
+    }
+    if (changed && existing && ["SUBMITTED", "ACCEPTED"].includes(existing.status)) {
+      const grant = await gradeEditGrantService.resolveMatchingGrant({
+        schoolId,
+        teacherId: existing.enteredBy || actor.id,
+        classId: row.gradingClassroomId,
+        subjectId: row.subjectId,
+        examComponentId: row.assessmentId,
+        isIncompleteTarget: row.isIncomplete || Boolean(existing.isIncomplete),
+      });
+      if (!grant) {
+        appendImportError(row, "Submitted grades cannot be edited until reviewed");
+      }
+    }
+
+    if (errors.length === 0 && !skipped) {
+      if (!existing || changed) {
+        if (column && component) {
+          prepared.push({ row, key, column, existing });
+          validCount++;
+        }
+      } else {
+        unchangedCount++;
+      }
+    }
+    if (skipped) skippedBlankCount++;
+    if (errors.length) errorCount++;
+
+    rows.push({
+      index: row.index,
+      ...(row.rowNumber ? { rowNumber: row.rowNumber } : {}),
+      ok: errors.length === 0,
+      errors: [...errors],
+      normalized: row,
+    });
+  }
+
+  if (scope.class.id !== scope.gradingClassroom.id) {
+    const groupMembers = await getClassroomMembers(scope.class.id, "STUDENT").catch(() => []);
+    if (
+      groupMembers.length &&
+      groupMembers.length !== scope.students.length
+    ) {
+      warnings.push(
+        `${groupMembers.length} students on the class group vs ${scope.students.length} on the subject room. The subject room roster was used.`
+      );
+    }
+  }
+  if (unchangedCount) warnings.push(`${unchangedCount} unchanged row(s) were skipped.`);
+
+  return {
+    normalized,
+    rows,
+    prepared,
+    errorCount,
+    validCount,
+    skippedBlankCount,
+    warnings,
+    scope,
+  };
+}
+
+async function previewImport(schoolId: string, actor: Actor, body: any) {
+  const result = await validateImport(schoolId, actor, body);
+  return {
+    ok: result.errorCount === 0,
+    canImport: result.errorCount === 0 && result.validCount > 0,
+    rowCount: result.normalized.length,
+    validCount: result.validCount,
+    errorCount: result.errorCount,
+    skippedBlankCount: result.skippedBlankCount,
+    warnings: result.warnings,
+    rows: result.rows,
+  };
+}
+
+async function commitImport(schoolId: string, actor: Actor, body: any) {
+  const result = await validateImport(schoolId, actor, body);
+  const saved: Array<{
+    rowNumber?: number;
+    studentId: string;
+    subjectId: string;
+    gradingClassroomId: string;
+    assessmentId: string;
+    structureColumnId: string;
+  }> = [];
+  const failed: Array<{ rowNumber?: number; studentId?: string; errors: string[] }> = [];
+
+  if (result.errorCount > 0) {
+    for (const row of result.rows) {
+      if (!row.ok) {
+        failed.push({
+          ...(row.rowNumber ? { rowNumber: row.rowNumber } : {}),
+          studentId: row.normalized?.studentId || undefined,
+          errors: row.errors,
+        });
+      }
+    }
+    return {
+      ok: false,
+      rowCount: result.normalized.length,
+      savedCount: 0,
+      failedCount: failed.length,
+      saved,
+      failed,
+      warnings: result.warnings,
+    };
+  }
+
+  for (const item of result.prepared) {
+    const row = item.row;
+    const sourceRef = `${body.sourceFileName || "grades-import.xlsx"}#${row.rowNumber ?? row.index + 1}`;
+    try {
+      await examService.upsertComponentGradeEntry(
+        actor.id,
+        schoolId,
+        {
+          studentId: row.studentId,
+          subjectId: row.subjectId,
+          classId: item.existing?.classId || result.scope.gradingClassroom!.id,
+          examComponentId: row.assessmentId,
+          examId: item.existing?.examId || null,
+          structureColumnId: row.structureColumnId,
+          grade: row.grade,
+          status: "DRAFT",
+          isIncomplete: row.isIncomplete,
+          incompleteNote: row.incompleteNote,
+          notes: row.notesProvided ? row.notes : item.existing?.notes || null,
+          source: "IMPORT",
+          sourceRef,
+        },
+        { role: actor.role, skipBatch: true }
+      );
+      saved.push({
+        ...(row.rowNumber ? { rowNumber: row.rowNumber } : {}),
+        studentId: row.studentId,
+        subjectId: row.subjectId,
+        gradingClassroomId: row.gradingClassroomId,
+        assessmentId: row.assessmentId,
+        structureColumnId: row.structureColumnId,
+      });
+    } catch (err: any) {
+      failed.push({
+        ...(row.rowNumber ? { rowNumber: row.rowNumber } : {}),
+        studentId: row.studentId,
+        errors: [err?.message || "Failed to save grade"],
+      });
+    }
+  }
+
+  return {
+    ok: failed.length === 0,
+    rowCount: result.normalized.length,
+    savedCount: saved.length,
+    failedCount: failed.length,
+    saved,
+    failed,
+    warnings: result.warnings,
+  };
+}
+
+export const gradesImportService = {
+  buildTemplate,
+  previewImport,
+  commitImport,
+};

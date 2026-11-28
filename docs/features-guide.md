@@ -32,6 +32,11 @@ This guide describes each functional module of the School ERP system, detailing 
   - Grade Legends map numeric scores into custom letter grades and remarks.
 - **Future Extension**: Incorporate student rank tracking, auto-generation of progress charts, and bulk-release controls to restrict parent access to report cards until school fees are cleared.
 
+### Bulk Grades Import (`ImportGradesModal.tsx`, `src/features/grade-import/`)
+- **Who can use it**: Only `SCHOOL_ADMIN` and `PRINCIPAL`. Teachers and VPIs cannot see or call the import endpoints.
+- **How it works**: From a class card or the class **MARKS** tab, staff choose a subject room when needed, download a spreadsheet pre-filled with that roster and the resolved Gradebook Structure, fill in scores, then preview and confirm. Imports are always saved as `DRAFT` and remain subject to Grade Review.
+- **Safety**: The server resolves the class, subject, assessment and structure column itself; validates roster membership, score range, deadlines, locks and grade-edit grants; and re-uploading the same file updates the same grade cells instead of creating duplicates.
+
 ---
 
 ## 🧑‍🎓 2. Student Life & Services

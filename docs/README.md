@@ -14,24 +14,27 @@ Detailed breakdown of the custom grading configuration system:
 - Weighted average calculations (Backend + Frontend parity).
 - Dynamic columns inside Grade Sheets and Student Grade views.
 
-### 2. [Database Schema & Models](./database-schema.md)
+### 2. [Grades Import](./GRADES_IMPORT_PLAN.md)
+Role-gated class → subject → term → assessment grade import: spreadsheet templates generated from Gradebook Structure and Grade Legend, server-side validation, draft-only writes, and idempotent re-import.
+
+### 3. [Database Schema & Models](./database-schema.md)
 An overview of the database layout managed via Prisma and SQLite/PostgreSQL:
 - Key entities: `School`, `User`, `GradeLegend`, `GradeScale`, `Grade`, `PeriodGradeSummary`, `AnnualGradeSummary`.
 - Relationships and data flow for grade capturing and summary generations.
 
-### 3. [Development & Operations Guide](./development-guide.md)
+### 4. [Development & Operations Guide](./development-guide.md)
 Instructions for local environment setups, database synchronization, migrations, testing, and production builds.
 
-### 4. [ERP Features & Future Extensions Guide](./features-guide.md)
+### 5. [ERP Features & Future Extensions Guide](./features-guide.md)
 Comprehensive breakdown of the academic, student, financial, administrative, and logistical modules, alongside plans for future iterations.
 
-### 5. [Academics Architecture: Grade Levels vs. Class Groups](./grade-level-vs-class-group.md)
+### 6. [Academics Architecture: Grade Levels vs. Class Groups](./grade-level-vs-class-group.md)
 Clear definitions, structural rules, and database mapping explaining the key distinction between Grade Levels, Class Groups, and Subject-Specific Classrooms.
 
-### 6. [Super Admin Credentials](./SUPERADMIN_CREDENTIALS.md)
+### 7. [Super Admin Credentials](./SUPERADMIN_CREDENTIALS.md)
 Platform credential services: capability matrix, AES-256-GCM encryption at rest, email-provider secrets, per-service reference, tests, and production runbook.
 
-### 7. [Super Admin Database Maintenance](./SA_DATABASE_MAINTENANCE.md)
+### 8. [Super Admin Database Maintenance](./SA_DATABASE_MAINTENANCE.md)
 Backup Database (`pg_dump` + optional off-box copy) and Optimize Tables (`VACUUM ANALYZE`): endpoints, readiness status, configuration, troubleshooting, and runbook.
 
 ---

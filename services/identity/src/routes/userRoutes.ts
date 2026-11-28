@@ -12,6 +12,8 @@ import { resourceLoaders } from "../middleware/resourceLoaders";
 import { userController } from "../controllers/userController";
 import { capabilityController } from "../controllers/capabilityController";
 import { mailController } from "../controllers/mailController";
+import { validateBody } from "../middleware/validate";
+import { teacherImportRequestSchema } from "../validation/schemas";
 import {
   TEMPORARY_PASSWORD_REVEAL_CAPABILITY,
   TEMPORARY_PASSWORD_REVEAL_ROLES,
@@ -141,6 +143,35 @@ router.post(
   requireTenant,
   requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"]),
   userController.importStaff
+);
+
+router.get(
+  "/api/schools/:schoolId/teachers/import/template.csv",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"]),
+  requireCapability("action.bulk_import.roster", ["SCHOOL_ADMIN", "PRINCIPAL", "VPA"]),
+  userController.teacherImportTemplate
+);
+
+router.post(
+  "/api/schools/:schoolId/teachers/import/preview",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"]),
+  requireCapability("action.bulk_import.roster", ["SCHOOL_ADMIN", "PRINCIPAL", "VPA"]),
+  validateBody(teacherImportRequestSchema),
+  userController.previewTeacherImport
+);
+
+router.post(
+  "/api/schools/:schoolId/teachers/import",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"]),
+  requireCapability("action.bulk_import.roster", ["SCHOOL_ADMIN", "PRINCIPAL", "VPA"]),
+  validateBody(teacherImportRequestSchema),
+  userController.importTeacherImport
 );
 
 router.get(

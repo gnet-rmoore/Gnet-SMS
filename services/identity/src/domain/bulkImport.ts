@@ -646,6 +646,7 @@ export function validateStaffRows(opts: {
   existingEmployeeIds?: Set<string>;
   passwordPolicy?: SecurityPolicy;
   allowedRoles?: string[];
+  stripIgnoredColumns?: boolean;
 }): BulkImportPreviewResult & { prepared: PreparedStaffRow[] } {
   const policy = opts.passwordPolicy || DEFAULT_SECURITY_POLICY;
   const allowedRoles = new Set(
@@ -680,6 +681,12 @@ export function validateStaffRows(opts: {
     const raw = opts.rows[i];
     const rowNumber = sourceRowNumber(raw, i);
     const { row, unknownKeys } = normalizeRowKeys(raw, "staff");
+    if (opts.stripIgnoredColumns) {
+      delete row.role;
+      delete row.password;
+      delete row.documents;
+      delete row.customFields;
+    }
     if (unknownKeys.length) {
       warnings.push(`Row ${rowNumber}: ignored columns ${unknownKeys.join(", ")}`);
     }
@@ -786,6 +793,51 @@ export function validateStaffRows(opts: {
   };
 }
 
+export function validateTeacherRows(opts: {
+  rows: Record<string, unknown>[];
+  existingEmails: Set<string>;
+  existingEmployeeIds?: Set<string>;
+  passwordPolicy?: SecurityPolicy;
+}): BulkImportPreviewResult & { prepared: PreparedStaffRow[] } {
+  const ignored = {
+    role: false,
+    password: false,
+    documents: false,
+    customFields: false,
+  };
+  const ignoredKeys = Object.keys(ignored) as Array<keyof typeof ignored>;
+  for (const raw of opts.rows) {
+    const { row } = normalizeRowKeys(raw, "staff");
+    for (const key of ignoredKeys) {
+      if (Object.prototype.hasOwnProperty.call(row, key)) ignored[key] = true;
+    }
+  }
+
+  const warnings: string[] = [];
+  if (ignored.role) {
+    warnings.push("Teacher import ignores the role column; every row will be created as TEACHER.");
+  }
+  if (ignored.password) {
+    warnings.push(
+      "Teacher import ignores the password column; a policy-compliant temporary password will be generated."
+    );
+  }
+  if (ignored.documents) {
+    warnings.push("Teacher import ignores documents; they will not be stored.");
+  }
+  if (ignored.customFields) {
+    warnings.push("Teacher import ignores customFields; they will not be stored.");
+  }
+  warnings.push("Temporary passwords will be generated when the import is committed.");
+
+  const result = validateStaffRows({
+    ...opts,
+    allowedRoles: ["TEACHER"],
+    stripIgnoredColumns: true,
+  });
+  return { ...result, warnings: [...warnings, ...result.warnings] };
+}
+
 export type StudentImportKeyRow = {
   key: string;
   value: string;
@@ -820,6 +872,13 @@ export function staffImportTemplateCsv(): string {
   return [
     "name,email,employeeId,role,department,designation,phone,dob,gender,address,joiningDate,documents,customFields",
     "Grace Hopper,grace.hopper@example.com,EMP-1001,TEACHER,SCIENCE,HEAD OF IT,+2315550003,1985-01-15,FEMALE,,2026-01-15,\"[\"\"/docs/grace-cv.pdf\"\"]\",\"{\"\"emergencyContact\"\":\"\"+2315550004\"\"}\"",
+  ].join("\n");
+}
+
+export function teacherImportTemplateCsv(): string {
+  return [
+    "name,email,employeeId,department,designation,phone,dob,gender,address,joiningDate",
+    "Jane Doe,jane.doe@example.com,EMP-2001,SCIENCE,TEACHER,+2315550001,1990-04-12,FEMALE,,2026-01-15",
   ].join("\n");
 }
 

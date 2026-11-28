@@ -1,5 +1,7 @@
 import type { Request, Response } from "express";
 import { examService } from "../services/examService";
+import { gradesImportService } from "../services/gradesImportService";
+import { isGradeImportRole } from "../domain/gradeImport";
 import { assertParentLinked } from "../lib/identityClient";
 
 /** Ported verbatim from src/server/controllers/examController.ts */
@@ -292,6 +294,66 @@ export const examController = {
       res.json(result);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Bulk save failed" });
+    }
+  },
+
+  async getGradeImportTemplate(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!isGradeImportRole(user?.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const payload = await gradesImportService.buildTemplate(
+        req.params.schoolId,
+        { id: user.id, role: user.role },
+        req.query as Record<string, unknown>
+      );
+      res.json(payload);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to build grade import template",
+        ...(err.code ? { code: err.code } : {}),
+      });
+    }
+  },
+
+  async previewGradeImport(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!isGradeImportRole(user?.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const result = await gradesImportService.previewImport(
+        req.params.schoolId,
+        { id: user.id, role: user.role },
+        req.body
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to preview grade import",
+        ...(err.code ? { code: err.code } : {}),
+      });
+    }
+  },
+
+  async commitGradeImport(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!isGradeImportRole(user?.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const result = await gradesImportService.commitImport(
+        req.params.schoolId,
+        { id: user.id, role: user.role },
+        req.body
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to import grades",
+        ...(err.code ? { code: err.code } : {}),
+      });
     }
   },
 

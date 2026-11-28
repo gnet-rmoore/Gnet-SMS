@@ -1471,6 +1471,9 @@ export const examService = {
       isIncomplete,
       incompleteNote,
       structureColumnId,
+      source,
+      sourceRef,
+      notes,
     } = data;
     let status = requestedStatus;
     const role = opts?.role || "TEACHER";
@@ -1580,6 +1583,9 @@ export const examService = {
             reviewedAt: status === "SUBMITTED" ? null : existing.reviewedAt,
             updatedAt: new Date(),
             ...incompleteData,
+            ...(source ? { source: String(source) } : {}),
+            ...(sourceRef ? { sourceRef: String(sourceRef) } : {}),
+            ...(notes !== undefined ? { notes: notes == null ? null : String(notes) } : {}),
           },
         });
         await tx.gradeHistory.create({
@@ -1626,6 +1632,9 @@ export const examService = {
           enteredBy: teacherId,
           isIncomplete: incompleteData.isIncomplete ?? false,
           incompleteNote: incompleteData.incompleteNote ?? null,
+          ...(source ? { source: String(source) } : {}),
+          ...(sourceRef ? { sourceRef: String(sourceRef) } : {}),
+          ...(notes !== undefined ? { notes: notes == null ? null : String(notes) } : {}),
         },
       });
       await tx.gradeHistory.create({

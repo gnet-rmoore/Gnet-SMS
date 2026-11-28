@@ -106,6 +106,11 @@ export const resetPasswordSchema = z.object({
   password: z.string().min(8),
 });
 
+export const teacherImportRequestSchema = z.object({
+  sourceFileName: z.string().min(1).max(255),
+  rows: z.array(z.record(z.string(), z.unknown())).min(1).max(1500),
+});
+
 export const verifyEmailSchema = z.object({
   token: z.string().min(16),
 });
