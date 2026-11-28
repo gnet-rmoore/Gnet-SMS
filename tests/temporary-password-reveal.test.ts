@@ -118,7 +118,7 @@ assert.match(emailAuthSource, /mustChangePassword: false,\s*\.\.\.clearTemporary
 const bulkImportSource = read("../services/identity/src/services/bulkImportService.ts");
 assert.equal(
   (bulkImportSource.match(/\.\.\.temporaryPasswordFields\(row\.temporaryPassword\)/g) || []).length,
-  2
+  3
 );
 
 const temporaryPasswordServiceSource = read(
