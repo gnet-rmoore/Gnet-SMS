@@ -1018,7 +1018,7 @@ export const zhHansResources = {
       "copyFailed": "无法复制到剪贴板。",
       "hidePassword": "隐藏密码",
       "showPassword": "显示密码",
-      "import": "导入CSV/Excel",
+      "import": "导入员工",
       "imported": "员工已导入",
       "photo": {
         "title": "Profile picture",

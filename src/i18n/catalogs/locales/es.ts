@@ -1018,7 +1018,7 @@ export const esResources = {
       "copyFailed": "No se pudo copiar al portapapeles.",
       "hidePassword": "Ocultar contraseña",
       "showPassword": "Mostrar contraseña",
-      "import": "Importar CSV / Excel",
+      "import": "Importar personal",
       "imported": "Personal importado",
       "photo": {
         "title": "Profile picture",

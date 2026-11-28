@@ -11,6 +11,7 @@ import { generateTemporaryPassword } from "../lib/tempPassword";
 import { createZipArchive } from "../lib/zip";
 import { allocateStudentId } from "./studentIdService";
 import {
+  type ClassGroupRef,
   filterNonEmptyRows,
   normalizeRowKeys,
   staffImportTemplateCsv,
@@ -173,6 +174,19 @@ async function loadClassrooms(schoolId: string) {
     .filter((c) => c.id && (c.classCode || c.name));
 }
 
+function classGroupsFromClassrooms(
+  classrooms: Awaited<ReturnType<typeof loadClassrooms>> | null
+): ClassGroupRef[] {
+  return (classrooms || [])
+    .filter((classroom) => !classroom.subjectId)
+    .map((classroom) => ({
+      id: classroom.id,
+      name: classroom.name,
+      classCode: classroom.classCode,
+      gradeLevelId: classroom.gradeLevelId,
+    }));
+}
+
 async function sendVerificationEmailsInBatches(
   users: Array<{ id: string; email: string }>
 ): Promise<string[]> {
@@ -214,7 +228,8 @@ async function loadTenantStudentImportKeys(schoolId: string): Promise<StudentImp
     warnings.push({
       key: "warning",
       value: "classroomCodes unavailable",
-      details: "Classroom keys could not be loaded; download again after the classroom service recovers.",
+      details:
+        "Class-group keys could not be loaded; download again after the classroom service recovers.",
     });
   }
 
@@ -243,6 +258,13 @@ async function loadTenantStudentImportKeys(schoolId: string): Promise<StudentImp
       id: classroom.id,
       details: gradeName ? `gradeLevel:${gradeName}; classGroup` : "classGroup",
     });
+    rows.push({
+      key: "classGroup",
+      value: classroom.name || classroom.classCode,
+      label: classroom.name || classroom.classCode,
+      id: classroom.id,
+      details: gradeName ? `gradeLevel:${gradeName}` : "class group",
+    });
   }
   for (const cohort of ["NEW", "RETURNING"]) {
     rows.push({
@@ -263,6 +285,7 @@ function studentTemplateOptionsFromKeys(rows: StudentImportKeyRow[]): Record<str
     .map((row) => row.details || row.value)
     .filter(Boolean);
   return {
+    classGroup: valuesFor("classGroup"),
     gradeLevel: valuesFor("gradeLevel"),
     classroomCode: valuesFor("classroomCode"),
     feeCohort: valuesFor("feeCohort"),
@@ -315,6 +338,30 @@ async function assignStudentClassroomByCode(
   );
   if (!match?.id) return { ok: false };
   const memberRes = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${match.id}/members`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ userId, role: "STUDENT" }),
+  });
+  return { ok: memberRes.ok };
+}
+
+async function assignStudentClassroomById(
+  schoolId: string,
+  userId: string,
+  classroomId: string
+): Promise<{ ok: boolean }> {
+  const id = String(classroomId || "").trim();
+  if (!id) return { ok: false };
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (INTERNAL_TOKEN) headers["x-internal-token"] = INTERNAL_TOKEN;
+  const listRes = await fetch(`${CLASSROOM_URL}/api/internal/schools/${schoolId}/classrooms`, {
+    headers,
+  });
+  if (!listRes.ok) return { ok: false };
+  const list = await listRes.json();
+  const classrooms = Array.isArray(list) ? list : [];
+  if (!classrooms.some((classroom: any) => String(classroom.id) === id)) return { ok: false };
+  const memberRes = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${id}/members`, {
     method: "POST",
     headers,
     body: JSON.stringify({ userId, role: "STUDENT" }),
@@ -381,6 +428,9 @@ export const bulkImportService = {
         status: 502,
       });
     }
+    const classGroups = classGroupsFromClassrooms(
+      await loadClassrooms(schoolId).catch(() => null)
+    );
     const { students: normalizedEmails, parents: parentEmails } = normalizedImportEmails(rows);
     const existingAll = await existingEmailSet(normalizedEmails);
     const existingStudentIds = await existingStudentIdSet(normalizedImportStudentIds(rows));
@@ -390,6 +440,7 @@ export const bulkImportService = {
     const result = validateStudentRows({
       rows,
       gradeLevels,
+      classGroups,
       existingEmails: existingAll,
       existingStudentIds,
       blockedParentEmails,
@@ -436,6 +487,7 @@ export const bulkImportService = {
       throw Object.assign(new Error(e?.message || "Failed to load grade levels"), { status: 502 });
     }
     const classrooms = await loadClassrooms(schoolId).catch(() => null);
+    const classGroups = classGroupsFromClassrooms(classrooms);
 
     const { students: normalizedEmails, parents: parentEmails } = normalizedImportEmails(rows);
     const existingAll = await existingEmailSet(normalizedEmails);
@@ -446,6 +498,7 @@ export const bulkImportService = {
     const validated = validateStudentRows({
       rows,
       gradeLevels,
+      classGroups,
       existingEmails: existingAll,
       existingStudentIds,
       blockedParentEmails,
@@ -517,6 +570,7 @@ export const bulkImportService = {
       feeCohort: string | null;
       temporaryPassword: string;
       classroomCode?: string | null;
+      classroomId?: string | null;
       documents: PreparedStudentRow["documents"];
       customFields: PreparedStudentRow["customFields"];
       parentName: string | null;
@@ -623,6 +677,7 @@ export const bulkImportService = {
         feeCohort: row.feeCohort,
         temporaryPassword: row.temporaryPassword,
         classroomCode: row.classroomCode,
+        classroomId: row.classroomId,
         documents: row.documents,
         customFields: row.customFields,
         parentName: row.parentName,
@@ -715,17 +770,21 @@ export const bulkImportService = {
     }
 
     for (const row of created) {
-      if (!row.classroomCode) continue;
+      if (!row.classroomId && !row.classroomCode) continue;
       try {
-        const assigned = await assignStudentClassroomByCode(
-          schoolId,
-          row.id,
-          row.classroomCode,
-          classrooms
-        );
+        const assigned = row.classroomId
+          ? await assignStudentClassroomById(schoolId, row.id, row.classroomId)
+          : await assignStudentClassroomByCode(
+              schoolId,
+              row.id,
+              row.classroomCode || "",
+              classrooms
+            );
         if (!assigned.ok) {
           warnings.push(
-            `${row.email}: classroom "${row.classroomCode}" not found — student created without class assign`
+            row.classroomId
+              ? `${row.email}: class group not found — student created without class assign`
+              : `${row.email}: classroom "${row.classroomCode}" not found — student created without class assign`
           );
         }
       } catch {

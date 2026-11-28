@@ -92,7 +92,8 @@ Headers are **case-insensitive**; aliases allowed (listed). Unknown columns igno
 | :--- | :--- | :--- | :--- |
 | `name` | Yes | `User.name` | Trimmed |
 | `email` | Yes | `User.email` | Lower-cased; globally unique |
-| `gradeLevel` | Yes* | resolve → `gradeLevelId` | Prefer grade **code** or **name** at this school (*or `gradeLevelId` UUID) |
+| `classGroup` | Yes (XLSX) | resolve → `gradeLevelId` + classroom membership | Prefer homeroom **name**; class code also accepted; unknown/ambiguous group fails the row |
+| `gradeLevel` | Alt (legacy CSV) | resolve → `gradeLevelId` | Prefer grade **code** or **name** at this school (*or `gradeLevelId` UUID) |
 | `gradeLevelId` | Alt | `User.gradeLevelId` | If both present, Id wins |
 | `dob` | No | `dob` | ISO `YYYY-MM-DD` preferred |
 | `gender` | No | `gender` | As today (free text / school convention) |
@@ -102,7 +103,7 @@ Headers are **case-insensitive**; aliases allowed (listed). Unknown columns igno
 | `parentPhone` | No | `parentPhone` | Contact field; copied to created parent account |
 | `parentEmail` | No | `Parent User` + `ParentStudent` link | Optional single parent/guardian login; existing PARENT accounts are linked, non-parent/other-school emails and emails used by students in the same file fail that row |
 | `feeCohort` | No | `feeCohort` | `NEW` \| `RETURNING` (default `NEW`) |
-| `classroom` | No (Phase B) | resolve → classroom id | Soft-assign after commit |
+| `classroomCode` | Alt (legacy CSV) | resolve → classroom id | Soft-assign after commit; prefer `classGroup` in XLSX |
 | `password` | No | custom password | Else auto temp (≥8); `mustChangePassword: true` |
 
 #### Staff template
@@ -121,11 +122,12 @@ Headers are **case-insensitive**; aliases allowed (listed). Unknown columns igno
 
 ### 2.6 Resolution rules (server)
 
-1. **Grade levels:** Load Academic grade levels for `schoolId`. Match `gradeLevel` case-insensitively on `code` then `name`. Ambiguous match → row error.
-2. **Roles:** Normalize (`teacher` → `TEACHER`); reject invalid via existing `isSchoolAssignableRole`.
-3. **Emails:** Trim + lower-case; reject if exists in Identity **or** duplicate in batch.
-4. **Passwords:** Reuse `createStudent` / `createStaff` generation + `assertPasswordForSchool` for staff.
-5. **Classroom (Phase B):** Resolve by classroom name within school; unknown → row warning after commit (or preview error if strict mode).
+1. **Class groups:** Load homeroom classrooms (`subjectId` null) for `schoolId`. `classGroup` matches name or class code case-insensitively; resolve `gradeLevelId` from the homeroom and add student membership after commit. Unknown or ambiguous match → row error.
+2. **Grade levels:** Legacy CSV still resolves `gradeLevel` against Academic grade levels by code/name. The XLSX template derives grade from `classGroup`.
+3. **Roles:** Normalize (`teacher` → `TEACHER`); reject invalid via existing `isSchoolAssignableRole`.
+4. **Emails:** Trim + lower-case; reject if exists in Identity **or** duplicate in batch.
+5. **Passwords:** Reuse `createStudent` / `createStaff` generation + `assertPasswordForSchool` for staff.
+6. **Classroom fallback:** Legacy CSV `classroomCode` resolves to a homeroom id after validation; failed assignment warns but still creates the student.
 
 ### 2.7 Atomic commit algorithm (Identity)
 

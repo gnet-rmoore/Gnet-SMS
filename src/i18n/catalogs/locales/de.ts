@@ -1018,7 +1018,7 @@ export const deResources = {
       "copyFailed": "Konnte nicht in die Zwischenablage kopiert werden.",
       "hidePassword": "Passwort ausblenden",
       "showPassword": "Passwort anzeigen",
-      "import": "CSV / Excel importieren",
+      "import": "Personal importieren",
       "imported": "Mitarbeiter importiert",
       "photo": {
         "title": "Profile picture",

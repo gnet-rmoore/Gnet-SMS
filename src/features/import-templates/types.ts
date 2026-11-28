@@ -21,5 +21,10 @@ export type WorkbookValidationSpec = {
 
 export type TemplateOptionSet = {
   warnings?: string[];
+  classGroup?: string[];
+  gradeLevel?: string[];
+  classroomCode?: string[];
+  feeCohort?: string[];
+  staffRole?: string[];
   [key: string]: string[] | undefined;
 };

@@ -1531,7 +1531,7 @@ export const enPages = {
     copyFailed: "Could not copy to clipboard.",
     hidePassword: "Hide password",
     showPassword: "Show password",
-    import: "Import CSV / Excel",
+    import: "Import Staffs",
     imported: "Staff imported",
     photo: {
       title: "Profile picture",

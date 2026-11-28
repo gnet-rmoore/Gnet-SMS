@@ -1018,7 +1018,7 @@ export const hiResources = {
       "copyFailed": "क्लिपबोर्ड पर कॉपी नहीं हो सका।",
       "hidePassword": "पासवर्ड छिपाएं",
       "showPassword": "पासवर्ड दिखाएं",
-      "import": "CSV / Excel आयात करें",
+      "import": "स्टाफ़ आयात करें",
       "imported": "स्टाफ़ आयात किया गया",
       "photo": {
         "title": "Profile picture",

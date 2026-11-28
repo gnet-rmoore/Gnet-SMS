@@ -10,9 +10,8 @@ export const STUDENT_XLSX_HEADERS = [
   "name",
   "email",
   "studentIdNumber",
-  "gradeLevel",
+  "classGroup",
   "feeCohort",
-  "classroomCode",
   "parentName",
   "parentEmail",
   "parentPhone",
@@ -56,6 +55,7 @@ const INSTRUCTIONS = [
   ["Bulk import template"],
   ["Fill the first sheet only."],
   ["Use the drop-down arrows in highlighted columns."],
+  ["Class Group sets both the student's grade level and homeroom."],
   ["Do not add or rename columns."],
   ["Do not enter passwords or access codes; they are generated after import."],
   ["Example values in row 2 may need to be replaced with values from your school."],
@@ -87,23 +87,16 @@ function dynamicRules(
 }
 
 function studentSpec(options: TemplateOptionSet) {
-  const gradeLevels = makeList(
-    "gradeLevel",
-    "DV_StudentGradeLevel",
-    options.gradeLevel || [],
-    "Grade Level"
+  const classGroups = makeList(
+    "classGroup",
+    "DV_StudentClassGroup",
+    options.classGroup || [],
+    "Class Group"
   );
-  const classrooms = makeList(
-    "classroomCode",
-    "DV_StudentClassroom",
-    options.classroomCode || [],
-    "Classroom Code"
-  );
-  const lists = [gradeLevels, FEE_COHORT_LIST, classrooms];
+  const lists = [classGroups, FEE_COHORT_LIST];
   const rules = [
-    ...dynamicRules("Students", "D", gradeLevels, 1501),
+    ...dynamicRules("Students", "D", classGroups, 1501),
     rule("Students", "E", FEE_COHORT_LIST.name, 2, 1501),
-    ...dynamicRules("Students", "F", classrooms, 1501),
   ];
   return { lists, rules };
 }
@@ -137,9 +130,8 @@ function studentRows(): unknown[][] {
       "Ada Lovelace",
       "ada.lovelace@example.com",
       "100456",
-      "Grade 7",
+      "Grade 7-A",
       "NEW",
-      "7A",
       "Margaret Lovelace",
       "margaret.lovelace@example.com",
       "+2315550004",

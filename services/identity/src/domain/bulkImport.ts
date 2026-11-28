@@ -24,6 +24,13 @@ const PRIVILEGED_STAFF_IMPORT_ROLES = new Set([
 
 export type GradeLevelRef = { id: string; name: string };
 
+export type ClassGroupRef = {
+  id: string;
+  name: string;
+  classCode?: string | null;
+  gradeLevelId?: string | null;
+};
+
 export type BulkImportRowResult = {
   index: number;
   rowNumber?: number;
@@ -67,6 +74,7 @@ export type PreparedStudentRow = {
   parent2Email: string | null;
   feeCohort: "NEW" | "RETURNING";
   classroomCode?: string | null;
+  classroomId?: string | null;
   documents: ImportedDocument[] | null;
   customFields: JsonStringMap | null;
   temporaryPassword: string;
@@ -110,6 +118,13 @@ const STUDENT_ALIASES: Record<string, string> = {
   grade: "gradeLevel",
   gradelevelid: "gradeLevelId",
   "grade level id": "gradeLevelId",
+  classgroup: "classGroup",
+  "class group": "classGroup",
+  classgroop: "classGroup",
+  "class groop": "classGroup",
+  homeroom: "classGroup",
+  homeroomname: "classGroup",
+  "homeroom name": "classGroup",
   dob: "dob",
   dateofbirth: "dob",
   "date of birth": "dob",
@@ -414,7 +429,7 @@ function resolveGradeLevelId(
     return byId.id;
   }
   if (!gradeLevel) {
-    errors.push("gradeLevel or gradeLevelId is required");
+    errors.push("classGroup, gradeLevel, or gradeLevelId is required");
     return null;
   }
   const needle = gradeLevel.toLowerCase();
@@ -432,9 +447,39 @@ function resolveGradeLevelId(
   return matches[0].id;
 }
 
+function resolveClassGroup(
+  classGroup: string,
+  groups: ClassGroupRef[],
+  errors: string[]
+): { classroomId: string; gradeLevelId: string } | null {
+  const needle = classGroup.trim().toLowerCase();
+  const matches = groups.filter((group) =>
+    [group.name, group.classCode]
+      .map((value) => String(value || "").trim().toLowerCase())
+      .filter(Boolean)
+      .includes(needle)
+  );
+  if (!matches.length) {
+    errors.push(`classGroup "${classGroup}" not found`);
+    return null;
+  }
+  const distinctIds = new Set(matches.map((group) => group.id));
+  if (distinctIds.size > 1) {
+    errors.push(`classGroup "${classGroup}" is ambiguous`);
+    return null;
+  }
+  const group = matches[0];
+  if (!group.gradeLevelId) {
+    errors.push(`classGroup "${classGroup}" has no grade level`);
+    return null;
+  }
+  return { classroomId: group.id, gradeLevelId: group.gradeLevelId };
+}
+
 export function validateStudentRows(opts: {
   rows: Record<string, unknown>[];
   gradeLevels: GradeLevelRef[];
+  classGroups?: ClassGroupRef[];
   existingEmails: Set<string>;
   existingStudentIds?: Set<string>;
   blockedParentEmails?: Set<string>;
@@ -545,12 +590,34 @@ export function validateStudentRows(opts: {
     const documents = parseDocuments(row.documents, errors);
     const customFields = parseCustomFields(row.customFields, errors);
 
-    const gradeLevelId = resolveGradeLevelId(
-      cellStr(row.gradeLevelId),
-      cellStr(row.gradeLevel),
-      opts.gradeLevels,
-      errors
-    );
+    const classGroupValue = cellStr(row.classGroup);
+    const resolvedClassGroup = classGroupValue
+      ? resolveClassGroup(classGroupValue, opts.classGroups || [], errors)
+      : null;
+    const gradeLevelId =
+      resolvedClassGroup?.gradeLevelId ||
+      resolveGradeLevelId(
+        cellStr(row.gradeLevelId),
+        cellStr(row.gradeLevel),
+        opts.gradeLevels,
+        errors
+      );
+
+    if (classGroupValue && resolvedClassGroup && cellStr(row.gradeLevel)) {
+      const resolvedGrade = opts.gradeLevels.find(
+        (grade) => grade.id === resolvedClassGroup.gradeLevelId
+      );
+      const suppliedGrade = cellStr(row.gradeLevel).trim().toLowerCase();
+      if (
+        resolvedGrade &&
+        suppliedGrade !== resolvedGrade.id.toLowerCase() &&
+        suppliedGrade !== resolvedGrade.name.trim().toLowerCase()
+      ) {
+        warnings.push(
+          `Row ${rowNumber}: classGroup "${classGroupValue}" overrides gradeLevel "${cellStr(row.gradeLevel)}"`
+        );
+      }
+    }
 
     const feeRaw = cellStr(row.feeCohort).toUpperCase();
     let feeCohort: "NEW" | "RETURNING" = "NEW";
@@ -594,6 +661,7 @@ export function validateStudentRows(opts: {
       parent2Email: parent2Email || null,
       feeCohort,
       classroomCode: cellStr(row.classroomCode) || null,
+      classroomId: resolvedClassGroup?.classroomId || null,
       documents,
       customFields,
       temporaryPassword,
@@ -620,6 +688,7 @@ export function validateStudentRows(opts: {
         parent2Phone: normalized.parent2Phone,
         parent2Email: normalized.parent2Email,
         classroomCode: normalized.classroomCode,
+        classroomId: normalized.classroomId,
         documents: normalized.documents,
         customFields: normalized.customFields,
       },

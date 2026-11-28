@@ -1018,7 +1018,7 @@ export const frResources = {
       "copyFailed": "Impossible de copier dans le presse-papiers.",
       "hidePassword": "Masquer le mot de passe",
       "showPassword": "Afficher le mot de passe",
-      "import": "Importer CSV / Excel",
+      "import": "Importer le personnel",
       "imported": "Personnel importé",
       "photo": {
         "title": "Profile picture",

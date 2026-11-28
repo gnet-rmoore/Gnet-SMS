@@ -61,15 +61,18 @@ async function main() {
   );
 
   const studentBytes = await buildRosterTemplate("student", {
-    gradeLevel: ["Grade 7", "Grade 8"],
-    classroomCode: ["7A", "8B"],
+    classGroup: ["Grade 7-A", "Grade 8-B"],
     staffRole: [],
   });
   const student = readWorkbook(studentBytes);
   check(
     STUDENT_XLSX_HEADERS.join(",") ===
-      "name,email,studentIdNumber,gradeLevel,feeCohort,classroomCode,parentName,parentEmail,parentPhone,parent2Name,parent2Email,parent2Phone",
-    "student template includes both guardian columns"
+      "name,email,studentIdNumber,classGroup,feeCohort,parentName,parentEmail,parentPhone,parent2Name,parent2Email,parent2Phone",
+    "student template uses classGroup and includes both guardian columns"
+  );
+  check(
+    !STUDENT_XLSX_HEADERS.some((header) => /gradelevel|classroomcode/i.test(header)),
+    "student template no longer exposes separate gradeLevel or classroomCode columns"
   );
   check(
     !STUDENT_XLSX_HEADERS.some((header) =>
@@ -79,10 +82,10 @@ async function main() {
   );
   check(student.workbook.includes("Dropdown_Options"), "student workbook has an options sheet");
   check(
-    ["DV_StudentGradeLevel", "DV_FeeCohort", "DV_StudentClassroom"].every((name) =>
+    ["DV_StudentClassGroup", "DV_FeeCohort"].every((name) =>
       student.workbook.includes(`name="${name}"`)
-    ),
-    "student workbook declares all three dynamic names"
+    ) && !student.workbook.includes("DV_StudentGradeLevel"),
+    "student workbook declares class-group and fee-cohort dynamic names"
   );
   check(
     student.sheet.includes('type="list"') &&
@@ -93,7 +96,7 @@ async function main() {
     "student dropdowns are native list validations with visible arrows"
   );
   check(
-    !["G", "H", "I", "J", "K", "L"].some((column) =>
+    !["F", "G", "H", "I", "J", "K"].some((column) =>
       student.sheet.includes(`sqref="${column}2`)
     ),
     "no validation is applied to guardian or free-text columns"
@@ -115,13 +118,18 @@ async function main() {
   const validatedExample = validateStudentRows({
     rows: templateRows,
     gradeLevels: [{ id: "grade-7", name: "Grade 7" }],
+    classGroups: [
+      { id: "class-7a", name: "Grade 7-A", classCode: "7A", gradeLevelId: "grade-7" },
+    ],
     existingEmails: new Set(),
     existingStudentIds: new Set(),
   });
   check(
     validatedExample.ok &&
-      validatedExample.prepared[0]?.parentEmail === "margaret.lovelace@example.com",
-    "student XLSX example passes server validation with its guardian column"
+      validatedExample.prepared[0]?.parentEmail === "margaret.lovelace@example.com" &&
+      validatedExample.prepared[0]?.gradeLevelId === "grade-7" &&
+      validatedExample.prepared[0]?.classroomId === "class-7a",
+    "student XLSX example derives grade and class group with its guardian column"
   );
   check(
     student.sheet.includes('errorStyle="warning"') &&
@@ -316,8 +324,9 @@ async function main() {
     service.includes("studentTemplateOptions") &&
       service.includes("staffTemplateOptions") &&
       service.includes("teacherTemplateOptions") &&
-      service.includes("studentTemplateOptionsFromKeys"),
-    "identity service exposes roster template option builders"
+      service.includes("studentTemplateOptionsFromKeys") &&
+      service.includes('classGroup: valuesFor("classGroup")'),
+    "identity service exposes roster template option builders with class groups"
   );
   check(
     controller.includes("studentImportTemplateOptions") &&

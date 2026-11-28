@@ -35,6 +35,11 @@ const grades = [
   { id: "g8", name: "Grade 8" },
 ];
 
+const classGroups = [
+  { id: "class-7a", name: "Grade 7-A", classCode: "7A", gradeLevelId: "g7" },
+  { id: "class-8b", name: "Grade 8-B", classCode: "8B", gradeLevelId: "g8" },
+];
+
 {
   const { row } = normalizeRowKeys(
     { "Full Name": "Ada", Email: "ada@example.com", "Grade Level": "Grade 7" },
@@ -58,6 +63,45 @@ const grades = [
   assert(ok.validCount === 2, "two valid students");
   assert(ok.prepared[0].gradeLevelId === "g7", "resolve grade by name");
   assert(ok.prepared[1].gradeLevelId === "g8", "resolve grade by id");
+}
+
+{
+  const { row } = normalizeRowKeys(
+    { "Class Group": "Grade 7-A", Email: "ada@example.com" },
+    "student"
+  );
+  assert(row.classGroup === "Grade 7-A", "alias Class Group → classGroup");
+}
+
+{
+  const ok = validateStudentRows({
+    rows: [
+      { name: "Ada", email: "ada@school.test", classGroup: "Grade 7-A" },
+      { name: "Bob", email: "bob@school.test", classGroup: "8B" },
+    ],
+    gradeLevels: grades,
+    classGroups,
+    existingEmails: new Set(),
+  });
+  assert(ok.ok === true, "classGroup resolves without gradeLevel or classroomCode");
+  assert(ok.prepared[0].gradeLevelId === "g7", "classGroup name derives gradeLevelId");
+  assert(ok.prepared[0].classroomId === "class-7a", "classGroup name derives classroomId");
+  assert(ok.prepared[1].gradeLevelId === "g8", "classGroup code derives gradeLevelId");
+  assert(ok.prepared[1].classroomId === "class-8b", "classGroup code derives classroomId");
+}
+
+{
+  const bad = validateStudentRows({
+    rows: [{ name: "Ada", email: "ada@school.test", classGroup: "Unknown" }],
+    gradeLevels: grades,
+    classGroups,
+    existingEmails: new Set(),
+  });
+  assert(bad.errorCount === 1, "unknown classGroup fails the row");
+  assert(
+    bad.rows[0].errors.some((error) => error.includes('classGroup "Unknown" not found')),
+    "unknown classGroup reports a clear error"
+  );
 }
 
 {
@@ -633,8 +677,10 @@ assert(BULK_IMPORT_MAX_ROWS === 1500, "max rows constant");
     "verification emails are sent in parallel batches"
   );
   assert(
-    service.includes("row.classroomCode,\n          classrooms"),
-    "classrooms are loaded once per student import"
+    service.includes("assignStudentClassroomById") &&
+      service.includes("classGroupsFromClassrooms") &&
+      service.includes("classGroup: valuesFor(\"classGroup\")"),
+    "classGroup options and classroom assignment are wired in student import"
   );
 
   const modal = readFileSync("src/features/bulk-import/ImportRosterModal.tsx", "utf8");

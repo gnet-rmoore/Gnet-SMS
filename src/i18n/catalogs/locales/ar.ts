@@ -1018,7 +1018,7 @@ export const arResources = {
       "copyFailed": "تعذر النسخ إلى الحافظة.",
       "hidePassword": "إخفاء كلمة المرور",
       "showPassword": "إظهار كلمة المرور",
-      "import": "استيراد CSV / Excel",
+      "import": "استيراد الموظفين",
       "imported": "تم استيراد الموظفين",
       "photo": {
         "title": "Profile picture",

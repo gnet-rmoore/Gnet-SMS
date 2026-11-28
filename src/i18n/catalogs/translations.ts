@@ -378,7 +378,7 @@ const fr: any = {
       subtitleView: "Consultez et contactez le personnel, les enseignants et les administrateurs.",
       subtitleCoaches: "Consultez et contactez les entraîneurs et le personnel sportif.",
       add: "Ajouter un membre du personnel",
-      import: "Importer CSV / Excel",
+      import: "Importer le personnel",
       imported: "Personnel importé",
       directory: {
         searchPlaceholder: "Rechercher par nom, e-mail ou rôle…",
@@ -2024,7 +2024,7 @@ const ar: any = {
       subtitleView: "اعرض وتواصل مع موظفي المدرسة والمعلمين والإداريين.",
       subtitleCoaches: "اعرض وتواصل مع المدربين والموظفين الرياضيين.",
       add: "إضافة عضو في الطاقم",
-      import: "استيراد CSV / Excel",
+      import: "استيراد الموظفين",
       imported: "تم استيراد الموظفين",
     },
     fees: {
@@ -2616,7 +2616,7 @@ const es: any = {
       subtitleView: "Vea y contacte al personal, docentes y administradores.",
       subtitleCoaches: "Vea y contacte a entrenadores y personal deportivo.",
       add: "Añadir miembro del personal",
-      import: "Importar CSV / Excel",
+      import: "Importar personal",
       imported: "Personal importado",
     },
     fees: {
@@ -3211,7 +3211,7 @@ const de: any = {
       subtitleView: "Schulpersonal, Lehrkräfte und Administratoren anzeigen und kontaktieren.",
       subtitleCoaches: "Sporttrainer und Personal anzeigen und kontaktieren.",
       add: "Mitarbeiter hinzufügen",
-      import: "CSV / Excel importieren",
+      import: "Personal importieren",
       imported: "Personal importiert",
     },
     fees: {
@@ -3793,7 +3793,7 @@ const zhHans: any = {
       subtitleView: "查看并联系学校教职工、教师和管理员。",
       subtitleCoaches: "查看并联系体育教练及相关人员。",
       add: "添加教职工",
-      import: "导入 CSV / Excel",
+      import: "导入员工",
       imported: "教职工已导入",
     },
     fees: {
@@ -4375,7 +4375,7 @@ const hi: any = {
       subtitleView: "विद्यालय स्टाफ़, शिक्षकों और प्रशासकों को देखें और संपर्क करें।",
       subtitleCoaches: "खेल कोच और स्टाफ़ को देखें और संपर्क करें।",
       add: "स्टाफ़ सदस्य जोड़ें",
-      import: "CSV / Excel आयात करें",
+      import: "स्टाफ़ आयात करें",
       imported: "स्टाफ़ आयातित",
     },
     fees: {

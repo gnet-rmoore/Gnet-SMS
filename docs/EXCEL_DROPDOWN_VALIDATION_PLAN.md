@@ -26,13 +26,13 @@ There are no static `.xlsx`, `.xls`, or `.csv` template files in the repository.
 
 ### 2.2 Existing headers
 
-Students (`services/identity/src/domain/bulkImport.ts:855-860`):
+Legacy students CSV (`services/identity/src/domain/bulkImport.ts:855-860`):
 
 ```text
 name,email,studentIdNumber,gradeLevel,feeCohort,classroomCode
 ```
 
-The proposed Students XLSX preserves these six headers in this exact order and appends `parentName`, `parentEmail`, `parentPhone`, `parent2Name`, `parent2Email`, `parent2Phone`. Do not add generated credential columns to the template; see section 4.1.
+The Students XLSX replaces `gradeLevel` and `classroomCode` with a single `classGroup` column and appends `parentName`, `parentEmail`, `parentPhone`, `parent2Name`, `parent2Email`, `parent2Phone`. The server resolves the class group name (or code) to `gradeLevelId` and a homeroom classroom membership. Legacy CSV/ZIP uploads still accept `gradeLevel` and `classroomCode`. Do not add generated credential columns to the template; see section 4.1.
 
 Staff (`services/identity/src/domain/bulkImport.ts:871-876`):
 
@@ -79,7 +79,7 @@ Type | Question | Option A | Option B | Option C | Option D | Correct Answer | P
 4. **Add a visible `Dropdown_Options` sheet to every generated/enhanced workbook.** Row 1 contains the list key; rows 2+ contain selectable values.
 5. **Use workbook defined names for every list.** Names point to dynamic ranges on `Dropdown_Options` so maintainers can add/remove options in one place.
 6. **Server validation remains authoritative.** Drop-downs guide input only. Parsers and services must not trust workbook validation as authorization or data integrity.
-7. **Preserve existing workbook content.** Do not remove/change existing headers, examples, IDs, formulas, sheet names, or existing values. The only structural addition is `Dropdown_Options`.
+7. **Preserve existing workbook content except the intentional Students `classGroup` change.** Keep examples, IDs, formulas, sheet names, and existing values intact. `Dropdown_Options` is the structural addition; the student template intentionally replaces `gradeLevel` + `classroomCode` with `classGroup`.
 8. **Do not add drop-downs to free text, dates, numbers, JSON, URLs, or required internal ID columns.**
 9. **Use `errorStyle="stop"` for normal data rows.** Use `errorStyle="warning"` only on generated example rows whose sample value is not guaranteed to exist in tenant-specific option data.
 10. **Show the drop-down arrow.** In OOXML, `showDropDown="0"` means the arrow is visible; `showDropDown="1"` hides it.
@@ -90,12 +90,12 @@ Ranges assume row 1 is the header row and example data starts at row 2. Maximum 
 
 ### 4.1 Students XLSX
 
-Sheet name: `Students`. Keep the current six CSV headers in the same order, then append optional guardian columns. `parseRosterFile()` reads the first sheet, so `Students` must remain the first worksheet.
+Sheet name: `Students`. Use one `classGroup` column in place of separate `gradeLevel` and `classroomCode` columns, then append optional guardian columns. `parseRosterFile()` reads the first sheet, so `Students` must remain the first worksheet.
 
 Headers in order:
 
 ```text
-name | email | studentIdNumber | gradeLevel | feeCohort | classroomCode | parentName | parentEmail | parentPhone | parent2Name | parent2Email | parent2Phone
+name | email | studentIdNumber | classGroup | feeCohort | parentName | parentEmail | parentPhone | parent2Name | parent2Email | parent2Phone
 ```
 
 Why parent columns are required:
@@ -108,19 +108,18 @@ Why parent columns are required:
 
 | Column | Header | Options source | Named range | Validation range |
 |---|---|---|---|---|
-| D | `gradeLevel` | Tenant `Academic.GradeLevel.name`, from the existing keys loader | `DV_StudentGradeLevel` | `D2:D1501` |
+| D | `classGroup` | Tenant homeroom/class-group name from the existing keys loader | `DV_StudentClassGroup` | `D2:D1501` |
 | E | `feeCohort` | Static `NEW`, `RETURNING` | `DV_FeeCohort` | `E2:E1501` |
-| F | `classroomCode` | Tenant class-group code (`classCode || name`) from the existing keys loader | `DV_StudentClassroom` | `F2:F1501` |
 
 No drop-downs for `name`, `email`, `studentIdNumber`, or any parent/guardian column. Parent emails are free-text emails with server-side format, duplicate, cross-school, and student-email conflict checks (`services/identity/src/domain/bulkImport.ts:513-543`). `parent2Email` is conditionally required when `parent2Name` or `parent2Phone` is filled (`:515-522`). Do not try to encode these cross-field rules as list drop-downs; keep them server-authoritative.
 
-Preserve the current example values in A-F and add a primary-guardian example in G-I; leave J-L empty:
+Example values in A-E and a primary-guardian example in F-H; leave I-K empty:
 
 ```text
-Ada Lovelace | ada.lovelace@example.com | 100456 | Grade 7 | NEW | 7A | Ada Parent | parent.ada@example.com | +2315550002 | (blank) | (blank) | (blank)
+Ada Lovelace | ada.lovelace@example.com | 100456 | Grade 7-A | NEW | Ada Parent | parent.ada@example.com | +2315550002 | (blank) | (blank) | (blank)
 ```
 
-Because `Grade 7` and `7A` may not exist for a school, row 2 gets warning-level validation for D and F; rows 3-1501 use stop-level validation. Column E uses stop-level validation from row 2 onward. Parent/guardian columns G-L have no validation rules.
+Because `Grade 7-A` may not exist for a school, row 2 gets warning-level validation for D; rows 3-1501 use stop-level validation. Column E uses stop-level validation from row 2 onward. Parent/guardian columns F-K have no validation rules. Unknown class groups fail server validation; the server derives `gradeLevelId` from the resolved homeroom and adds the student as a classroom member after account creation.
 
 ### 4.2 Staff XLSX
 
@@ -264,7 +263,7 @@ Add read-only JSON endpoints in Identity so client-side XLSX generation can stay
 
 | Endpoint | Middleware | Response |
 |---|---|---|
-| `GET /api/schools/:schoolId/students/import/template/options` | Same gate as the other student import routes: `authenticate`, `requireTenant`, `requireCapability("action.bulk_import.roster", ["SCHOOL_ADMIN", "REGISTRAR"])` | `{ gradeLevel: string[], classroomCode: string[], feeCohort: string[] }` |
+| `GET /api/schools/:schoolId/students/import/template/options` | Same gate as the other student import routes: `authenticate`, `requireTenant`, `requireCapability("action.bulk_import.roster", ["SCHOOL_ADMIN", "REGISTRAR"])` | `{ classGroup: string[], gradeLevel: string[], classroomCode: string[], feeCohort: string[] }`; only `classGroup` is used by the XLSX template |
 | `GET /api/schools/:schoolId/staff/import/template/options` | Same gate as staff template: `authenticate`, `requireTenant`, `requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"])` | `{ staffRole: string[] }`; gender list is static client-side |
 | `GET /api/schools/:schoolId/teachers/import/template/options` | Same gate as teacher template: `authenticate`, `requireTenant`, `requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"])`, `requireCapability("action.bulk_import.roster", ["SCHOOL_ADMIN", "PRINCIPAL", "VPA"])` | `{}`; gender list is static client-side |
 
