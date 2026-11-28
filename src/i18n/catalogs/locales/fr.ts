@@ -7239,7 +7239,7 @@ export const frResources = {
       "titleStaff": "Importer le personnel",
       "titleTeachers": "Importer des enseignants",
       "subtitleTeachers": "Téléversez un fichier CSV ou Excel. Chaque ligne valide devient un compte enseignant ; les lignes invalides bloquent toute l’importation.",
-      "downloadTeacherTemplateHint": "Le modèle CSV contient une ligne d’exemple ; les colonnes rôle et mot de passe sont ignorées",
+      "downloadTeacherTemplateHint": "Le modèle XLSX contient une ligne d’exemple ; le sexe utilise une liste déroulante et les mots de passe sont générés après l’importation",
       "importedTeachers": "{{count}} enseignants importés",
       "confirmTitleTeacher": "Importer {{count}} enseignants ?",
       "confirmTextTeachers": "Toutes les lignes sont créées ensemble en tant qu’enseignants. En cas d’échec, rien n’est enregistré.",

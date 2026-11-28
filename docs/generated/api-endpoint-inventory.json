@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-28T11:33:24.268Z",
-  "total": 637,
-  "publicOrSchool": 570,
+  "generatedAt": "2026-11-28T15:12:38.459Z",
+  "total": 640,
+  "publicOrSchool": 573,
   "internal": 67,
   "byService": {
     "academic": 201,
@@ -9,7 +9,7 @@
     "classroom": 50,
     "comms": 33,
     "finance": 49,
-    "identity": 184,
+    "identity": 187,
     "lifecycle": 39,
     "ops": 22,
     "staff": 26
@@ -3181,6 +3181,13 @@
     },
     {
       "method": "GET",
+      "path": "/api/schools/:schoolId/staff/import/template/options",
+      "service": "identity",
+      "file": "services/identity/src/routes/userRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
       "path": "/api/schools/:schoolId/stats",
       "service": "identity",
       "file": "services/identity/src/routes/schoolRoutes.ts",
@@ -3230,6 +3237,13 @@
     },
     {
       "method": "GET",
+      "path": "/api/schools/:schoolId/students/import/template/options",
+      "service": "identity",
+      "file": "services/identity/src/routes/userRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
       "path": "/api/schools/:schoolId/subscription",
       "service": "identity",
       "file": "services/identity/src/routes/schoolRoutes.ts",
@@ -3252,6 +3266,13 @@
     {
       "method": "GET",
       "path": "/api/schools/:schoolId/teachers/import/template.csv",
+      "service": "identity",
+      "file": "services/identity/src/routes/userRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/teachers/import/template/options",
       "service": "identity",
       "file": "services/identity/src/routes/userRoutes.ts",
       "internal": false

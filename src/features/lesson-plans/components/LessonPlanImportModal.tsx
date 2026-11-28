@@ -94,7 +94,7 @@ export function LessonPlanImportModal({
 
   const handleTemplateDownload = async () => {
     try {
-      await downloadLessonPlanTemplate("lesson-plan-template.xlsx");
+      await downloadLessonPlanTemplate("lesson-plan-template.xlsx", lookups);
     } catch (err: any) {
       console.error("Could not download lesson plan template", err);
       await alertError("Template download failed", err?.message);

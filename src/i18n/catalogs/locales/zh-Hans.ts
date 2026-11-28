@@ -7239,7 +7239,7 @@ export const zhHansResources = {
       "titleStaff": "导入员工",
       "titleTeachers": "导入教师",
       "subtitleTeachers": "上传 CSV 或 Excel 表格。每个有效行都会创建教师账户；任何无效行都会阻止整次导入。",
-      "downloadTeacherTemplateHint": "CSV 模板包含一行示例；角色和密码列将被忽略",
+      "downloadTeacherTemplateHint": "XLSX 模板包含一行示例；性别使用下拉列表，密码在导入后生成",
       "importedTeachers": "已导入 {{count}} 位教师",
       "confirmTitleTeacher": "导入 {{count}} 位教师？",
       "confirmTextTeachers": "所有行将一次性创建为教师账户。如有任何失败，将不会保存任何内容。",

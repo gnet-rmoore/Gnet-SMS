@@ -37,6 +37,9 @@ Platform credential services: capability matrix, AES-256-GCM encryption at rest,
 ### 8. [Super Admin Database Maintenance](./SA_DATABASE_MAINTENANCE.md)
 Backup Database (`pg_dump` + optional off-box copy) and Optimize Tables (`VACUUM ANALYZE`): endpoints, readiness status, configuration, troubleshooting, and runbook.
 
+### 9. [Excel Import Dropdown Validation](./EXCEL_DROPDOWN_VALIDATION_PLAN.md)
+Native Excel Data Validation for roster, grade, lesson-plan, and question templates: generated option lists, dynamic named ranges, visible dropdown arrows, and legacy CSV/ZIP compatibility.
+
 ---
 
 ## 🚀 Key Features Overview

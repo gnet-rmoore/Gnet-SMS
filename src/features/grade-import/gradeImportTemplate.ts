@@ -1,4 +1,10 @@
 import { letterFromScore, type GradeLegendLike } from "../../lib/gradeLegend";
+import {
+  downloadBinary,
+  finalizeWorkbook,
+  TRUE_FALSE_LIST,
+  type WorkbookValidationSpec,
+} from "../import-templates";
 import type { GradeImportRow, GradeImportTemplatePayload } from "./types";
 
 export const GRADE_IMPORT_HEADERS = [
@@ -204,11 +210,28 @@ export async function buildGradeImportWorkbook(
   return workbook;
 }
 
+export function buildGradeImportValidationSpec(): WorkbookValidationSpec {
+  return {
+    lists: [TRUE_FALSE_LIST],
+    rules: [
+      {
+        sheetName: "Grades",
+        column: "N",
+        listName: TRUE_FALSE_LIST.name,
+        startRow: 2,
+        endRow: 2001,
+        errorStyle: "stop",
+      },
+    ],
+  };
+}
+
 export async function downloadGradeImportWorkbook(
   payload: GradeImportTemplatePayload,
   fileName: string
 ): Promise<void> {
-  const XLSX = await import("xlsx");
-  const workbook = await buildGradeImportWorkbook(buildGradeImportRows(payload), payload);
-  XLSX.writeFile(workbook, fileName);
+  const rows = buildGradeImportRows(payload);
+  const workbook = await buildGradeImportWorkbook(rows, payload);
+  const bytes = await finalizeWorkbook(workbook, buildGradeImportValidationSpec());
+  downloadBinary(fileName, bytes);
 }

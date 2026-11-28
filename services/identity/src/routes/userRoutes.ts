@@ -46,6 +46,14 @@ router.get(
 );
 
 router.get(
+  "/api/schools/:schoolId/students/import/template/options",
+  authenticate,
+  requireTenant,
+  requireCapability("action.bulk_import.roster", ["SCHOOL_ADMIN", "REGISTRAR"]),
+  userController.studentImportTemplateOptions
+);
+
+router.get(
   "/api/schools/:schoolId/students/import/template.zip",
   authenticate,
   requireTenant,
@@ -129,6 +137,14 @@ router.get(
   userController.staffImportTemplate
 );
 
+router.get(
+  "/api/schools/:schoolId/staff/import/template/options",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"]),
+  userController.staffImportTemplateOptions
+);
+
 router.post(
   "/api/schools/:schoolId/staff/import/preview",
   authenticate,
@@ -152,6 +168,15 @@ router.get(
   requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"]),
   requireCapability("action.bulk_import.roster", ["SCHOOL_ADMIN", "PRINCIPAL", "VPA"]),
   userController.teacherImportTemplate
+);
+
+router.get(
+  "/api/schools/:schoolId/teachers/import/template/options",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPA", "SUPER_ADMIN"]),
+  requireCapability("action.bulk_import.roster", ["SCHOOL_ADMIN", "PRINCIPAL", "VPA"]),
+  userController.teacherImportTemplateOptions
 );
 
 router.post(

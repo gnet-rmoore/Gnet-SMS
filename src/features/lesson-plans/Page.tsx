@@ -131,8 +131,13 @@ export function LessonPlansPage() {
         subjectId: room.subjectId || null,
         gradeLevelId: room.gradeLevelId || null,
       })),
+      schedulePeriods: schedulePeriods.map((period) => ({
+        id: period.id,
+        label: period.label,
+        shortCode: period.shortCode,
+      })),
     }),
-    [builderSubjects, builderGradeLevels, builderClassrooms]
+    [builderSubjects, builderGradeLevels, builderClassrooms, schedulePeriods]
   );
 
   const [tab, setTab] = useState<Tab>(isReviewer ? "pending" : "mine");

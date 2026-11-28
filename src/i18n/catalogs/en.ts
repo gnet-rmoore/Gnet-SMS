@@ -7499,7 +7499,7 @@ export const enPages = {
     subtitleTeachers:
       "Upload a CSV or Excel spreadsheet. Every valid row becomes a teacher account; invalid rows prevent the whole import.",
     downloadTeacherTemplateHint:
-      "CSV template includes one example row; role and password columns are ignored",
+      "XLSX template includes one example row; gender uses a drop-down list and passwords are generated after import",
     importedTeachers: "Imported {{count}} teachers",
     confirmTitleTeacher: "Import {{count}} teachers?",
     confirmTextTeachers:
@@ -7513,7 +7513,8 @@ export const enPages = {
     subtitleStaff: "Upload a CSV or Excel spreadsheet. Accounts are created only if every row is valid.",
     eyebrow: "Bulk import",
     downloadTemplate: "Download template",
-    downloadTemplateHint: "ZIP includes the import template and a keys file",
+    downloadTemplateHint:
+      "XLSX template includes drop-down lists and one example row; optional guardian columns create parent accounts and credentials are generated after import",
     chooseFile: "Choose CSV or Excel file",
     chooseFileHint: ".csv, .xlsx or .xls · up to 1500 rows",
     browse: "Browse",

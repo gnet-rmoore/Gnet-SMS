@@ -494,7 +494,7 @@ export const StaffManagement = () => {
             kind="staff"
             open={showImportModal}
             onClose={() => setShowImportModal(false)}
-            onDownloadTemplate={() => bulkImportApi.downloadStaffTemplate(school.id)}
+            onDownloadTemplate={() => bulkImportApi.downloadStaffTemplateXlsx(school.id)}
             onPreview={(rows, sourceFileName) =>
               bulkImportApi.previewStaff(school.id, rows, sourceFileName)
             }
@@ -520,7 +520,7 @@ export const StaffManagement = () => {
             kind="teacher"
             open={showTeacherImportModal}
             onClose={() => setShowTeacherImportModal(false)}
-            onDownloadTemplate={() => bulkImportApi.downloadTeacherTemplate(school.id)}
+            onDownloadTemplate={() => bulkImportApi.downloadTeacherTemplateXlsx(school.id)}
             onPreview={(rows, sourceFileName) =>
               bulkImportApi.previewTeachers(school.id, rows, sourceFileName)
             }

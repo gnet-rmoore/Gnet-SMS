@@ -68,7 +68,7 @@ type Props = {
   kind: "student" | "staff" | "teacher";
   open: boolean;
   onClose: () => void;
-  onDownloadTemplate: () => Promise<void> | void;
+  onDownloadTemplate: () => Promise<string[] | void> | string[] | void;
   onPreview: (rows: Record<string, unknown>[], sourceFileName: string) => Promise<BulkImportPreview>;
   onImport: (
     rows: Record<string, unknown>[],
@@ -99,6 +99,7 @@ export function ImportRosterModal({
   const [failedCount, setFailedCount] = React.useState(0);
   const [failures, setFailures] = React.useState<NonNullable<BulkImportImportResult["failed"]>>([]);
   const [importWarnings, setImportWarnings] = React.useState<string[]>([]);
+  const [templateWarnings, setTemplateWarnings] = React.useState<string[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -115,6 +116,7 @@ export function ImportRosterModal({
       setFailedCount(0);
       setFailures([]);
       setImportWarnings([]);
+      setTemplateWarnings([]);
       setBusy(false);
       setError("");
     }
@@ -230,8 +232,11 @@ export function ImportRosterModal({
   };
 
   const handleDownloadTemplate = async () => {
+    setError("");
+    setTemplateWarnings([]);
     try {
-      await onDownloadTemplate();
+      const warnings = await onDownloadTemplate();
+      if (Array.isArray(warnings) && warnings.length) setTemplateWarnings(warnings);
     } catch (err: any) {
       setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
     }
@@ -318,6 +323,13 @@ export function ImportRosterModal({
               <span>{error}</span>
             </div>
           ) : null}
+          {templateWarnings.length ? (
+            <div className="rounded-2xl border border-amber-100 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 space-y-1">
+              {templateWarnings.map((warning) => (
+                <p key={warning}>{warning}</p>
+              ))}
+            </div>
+          ) : null}
 
           {step === "upload" && (
             <>
@@ -330,13 +342,11 @@ export function ImportRosterModal({
                   <Download className="w-4 h-4" />
                   {t("pages:bulkImport.downloadTemplate")}
                 </button>
-                {kind === "student" || kind === "teacher" ? (
-                  <p className="text-xs text-slate-500 font-medium">
-                    {kind === "teacher"
-                      ? t("pages:bulkImport.downloadTeacherTemplateHint")
-                      : t("pages:bulkImport.downloadTemplateHint")}
-                  </p>
-                ) : null}
+                <p className="text-xs text-slate-500 font-medium">
+                  {kind === "teacher"
+                    ? t("pages:bulkImport.downloadTeacherTemplateHint")
+                    : t("pages:bulkImport.downloadTemplateHint")}
+                </p>
               </div>
               <button
                 type="button"

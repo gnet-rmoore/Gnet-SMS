@@ -272,7 +272,7 @@ Client may parse CSV/XLSX locally and POST JSON (MVP — no multipart on Identit
 - [x] Audit log row: who imported N users, filename, timestamp
 - [x] Welcome emails for created parent accounts (via `findOrCreateUser`)
 - [ ] Upsert / “skip existing” mode (explicit, non-default — breaks strict atomic create semantics; document carefully)
-- [x] Parent User + link column (`parentEmail`, optional single parent per student)
+- [x] Parent User + link columns (`parentEmail` plus optional `parent2Email`, up to two guardians per student; generated XLSX template includes all guardian fields)
 
 ---
 

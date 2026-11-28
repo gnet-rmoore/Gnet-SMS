@@ -7239,7 +7239,7 @@ export const hiResources = {
       "titleStaff": "स्टाफ आयात करें",
       "titleTeachers": "शिक्षकों को आयात करें",
       "subtitleTeachers": "CSV या Excel स्प्रेडशीट अपलोड करें। हर मान्य पंक्ति शिक्षक खाता बनती है; अमान्य पंक्ति पूरा आयात रोक देती है।",
-      "downloadTeacherTemplateHint": "CSV टेम्पलेट में एक उदाहरण पंक्ति है; भूमिका और पासवर्ड कॉलम नजरअंदाज किए जाते हैं",
+      "downloadTeacherTemplateHint": "XLSX टेम्पलेट में एक उदाहरण पंक्ति है; लिंग ड्रॉपडाउन सूची का उपयोग करता है और पासवर्ड आयात के बाद बनाए जाते हैं",
       "importedTeachers": "{{count}} शिक्षक आयात किए गए",
       "confirmTitleTeacher": "{{count}} शिक्षक आयात करें?",
       "confirmTextTeachers": "सभी पंक्तियाँ एक साथ शिक्षक के रूप में बनाई जाती हैं। कुछ भी विफल हुआ तो कुछ नहीं सहेजा जाएगा।",

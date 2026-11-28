@@ -655,6 +655,15 @@ export const userController = {
     res.send(csv);
   },
 
+  async studentImportTemplateOptions(req: any, res: any) {
+    const { schoolId } = req.params;
+    if (req.user?.schoolId !== schoolId && req.user?.role !== "SUPER_ADMIN") {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    const options = await bulkImportService.studentTemplateOptions(schoolId);
+    res.json(options);
+  },
+
   async studentImportTemplateBundle(req: any, res: any) {
     const { schoolId } = req.params;
     if (req.user.schoolId !== schoolId && req.user.role !== "SUPER_ADMIN") {
@@ -764,6 +773,14 @@ export const userController = {
     res.send(csv);
   },
 
+  async staffImportTemplateOptions(req: any, res: any) {
+    const { schoolId } = req.params;
+    if (req.user?.schoolId !== schoolId && req.user?.role !== "SUPER_ADMIN") {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    res.json(bulkImportService.staffTemplateOptions(req.user?.role));
+  },
+
   async previewStaffImport(req: any, res: any) {
     const { schoolId } = req.params;
     try {
@@ -848,6 +865,14 @@ export const userController = {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", 'attachment; filename="teacher-import-template.csv"');
     res.send(csv);
+  },
+
+  async teacherImportTemplateOptions(req: any, res: any) {
+    const { schoolId } = req.params;
+    if (req.user?.schoolId !== schoolId && req.user?.role !== "SUPER_ADMIN") {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    res.json(bulkImportService.teacherTemplateOptions());
   },
 
   async previewTeacherImport(req: any, res: any) {

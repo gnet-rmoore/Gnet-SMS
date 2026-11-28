@@ -1,5 +1,10 @@
 import { useAuthStore } from "../../store/authStore";
 import { api } from "../../services/api";
+import {
+  buildRosterTemplate,
+  downloadBinary,
+  type TemplateOptionSet,
+} from "../import-templates";
 import type { BulkImportImportResult, BulkImportPreview } from "./ImportRosterModal";
 
 function authHeaders(): HeadersInit {
@@ -57,6 +62,19 @@ async function downloadTemplate(url: string, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(href), 0);
 }
 
+async function fetchTemplateOptions(url: string): Promise<TemplateOptionSet> {
+  const data = await api.get(url);
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("Invalid template options response");
+  }
+  for (const value of Object.values(data)) {
+    if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
+      throw new Error("Invalid template options response");
+    }
+  }
+  return data as TemplateOptionSet;
+}
+
 export const bulkImportApi = {
   previewStudents: (schoolId: string, rows: Record<string, unknown>[], sourceFileName: string) =>
     api.post(`/api/schools/${schoolId}/students/import/preview`, {
@@ -73,6 +91,16 @@ export const bulkImportApi = {
       "student-import-template.zip"
     ),
 
+  getStudentTemplateOptions: (schoolId: string) =>
+    fetchTemplateOptions(`/api/schools/${schoolId}/students/import/template/options`),
+
+  downloadStudentTemplateXlsx: async (schoolId: string) => {
+    const options = await bulkImportApi.getStudentTemplateOptions(schoolId);
+    const bytes = await buildRosterTemplate("student", options);
+    downloadBinary("student-import-template.xlsx", bytes);
+    return options.warnings || [];
+  },
+
   previewStaff: (schoolId: string, rows: Record<string, unknown>[], sourceFileName: string) =>
     api.post(`/api/schools/${schoolId}/staff/import/preview`, {
       rows,
@@ -88,6 +116,16 @@ export const bulkImportApi = {
       "staff-import-template.csv"
     ),
 
+  getStaffTemplateOptions: (schoolId: string) =>
+    fetchTemplateOptions(`/api/schools/${schoolId}/staff/import/template/options`),
+
+  downloadStaffTemplateXlsx: async (schoolId: string) => {
+    const options = await bulkImportApi.getStaffTemplateOptions(schoolId);
+    const bytes = await buildRosterTemplate("staff", options);
+    downloadBinary("staff-import-template.xlsx", bytes);
+    return options.warnings || [];
+  },
+
   previewTeachers: (schoolId: string, rows: Record<string, unknown>[], sourceFileName: string) =>
     api.post(`/api/schools/${schoolId}/teachers/import/preview`, {
       rows,
@@ -102,4 +140,14 @@ export const bulkImportApi = {
       `/api/schools/${schoolId}/teachers/import/template.csv`,
       "teacher-import-template.csv"
     ),
+
+  getTeacherTemplateOptions: (schoolId: string) =>
+    fetchTemplateOptions(`/api/schools/${schoolId}/teachers/import/template/options`),
+
+  downloadTeacherTemplateXlsx: async (schoolId: string) => {
+    const options = await bulkImportApi.getTeacherTemplateOptions(schoolId);
+    const bytes = await buildRosterTemplate("teacher", options);
+    downloadBinary("teacher-import-template.xlsx", bytes);
+    return options.warnings || [];
+  },
 };

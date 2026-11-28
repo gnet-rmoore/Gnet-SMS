@@ -255,6 +255,21 @@ async function loadTenantStudentImportKeys(schoolId: string): Promise<StudentImp
   return [...rows, ...warnings];
 }
 
+function studentTemplateOptionsFromKeys(rows: StudentImportKeyRow[]): Record<string, string[]> {
+  const valuesFor = (key: string) =>
+    [...new Set(rows.filter((row) => row.key === key).map((row) => row.value).filter(Boolean))];
+  const warnings = rows
+    .filter((row) => row.key === "warning")
+    .map((row) => row.details || row.value)
+    .filter(Boolean);
+  return {
+    gradeLevel: valuesFor("gradeLevel"),
+    classroomCode: valuesFor("classroomCode"),
+    feeCohort: valuesFor("feeCohort"),
+    ...(warnings.length ? { warnings } : {}),
+  };
+}
+
 async function loadPasswordPolicy(schoolId: string) {
   const school = await prisma.school.findUnique({
     where: { id: schoolId },
@@ -323,6 +338,19 @@ function previewPayload(result: BulkImportPreviewResult) {
 export const bulkImportService = {
   studentTemplateCsv: studentImportTemplateCsv,
   staffTemplateCsv: staffImportTemplateCsv,
+
+  async studentTemplateOptions(schoolId: string): Promise<Record<string, string[]>> {
+    const keys = await loadTenantStudentImportKeys(schoolId);
+    return studentTemplateOptionsFromKeys(keys);
+  },
+
+  staffTemplateOptions(actorRole?: string | null): Record<string, string[]> {
+    return { staffRole: staffRolesAllowedForActor(actorRole) };
+  },
+
+  teacherTemplateOptions(): Record<string, string[]> {
+    return {};
+  },
 
   async studentTemplateBundle(schoolId: string): Promise<Buffer> {
     const keys = await loadTenantStudentImportKeys(schoolId);

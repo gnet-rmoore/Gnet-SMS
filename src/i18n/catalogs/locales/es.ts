@@ -7239,7 +7239,7 @@ export const esResources = {
       "titleStaff": "Importar personal",
       "titleTeachers": "Importar profesores",
       "subtitleTeachers": "Sube una hoja de cálculo CSV o Excel. Cada fila válida se convierte en una cuenta de profesor; las filas inválidas impiden toda la importación.",
-      "downloadTeacherTemplateHint": "La plantilla CSV incluye una fila de ejemplo; las columnas de rol y contraseña se ignoran",
+      "downloadTeacherTemplateHint": "La plantilla XLSX incluye una fila de ejemplo; el género usa una lista desplegable y las contraseñas se generan después de la importación",
       "importedTeachers": "{{count}} profesores importados",
       "confirmTitleTeacher": "¿Importar {{count}} profesores?",
       "confirmTextTeachers": "Todas las filas se crean juntas como profesores. Si algo falla, no se guarda nada.",

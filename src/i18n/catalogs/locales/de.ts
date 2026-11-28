@@ -7239,7 +7239,7 @@ export const deResources = {
       "titleStaff": "Personal importieren",
       "titleTeachers": "Lehrkräfte importieren",
       "subtitleTeachers": "CSV- oder Excel-Datei hochladen. Jede gültige Zeile wird als Lehrkraft angelegt; ungültige Zeilen verhindern den gesamten Import.",
-      "downloadTeacherTemplateHint": "Die CSV-Vorlage enthält eine Beispielzeile; Rollen- und Passwortspalten werden ignoriert",
+      "downloadTeacherTemplateHint": "Die XLSX-Vorlage enthält eine Beispielzeile; das Geschlecht verwendet eine Dropdown-Liste und Passwörter werden nach dem Import generiert",
       "importedTeachers": "{{count}} Lehrkräfte importiert",
       "confirmTitleTeacher": "{{count}} Lehrkräfte importieren?",
       "confirmTextTeachers": "Alle Zeilen werden gemeinsam als Lehrkräfte angelegt. Wenn etwas fehlschlägt, wird nichts gespeichert.",

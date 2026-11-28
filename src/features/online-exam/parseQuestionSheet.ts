@@ -1,3 +1,11 @@
+import {
+  buildValidatedWorkbook,
+  downloadBinary,
+  QUESTION_TYPE_LIST,
+  YES_NO_LIST,
+  type WorkbookValidationSpec,
+} from "../import-templates";
+
 /**
  * Client-side Excel (.xlsx) helpers for exam/quiz question import.
  *
@@ -47,6 +55,7 @@ const TEMPLATE_GUIDE: (string | number)[][] = [
   ["7. Essay: no Correct Answer needed (marked by a teacher)."],
   ["8. Points is optional; leave blank to default to 1."],
   [""],
+  ["Drop-down lists are on the Dropdown_Options sheet."],
   ["Math formulas: wrap LaTeX in dollar signs, e.g. $\\frac{1}{2}$ or $x^{2}$."],
   ["Images / diagrams: paste an image URL in the Image column, or use =IMAGE(\"url\") in a cell."],
   ["You can also embed images directly in the Question or Option cells with =IMAGE(\"url\")."],
@@ -59,33 +68,60 @@ function cellToString(v: unknown): string {
   return String(v).trim();
 }
 
+export function questionTemplateValidationSpec(): WorkbookValidationSpec {
+  return {
+    lists: [QUESTION_TYPE_LIST, YES_NO_LIST],
+    rules: [
+      {
+        sheetName: QUESTION_SHEET_NAME,
+        column: "A",
+        listName: QUESTION_TYPE_LIST.name,
+        startRow: 2,
+        endRow: 101,
+        errorStyle: "stop",
+      },
+      {
+        sheetName: QUESTION_SHEET_NAME,
+        column: "I",
+        listName: YES_NO_LIST.name,
+        startRow: 2,
+        endRow: 101,
+        errorStyle: "stop",
+      },
+    ],
+  };
+}
+
 /** Trigger a browser download of a generated "Questions" workbook. */
-export async function downloadQuestionTemplate(fileName = "exam-questions-template.xlsx") {
-  const XLSX = await import("xlsx");
-  const questions = XLSX.utils.aoa_to_sheet([
-    [...QUESTION_TEMPLATE_HEADERS],
-    ...QUESTION_TEMPLATE_EXAMPLES,
-  ]);
-  questions["!cols"] = [
-    { wch: 18 },
-    { wch: 48 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 18 },
-    { wch: 8 },
-    { wch: 14 },
-    { wch: 28 },
-  ];
-
-  const guide = XLSX.utils.aoa_to_sheet(TEMPLATE_GUIDE);
-  guide["!cols"] = [{ wch: 90 }];
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, questions, QUESTION_SHEET_NAME);
-  XLSX.utils.book_append_sheet(wb, guide, "Instructions");
-  XLSX.writeFile(wb, fileName);
+export async function downloadQuestionTemplate(
+  fileName = "exam-questions-template.xlsx"
+): Promise<void> {
+  const bytes = await buildValidatedWorkbook(
+    [
+      {
+        name: QUESTION_SHEET_NAME,
+        rows: [
+          [...QUESTION_TEMPLATE_HEADERS],
+          ...QUESTION_TEMPLATE_EXAMPLES,
+        ],
+        cols: [
+          { wch: 18 },
+          { wch: 48 },
+          { wch: 16 },
+          { wch: 16 },
+          { wch: 16 },
+          { wch: 16 },
+          { wch: 18 },
+          { wch: 8 },
+          { wch: 14 },
+          { wch: 28 },
+        ],
+      },
+      { name: "Instructions", rows: TEMPLATE_GUIDE, cols: [{ wch: 90 }] },
+    ],
+    questionTemplateValidationSpec()
+  );
+  downloadBinary(fileName, bytes);
 }
 
 function rowsFromSheet(XLSX: any, sheet: any): Record<string, unknown>[] {

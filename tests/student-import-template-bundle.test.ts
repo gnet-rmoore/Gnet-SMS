@@ -92,7 +92,7 @@ import { createZipArchive } from "../services/identity/src/lib/zip";
   assert(
     modal.includes("handleDownloadTemplate") &&
       modal.includes("pages:bulkImport.downloadTemplateHint"),
-    "student modal explains the ZIP and handles download failures"
+    "student modal explains the template and handles download failures"
   );
 }
 

@@ -1,3 +1,11 @@
+import {
+  buildValidatedWorkbook,
+  downloadBinary,
+  makeList,
+  type DropdownRule,
+  type WorkbookValidationSpec,
+} from "../import-templates";
+
 /**
  * Client-side Excel (.xlsx) helpers for lesson plan import.
  *
@@ -62,6 +70,7 @@ const TEMPLATE_GUIDE: (string | number)[][] = [
   ["7. Objectives and Materials: put one item per line inside the cell."],
   ["8. Activities: one activity per line, formatted as Title | minutes | description."],
   [""],
+  ["Drop-down lists are on the Dropdown_Options sheet."],
   [`Import is limited to ${LESSON_PLAN_IMPORT_LIMIT} lesson plans per upload.`],
 ];
 
@@ -227,6 +236,11 @@ export type LessonPlanImportLookups = {
   subjects: LessonPlanLookupOption[];
   gradeLevels: LessonPlanLookupOption[];
   classrooms: LessonPlanLookupOption[];
+  schedulePeriods?: Array<{
+    id: string;
+    label: string;
+    shortCode?: string | null;
+  }>;
 };
 
 export type LessonPlanImportPayload = {
@@ -264,15 +278,79 @@ export type LessonPlanImportResult = {
   sourceFileName: string;
 };
 
+export function lessonPlanTemplateValidationSpec(
+  lookups: LessonPlanImportLookups
+): WorkbookValidationSpec {
+  const subjects = makeList(
+    "subject",
+    "DV_LessonSubject",
+    lookups.subjects.map((option) => option.name).filter(Boolean),
+    "Subject"
+  );
+  const gradeLevels = makeList(
+    "gradeLevel",
+    "DV_LessonGrade",
+    lookups.gradeLevels.map((option) => option.name).filter(Boolean),
+    "Grade Level"
+  );
+  const classrooms = makeList(
+    "classroom",
+    "DV_LessonClassroom",
+    lookups.classrooms.map((option) => option.name).filter(Boolean),
+    "Classroom"
+  );
+  const periods = makeList(
+    "period",
+    "DV_LessonPeriod",
+    (lookups.schedulePeriods || [])
+      .map((period) => period.label || period.shortCode || "")
+      .filter(Boolean),
+    "Period"
+  );
+
+  const rulesFor = (column: string, list: ReturnType<typeof makeList>): DropdownRule[] => {
+    if (!list.values.length) return [];
+    return [
+      {
+        sheetName: LESSON_PLAN_SHEET_NAME,
+        column,
+        listName: list.name,
+        startRow: 2,
+        endRow: 2,
+        errorStyle: "warning",
+      },
+      {
+        sheetName: LESSON_PLAN_SHEET_NAME,
+        column,
+        listName: list.name,
+        startRow: 3,
+        endRow: 201,
+        errorStyle: "stop",
+      },
+    ];
+  };
+
+  return {
+    lists: [subjects, gradeLevels, classrooms, periods],
+    rules: [
+      ...rulesFor("C", subjects),
+      ...rulesFor("D", gradeLevels),
+      ...rulesFor("E", classrooms),
+      ...rulesFor("G", periods),
+    ],
+  };
+}
+
 export async function downloadLessonPlanTemplate(
-  fileName = "lesson-plan-template.xlsx"
-) {
-  const XLSX = await import("xlsx");
-  const sheet = XLSX.utils.aoa_to_sheet([
-    [...LESSON_PLAN_TEMPLATE_HEADERS],
-    ...LESSON_PLAN_TEMPLATE_EXAMPLES,
-  ]);
-  sheet["!cols"] = [
+  fileName = "lesson-plan-template.xlsx",
+  lookups: LessonPlanImportLookups = {
+    subjects: [],
+    gradeLevels: [],
+    classrooms: [],
+    schedulePeriods: [],
+  }
+): Promise<void> {
+  const lessonCols = [
     { wch: 28 },
     { wch: 14 },
     { wch: 18 },
@@ -289,14 +367,21 @@ export async function downloadLessonPlanTemplate(
     { wch: 36 },
     { wch: 30 },
   ];
-
-  const guide = XLSX.utils.aoa_to_sheet(TEMPLATE_GUIDE);
-  guide["!cols"] = [{ wch: 90 }];
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, sheet, LESSON_PLAN_SHEET_NAME);
-  XLSX.utils.book_append_sheet(wb, guide, "Instructions");
-  XLSX.writeFile(wb, fileName);
+  const bytes = await buildValidatedWorkbook(
+    [
+      {
+        name: LESSON_PLAN_SHEET_NAME,
+        rows: [
+          [...LESSON_PLAN_TEMPLATE_HEADERS],
+          ...LESSON_PLAN_TEMPLATE_EXAMPLES,
+        ],
+        cols: lessonCols,
+      },
+      { name: "Instructions", rows: TEMPLATE_GUIDE, cols: [{ wch: 90 }] },
+    ],
+    lessonPlanTemplateValidationSpec(lookups)
+  );
+  downloadBinary(fileName, bytes);
 }
 
 function rowsFromSheet(XLSX: any, sheet: any): Record<string, unknown>[] {

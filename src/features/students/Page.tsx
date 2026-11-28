@@ -299,7 +299,7 @@ export const Students = () => {
             kind="student"
             open={showImportModal}
             onClose={() => setShowImportModal(false)}
-            onDownloadTemplate={() => bulkImportApi.downloadStudentTemplate(school.id)}
+            onDownloadTemplate={() => bulkImportApi.downloadStudentTemplateXlsx(school.id)}
             onPreview={(rows, sourceFileName) =>
               bulkImportApi.previewStudents(school.id, rows, sourceFileName)
             }

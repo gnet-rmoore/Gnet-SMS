@@ -7239,7 +7239,7 @@ export const arResources = {
       "titleStaff": "استيراد الموظفين",
       "titleTeachers": "استيراد المعلمين",
       "subtitleTeachers": "ارفع ملف CSV أو Excel. يصبح كل صف صالحًا حساب معلم، وأي صف غير صالح يوقف الاستيراد بالكامل.",
-      "downloadTeacherTemplateHint": "يتضمن قالب CSV صفًا نموذجيًا؛ ويتم تجاهل عمودي الدور وكلمة المرور",
+      "downloadTeacherTemplateHint": "يتضمن قالب XLSX صفًا نموذجيًا؛ يستخدم الجنس قائمة منسدلة ويتم إنشاء كلمات المرور بعد الاستيراد",
       "importedTeachers": "تم استيراد {{count}} من المعلمين",
       "confirmTitleTeacher": "استيراد {{count}} من المعلمين؟",
       "confirmTextTeachers": "تُنشأ جميع الصفوف دفعة واحدة كمعلمين. إذا فشل أي شيء، لا يتم حفظ أي شيء.",
