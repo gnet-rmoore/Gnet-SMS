@@ -8,7 +8,9 @@ import {
 } from "../services/academic/src/domain/gradeImport.ts";
 import {
   buildGradeImportRows,
+  buildGradeImportValidationSpec,
   GRADE_IMPORT_HEADERS,
+  SCHOOL_GRADE_IMPORT_HEADERS,
 } from "../src/features/grade-import/gradeImportTemplate.ts";
 import { parseCsvRecords } from "../src/features/grade-import/parseGradeTemplate.ts";
 import type { GradeImportTemplatePayload } from "../src/features/grade-import/types.ts";
@@ -175,6 +177,20 @@ const template: GradeImportTemplatePayload = {
   assert(
     GRADE_IMPORT_HEADERS.indexOf("Notes") === GRADE_IMPORT_HEADERS.indexOf("Note") + 1,
     "Notes column follows incomplete Note column"
+  );
+  assert(rows[0].className === "Grade 10A", "template rows carry a readable class label");
+  assert(SCHOOL_GRADE_IMPORT_HEADERS[0] === "Class", "school workbook leads with Class");
+  assert(
+    SCHOOL_GRADE_IMPORT_HEADERS.indexOf("Incomplete") === 14,
+    "school workbook Incomplete validation is column O"
+  );
+  assert(
+    buildGradeImportValidationSpec({ schoolWide: true }).rules[0].column === "O",
+    "school workbook validation targets column O"
+  );
+  assert(
+    buildGradeImportValidationSpec({ schoolWide: true, endRow: 5001 }).rules[0].endRow === 5001,
+    "school workbook can extend validation beyond 2000 rows"
   );
 }
 

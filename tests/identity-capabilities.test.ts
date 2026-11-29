@@ -18,6 +18,7 @@ console.log("=========================================\n");
 
 assert(isKnownCapability("nav.dashboard"), "nav.dashboard is known");
 assert(isKnownCapability("action.roles.assign"), "action.roles.assign is known");
+assert(isKnownCapability("nav.grade-import"), "nav.grade-import is known");
 
 const teacherDefaults = DEFAULT_ROLE_CAPABILITIES.TEACHER || [];
 assert(teacherDefaults.length > 0, "TEACHER has default capabilities");
@@ -49,6 +50,7 @@ assert(adminDefaults.includes("nav.student-records"), "admin has student records
 assert(adminDefaults.includes("action.schedules.manage"), "admin can manage schedules");
 assert(adminDefaults.includes("action.bulk_import.roster"), "admin can bulk import");
 assert(adminDefaults.includes("action.fees.manage"), "admin can manage fees");
+assert(adminDefaults.includes("nav.grade-import"), "admin has school-wide grade import nav");
 assert(!adminDefaults.includes("nav.children"), "admin does not get parent-only children nav");
 
 const studentDefaults = DEFAULT_ROLE_CAPABILITIES.STUDENT || [];
@@ -57,6 +59,13 @@ assert(
   !mergeCapabilities("STUDENT", [{ capabilityKey: "nav.fees", allowed: true }]).includes("nav.fees"),
   "student fee nav cannot be granted by override"
 );
+
+const principalDefaults = DEFAULT_ROLE_CAPABILITIES.PRINCIPAL || [];
+assert(
+  principalDefaults.includes("nav.grade-import"),
+  "principal has school-wide grade import nav"
+);
+assert(!teacherDefaults.includes("nav.grade-import"), "teacher has no school-wide grade import nav");
 
 const parentDefaults = DEFAULT_ROLE_CAPABILITIES.PARENT || [];
 assert(parentDefaults.includes("nav.fees"), "parent keeps fee nav");

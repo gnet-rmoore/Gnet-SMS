@@ -97,6 +97,11 @@ const ExamPaperReview = lazy(() =>
   import("./pages/School/ExamPaperReview").then((m) => ({ default: m.ExamPaperReview }))
 );
 const Gradebook = lazy(() => import("./pages/School/Gradebook").then((m) => ({ default: m.Gradebook })));
+const SchoolGradeImport = lazy(() =>
+  import("./features/grade-import/SchoolGradeImportPage").then((m) => ({
+    default: m.SchoolGradeImportPage,
+  }))
+);
 const GradeReview = lazy(() => import("./pages/School/GradeReview").then((m) => ({ default: m.GradeReview })));
 const GradeEditAccess = lazy(() =>
   import("./pages/School/GradeEditAccess").then((m) => ({ default: m.GradeEditAccess }))
@@ -397,6 +402,14 @@ export default function App() {
                         <StudentGrades />
                       </ProtectedRoute>
                     } 
+                  />
+                  <Route
+                    path="grade-import"
+                    element={
+                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL"]}>
+                        <SchoolGradeImport />
+                      </ProtectedRoute>
+                    }
                   />
                   <Route 
                     path="grades/:studentId" 

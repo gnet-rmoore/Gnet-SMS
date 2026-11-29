@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-11-28T10:33:45.065Z",
+  "generatedAt": "2026-11-28T21:32:50.082Z",
   "roles": 21,
-  "protectedRouteCount": 81,
-  "navEntryCount": 241,
+  "protectedRouteCount": 82,
+  "navEntryCount": 243,
   "protectedRoles": [
     "SUPER_ADMIN",
     "SCHOOL_ADMIN",
@@ -129,6 +129,14 @@
         "TEACHER",
         "STUDENT",
         "PARENT"
+      ]
+    },
+    {
+      "segment": "grade-import",
+      "pathPattern": "grade-import",
+      "allowedRoles": [
+        "SCHOOL_ADMIN",
+        "PRINCIPAL"
       ]
     },
     {
@@ -1033,6 +1041,11 @@
     },
     {
       "role": "SCHOOL_ADMIN",
+      "segment": "grade-import",
+      "to": "/demo-school/grade-import"
+    },
+    {
+      "role": "SCHOOL_ADMIN",
       "segment": "grade-review",
       "to": "/demo-school/grade-review"
     },
@@ -1225,6 +1238,11 @@
       "role": "PRINCIPAL",
       "segment": "gradebook",
       "to": "/demo-school/gradebook"
+    },
+    {
+      "role": "PRINCIPAL",
+      "segment": "grade-import",
+      "to": "/demo-school/grade-import"
     },
     {
       "role": "PRINCIPAL",

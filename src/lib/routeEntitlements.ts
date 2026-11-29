@@ -35,6 +35,7 @@ export const ROUTE_ENTITLEMENTS: Record<string, string> = {
   "online-exams": "online_exams",
   "question-bank": "online_exams",
   gradebook: "gradebook",
+  "grade-import": "gradebook",
   "grade-review": "grade_review",
   "grade-access": "grade_review",
   "exam-paper-review": "exam_paper",

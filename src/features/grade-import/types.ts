@@ -72,6 +72,7 @@ export type GradeImportTemplatePayload = {
 
 export type GradeImportRow = {
   studentId: string;
+  className?: string | null;
   studentName?: string | null;
   studentNumber?: string | null;
   subjectId: string;

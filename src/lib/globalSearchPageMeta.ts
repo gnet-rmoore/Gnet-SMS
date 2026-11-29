@@ -69,6 +69,10 @@ export const GLOBAL_SEARCH_PAGE_META: Record<string, SearchPageMeta> = {
     title: "Gradebook",
     keywords: ["grades", "marks", "assessments", "columns", "periods"],
   },
+  "grade-import": {
+    title: "School-wide grade import",
+    keywords: ["grades", "bulk import", "school", "workbook", "onboarding"],
+  },
   "grade-review": {
     title: "Grade review",
     keywords: ["approval", "return to teacher", "grade sheets", "submissions"],

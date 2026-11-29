@@ -260,6 +260,12 @@ export const CAPABILITY_CATALOG: CapabilityDef[] = [
     "lockedForSchoolAdmin": false
   },
   {
+    "key": "nav.grade-import",
+    "label": "School-wide grade import",
+    "category": "Navigation",
+    "lockedForSchoolAdmin": false
+  },
+  {
     "key": "nav.grades",
     "label": "Grades",
     "category": "Navigation",
@@ -474,6 +480,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "nav.exams",
     "nav.expenses",
     "nav.fees",
+    "nav.grade-import",
     "nav.grade-review",
     "nav.gradebook",
     "nav.grades",
@@ -538,6 +545,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "nav.drivers",
     "nav.exam-paper-review",
     "nav.exams",
+    "nav.grade-import",
     "nav.grade-review",
     "nav.gradebook",
     "nav.grades",

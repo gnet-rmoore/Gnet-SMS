@@ -266,6 +266,7 @@ export const enNav = {
     onlineExams: "Online exams",
     questionBank: "Question bank",
     gradebook: "Gradebook",
+    gradeImport: "Import Grades",
     gradeReview: "Grade Review",
     gradeAccess: "Grade Access",
     mySubmissions: "My submissions",

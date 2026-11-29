@@ -1,6 +1,9 @@
 import type { GradeImportRow } from "./types";
 
 const HEADER_TO_FIELD: Record<string, keyof GradeImportRow> = {
+  class: "className",
+  classroom: "className",
+  "class name": "className",
   "student id": "studentId",
   studentid: "studentId",
   "student name": "studentName",
@@ -154,6 +157,7 @@ function toGradeImportRow(raw: Record<string, unknown>): GradeImportRow | null {
 
   return {
     studentId: text(mapped.studentId),
+    className: text(mapped.className) || null,
     studentName: text(mapped.studentName) || null,
     studentNumber: text(mapped.studentNumber) || null,
     subjectId: text(mapped.subjectId),
