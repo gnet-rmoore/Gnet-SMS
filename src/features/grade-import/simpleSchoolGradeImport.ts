@@ -1,0 +1,402 @@
+import { downloadBinary, finalizeWorkbook } from "../import-templates";
+import { parseCsvRecords } from "./parseGradeTemplate";
+import type {
+  GradeImportRow,
+  GradeImportTemplateColumn,
+  GradeImportTemplatePayload,
+  GradeImportRequest,
+} from "./types";
+
+export const SIMPLE_SCHOOL_GRADE_HEADERS = [
+  "Class Group",
+  "Subject",
+  "Student",
+  "Assessment",
+] as const;
+
+type RecognitionField = "classGroup" | "subject" | "student" | "assessment";
+
+export type SimpleGradeRow = {
+  classGroup: string;
+  subject: string;
+  student: string;
+  assessment: string;
+  scores: Record<string, string | number | null>;
+  __sourceRow?: number | null;
+};
+
+export type ParsedSimpleGradeTemplate = {
+  rows: SimpleGradeRow[];
+  parseErrors: string[];
+  sourceFileName: string;
+  gradeHeaders: string[];
+};
+
+const HEADER_ALIASES: Record<string, RecognitionField> = {
+  "class group": "classGroup",
+  classgroup: "classGroup",
+  class: "classGroup",
+  classroom: "classGroup",
+  subject: "subject",
+  "subject name": "subject",
+  student: "student",
+  "student name": "student",
+  studentname: "student",
+  name: "student",
+  assessment: "assessment",
+  "assessment label": "assessment",
+  assessmentlabel: "assessment",
+};
+
+function text(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  return String(value).trim();
+}
+
+function normalized(value: unknown): string {
+  return text(value).replace(/\s+/g, " ").toLowerCase();
+}
+
+function isBlank(value: unknown): boolean {
+  return text(value) === "";
+}
+
+export function simpleGradeColumnHeader(column: GradeImportTemplateColumn): string {
+  return text(column.label || column.code);
+}
+
+function assessmentColumns(
+  payload: GradeImportTemplatePayload,
+  assessmentId: string
+): GradeImportTemplateColumn[] {
+  return payload.columns.filter((column) => column.assessmentId === assessmentId);
+}
+
+export function getSimpleGradeHeaderIssues(
+  payload: GradeImportTemplatePayload,
+  assessmentId: string
+): string[] {
+  const columns = assessmentColumns(payload, assessmentId);
+  const issues: string[] = [];
+  const seen = new Set<string>();
+
+  for (const column of columns) {
+    const header = simpleGradeColumnHeader(column);
+    if (!header) {
+      issues.push(`A Gradebook structure column has no name in ${column.assessmentLabel}.`);
+      continue;
+    }
+    const key = normalized(header);
+    if (seen.has(key)) {
+      issues.push(`Duplicate Gradebook structure column name: ${header}. Rename it in Settings.`);
+    }
+    seen.add(key);
+  }
+
+  return issues;
+}
+
+export function buildSimpleGradeHeaders(
+  payload: GradeImportTemplatePayload,
+  assessmentId: string
+): string[] {
+  return [
+    ...SIMPLE_SCHOOL_GRADE_HEADERS,
+    ...assessmentColumns(payload, assessmentId).map(simpleGradeColumnHeader).filter(Boolean),
+  ];
+}
+
+export function buildSimpleGradeRows(
+  payload: GradeImportTemplatePayload,
+  assessmentId: string
+): SimpleGradeRow[] {
+  const assessment = payload.scope.assessments.find((item) => item.id === assessmentId);
+  const columns = assessmentColumns(payload, assessmentId);
+
+  return payload.students.map((student) => {
+    const scores: Record<string, string | number | null> = {};
+    for (const column of columns) {
+      const header = simpleGradeColumnHeader(column);
+      const cell = payload.cells[`${student.studentId}:${payload.subject.id}:${column.key}`];
+      scores[header] = cell?.grade ?? null;
+    }
+    return {
+      classGroup: payload.class.name,
+      subject: payload.subject.name,
+      student: student.name,
+      assessment: assessment?.label || "",
+      scores,
+      __sourceRow: null,
+    };
+  });
+}
+
+export async function downloadSimpleSchoolGradeImportWorkbook(
+  payload: GradeImportTemplatePayload,
+  assessmentId: string,
+  fileName: string
+): Promise<void> {
+  const headers = buildSimpleGradeHeaders(payload, assessmentId);
+  const rows = buildSimpleGradeRows(payload, assessmentId);
+  const XLSX = await import("xlsx");
+  const workbook = XLSX.utils.book_new();
+
+  const grades = XLSX.utils.aoa_to_sheet([
+    headers,
+    ...rows.map((row) => [
+      row.classGroup,
+      row.subject,
+      row.student,
+      row.assessment,
+      ...headers.slice(SIMPLE_SCHOOL_GRADE_HEADERS.length).map((header) => row.scores[header] ?? ""),
+    ]),
+  ]);
+  grades["!cols"] = [
+    { wch: 22 },
+    { wch: 22 },
+    { wch: 26 },
+    { wch: 24 },
+    ...headers.slice(SIMPLE_SCHOOL_GRADE_HEADERS.length).map(() => ({ wch: 18 })),
+  ];
+  XLSX.utils.book_append_sheet(workbook, grades, "Grades");
+
+  const instructions = XLSX.utils.aoa_to_sheet([
+    ["How to use this template"],
+    ["1. Keep Class Group, Subject, Student and Assessment exactly as downloaded."],
+    ["2. Enter scores under the Gradebook structure columns."],
+    ["3. Leave a score blank to skip that grade cell."],
+    ["4. Upload this file with the same class, subject and assessment selected."],
+    ["5. Imported grades are saved as drafts."],
+  ]);
+  instructions["!cols"] = [{ wch: 100 }];
+  XLSX.utils.book_append_sheet(workbook, instructions, "Instructions");
+
+  const bytes = await finalizeWorkbook(workbook, { lists: [], rules: [] });
+  downloadBinary(fileName, bytes);
+}
+
+function rowsFromMatrix(matrix: unknown[][]): Array<Record<string, unknown>> {
+  if (matrix.length < 2) return [];
+  const headers = matrix[0].map(text);
+  const rows: Array<Record<string, unknown>> = [];
+
+  for (let index = 1; index < matrix.length; index += 1) {
+    const line = matrix[index] || [];
+    const row: Record<string, unknown> = {};
+    headers.forEach((header, headerIndex) => {
+      if (header) row[header] = line[headerIndex] ?? "";
+    });
+    row.__sourceRow = index + 1;
+    rows.push(row);
+  }
+
+  return rows;
+}
+
+export function parseSimpleGradeRecords(matrix: unknown[][]): Omit<ParsedSimpleGradeTemplate, "sourceFileName"> {
+  const rawHeaders = (matrix[0] || []).map(text).filter(Boolean);
+  const headers = Array.from(new Set(rawHeaders));
+  const parseErrors: string[] = [];
+  const seenHeaders = new Set<string>();
+
+  for (const header of rawHeaders) {
+    const key = normalized(header);
+    if (seenHeaders.has(key)) parseErrors.push(`Duplicate header: ${header}`);
+    seenHeaders.add(key);
+  }
+
+  const recognitionHeaders = {} as Record<RecognitionField, string | undefined>;
+  for (const header of headers) {
+    const field = HEADER_ALIASES[normalized(header)];
+    if (field && !recognitionHeaders[field]) recognitionHeaders[field] = header;
+  }
+
+  const required: RecognitionField[] = ["classGroup", "subject", "student", "assessment"];
+  for (const field of required) {
+    if (!recognitionHeaders[field]) {
+      parseErrors.push(`Missing required header: ${field === "classGroup" ? "Class Group" : text(field).replace(/^./, (char) => char.toUpperCase())}`);
+    }
+  }
+
+  const recognitionHeaderSet = new Set(
+    required.map((field) => normalized(recognitionHeaders[field] || ""))
+  );
+  const gradeHeaders = headers.filter((header) => !recognitionHeaderSet.has(normalized(header)));
+  if (!gradeHeaders.length) parseErrors.push("No Gradebook structure columns were found");
+
+  const rows: SimpleGradeRow[] = [];
+  for (const raw of rowsFromMatrix(matrix)) {
+    const sourceRow = Number(raw.__sourceRow) || rows.length + 2;
+    const values = required.map((field) => {
+      const header = recognitionHeaders[field];
+      return header ? text(raw[header]) : "";
+    });
+    const scoreValues = gradeHeaders.map((header) => text(raw[header]));
+    if (![...values, ...scoreValues].some(Boolean)) continue;
+
+    const missing = required.filter((_, index) => !values[index]);
+    if (missing.length) {
+      parseErrors.push(`Row ${sourceRow}: missing ${missing.join(", ")}`);
+      continue;
+    }
+
+    const scores: Record<string, string | number | null> = {};
+    for (const header of gradeHeaders) {
+      const value = raw[header];
+      scores[header] = isBlank(value) ? null : value as string | number;
+    }
+
+    rows.push({
+      classGroup: values[0],
+      subject: values[1],
+      student: values[2],
+      assessment: values[3],
+      scores,
+      __sourceRow: sourceRow,
+    });
+  }
+
+  if (!rows.length) parseErrors.unshift("No importable grade rows were found");
+  return { rows, parseErrors, gradeHeaders };
+}
+
+export async function parseSimpleGradeTemplateFile(
+  file: File
+): Promise<ParsedSimpleGradeTemplate> {
+  const name = file.name || "grade-import.xlsx";
+  const lower = name.toLowerCase();
+  let matrix: unknown[][];
+
+  if (lower.endsWith(".csv") || file.type === "text/csv") {
+    matrix = parseCsvRecords(await file.text());
+  } else if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
+    const XLSX = await import("xlsx");
+    const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const sheetName =
+      workbook.SheetNames.find((candidate) => candidate.toLowerCase() === "grades") ||
+      workbook.SheetNames[0];
+    if (!sheetName) throw new Error("The workbook has no grades sheet");
+    matrix = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
+      header: 1,
+      defval: "",
+      raw: true,
+    }) as unknown[][];
+  } else {
+    throw new Error("Use a .csv, .xlsx or .xls file");
+  }
+
+  return { ...parseSimpleGradeRecords(matrix), sourceFileName: name };
+}
+
+export function resolveSimpleGradeRows(
+  parsed: ParsedSimpleGradeTemplate,
+  payload: GradeImportTemplatePayload,
+  assessmentId: string
+): { rows: GradeImportRow[]; errors: string[] } {
+  const errors = [...parsed.parseErrors];
+  const assessment = payload.scope.assessments.find((item) => item.id === assessmentId);
+  if (!assessment) {
+    errors.push("The selected assessment is no longer available. Refresh the page and try again.");
+    return { rows: [], errors };
+  }
+
+  const columns = assessmentColumns(payload, assessmentId);
+  const columnsByHeader = new Map<string, GradeImportTemplateColumn>();
+  for (const column of columns) {
+    const header = simpleGradeColumnHeader(column);
+    const key = normalized(header);
+    if (!key || columnsByHeader.has(key)) continue;
+    columnsByHeader.set(key, column);
+  }
+
+  const uploadHeadersByKey = new Map<string, string>();
+  for (const header of parsed.gradeHeaders) {
+    const key = normalized(header);
+    if (!columnsByHeader.has(key)) {
+      errors.push(`Unknown grade column: ${header}`);
+      continue;
+    }
+    if (!uploadHeadersByKey.has(key)) uploadHeadersByKey.set(key, header);
+  }
+
+  const studentsByName = new Map<string, GradeImportTemplatePayload["students"]>();
+  for (const student of payload.students) {
+    const key = normalized(student.name);
+    const group = studentsByName.get(key) || [];
+    group.push(student);
+    studentsByName.set(key, group);
+  }
+
+  const rows: GradeImportRow[] = [];
+  const expected = {
+    classGroup: normalized(payload.class.name),
+    subject: normalized(payload.subject.name),
+    assessment: normalized(assessment.label),
+  };
+
+  for (const row of parsed.rows) {
+    const sourceRow = row.__sourceRow ?? null;
+    const rowErrors: string[] = [];
+    if (normalized(row.classGroup) !== expected.classGroup) {
+      rowErrors.push("Class Group does not match the selected class");
+    }
+    if (normalized(row.subject) !== expected.subject) {
+      rowErrors.push("Subject does not match the selected subject");
+    }
+    if (normalized(row.assessment) !== expected.assessment) {
+      rowErrors.push("Assessment does not match the selected assessment");
+    }
+
+    const students = studentsByName.get(normalized(row.student)) || [];
+    if (!students.length) rowErrors.push("Student was not found in this class roster");
+    if (students.length > 1) rowErrors.push("Student name is ambiguous in this class roster");
+
+    if (rowErrors.length) {
+      errors.push(`Row ${sourceRow ?? "?"}: ${rowErrors.join("; ")}`);
+      continue;
+    }
+
+    const student = students[0];
+    for (const column of columns) {
+      const header = simpleGradeColumnHeader(column);
+      const uploadHeader = uploadHeadersByKey.get(normalized(header));
+      if (!uploadHeader) continue;
+      const value = row.scores[uploadHeader];
+      if (isBlank(value)) continue;
+
+      rows.push({
+        studentId: student.studentId,
+        studentName: student.name,
+        studentNumber: student.studentNumber,
+        subjectId: payload.subject.id,
+        subjectName: payload.subject.name,
+        gradingClassroomId: payload.gradingClassroom?.id || "",
+        assessmentId: assessment.id,
+        assessmentLabel: assessment.label,
+        structureColumnId: column.structureColumnId,
+        columnCode: column.code,
+        columnLabel: column.label,
+        grade: value as GradeImportRow["grade"],
+        __sourceRow: sourceRow,
+      });
+    }
+  }
+
+  return { rows, errors };
+}
+
+export function buildSimpleGradeImportRequest(
+  payload: GradeImportTemplatePayload,
+  rows: GradeImportRow[],
+  sourceFileName: string
+): GradeImportRequest {
+  return {
+    classId: payload.class.id,
+    gradingClassroomId: payload.gradingClassroom?.id || payload.class.id,
+    subjectId: payload.subject.id,
+    sourceFileName,
+    ...(payload.scope.academicYearId ? { academicYearId: payload.scope.academicYearId } : {}),
+    ...(payload.scope.periodId ? { periodId: payload.scope.periodId } : {}),
+    rows,
+  };
+}

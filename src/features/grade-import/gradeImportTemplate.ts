@@ -29,16 +29,6 @@ export const GRADE_IMPORT_HEADERS = [
   "Legend category",
 ] as const;
 
-export const SCHOOL_GRADE_IMPORT_HEADERS = [
-  "Class",
-  ...GRADE_IMPORT_HEADERS,
-] as const;
-
-type GradeImportWorkbookOptions = {
-  schoolWide?: boolean;
-  endRow?: number;
-};
-
 function classLegend(payload: GradeImportTemplatePayload): GradeLegendLike[] {
   const scales = payload.legend
     .filter((band) => String(band.category || "CLASS").toUpperCase() === "CLASS")
@@ -101,16 +91,11 @@ export function buildGradeImportRows(payload: GradeImportTemplatePayload): Grade
   });
 }
 
-function displayRows(
-  rows: GradeImportRow[],
-  payload: GradeImportTemplatePayload,
-  schoolWide: boolean
-) {
+function displayRows(rows: GradeImportRow[], payload: GradeImportTemplatePayload) {
   const columnByKey = new Map(payload.columns.map((column) => [column.key, column]));
   return rows.map((row) => {
     const column = columnByKey.get(`${row.assessmentId}::${row.structureColumnId}`);
     return [
-      ...(schoolWide ? [row.className || payload.class.name || ""] : []),
       row.studentId,
       row.studentName || "",
       row.studentNumber || "",
@@ -136,19 +121,16 @@ function displayRows(
 
 export async function buildGradeImportWorkbook(
   rows: GradeImportRow[],
-  payload: GradeImportTemplatePayload,
-  options: GradeImportWorkbookOptions = {}
+  payload: GradeImportTemplatePayload
 ): Promise<any> {
   const XLSX = await import("xlsx");
   const workbook = XLSX.utils.book_new();
-  const schoolWide = options.schoolWide === true;
 
   const grades = XLSX.utils.aoa_to_sheet([
-    [...(schoolWide ? SCHOOL_GRADE_IMPORT_HEADERS : GRADE_IMPORT_HEADERS)],
-    ...displayRows(rows, payload, schoolWide),
+    [...GRADE_IMPORT_HEADERS],
+    ...displayRows(rows, payload),
   ]);
   grades["!cols"] = [
-    ...(schoolWide ? [{ wch: 24 }] : []),
     { wch: 36 },
     { wch: 24 },
     { wch: 18 },
@@ -215,20 +197,12 @@ export async function buildGradeImportWorkbook(
   const instructions = XLSX.utils.aoa_to_sheet([
     ["How to import grades"],
     ["1. Keep the Grades sheet. Do not change the ID columns."],
-    [
-      schoolWide
-        ? "2. Each row is scoped by Class, Subject, Grading Class ID, Assessment ID and Column ID."
-        : "2. Fill Score with points earned (0 to the Max Score for that row).",
-    ],
+    ["2. Fill Score with points earned (0 to the Max Score for that row)."],
     ["3. Leave Score blank to skip an empty cell; clear an existing score by leaving it blank."],
     ["4. Set Incomplete to TRUE only when the score is not yet available."],
     ["5. 'Note' is the incomplete-work note; 'Notes' is general grade notes and is carried over on re-import."],
     ["6. Letter, Weight % and Legend category are derived and ignored on upload."],
-    [
-      schoolWide
-        ? "7. Upload this file from School-wide Grade Import. Imported grades are saved as DRAFT."
-        : "7. Upload this file from the same class and subject. Imported grades are saved as DRAFT.",
-    ],
+    ["7. Upload this file from the same class and subject. Imported grades are saved as DRAFT."],
     ["8. Re-uploading an unchanged file makes no new changes."],
   ]);
   instructions["!cols"] = [{ wch: 100 }];
@@ -237,18 +211,16 @@ export async function buildGradeImportWorkbook(
   return workbook;
 }
 
-export function buildGradeImportValidationSpec(
-  options: GradeImportWorkbookOptions = {}
-): WorkbookValidationSpec {
+export function buildGradeImportValidationSpec(): WorkbookValidationSpec {
   return {
     lists: [TRUE_FALSE_LIST],
     rules: [
       {
         sheetName: "Grades",
-        column: options.schoolWide ? "O" : "N",
+        column: "N",
         listName: TRUE_FALSE_LIST.name,
         startRow: 2,
-        endRow: options.endRow ?? 2001,
+        endRow: 2001,
         errorStyle: "stop",
       },
     ],
@@ -262,21 +234,5 @@ export async function downloadGradeImportWorkbook(
   const rows = buildGradeImportRows(payload);
   const workbook = await buildGradeImportWorkbook(rows, payload);
   const bytes = await finalizeWorkbook(workbook, buildGradeImportValidationSpec());
-  downloadBinary(fileName, bytes);
-}
-
-export async function downloadSchoolGradeImportWorkbook(
-  payload: GradeImportTemplatePayload,
-  rows: GradeImportRow[],
-  fileName: string
-): Promise<void> {
-  const workbook = await buildGradeImportWorkbook(rows, payload, { schoolWide: true });
-  const bytes = await finalizeWorkbook(
-    workbook,
-    buildGradeImportValidationSpec({
-      schoolWide: true,
-      endRow: Math.max(2001, rows.length + 1),
-    })
-  );
   downloadBinary(fileName, bytes);
 }

@@ -10,9 +10,15 @@ import {
   buildGradeImportRows,
   buildGradeImportValidationSpec,
   GRADE_IMPORT_HEADERS,
-  SCHOOL_GRADE_IMPORT_HEADERS,
 } from "../src/features/grade-import/gradeImportTemplate.ts";
 import { parseCsvRecords } from "../src/features/grade-import/parseGradeTemplate.ts";
+import {
+  buildSimpleGradeHeaders,
+  buildSimpleGradeRows,
+  parseSimpleGradeRecords,
+  resolveSimpleGradeRows,
+  SIMPLE_SCHOOL_GRADE_HEADERS,
+} from "../src/features/grade-import/simpleSchoolGradeImport.ts";
 import type { GradeImportTemplatePayload } from "../src/features/grade-import/types.ts";
 
 let failed = 0;
@@ -179,18 +185,80 @@ const template: GradeImportTemplatePayload = {
     "Notes column follows incomplete Note column"
   );
   assert(rows[0].className === "Grade 10A", "template rows carry a readable class label");
-  assert(SCHOOL_GRADE_IMPORT_HEADERS[0] === "Class", "school workbook leads with Class");
+  assert(buildGradeImportValidationSpec().rules[0].column === "N", "teacher validation targets column N");
+}
+
+{
+  const headers = buildSimpleGradeHeaders(template, "assessment-1");
   assert(
-    SCHOOL_GRADE_IMPORT_HEADERS.indexOf("Incomplete") === 14,
-    "school workbook Incomplete validation is column O"
+    headers.join("|") === "Class Group|Subject|Student|Assessment|Midterm score",
+    "simple template uses only recognition and Gradebook structure headers"
   );
   assert(
-    buildGradeImportValidationSpec({ schoolWide: true }).rules[0].column === "O",
-    "school workbook validation targets column O"
+    SIMPLE_SCHOOL_GRADE_HEADERS.length === 4,
+    "simple template has exactly four recognition headers"
   );
+  const omitted = [
+    "Student ID",
+    "Subject ID",
+    "Grading Class ID",
+    "Assessment ID",
+    "Column ID",
+    "Letter (CLASS legend)",
+    "Note",
+    "Notes",
+    "Max Score",
+    "Score",
+    "Incomplete",
+    "Weight %",
+    "Legend category",
+  ];
+  assert(!headers.some((header) => omitted.includes(header)), "simple template omits ID and derived columns");
+}
+
+{
+  const simpleRows = buildSimpleGradeRows(template, "assessment-1");
+  assert(simpleRows.length === 1, "simple template has one row per student");
+  assert(simpleRows[0].student === "Ada", "simple template uses the student name");
+  assert(simpleRows[0].scores["Midterm score"] === 18, "simple template carries existing grade under structure header");
+}
+
+{
+  const parsed = parseSimpleGradeRecords([
+    ["Class Group", "Subject", "Student", "Assessment", "Midterm score"],
+    ["Grade 10A", "Math", "Ada", "Midterm", 19],
+    ["Grade 10A", "Math", "Ada", "Midterm", ""],
+  ]);
+  const resolved = resolveSimpleGradeRows(parsed, template, "assessment-1");
+  assert(parsed.gradeHeaders.join("|") === "Midterm score", "parser finds Gradebook structure headers");
+  assert(resolved.rows.length === 1, "blank structure cells are skipped");
+  assert(resolved.rows[0].grade === 19, "uploaded structure score is mapped to the grade");
+  assert(resolved.rows[0].studentId === "student-1", "student name resolves to roster ID");
+  assert(resolved.rows[0].assessmentId === "assessment-1", "assessment label resolves to ID");
+  assert(resolved.rows[0].structureColumnId === "col-1", "structure header resolves to column ID");
+}
+
+{
+  const parsed = parseSimpleGradeRecords([
+    ["Class Group", "Subject", "Student", "Assessment", "Midterm score"],
+    ["Grade 10A", "Math", "Unknown", "Midterm", 10],
+  ]);
+  const resolved = resolveSimpleGradeRows(parsed, template, "assessment-1");
+  assert(resolved.rows.length === 0, "unknown student produces no importable rows");
   assert(
-    buildGradeImportValidationSpec({ schoolWide: true, endRow: 5001 }).rules[0].endRow === 5001,
-    "school workbook can extend validation beyond 2000 rows"
+    resolved.errors.some((message) => message.includes("Student was not found")),
+    "unknown student is reported"
+  );
+}
+
+{
+  const parsed = parseSimpleGradeRecords([
+    ["Class Group", "Subject", "Student", "Assessment", "Midterm score", "Midterm score"],
+    ["Grade 10A", "Math", "Ada", "Midterm", 10, 12],
+  ]);
+  assert(
+    parsed.parseErrors.some((message) => message.includes("Duplicate header")),
+    "duplicate structure headers are rejected"
   );
 }
 
