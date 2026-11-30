@@ -75,6 +75,12 @@ for (const [name, source] of converted) {
 }
 
 assert(staffPage.includes("open={showEditModal}") && staffPage.includes('form="edit-staff-form"') && staffPage.includes('id="edit-staff-form"'), "staff drawer submit targets its form");
+assert(
+  staffPage.includes("open={showAssignModal}") &&
+    staffPage.includes('form="assign-staff-form"') &&
+    staffPage.includes('id="assign-staff-form"'),
+  "staff class assignment uses the shared drawer shell with a matching form target"
+);
 assert(studentsPage.includes("open={showEditModal}") && !/\{\s*showEditModal\s*&&\s*\(\s*<EditStudentModal/.test(studentsPage), "student edit drawer is always mounted");
 assert(studentEdit.includes('form="edit-student-form"') && studentEdit.includes('id="edit-student-form"'), "student drawer submit targets its form");
 assert(registrarPage.includes("open={showEditStudentModal}") && !/\{\s*showEditStudentModal\s*&&/.test(registrarPage), "registrar edit drawer is always mounted");

@@ -5,10 +5,15 @@ import {
   Edit,
   KeyRound,
   Trash2,
-  X,
   CheckCircle2,
   XCircle,
   Upload,
+  School,
+  Search,
+  Check,
+  Users,
+  GraduationCap,
+  Info,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../store/authStore";
@@ -42,6 +47,7 @@ export const StaffManagement = () => {
   const [showImportModal, setShowImportModal] = useState(false);
   const [showTeacherImportModal, setShowTeacherImportModal] = useState(false);
   const [showAssignModal, setShowAssignModal] = useState(false);
+  const [assignSearch, setAssignSearch] = useState("");
   const [selectedStaff, setSelectedStaff] = useState<any>(null);
   const [assignData, setAssignData] = useState({
     classroomId: "",
@@ -158,15 +164,62 @@ export const StaffManagement = () => {
         ? t("pages:staff.directory.assistant")
         : t("pages:staff.directory.leadTeacher");
 
+  const classroomDisplayLabel = (room: any) =>
+    `${subjectRoomLabel(room.name, room.subject?.name)}${
+      room.gradeLevel?.name ? ` (${canonicalGradeName(room.gradeLevel.name)})` : ""
+    }`;
+
+  const assignRoleOptions = [
+    {
+      value: "TEACHER",
+      label: t("pages:staff.directory.leadTeacher"),
+      icon: GraduationCap,
+    },
+    {
+      value: "CO_TEACHER",
+      label: t("pages:staff.directory.coTeacher"),
+      icon: Users,
+    },
+    {
+      value: "ASSISTANT",
+      label: t("pages:staff.directory.assistant"),
+      icon: UserPlus,
+    },
+  ];
+
   const selectedAssignments = selectedStaff
     ? assignmentsByStaff.get(selectedStaff.id) || []
     : [];
   const assignedClassroomIds = new Set(selectedAssignments.map((item) => item.classroomId));
   const assignableClassrooms = classrooms.filter((room) => !assignedClassroomIds.has(room.id));
+  const assignSearchTerm = assignSearch.trim().toLowerCase();
+  const filteredAssignableClassrooms = assignSearchTerm
+    ? assignableClassrooms.filter((room) =>
+        `${classroomDisplayLabel(room)} ${room.subject?.name || ""} ${room.gradeLevel?.name || ""}`
+          .toLowerCase()
+          .includes(assignSearchTerm)
+      )
+    : assignableClassrooms;
+  const selectedAssignClassroom =
+    assignableClassrooms.find((room) => room.id === assignData.classroomId) || null;
 
   const showToast = (message: string, type: "success" | "error" | "info" = "success") => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const openAssignDrawer = (staff: any) => {
+    setSelectedStaff(staff);
+    setAssignData({ classroomId: "", role: "TEACHER" });
+    setAssignSearch("");
+    setShowAssignModal(true);
+  };
+
+  const closeAssignDrawer = () => {
+    if (submitting) return;
+    setShowAssignModal(false);
+    setAssignSearch("");
+    setAssignData({ classroomId: "", role: "TEACHER" });
   };
 
   const handleOpenEdit = (staff: any) => {
@@ -377,6 +430,7 @@ export const StaffManagement = () => {
         }
 
         setShowAssignModal(false);
+        setAssignSearch("");
         fetchData();
         setAssignData({ classroomId: "", role: "TEACHER" });
 
@@ -554,124 +608,269 @@ export const StaffManagement = () => {
         )}
       </AnimatePresence>
 
-      {showAssignModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShowAssignModal(false)}
-            className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
-          />
-          <motion.div
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
-            className="relative w-full max-w-md bg-white rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden"
-          >
-            <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-gradient-to-br from-slate-950 to-slate-900 text-white">
-              <div>
-                <h2 className="text-xl font-extrabold tracking-tight">{t("pages:staff.directory.assignToClass")}</h2>
-                <p className="text-slate-300 text-sm font-medium">{t("pages:staff.directory.assignSubtitle")}</p>
-              </div>
-              <button
+      <DetailDrawerShell
+        open={showAssignModal}
+        onClose={closeAssignDrawer}
+        eyebrow={t("pages:staff.directory.colClass")}
+        title={t("pages:staff.directory.assignToClass")}
+        subtitle={
+          selectedStaff
+            ? `${selectedStaff.name}${selectedStaff.email ? ` · ${selectedStaff.email}` : ""}`
+            : t("pages:staff.directory.assignSubtitle")
+        }
+        headerLead={
+          selectedStaff ? (
+            <UserAvatar
+              userId={selectedStaff.id}
+              name={selectedStaff.name}
+              photoUrl={selectedStaff.photoUrl}
+              size="lg"
+              rounded="2xl"
+            />
+          ) : undefined
+        }
+        badge={
+          selectedStaff ? (
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-bold text-slate-200">
+              {staffRoleLabel(selectedStaff.role)}
+            </span>
+          ) : undefined
+        }
+        footer={
+          <div className="flex w-full flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="hidden text-xs font-medium text-slate-500 sm:block">
+              {t("pages:staff.directory.assignSubtitle")}
+            </p>
+            <div className="flex flex-col-reverse gap-3 sm:flex-row">
+              <Button
                 type="button"
-                onClick={() => setShowAssignModal(false)}
-                className="p-2 hover:bg-white/10 rounded-xl transition-all"
+                variant="secondary"
+                onClick={closeAssignDrawer}
+                disabled={submitting}
               >
-                <X className="w-5 h-5" />
-              </button>
+                {t("common:cancel")}
+              </Button>
+              <Button
+                type="submit"
+                form="assign-staff-form"
+                loading={submitting}
+                disabled={!assignData.classroomId || assignableClassrooms.length === 0}
+              >
+                {submitting
+                  ? t("pages:staff.directory.assigning")
+                  : t("pages:staff.directory.assign")}
+              </Button>
             </div>
-
-            <form onSubmit={handleAssign} className="p-8 space-y-6">
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-500">{t("pages:staff.directory.colStaff")}</label>
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 font-bold text-slate-900">
-                  {selectedStaff?.name}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-500">{t("pages:staff.directory.currentAssignment")}</label>
-                {selectedAssignments.length === 0 ? (
-                  <div className="p-3 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-sm font-medium text-slate-500">
-                    {t("pages:staff.directory.notAssigned")}
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap gap-2">
-                      {selectedAssignments.map((item) => (
-                        <span
-                          key={item.classroomId}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-100 text-xs font-bold text-indigo-700"
-                        >
-                          <span>{item.classroomName}</span>
-                          <span className="text-indigo-400">•</span>
-                          <span>{classroomRoleLabel(item.role)}</span>
-                        </span>
-                      ))}
+          </div>
+        }
+      >
+        {selectedStaff ? (
+          <form id="assign-staff-form" onSubmit={handleAssign} className="space-y-6">
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+              <aside className="space-y-4">
+                <section className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-500">
+                      <School className="h-4 w-4 text-indigo-500" />
+                      {t("pages:staff.directory.currentAssignment")}
                     </div>
-                    <p className="text-xs text-slate-500 font-medium">{t("pages:staff.directory.reassignHint")}</p>
+                    <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                      {selectedAssignments.length}
+                    </span>
                   </div>
-                )}
-              </div>
 
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-500">{t("pages:staff.directory.classroom")}</label>
-                <select
-                  value={assignData.classroomId}
-                  onChange={(e) => setAssignData({ ...assignData, classroomId: e.target.value })}
-                  className={fieldClass}
-                  required
-                  disabled={assignableClassrooms.length === 0}
-                >
-                  <option value="">{t("pages:staff.directory.selectClassroom")}</option>
-                  {assignableClassrooms.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {subjectRoomLabel(c.name, c.subject?.name)}
-                      {c.gradeLevel?.name ? ` (${canonicalGradeName(c.gradeLevel.name)})` : ""}
-                    </option>
-                  ))}
-                </select>
-                {assignableClassrooms.length === 0 ? (
-                  <p className="text-xs text-slate-500 font-medium">{t("pages:staff.directory.noOtherClassrooms")}</p>
+                  <div className="mt-3 space-y-2">
+                    {selectedAssignments.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-4 text-sm font-medium text-slate-500">
+                        {t("pages:staff.directory.notAssigned")}
+                      </div>
+                    ) : (
+                      selectedAssignments.map((item) => (
+                        <div
+                          key={item.classroomId}
+                          className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3"
+                        >
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
+                            <School className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-bold text-slate-900">
+                              {item.classroomName}
+                            </p>
+                            <p className="text-xs font-medium text-slate-500">
+                              {classroomRoleLabel(item.role)}
+                            </p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {selectedAssignments.length > 0 ? (
+                    <p className="mt-3 flex gap-2 text-xs font-medium leading-relaxed text-slate-500">
+                      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      {t("pages:staff.directory.reassignHint")}
+                    </p>
+                  ) : null}
+                </section>
+              </aside>
+
+              <section className="space-y-5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(15,23,42,0.04)]">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-500">
+                      <School className="h-4 w-4 text-indigo-500" />
+                      {t("pages:staff.directory.classroom")}
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-400">
+                      {filteredAssignableClassrooms.length}
+                    </span>
+                  </div>
+
+                  {assignableClassrooms.length === 0 ? (
+                    <div className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-sm font-medium text-slate-500">
+                      {t("pages:staff.directory.noOtherClassrooms")}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="relative mt-3">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="search"
+                          value={assignSearch}
+                          onChange={(event) => setAssignSearch(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") event.preventDefault();
+                          }}
+                          placeholder={t("pages:classrooms.searchPlaceholder")}
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm font-medium text-slate-800 outline-none transition focus:border-indigo-300 focus:bg-white focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                      </div>
+
+                      <div className="mt-3 max-h-[280px] space-y-2 overflow-y-auto overscroll-contain pr-1">
+                        {filteredAssignableClassrooms.length === 0 ? (
+                          <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-sm font-medium text-slate-500">
+                            {t("pages:staff.directory.noStaffSearch")}
+                          </p>
+                        ) : (
+                          filteredAssignableClassrooms.map((room) => {
+                            const selected = assignData.classroomId === room.id;
+                            return (
+                              <label
+                                key={room.id}
+                                className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition focus-within:ring-2 focus-within:ring-indigo-500/30 ${
+                                  selected
+                                    ? "border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/20"
+                                    : "border-slate-200 bg-white hover:border-indigo-200 hover:bg-slate-50"
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name="assignClassroomId"
+                                  value={room.id}
+                                  checked={selected}
+                                  onChange={() =>
+                                    setAssignData({ ...assignData, classroomId: room.id })
+                                  }
+                                  className="sr-only"
+                                />
+                                <span
+                                  className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
+                                    selected
+                                      ? "bg-indigo-600 text-white"
+                                      : "bg-slate-100 text-slate-500"
+                                  }`}
+                                >
+                                  <School className="h-4 w-4" />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-sm font-bold text-slate-900">
+                                    {subjectRoomLabel(room.name, room.subject?.name)}
+                                  </span>
+                                  <span className="mt-0.5 block truncate text-xs font-medium text-slate-500">
+                                    {room.gradeLevel?.name
+                                      ? canonicalGradeName(room.gradeLevel.name)
+                                      : t("pages:staff.directory.classroom")}
+                                  </span>
+                                </span>
+                                <span
+                                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border ${
+                                    selected
+                                      ? "border-indigo-600 bg-indigo-600 text-white"
+                                      : "border-slate-300 bg-white text-transparent"
+                                  }`}
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                </span>
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(15,23,42,0.04)]">
+                  <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-500">
+                    <Users className="h-4 w-4 text-indigo-500" />
+                    {t("pages:staff.directory.roleInClass")}
+                  </div>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                    {assignRoleOptions.map((option) => {
+                      const active = assignData.role === option.value;
+                      const Icon = option.icon;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setAssignData({ ...assignData, role: option.value })}
+                          className={`flex min-h-[72px] flex-col items-start gap-2 rounded-xl border p-3 text-left transition ${
+                            active
+                              ? "border-indigo-500 bg-indigo-50 text-indigo-700 ring-1 ring-indigo-500/20"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span
+                            className={`grid h-8 w-8 place-items-center rounded-lg ${
+                              active ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          <span className="text-sm font-bold">{option.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {selectedAssignClassroom ? (
+                  <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4">
+                    <div className="flex items-start gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white">
+                        <Check className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-black uppercase tracking-wider text-emerald-700">
+                          {t("pages:staff.directory.classroom")}
+                        </p>
+                        <p className="mt-1 truncate text-sm font-extrabold text-slate-900">
+                          {classroomDisplayLabel(selectedAssignClassroom)}
+                        </p>
+                        <p className="text-xs font-semibold text-emerald-800">
+                          {classroomRoleLabel(assignData.role)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 ) : null}
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-500">{t("pages:staff.directory.roleInClass")}</label>
-                <select
-                  value={assignData.role}
-                  onChange={(e) => setAssignData({ ...assignData, role: e.target.value })}
-                  className={fieldClass}
-                  required
-                >
-                  <option value="TEACHER">{t("pages:staff.directory.leadTeacher")}</option>
-                  <option value="CO_TEACHER">{t("pages:staff.directory.coTeacher")}</option>
-                  <option value="ASSISTANT">{t("pages:staff.directory.assistant")}</option>
-                </select>
-              </div>
-
-              <div className="pt-2 flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowAssignModal(false)}
-                  className="flex-1 px-6 py-3 border border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 transition-all"
-                >
-                  {t("common:cancel")}
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting || assignableClassrooms.length === 0}
-                  className="flex-1 px-6 py-3 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 transition-all disabled:opacity-50"
-                >
-                  {submitting ? t("pages:staff.directory.assigning") : t("pages:staff.directory.assign")}
-                </button>
-              </div>
-            </form>
-          </motion.div>
-        </div>
-      )}
+              </section>
+            </div>
+          </form>
+        ) : null}
+      </DetailDrawerShell>
 
       <div className="bg-white rounded-[32px] shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] border border-slate-100 overflow-hidden">
         <div className="p-6 border-b border-slate-100">
@@ -826,10 +1025,7 @@ export const StaffManagement = () => {
                               type="button"
                               variant="ghost"
                               size="compact"
-                              onClick={() => {
-                                setSelectedStaff(staff);
-                                setShowAssignModal(true);
-                              }}
+                              onClick={() => openAssignDrawer(staff)}
                               title={
                                 staffAssignments.length > 0
                                   ? t("pages:staff.directory.reassignClass")
