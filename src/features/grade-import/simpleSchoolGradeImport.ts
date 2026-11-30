@@ -61,6 +61,69 @@ function isBlank(value: unknown): boolean {
   return text(value) === "";
 }
 
+export function resolveClassGroupName(
+  className: string,
+  parentName?: string | null,
+  subjectName?: string | null
+): string {
+  const parent = text(parentName);
+  if (parent) return parent;
+  const name = text(className);
+  const subject = text(subjectName);
+  const suffix = subject ? ` - ${subject}` : "";
+  if (suffix && name.toLowerCase().endsWith(suffix.toLowerCase())) {
+    return name.slice(0, name.length - suffix.length).trim();
+  }
+  return name;
+}
+
+function readableOptionText(label: unknown, identifier: unknown): string {
+  const value = text(label);
+  const id = text(identifier);
+  return value && value !== id ? value : "";
+}
+
+export function gradeImportSubjectLabel(
+  name: unknown,
+  code: unknown,
+  subjectId: unknown
+): string {
+  return readableOptionText(name, subjectId) || readableOptionText(code, subjectId);
+}
+
+export function gradeImportPeriodLabel(
+  period: {
+    id?: string | null;
+    label?: string | null;
+    shortCode?: string | null;
+    orderIndex?: number | null;
+  },
+  index = 0
+): string {
+  const orderIndex =
+    typeof period.orderIndex === "number" && Number.isFinite(period.orderIndex)
+      ? period.orderIndex + 1
+      : index + 1;
+  return (
+    readableOptionText(period.label, period.id) ||
+    readableOptionText(period.shortCode, period.id) ||
+    `Period ${Math.max(1, orderIndex)}`
+  );
+}
+
+export function gradeImportAssessmentLabel(assessment: {
+  id?: string | null;
+  label?: string | null;
+  shortCode?: string | null;
+}): string {
+  const label = readableOptionText(assessment.label, assessment.id);
+  const code = readableOptionText(assessment.shortCode, assessment.id);
+  if (label && code && normalized(label) !== normalized(code)) {
+    return `${label} (${code})`;
+  }
+  return label || code || "Assessment";
+}
+
 export function simpleGradeColumnHeader(column: GradeImportTemplateColumn): string {
   return text(column.label || column.code);
 }
@@ -112,6 +175,11 @@ export function buildSimpleGradeRows(
 ): SimpleGradeRow[] {
   const assessment = payload.scope.assessments.find((item) => item.id === assessmentId);
   const columns = assessmentColumns(payload, assessmentId);
+  const classGroupName = resolveClassGroupName(
+    payload.class.name,
+    null,
+    payload.subject.name
+  );
 
   return payload.students.map((student) => {
     const scores: Record<string, string | number | null> = {};
@@ -121,7 +189,7 @@ export function buildSimpleGradeRows(
       scores[header] = cell?.grade ?? null;
     }
     return {
-      classGroup: payload.class.name,
+      classGroup: classGroupName,
       subject: payload.subject.name,
       student: student.name,
       assessment: assessment?.label || "",
@@ -171,7 +239,16 @@ export async function downloadSimpleSchoolGradeImportWorkbook(
   instructions["!cols"] = [{ wch: 100 }];
   XLSX.utils.book_append_sheet(workbook, instructions, "Instructions");
 
-  const bytes = await finalizeWorkbook(workbook, { lists: [], rules: [] });
+  const bytes = await finalizeWorkbook(workbook, {
+    lists: [],
+    rules: [],
+    freeze: {
+      sheetName: "Grades",
+      topLeftCell: "E2",
+      xSplit: SIMPLE_SCHOOL_GRADE_HEADERS.length,
+      ySplit: 1,
+    },
+  });
   downloadBinary(fileName, bytes);
 }
 
@@ -329,7 +406,9 @@ export function resolveSimpleGradeRows(
 
   const rows: GradeImportRow[] = [];
   const expected = {
-    classGroup: normalized(payload.class.name),
+    classGroup: normalized(
+      resolveClassGroupName(payload.class.name, null, payload.subject.name)
+    ),
     subject: normalized(payload.subject.name),
     assessment: normalized(assessment.label),
   };

@@ -7,6 +7,11 @@ import { confirmAction } from "../../lib/swal";
 import { translateApiError } from "../../i18n/apiErrors";
 import { gradeImportApi } from "./api";
 import { downloadGradeImportWorkbook } from "./gradeImportTemplate";
+import {
+  gradeImportAssessmentLabel,
+  gradeImportPeriodLabel,
+  gradeImportSubjectLabel,
+} from "./simpleSchoolGradeImport";
 import { parseGradeTemplateFile } from "./parseGradeTemplate";
 import type {
   GradeImportPreview,
@@ -410,7 +415,8 @@ export function ImportGradesModal({
                         key={`${subject.gradingClassroomId}|${subject.id}`}
                         value={`${subject.gradingClassroomId}|${subject.id}`}
                       >
-                        {subject.name}
+                        {gradeImportSubjectLabel(subject.name, null, subject.id) ||
+                          t("pages:gradesImport.subject")}
                       </option>
                     ))}
                   </select>
@@ -463,9 +469,9 @@ export function ImportGradesModal({
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
                       >
                         <option value="">{t("pages:gradesImport.allPeriods")}</option>
-                        {template.availablePeriods.map((period) => (
+                        {template.availablePeriods.map((period, index) => (
                           <option key={period.id} value={period.id}>
-                            {period.label}
+                            {gradeImportPeriodLabel(period, index)}
                           </option>
                         ))}
                       </select>
@@ -505,7 +511,7 @@ export function ImportGradesModal({
                           onChange={() => toggleAssessment(assessment.id)}
                           className="h-4 w-4 rounded border-slate-300 text-indigo-600"
                         />
-                        <span className="truncate">{assessment.label}</span>
+                        <span className="truncate">{gradeImportAssessmentLabel(assessment)}</span>
                       </label>
                     ))}
                   </div>
@@ -518,7 +524,13 @@ export function ImportGradesModal({
                     <span className="block text-xs uppercase text-slate-500">
                       {t("pages:gradesImport.subject")}
                     </span>
-                    <span className="font-bold text-slate-900">{template.subject.name}</span>
+                    <span className="font-bold text-slate-900">
+                      {gradeImportSubjectLabel(
+                        template.subject.name,
+                        template.subject.code,
+                        template.subject.id
+                      ) || t("pages:gradesImport.subject")}
+                    </span>
                   </div>
                   <div>
                     <span className="block text-xs uppercase text-slate-500">

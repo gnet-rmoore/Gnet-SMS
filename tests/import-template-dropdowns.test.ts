@@ -262,6 +262,23 @@ async function main() {
     "defined names keep their original column when an earlier list is empty"
   );
 
+  const frozen = readWorkbook(
+    await buildValidatedWorkbook(
+      [{ name: "Grades", rows: [["Class Group", "Subject", "Student", "Assessment"]] }],
+      {
+        lists: [],
+        rules: [],
+        freeze: { sheetName: "Grades", topLeftCell: "E2", xSplit: 4, ySplit: 1 },
+      }
+    )
+  );
+  check(
+    frozen.sheet.includes(
+      '<pane xSplit="4" ySplit="1" topLeftCell="E2" activePane="bottomRight" state="frozen"/>'
+    ),
+    "freeze pane pins the recognition columns and header row together"
+  );
+
   await assert.rejects(
     () =>
       buildValidatedWorkbook(

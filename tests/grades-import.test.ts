@@ -15,7 +15,11 @@ import { parseCsvRecords } from "../src/features/grade-import/parseGradeTemplate
 import {
   buildSimpleGradeHeaders,
   buildSimpleGradeRows,
+  gradeImportAssessmentLabel,
+  gradeImportPeriodLabel,
+  gradeImportSubjectLabel,
   parseSimpleGradeRecords,
+  resolveClassGroupName,
   resolveSimpleGradeRows,
   SIMPLE_SCHOOL_GRADE_HEADERS,
 } from "../src/features/grade-import/simpleSchoolGradeImport.ts";
@@ -224,6 +228,27 @@ const template: GradeImportTemplatePayload = {
 }
 
 {
+  const subjectRoomTemplate: GradeImportTemplatePayload = {
+    ...template,
+    class: { ...template.class, name: "Grade 10A - Math" },
+  };
+  const simpleRows = buildSimpleGradeRows(subjectRoomTemplate, "assessment-1");
+  assert(
+    simpleRows[0].classGroup === "Grade 10A",
+    "template writes the class group without the subject suffix"
+  );
+  const parsed = parseSimpleGradeRecords([
+    ["Class Group", "Subject", "Student", "Assessment", "Midterm score"],
+    ["Grade 10A", "Math", "Ada", "Midterm", 20],
+  ]);
+  const resolved = resolveSimpleGradeRows(parsed, subjectRoomTemplate, "assessment-1");
+  assert(
+    resolved.errors.length === 0 && resolved.rows.length === 1,
+    "uploaded class group matches the normalized template value"
+  );
+}
+
+{
   const parsed = parseSimpleGradeRecords([
     ["Class Group", "Subject", "Student", "Assessment", "Midterm score"],
     ["Grade 10A", "Math", "Ada", "Midterm", 19],
@@ -259,6 +284,71 @@ const template: GradeImportTemplatePayload = {
   assert(
     parsed.parseErrors.some((message) => message.includes("Duplicate header")),
     "duplicate structure headers are rejected"
+  );
+}
+
+{
+  assert(
+    resolveClassGroupName("Grade 11 - Chemistry", "Grade 11", "Chemistry") === "Grade 11",
+    "class group prefers the parent class name over the subject room name"
+  );
+  assert(
+    resolveClassGroupName("Grade 11 - Chemistry", null, "Chemistry") === "Grade 11",
+    "class group strips a trailing subject name when no parent is available"
+  );
+  assert(
+    resolveClassGroupName("Grade 11", null, "Chemistry") === "Grade 11",
+    "plain class group names are left unchanged"
+  );
+}
+
+{
+  assert(
+    gradeImportSubjectLabel("Mathematics", "MATH", "subject-1") === "Mathematics",
+    "subject select uses the subject name"
+  );
+  assert(
+    gradeImportSubjectLabel("subject-1", "MATH", "subject-1") === "MATH",
+    "subject select falls back to the subject code instead of an id"
+  );
+  assert(
+    gradeImportSubjectLabel("subject-1", null, "subject-1") === "",
+    "subject select never returns a raw subject id"
+  );
+}
+
+{
+  assert(
+    gradeImportPeriodLabel({ id: "period-1", label: "Term 1", orderIndex: 0 }) === "Term 1",
+    "period select uses the period label"
+  );
+  assert(
+    gradeImportPeriodLabel({ id: "period-1", label: "", shortCode: "P1", orderIndex: 0 }) === "P1",
+    "period select falls back to the short code"
+  );
+  assert(
+    gradeImportPeriodLabel({ id: "period-1", label: "period-1", orderIndex: 1 }) === "Period 2",
+    "period select never returns a raw period id"
+  );
+}
+
+{
+  assert(
+    gradeImportAssessmentLabel({ id: "assessment-1", label: "Midterm", shortCode: "M1" }) ===
+      "Midterm (M1)",
+    "assessment select includes its short code"
+  );
+  assert(
+    gradeImportAssessmentLabel({ id: "assessment-1", label: "", shortCode: "M1" }) === "M1",
+    "assessment select falls back to its short code"
+  );
+  assert(
+    gradeImportAssessmentLabel({
+      id: "assessment-1",
+      label: "assessment-1",
+      shortCode: "assessment-1",
+    }) === "Assessment",
+    "assessment select never returns a raw assessment id"
   );
 }
 

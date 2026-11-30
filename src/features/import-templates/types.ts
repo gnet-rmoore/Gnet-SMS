@@ -14,9 +14,17 @@ export type DropdownRule = {
   errorStyle?: "stop" | "warning";
 };
 
+export type FreezePaneSpec = {
+  sheetName: string;
+  topLeftCell: string;
+  xSplit: number;
+  ySplit: number;
+};
+
 export type WorkbookValidationSpec = {
   lists: DropdownList[];
   rules: DropdownRule[];
+  freeze?: FreezePaneSpec;
 };
 
 export type TemplateOptionSet = {

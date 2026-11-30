@@ -1,5 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import type { DropdownRule, WorkbookValidationSpec } from "./types";
+import type { DropdownRule, FreezePaneSpec, WorkbookValidationSpec } from "./types";
 
 const OPTIONS_SHEET = "Dropdown_Options";
 
@@ -178,6 +178,45 @@ function buildDataValidationsXml(
   return `<dataValidations count="${entries.length}">${entries.join("")}</dataValidations>`;
 }
 
+function buildFreezePaneXml(freeze: FreezePaneSpec): string {
+  const attributes: string[] = [];
+  if (freeze.xSplit > 0) attributes.push(`xSplit="${freeze.xSplit}"`);
+  if (freeze.ySplit > 0) attributes.push(`ySplit="${freeze.ySplit}"`);
+  attributes.push(`topLeftCell="${escapeXml(freeze.topLeftCell)}"`);
+  const activePane =
+    freeze.xSplit > 0 && freeze.ySplit > 0
+      ? "bottomRight"
+      : freeze.xSplit > 0
+        ? "topRight"
+        : "bottomLeft";
+  attributes.push(`activePane="${activePane}"`, 'state="frozen"');
+  return `<pane ${attributes.join(" ")}/>`;
+}
+
+function injectFreezePane(sheetXml: string, freeze: FreezePaneSpec): string {
+  const paneXml = buildFreezePaneXml(freeze);
+  const existingPane = sheetXml.match(/<pane\b[^>]*\/>/);
+  if (existingPane) return sheetXml.replace(existingPane[0], paneXml);
+
+  const selfClosingView = sheetXml.match(/<sheetView\b[^>]*\/>/);
+  if (selfClosingView) {
+    const openTag = selfClosingView[0].replace(/\/>$/, ">");
+    return sheetXml.replace(selfClosingView[0], `${openTag}${paneXml}</sheetView>`);
+  }
+
+  const openView = sheetXml.match(/<sheetView\b[^>]*>/);
+  if (openView) return sheetXml.replace(openView[0], `${openView[0]}${paneXml}`);
+
+  const sheetViewsXml = `<sheetViews><sheetView workbookViewId="0">${paneXml}</sheetView></sheetViews>`;
+  const emptyViews = sheetXml.match(/<sheetViews\s*\/>/);
+  if (emptyViews) return sheetXml.replace(emptyViews[0], sheetViewsXml);
+  const insertAt = sheetXml.indexOf("<sheetFormatPr");
+  if (insertAt >= 0) {
+    return `${sheetXml.slice(0, insertAt)}${sheetViewsXml}${sheetXml.slice(insertAt)}`;
+  }
+  return sheetXml.replace(/<sheetData\b/, `${sheetViewsXml}<sheetData`);
+}
+
 function injectIntoSheetXml(sheetXml: string, validationsXml: string): string {
   const existing = sheetXml.match(/<dataValidations\b[^>]*>([\s\S]*?)<\/dataValidations>/);
   if (existing) {
@@ -253,6 +292,16 @@ export function injectExcelDataValidations(
     const validationsXml = buildDataValidationsXml(rules, listNames);
     files[sheetPath] = strToU8(
       injectIntoSheetXml(strFromU8(files[sheetPath]), validationsXml)
+    );
+  }
+
+  if (spec.freeze) {
+    const sheetPath = sheetParts.get(spec.freeze.sheetName);
+    if (!sheetPath || !files[sheetPath]) {
+      throw new Error(`Worksheet ${spec.freeze.sheetName} not found`);
+    }
+    files[sheetPath] = strToU8(
+      injectFreezePane(strFromU8(files[sheetPath]), spec.freeze)
     );
   }
 

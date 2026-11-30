@@ -134,7 +134,7 @@ async function subjectInfo(schoolId: string, subjectId: string) {
   });
   return subject
     ? { id: subject.id, name: subject.name, code: subject.code }
-    : { id: subjectId, name: subjectId, code: null };
+    : { id: subjectId, name: "Unknown subject", code: null };
 }
 
 async function resolveSubjectScope(
@@ -187,11 +187,18 @@ async function resolveSubjectScope(
           gradingClassroomId: classRoom.id,
         },
       ]
-    : childRooms.map((room) => ({
-        id: room.subjectId as string,
-        name: room.name,
-        gradingClassroomId: room.id,
-      }));
+    : await Promise.all(
+        childRooms.map(async (room) => {
+          const subject = room.subjectId
+            ? await subjectInfo(schoolId, room.subjectId)
+            : { name: "Unknown subject" };
+          return {
+            id: room.subjectId as string,
+            name: subject.name || "Unknown subject",
+            gradingClassroomId: room.id,
+          };
+        })
+      );
 
   if (!gradingClassroom) {
     return {
@@ -353,6 +360,15 @@ function sortComponents(components: any[]) {
   );
 }
 
+function periodDisplayLabel(period: any, index: number) {
+  const label = String(period?.label || "").trim();
+  if (label) return label;
+  const shortCode = String(period?.shortCode || "").trim();
+  if (shortCode) return shortCode;
+  const orderIndex = Number(period?.orderIndex);
+  return `Period ${Number.isFinite(orderIndex) ? orderIndex + 1 : index + 1}`;
+}
+
 async function buildTemplate(
   schoolId: string,
   actor: Actor,
@@ -453,12 +469,15 @@ async function buildTemplate(
   const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
   const resolved = await resolveAssessmentColumns(components, schoolGradebookConfig);
 
-  const assessments: ImportAssessment[] = components.map((component) => ({
+  const assessments: ImportAssessment[] = components.map((component, index) => ({
     id: component.id,
-    label: component.label,
+    label:
+      String(component.label || "").trim() ||
+      String(component.shortCode || "").trim() ||
+      `Assessment ${index + 1}`,
     shortCode: component.shortCode,
     periodId: component.periodId,
-    periodLabel: component.period?.label || "",
+    periodLabel: component.period ? periodDisplayLabel(component.period, index) : "",
     structureSource: resolved.sources.get(component.id) || "default",
     gradeSubmissionDeadline: component.gradeSubmissionDeadline?.toISOString?.() || null,
   }));
@@ -509,9 +528,9 @@ async function buildTemplate(
 
   return {
     ...basePayload,
-    availablePeriods: periods.map((period) => ({
+    availablePeriods: periods.map((period, index) => ({
       id: period.id,
-      label: period.label || period.id,
+      label: periodDisplayLabel(period, index),
       orderIndex: period.orderIndex ?? 0,
     })),
     scope: { academicYearId, periodId: selectedPeriodId, assessments },
