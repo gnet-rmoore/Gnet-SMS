@@ -10,6 +10,9 @@ import {
   AlertTriangle,
   Eye,
   RotateCcw,
+  ArrowLeft,
+  MonitorPlay,
+  ShieldCheck,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { useParentChild } from "../../context/ParentChildContext";
@@ -26,6 +29,9 @@ export default function OnlineExamsListPage() {
   const isParent = user?.role === "PARENT";
   const isStudent = user?.role === "STUDENT";
   const isStaff = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"].includes(
+    user?.role || ""
+  );
+  const canAuthorOnline = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(
     user?.role || ""
   );
   const { children, studentId: parentStudentId, selectChild } = useParentChild();
@@ -89,6 +95,15 @@ export default function OnlineExamsListPage() {
         className="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
         <div>
+          {!isParent && (
+            <Link
+              to={`/${school?.slug}/exams`}
+              className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-indigo-600 mb-2"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              {t("exams.backToExams", { defaultValue: "Back to exams" })}
+            </Link>
+          )}
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 font-dashboard">
             {t("onlineExams.title")}
           </h1>
@@ -172,12 +187,28 @@ export default function OnlineExamsListPage() {
                 </div>
                 {isStaff && (
                   <div className="flex flex-wrap items-center gap-2">
+                    {canAuthorOnline && (
+                      <Link
+                        to={`/${school?.slug}/exams/${exam.id}/online`}
+                        className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 font-bold text-white hover:bg-indigo-700 shrink-0"
+                      >
+                        <MonitorPlay className="w-4 h-4" />
+                        {t("onlineExams.author.title")}
+                      </Link>
+                    )}
                     <Link
                       to={`/${school?.slug}/online-exams/${exam.id}/preview`}
                       className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 font-bold text-slate-700 hover:bg-slate-50 shrink-0"
                     >
                       <Eye className="w-4 h-4" />
                       {t("onlineExams.preview.testThisExam")}
+                    </Link>
+                    <Link
+                      to={`/${school?.slug}/online-exams/${exam.id}/proctor`}
+                      className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 font-bold text-slate-700 hover:bg-slate-50 shrink-0"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      {t("onlineExams.proctor.title")}
                     </Link>
                   </div>
                 )}

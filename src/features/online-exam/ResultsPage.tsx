@@ -19,9 +19,12 @@ import { useTranslation } from "react-i18next";
 export default function OnlineExamResultsPage() {
   const { t } = useTranslation(["pages", "common"]);
   const { examId, attemptId } = useParams();
-  const { school } = useAuthStore();
+  const { school, user } = useAuthStore();
   const [loading, setLoading] = React.useState(true);
   const [data, setData] = React.useState<any>(null);
+  const backTo = ["STUDENT", "PARENT"].includes(user?.role || "")
+    ? `/${school?.slug}/exams`
+    : `/${school?.slug}/online-exams`;
 
   React.useEffect(() => {
     if (!attemptId) return;
@@ -62,7 +65,7 @@ export default function OnlineExamResultsPage() {
     return (
       <div className="max-w-6xl mx-auto space-y-8 w-full min-w-0">
         <Link
-          to={`/${school?.slug}/online-exams`}
+          to={backTo}
           className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-indigo-600"
         >
           <ArrowLeft className="w-4 h-4" /> {t("onlineExams.title")}
@@ -88,7 +91,7 @@ export default function OnlineExamResultsPage() {
         transition={{ duration: 0.2 }}
       >
         <Link
-          to={`/${school?.slug}/online-exams`}
+          to={backTo}
           className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-indigo-600 mb-4"
         >
           <ArrowLeft className="w-4 h-4" /> {t("onlineExams.title")}

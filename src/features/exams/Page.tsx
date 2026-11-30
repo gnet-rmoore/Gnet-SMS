@@ -14,6 +14,8 @@ import {
   Layers,
   Pencil,
   FileSearch,
+  MonitorPlay,
+  ShieldCheck,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
@@ -63,7 +65,35 @@ export const Exams = () => {
   const canManageSchedules = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(
     user?.role || ""
   );
+  const canAuthorOnline = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "");
+  const isStaff = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"].includes(
+    user?.role || ""
+  );
+  const isStudent = user?.role === "STUDENT";
   const slug = school?.slug || "";
+
+  const deliveryMeta = (exam: Exam) => {
+    const mode = exam.deliveryMode || (exam.isOnline ? "ONLINE" : "OFFLINE");
+    if (mode === "ONLINE") {
+      return {
+        label: t("exams.scheduleModal.deliveryModeOnline"),
+        className: "bg-emerald-50 text-emerald-700 border-emerald-100",
+        online: true,
+      };
+    }
+    if (mode === "HYBRID") {
+      return {
+        label: t("exams.scheduleModal.deliveryModeHybrid"),
+        className: "bg-sky-50 text-sky-700 border-sky-100",
+        online: true,
+      };
+    }
+    return {
+      label: t("exams.scheduleModal.deliveryModeOffline"),
+      className: "bg-slate-50 text-slate-600 border-slate-200",
+      online: false,
+    };
+  };
 
   const handleOpenEdit = (exam: Exam) => {
     setEditExamId(exam.id);
@@ -244,43 +274,68 @@ export const Exams = () => {
             {t("exams.subtitle")}
           </p>
           <div className="flex flex-wrap gap-3 mt-3">
-            <Link
-              to={`/${slug}/settings/academic-calendar`}
-              className="inline-flex items-center gap-1.5 text-sm font-bold text-indigo-600 hover:text-indigo-700"
-            >
-              <CalendarDays className="w-3.5 h-3.5" />
-              {t("exams.linkAcademicCalendar")}
-            </Link>
-            <Link
-              to={`/${slug}/calendar`}
-              className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-500 hover:text-indigo-600"
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              {t("exams.linkSchoolCalendar")}
-            </Link>
+            {isStaff && (
+              <>
+                <Link
+                  to={`/${slug}/settings/academic-calendar`}
+                  className="inline-flex items-center gap-1.5 text-sm font-bold text-indigo-600 hover:text-indigo-700"
+                >
+                  <CalendarDays className="w-3.5 h-3.5" />
+                  {t("exams.linkAcademicCalendar")}
+                </Link>
+                <Link
+                  to={`/${slug}/calendar`}
+                  className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-500 hover:text-indigo-600"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  {t("exams.linkSchoolCalendar")}
+                </Link>
+              </>
+            )}
+            {isStudent && (
+              <Link
+                to={`/${slug}/online-exams`}
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-indigo-600 hover:text-indigo-700"
+              >
+                <MonitorPlay className="w-3.5 h-3.5" />
+                {t("onlineExams.title")}
+              </Link>
+            )}
           </div>
         </div>
 
-        {canSchedule && (
-          <button
-            type="button"
-            onClick={() => {
-              setFormData(emptyScheduleForm());
-              setShowModal(true);
-            }}
-            disabled={!calendar}
-            title={!calendar ? t("exams.setupCalendarFirst") : undefined}
-            className="px-5 py-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl transition-colors flex items-center gap-2 shrink-0"
-          >
-            <Plus className="w-5 h-5" />
-            {t("exams.scheduleExam")}
-          </button>
-        )}
+        <div className="flex flex-wrap gap-3 shrink-0">
+          {isStaff && (
+            <Link
+              to={`/${slug}/online-exams`}
+              className="px-5 py-3 bg-white border border-slate-200 text-slate-700 font-bold rounded-xl transition-colors flex items-center gap-2 hover:bg-slate-50"
+            >
+              <MonitorPlay className="w-5 h-5" />
+              {t("onlineExams.title")}
+            </Link>
+          )}
+          {canSchedule && (
+            <button
+              type="button"
+              onClick={() => {
+                setFormData(emptyScheduleForm());
+                setShowModal(true);
+              }}
+              disabled={!calendar}
+              title={!calendar ? t("exams.setupCalendarFirst") : undefined}
+              className="px-5 py-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl transition-colors flex items-center gap-2 shrink-0"
+            >
+              <Plus className="w-5 h-5" />
+              {t("exams.scheduleExam")}
+            </button>
+          )}
+        </div>
       </motion.div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: t("exams.stats.total"), value: stats.total, tone: "bg-slate-100 text-slate-600", icon: Layers },
+      {isStaff && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[
+            { label: t("exams.stats.total"), value: stats.total, tone: "bg-slate-100 text-slate-600", icon: Layers },
           {
             label: t("exams.stats.upcoming"),
             value: stats.upcoming,
@@ -315,7 +370,35 @@ export const Exams = () => {
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
+
+      {isStudent && (
+        <div
+          className={`${cardShell} p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+        >
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <MonitorPlay className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
+                {t("onlineExams.title")}
+              </h2>
+              <p className="text-sm text-slate-500 font-medium">
+                {t("onlineExams.subtitle")}
+              </p>
+            </div>
+          </div>
+          <Link
+            to={`/${slug}/online-exams`}
+            className="inline-flex items-center gap-2 px-5 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold shrink-0"
+          >
+            {t("onlineExams.title")}
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+        </div>
+      )}
 
       <div className={`${cardShell} p-5 sm:p-6`}>
         <ListFilterBar
@@ -387,6 +470,7 @@ export const Exams = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredExams.map((exam, index) => {
             const status = exam.displayStatus || exam.status;
+            const delivery = deliveryMeta(exam);
             return (
               <motion.div
                 key={exam.id}
@@ -527,19 +611,55 @@ export const Exams = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-3">
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider ${examStatusClass(
-                        status
-                      )}`}
-                    >
-                      {status === "COMPLETED" || status === "ENDED" ? (
-                        <CheckCircle className="w-3.5 h-3.5" />
-                      ) : (
-                        <AlertCircle className="w-3.5 h-3.5" />
+                  {delivery.online && isStaff && (
+                    <div className="flex flex-wrap gap-2">
+                      {canAuthorOnline && (
+                        <Link
+                          to={`/${slug}/exams/${exam.id}/online`}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-100 bg-indigo-50 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
+                        >
+                          <MonitorPlay className="w-3.5 h-3.5" />
+                          {t("onlineExams.author.title")}
+                        </Link>
                       )}
-                      {examStatusLabel(status)}
-                    </span>
+                      <Link
+                        to={`/${slug}/online-exams/${exam.id}/preview`}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {t("onlineExams.preview.testThisExam")}
+                      </Link>
+                      <Link
+                        to={`/${slug}/online-exams/${exam.id}/proctor`}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        {t("onlineExams.proctor.title")}
+                      </Link>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider ${examStatusClass(
+                          status
+                        )}`}
+                      >
+                        {status === "COMPLETED" || status === "ENDED" ? (
+                          <CheckCircle className="w-3.5 h-3.5" />
+                        ) : (
+                          <AlertCircle className="w-3.5 h-3.5" />
+                        )}
+                        {examStatusLabel(status)}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider border ${delivery.className}`}
+                      >
+                        <MonitorPlay className="w-3.5 h-3.5" />
+                        {delivery.label}
+                      </span>
+                    </div>
                     <Link
                       to={`/${slug}/exams/${exam.id}`}
                       className="text-indigo-600 font-bold text-sm hover:underline flex items-center gap-1"

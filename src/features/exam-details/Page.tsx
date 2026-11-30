@@ -19,6 +19,8 @@ import {
   CalendarDays,
   Clock,
   Monitor,
+  MonitorPlay,
+  ShieldCheck,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { format } from "date-fns";
@@ -74,6 +76,9 @@ interface Exam {
   status: string;
   displayStatus?: string;
   isGradesReleased: boolean;
+  deliveryMode?: string;
+  isOnline?: boolean;
+  proctorLevel?: string;
   examComponentId?: string | null;
   examComponent?: {
     id: string;
@@ -145,6 +150,7 @@ export const ExamDetails = () => {
 
   const isAdmin = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "");
   const isTeacher = user?.role === "TEACHER";
+  const isStaff = isAdmin || isTeacher;
   const canManageSchedules = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(
     user?.role || ""
   );
@@ -549,6 +555,20 @@ export const ExamDetails = () => {
   const periodLabel = exam.examComponent?.period
     ? `${exam.examComponent.period.shortCode} · ${exam.examComponent.label}`
     : null;
+  const deliveryMode = exam.deliveryMode || (exam.isOnline ? "ONLINE" : "OFFLINE");
+  const isOnlineExam = deliveryMode === "ONLINE" || deliveryMode === "HYBRID";
+  const deliveryLabel =
+    deliveryMode === "ONLINE"
+      ? t("exams.scheduleModal.deliveryModeOnline")
+      : deliveryMode === "HYBRID"
+        ? t("exams.scheduleModal.deliveryModeHybrid")
+        : t("exams.scheduleModal.deliveryModeOffline");
+  const deliveryClass =
+    deliveryMode === "ONLINE"
+      ? "bg-emerald-50 text-emerald-700 border-emerald-100"
+      : deliveryMode === "HYBRID"
+        ? "bg-sky-50 text-sky-700 border-sky-100"
+        : "bg-slate-50 text-slate-600 border-slate-200";
 
   return (
     <div className="max-w-7xl mx-auto space-y-8 w-full min-w-0 pb-20">
@@ -592,6 +612,12 @@ export const ExamDetails = () => {
                   )}`}
                 >
                   {examStatusLabel(displayStatus)}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider border ${deliveryClass}`}
+                >
+                  <MonitorPlay className="w-3.5 h-3.5" />
+                  {deliveryLabel}
                 </span>
                 {periodLabel ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-100">
@@ -684,6 +710,56 @@ export const ExamDetails = () => {
           )}
         </div>
       </motion.div>
+
+      {!selectedClassroom && isOnlineExam && isStaff && (
+        <div
+          className={`${cardShell} p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4`}
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <MonitorPlay className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                {t("examDetails.onlinePanelTitle", {
+                  defaultValue: "Online & proctoring",
+                })}
+              </h2>
+              <p className="text-sm text-slate-500 font-medium mt-1">
+                {t("examDetails.onlinePanelHint", {
+                  defaultValue:
+                    "Author the online paper, run a dry run, or monitor live attempts.",
+                })}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {isAdmin && (
+              <Link
+                to={`/${school?.slug}/exams/${examId}/online`}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700"
+              >
+                <MonitorPlay className="w-4 h-4" />
+                {t("onlineExams.author.title")}
+              </Link>
+            )}
+            <Link
+              to={`/${school?.slug}/online-exams/${examId}/preview`}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <Eye className="w-4 h-4" />
+              {t("onlineExams.preview.testThisExam")}
+            </Link>
+            <Link
+              to={`/${school?.slug}/online-exams/${examId}/proctor`}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              {t("onlineExams.proctor.title")}
+            </Link>
+          </div>
+        </div>
+      )}
 
       {!selectedClassroom ? (
         renderSelectionView()

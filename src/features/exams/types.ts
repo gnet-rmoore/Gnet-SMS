@@ -29,6 +29,7 @@ export type Exam = {
   examComponentId?: string | null;
   examComponent?: ExamComponentRef | null;
   deliveryMode?: string;
+  isOnline?: boolean;
   paperDueAt?: string | null;
 };
 

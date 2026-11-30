@@ -454,7 +454,7 @@ export default function App() {
                   <Route
                     path="exams"
                     element={
-                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT"]}>
+                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT"]}>
                         <Exams />
                       </ProtectedRoute>
                     }
