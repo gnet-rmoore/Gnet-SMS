@@ -348,7 +348,6 @@ export const admissionController = {
     try {
       if (req.body?.website) return res.status(400).json({ error: "Invalid submission" });
       const ip = String(req.ip || req.headers["x-forwarded-for"] || "unknown");
-      const { allowPublicApply } = await import("../lib/captcha");
       if (!allowPublicApply(ip)) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }

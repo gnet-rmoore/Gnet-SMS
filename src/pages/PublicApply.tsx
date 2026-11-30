@@ -56,6 +56,7 @@ export default function PublicApplyPage() {
   const [verifying, setVerifying] = React.useState(false);
   const [resending, setResending] = React.useState(false);
   const [resendMessage, setResendMessage] = React.useState("");
+  const [copyStatus, setCopyStatus] = React.useState("idle"); // "idle" | "copied" | "failed"
   const [grades, setGrades] = React.useState<any[]>([]);
   const [gradesLoading, setGradesLoading] = React.useState(false);
   const [gradesError, setGradesError] = React.useState("");
@@ -153,9 +154,21 @@ export default function PublicApplyPage() {
   const copyText = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
+      setCopyStatus("copied");
     } catch {
-      /* ignore */
+      try {
+        const el = document.createElement("textarea");
+        el.value = text;
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+        setCopyStatus("copied");
+      } catch {
+        setCopyStatus("failed");
+      }
     }
+    setTimeout(() => setCopyStatus("idle"), 2000);
   };
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -380,7 +393,6 @@ export default function PublicApplyPage() {
       result.applicantType === "RETURNING"
         ? t("public:apply.kindReturning")
         : t("public:apply.kindNew");
-    const number = result.applicationNumber ? ` (${result.applicationNumber})` : "";
     const parentEmailOptions = Array.isArray(result.parentEmails)
       ? result.parentEmails
           .map((entry: any) => String(entry?.email || "").trim())
@@ -403,13 +415,6 @@ export default function PublicApplyPage() {
             <p className="text-slate-500 font-medium">
               {t("public:apply.successDetail", { school: school.name, kind, number })}
             </p>
-            <p className="text-sm text-slate-500">
-              {t(
-                "public:apply.referenceOnlyHint",
-                "Save your reference number — you will need it to check your admission status."
-              )}
-            </p>
-
             <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 {t("public:apply.reference")}

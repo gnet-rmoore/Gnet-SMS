@@ -201,6 +201,8 @@ export function AdmissionFormWizard({
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // Guard against accidental submit when pressing Enter on a non‑submit field
+    // or a double‑click on the “Next” button that also fires the review submit.
     if (stepIndex !== total - 1) return;
     const results: AdmissionStepErrors = validateAdmissionForm(form, mode);
     const firstBad = firstStepWithErrors(results);
