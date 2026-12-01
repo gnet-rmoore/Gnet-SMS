@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { FeatureModalShell } from "../../academics-shared/FeatureModalShell";
@@ -13,7 +13,15 @@ import {
   canonicalGradeName,
   canonicalSubjectName,
 } from "../../academics-shared/gradeSubjectLabels";
-import type { LessonPlanForm } from "../types";
+import type {
+  LessonPlanForm,
+  LessonPlanTemplate,
+  LessonPrefillResponse,
+  LessonPrefillSource,
+  LessonScheduleOption,
+  SyllabusWithUnits,
+} from "../types";
+import { isScheduleOptionOnDate } from "../utils";
 
 type Subject = { id: string; name: string; gradeLevelId?: string };
 type GradeLevel = { id: string; name: string };
@@ -40,6 +48,22 @@ type Props = {
   gradeLevels: GradeLevel[];
   classrooms: Classroom[];
   schedulePeriods: SchedulePeriodOption[];
+  scheduleOptions?: LessonScheduleOption[];
+  templates?: LessonPlanTemplate[];
+  syllabi?: SyllabusWithUnits[];
+  prefill?: LessonPrefillResponse | null;
+  onPrefill?: (
+    timetableEntryId: string,
+    source: LessonPrefillSource,
+    opts?: {
+      templateId?: string;
+      previousPlanId?: string;
+      syllabusPlanId?: string;
+      unitIndex?: number;
+    }
+  ) => void;
+  onApplyPrefill?: () => void;
+  onDismissPrefill?: () => void;
   calendar?: ActiveCalendar | null;
   submitting: boolean;
   editingId: string | null;
@@ -65,6 +89,13 @@ export function LessonPlanBuilder({
   gradeLevels,
   classrooms,
   schedulePeriods,
+  scheduleOptions = [],
+  templates = [],
+  syllabi = [],
+  prefill = null,
+  onPrefill,
+  onApplyPrefill,
+  onDismissPrefill,
   calendar = null,
   submitting,
   editingId,
@@ -86,9 +117,47 @@ export function LessonPlanBuilder({
       ...(opts || {}),
     }) as string;
 
+  const [contentSource, setContentSource] = useState<LessonPrefillSource>("none");
+  const [templateId, setTemplateId] = useState("");
+  const [syllabusPlanId, setSyllabusPlanId] = useState("");
+  const [unitIndex, setUnitIndex] = useState(0);
+
+  const p = (key: string, opts?: Record<string, unknown>) =>
+    t(`lessonPlans.prefill.${key}`, {
+      defaultValue: key
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .replace(/^./, (letter) => letter.toUpperCase()),
+      ...(opts || {}),
+    }) as string;
+
+  const prefillRef = useRef(prefill);
+  prefillRef.current = prefill;
+
+  useEffect(() => {
+    if (prefillRef.current) onDismissPrefill?.();
+  }, [
+    contentSource,
+    form.lessonDate,
+    form.timetableEntryId,
+    onDismissPrefill,
+    syllabusPlanId,
+    templateId,
+    unitIndex,
+  ]);
+
   const calendarPeriods = useMemo(
     () => normalizeCalendarPeriods(calendar?.periods),
     [calendar]
+  );
+  const datedScheduleOptions = useMemo(
+    () =>
+      scheduleOptions.filter((option) =>
+        isScheduleOptionOnDate(option, form.lessonDate)
+      ),
+    [form.lessonDate, scheduleOptions]
+  );
+  const linkedOption = scheduleOptions.find(
+    (option) => option.timetableEntryId === form.timetableEntryId
   );
   const subjectOptions = useMemo(
     () => buildSubjectOptions(subjects, [form.subjectId]),
@@ -196,6 +265,156 @@ export function LessonPlanBuilder({
               {t("common:retry", { defaultValue: "Retry" })}
             </button>
           </div>
+        ) : null}
+        {scheduleOptions.length > 0 ? (
+          <section className="space-y-3 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4">
+            <label className={label}>{p("scheduledClass")}</label>
+            <select
+              className={field}
+              value={form.timetableEntryId || ""}
+              onChange={(e) => {
+                const id = e.target.value;
+                setForm((f) => ({ ...f, timetableEntryId: id }));
+                if (id && onPrefill) onPrefill(id, "none");
+              }}
+            >
+              <option value="">{p("manualClass")}</option>
+              {datedScheduleOptions.map((option) => (
+                <option key={option.timetableEntryId} value={option.timetableEntryId}>
+                  {option.periodLabel || option.shortCode} · {option.classroomName}
+                  {option.subjectName ? ` · ${option.subjectName}` : ""}
+                </option>
+              ))}
+              {linkedOption &&
+              !datedScheduleOptions.some(
+                (option) => option.timetableEntryId === linkedOption.timetableEntryId
+              ) ? (
+                <option value={linkedOption.timetableEntryId}>
+                  {linkedOption.periodLabel || linkedOption.shortCode} · {linkedOption.classroomName}
+                </option>
+              ) : null}
+            </select>
+            {linkedOption ? (
+              <div className="flex flex-col gap-2 rounded-xl border border-indigo-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs font-semibold text-indigo-900">
+                  {p("linkedTo", {
+                    period: linkedOption.periodLabel || linkedOption.shortCode,
+                    classroom: linkedOption.classroomName,
+                    teacher: linkedOption.teacherName,
+                  })}
+                </p>
+                <button
+                  type="button"
+                  className="min-h-11 text-xs font-bold text-indigo-700 underline underline-offset-2"
+                  onClick={() => setForm((f) => ({ ...f, timetableEntryId: "" }))}
+                >
+                  {p("unlink")}
+                </button>
+              </div>
+            ) : null}
+            {form.timetableEntryId ? (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+                <div>
+                  <label className={label}>{p("contentSource")}</label>
+                  <select
+                    className={field}
+                    value={contentSource}
+                    onChange={(e) => setContentSource(e.target.value as LessonPrefillSource)}
+                  >
+                    <option value="none">{p("sourceNone")}</option>
+                    <option value="previous_plan">{p("sourcePrevious")}</option>
+                    <option value="template">{p("sourceTemplate")}</option>
+                    <option value="syllabus_unit">{p("sourceSyllabus")}</option>
+                  </select>
+                </div>
+                {contentSource === "template" ? (
+                  <div>
+                    <label className={label}>{p("template")}</label>
+                    <select className={field} value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+                      <option value="">{p("selectTemplate")}</option>
+                      {templates.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>{tpl.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+                {contentSource === "syllabus_unit" ? (
+                  <>
+                    <div>
+                      <label className={label}>{p("syllabus")}</label>
+                      <select
+                        className={field}
+                        value={syllabusPlanId}
+                        onChange={(e) => {
+                          setSyllabusPlanId(e.target.value);
+                          setUnitIndex(0);
+                        }}
+                      >
+                        <option value="">{p("selectSyllabus")}</option>
+                        {syllabi.map((syllabus) => (
+                          <option key={syllabus.id} value={syllabus.id}>{syllabus.title}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className={label}>{p("unit")}</label>
+                      <input
+                        type="number"
+                        min={0}
+                        className={field}
+                        value={unitIndex}
+                        onChange={(e) => setUnitIndex(Number(e.target.value) || 0)}
+                      />
+                    </div>
+                  </>
+                ) : null}
+                {contentSource !== "none" && onPrefill ? (
+                  <button
+                    type="button"
+                    className="min-h-11 rounded-xl border border-indigo-300 px-4 text-xs font-bold text-indigo-800"
+                    onClick={() =>
+                      onPrefill(form.timetableEntryId, contentSource, {
+                        ...(contentSource === "template" ? { templateId } : {}),
+                        ...(contentSource === "syllabus_unit"
+                          ? { syllabusPlanId, unitIndex }
+                          : {}),
+                      })
+                    }
+                  >
+                    {p("preview")}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+        {prefill ? (
+          <section className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4" role="status">
+            <p className="text-sm font-bold text-emerald-900">
+              {p("reviewTitle", { count: Object.keys(prefill.fields || {}).length })}
+            </p>
+            {prefill.existingPlan ? (
+              <p className="text-xs font-semibold text-amber-800">
+                {p("existingPlan", { title: prefill.existingPlan.title })}
+              </p>
+            ) : null}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onApplyPrefill}
+                className="min-h-11 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white"
+              >
+                {p("apply")}
+              </button>
+              <button
+                type="button"
+                onClick={onDismissPrefill}
+                className="min-h-11 rounded-xl border border-emerald-300 px-4 text-xs font-bold text-emerald-800"
+              >
+                {t("common:cancel")}
+              </button>
+            </div>
+          </section>
         ) : null}
         {!form.subjectId || !form.lessonDate ? (
           <p className="text-sm text-amber-800" role="status">

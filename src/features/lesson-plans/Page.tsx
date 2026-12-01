@@ -22,9 +22,18 @@ import { LessonPlanImportModal } from "./components/LessonPlanImportModal";
 import { LessonPlanDetail } from "./components/LessonPlanDetail";
 import { TemplatesPanel } from "./components/TemplatesPanel";
 import { SyllabusUnitPicker } from "./components/SyllabusUnitPicker";
-import type { LessonPlan, LessonPlanForm, LessonPlanTemplate, SyllabusWithUnits } from "./types";
+import type {
+  LessonPlan,
+  LessonPlanForm,
+  LessonPlanTemplate,
+  LessonPrefillResponse,
+  LessonPrefillSource,
+  LessonScheduleOption,
+  SyllabusWithUnits,
+} from "./types";
 import {
   addDays,
+  applyPrefillFields,
   canReviewLessonPlans,
   emptyForm,
   formFromPlan,
@@ -75,6 +84,8 @@ export function LessonPlansPage() {
   const [pending, setPending] = useState<LessonPlan[]>([]);
   const [templates, setTemplates] = useState<LessonPlanTemplate[]>([]);
   const [syllabi, setSyllabi] = useState<SyllabusWithUnits[]>([]);
+  const [scheduleOptions, setScheduleOptions] = useState<LessonScheduleOption[]>([]);
+  const [prefill, setPrefill] = useState<LessonPrefillResponse | null>(null);
   const [subjects, setSubjects] = useState<any[]>([]);
   const [gradeLevels, setGradeLevels] = useState<any[]>([]);
   const [classrooms, setClassrooms] = useState<any[]>([]);
@@ -274,6 +285,7 @@ export function LessonPlansPage() {
       }
     }
     setBuilderOpen(false);
+    setPrefill(null);
   }, [draftKey, editingId, form, t]);
 
   const clearLocalDraft = useCallback(() => {
@@ -310,7 +322,7 @@ export function LessonPlansPage() {
         listParams.from = weekStart;
         listParams.to = addDays(weekStart, 6);
       }
-      const [list, pendingList, tpl, syl, subs, grades, rooms, bells] = await Promise.all([
+      const [list, pendingList, tpl, syl, subs, grades, rooms, bells, schedule] = await Promise.all([
         lessonPlansApi.list(school.id, listParams),
         isReviewer
           ? lessonPlansApi.pending(school.id).catch(() => [])
@@ -327,6 +339,7 @@ export function LessonPlansPage() {
         }),
         lessonPlansApi.fetchClassrooms(school.id).catch(() => []),
         lessonPlansApi.fetchBellSchedules(school.id).catch(() => []),
+        lessonPlansApi.listScheduleOptions(school.id).catch(() => []),
       ]);
       if (list && typeof list === "object" && "items" in (list as object)) {
         const env = list as unknown as { items: LessonPlan[]; total: number };
@@ -343,6 +356,7 @@ export function LessonPlansPage() {
       setSubjects(Array.isArray(subs) ? subs : []);
       setGradeLevels(Array.isArray(grades) ? grades : []);
       setClassrooms(Array.isArray(rooms) ? rooms : []);
+      setScheduleOptions(Array.isArray(schedule) ? schedule : []);
       const bellList = Array.isArray(bells) ? bells : [];
       const activeBell = bellList.find((b) => b.isActive) || bellList[0];
       const periods = [...(activeBell?.periods || [])].sort(
@@ -411,15 +425,57 @@ export function LessonPlansPage() {
   const openNew = () => {
     setEditingId(null);
     if (!draftRestored) setForm(emptyForm(selectedDate || todayIso()));
+    else setForm((current) => ({ ...current, timetableEntryId: "" }));
+    setPrefill(null);
     setBuilderOpen(true);
   };
 
   const openEdit = (plan: LessonPlan) => {
     setEditingId(plan.id);
     setForm(formFromPlan(plan));
+    setPrefill(null);
     setSelected(null);
     setBuilderOpen(true);
   };
+
+  const handlePrefill = useCallback(
+    async (
+      timetableEntryId: string,
+      contentSource: LessonPrefillSource,
+      opts?: { templateId?: string; previousPlanId?: string; syllabusPlanId?: string; unitIndex?: number }
+    ) => {
+      if (!school?.id || !timetableEntryId) return;
+      try {
+        const response = await lessonPlansApi.prefillSchedulePlan(school.id, {
+          timetableEntryId,
+          lessonDate: form.lessonDate,
+          contentSource,
+          ...(opts || {}),
+        });
+        if (contentSource === "none") {
+          setForm((current) => applyPrefillFields(current, response.fields));
+          setPrefill(null);
+        } else {
+          setPrefill(response);
+        }
+      } catch (err: any) {
+        showToast(
+          err?.message || t("lessonPlans.prefill.failed", { defaultValue: "Could not prepare auto-fill." }),
+          "error"
+        );
+      }
+    },
+    [form.lessonDate, school?.id, showToast, t]
+  );
+
+  const applyPrefill = () => {
+    if (!prefill) return;
+    setForm((current) => applyPrefillFields(current, prefill.fields));
+    setPrefill(null);
+    showToast(t("lessonPlans.prefill.applied", { defaultValue: "Auto-fill applied." }), "success");
+  };
+
+  const dismissPrefill = useCallback(() => setPrefill(null), []);
 
   const saveDraft = async (alsoSubmit: boolean) => {
     if (!school?.id || !user) return;
@@ -892,6 +948,13 @@ export function LessonPlansPage() {
             gradeLevels={builderGradeLevels}
             classrooms={builderClassrooms}
             schedulePeriods={schedulePeriods}
+            scheduleOptions={scheduleOptions}
+            templates={templates}
+            syllabi={syllabi}
+            prefill={prefill}
+            onPrefill={(entryId, source, opts) => void handlePrefill(entryId, source, opts)}
+            onApplyPrefill={applyPrefill}
+            onDismissPrefill={dismissPrefill}
             calendar={calendar}
             submitting={submitting}
             editingId={editingId}

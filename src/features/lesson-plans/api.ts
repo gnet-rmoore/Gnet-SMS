@@ -1,6 +1,13 @@
 import { api } from "../../services/api";
 import { fetchAllItems } from "../../lib/apiEnvelope";
-import type { LessonPlan, LessonPlanTemplate, SyllabusWithUnits } from "./types";
+import type {
+  LessonPlan,
+  LessonPlanTemplate,
+  LessonPrefillResponse,
+  LessonPrefillSource,
+  LessonScheduleOption,
+  SyllabusWithUnits,
+} from "./types";
 
 export const lessonPlansApi = {
   list: (schoolId: string, params?: Record<string, string>) => {
@@ -71,6 +78,23 @@ export const lessonPlansApi = {
       api.get(`/api/schools/${schoolId}/grade-levels?page=${page}&pageSize=${pageSize}`)
     ),
   fetchClassrooms: (schoolId: string) => api.get(`/api/schools/${schoolId}/classrooms`),
+  listScheduleOptions: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/lesson-plans/schedule-options`) as Promise<
+      LessonScheduleOption[]
+    >,
+  prefillSchedulePlan: (
+    schoolId: string,
+    data: {
+      timetableEntryId: string;
+      lessonDate: string;
+      contentSource?: LessonPrefillSource;
+      templateId?: string;
+      previousPlanId?: string;
+      syllabusPlanId?: string;
+      unitIndex?: number;
+    }
+  ) =>
+    api.post(`/api/schools/${schoolId}/lesson-plans/prefill`, data) as Promise<LessonPrefillResponse>,
   fetchBellSchedules: (schoolId: string) =>
     api.get(`/api/schools/${schoolId}/bell-schedules`) as Promise<
       Array<{

@@ -23,8 +23,13 @@ export const questionBankController = {
         subjectId: req.query.subjectId as string | undefined,
         gradeLevelId: req.query.gradeLevelId as string | undefined,
         visibility: req.query.visibility as string | undefined,
+        difficulty: req.query.difficulty as string | undefined,
         mine: req.query.mine === "true" || req.query.mine === "1",
         search: req.query.search as string | undefined,
+        page: req.query.page as string | undefined,
+        pageSize:
+          (req.query.pageSize as string | undefined) ??
+          (req.query.size as string | undefined),
       });
       res.json(data);
     } catch (err: any) {

@@ -3,6 +3,16 @@ import { getIdentityUsersByRoles } from "../lib/identityClient";
 import { notifyInApp, notifyInAppMany } from "../lib/notifyInApp";
 import { shareLessonPlanToClassroom, parseSyllabusUnits } from "../lib/lessonShare";
 import { actorHasCapability } from "../lib/capabilities";
+import { getClassroomById, listClassroomsBySchool } from "../lib/classroomClient";
+import {
+  buildLessonPrefillFields,
+  deriveScheduleContext,
+  isValidYmd,
+  periodDisplayLabel,
+  resolvePeriodDuration,
+  validateScheduleOccurrence,
+  type LessonContentSeed,
+} from "../lib/lessonSchedulePrefill";
 
 export const LESSON_REVIEWER_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"] as const;
 export const LESSON_EDITABLE = new Set(["DRAFT", "RETURNED"]);
@@ -31,6 +41,112 @@ function assertCanOwn(
   if (!isReviewer && existing.teacherId !== actor.id) {
     throw Object.assign(new Error(`Not allowed to ${action} this lesson plan`), { status: 403 });
   }
+}
+
+function planError(message: string, status: number, code?: string) {
+  return Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
+}
+
+function isUniqueConflict(err: any): boolean {
+  return err?.code === "P2002";
+}
+
+async function assertNoLinkedDuplicate(
+  schoolId: string,
+  timetableEntryId: string,
+  lessonDate: string,
+  excludePlanId?: string
+) {
+  const duplicate = await prisma.lessonPlan.findFirst({
+    where: {
+      schoolId,
+      timetableEntryId,
+      lessonDate,
+      ...(excludePlanId ? { id: { not: excludePlanId } } : {}),
+    },
+    select: { id: true, title: true, teacherName: true },
+  });
+  if (duplicate) {
+    throw planError(
+      `A lesson plan already exists for this scheduled class on ${lessonDate}`,
+      409,
+      "LESSON_ALREADY_SCHEDULED"
+    );
+  }
+}
+
+async function resolveLinkedEntry(input: {
+  schoolId: string;
+  teacherId: string;
+  timetableEntryId: string;
+  lessonDate: string;
+}) {
+  const entry = await prisma.timetableEntry.findFirst({
+    where: { id: input.timetableEntryId, schoolId: input.schoolId },
+    include: { schedulePeriod: true, bellSchedule: true },
+  });
+  if (!entry) {
+    throw planError("Scheduled class not found", 400, "SCHEDULE_LINK_INVALID");
+  }
+  if (entry.teacherId !== input.teacherId) {
+    throw planError(
+      "You can only link lesson plans to your own scheduled classes",
+      403,
+      "SCHEDULE_LINK_MISMATCH"
+    );
+  }
+  const validation = validateScheduleOccurrence({
+    lessonDate: input.lessonDate,
+    schoolId: input.schoolId,
+    entry,
+  });
+  if (!validation.ok) {
+    throw planError(
+      validation.message || "Invalid scheduled class date",
+      409,
+      validation.code
+    );
+  }
+  return entry;
+}
+
+function templateContent(tpl: {
+  title: string;
+  objectives: string;
+  standards: string | null;
+  warmUp: string | null;
+  activities: string;
+  materials: string | null;
+  assessment: string | null;
+  differentiation: string | null;
+  homework: string | null;
+  sourceLessonPlanId?: string | null;
+}): LessonContentSeed {
+  return {
+    source: "template",
+    title: tpl.title,
+    objectives: parseObjectives(tpl.objectives),
+    standards: tpl.standards,
+    warmUp: tpl.warmUp,
+    activities: parseActivities(tpl.activities),
+    materials: tpl.materials ? parseStringList(tpl.materials) : [],
+    assessment: tpl.assessment,
+    differentiation: tpl.differentiation,
+    homework: tpl.homework,
+  };
+}
+
+function parseStringList(raw: string): string[] {
+  try {
+    const value = JSON.parse(raw);
+    if (Array.isArray(value)) return value.map((x) => String(x || "").trim()).filter(Boolean);
+  } catch {
+    /* plain text */
+  }
+  return String(raw || "")
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 function asJsonString(value: unknown, fallback: string): string {
@@ -83,8 +199,8 @@ function validateForSubmit(row: {
   if (!row.subjectId) {
     throw Object.assign(new Error("Subject is required to submit"), { status: 400 });
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(row.lessonDate || "")) {
-    throw Object.assign(new Error("Lesson date (YYYY-MM-DD) is required to submit"), {
+  if (!isValidYmd(row.lessonDate)) {
+    throw Object.assign(new Error("A real lesson date (YYYY-MM-DD) is required to submit"), {
       status: 400,
     });
   }
@@ -193,35 +309,65 @@ export const lessonPlanService = {
       });
     }
 
-    return prisma.lessonPlan.create({
-      data: {
+    const lessonDate = data.lessonDate || new Date().toISOString().slice(0, 10);
+    if (!isValidYmd(lessonDate)) {
+      throw planError("lessonDate must be a real calendar date (YYYY-MM-DD)", 400, "INVALID_DATE");
+    }
+    let schedulePeriodId = data.schedulePeriodId || null;
+    let timetableEntryId = data.timetableEntryId || null;
+    if (timetableEntryId) {
+      const entry = await resolveLinkedEntry({
         schoolId,
         teacherId,
-        teacherName,
-        subjectId: data.subjectId,
-        subjectName: data.subjectName || "",
-        gradeLevelId: data.gradeLevelId || null,
-        gradeLevelName: data.gradeLevelName || null,
-        classroomId: data.classroomId || null,
-        classroomName: data.classroomName || null,
-        syllabusPlanId: data.syllabusPlanId || null,
-        title: String(data.title || "").trim() || "Untitled lesson",
-        lessonDate: data.lessonDate || new Date().toISOString().slice(0, 10),
-        durationMinutes: Number(data.durationMinutes) > 0 ? Number(data.durationMinutes) : 45,
-        periodLabel: data.periodLabel || null,
-        schedulePeriodId: data.schedulePeriodId || null,
-        objectives: asJsonString(data.objectives ?? [], "[]"),
-        standards: data.standards || null,
-        warmUp: data.warmUp || null,
-        activities: asJsonString(data.activities ?? [], "[]"),
-        materials: data.materials != null ? asJsonString(data.materials, "[]") : null,
-        assessment: data.assessment || null,
-        differentiation: data.differentiation || null,
-        homework: data.homework || null,
-        reflection: data.reflection || null,
-        status: "DRAFT",
-      },
-    });
+        timetableEntryId,
+        lessonDate,
+      });
+      schedulePeriodId = entry.schedulePeriodId;
+      await assertNoLinkedDuplicate(schoolId, timetableEntryId, lessonDate);
+    }
+
+    try {
+      return await prisma.lessonPlan.create({
+        data: {
+          schoolId,
+          teacherId,
+          teacherName,
+          subjectId: data.subjectId,
+          subjectName: data.subjectName || "",
+          gradeLevelId: data.gradeLevelId || null,
+          gradeLevelName: data.gradeLevelName || null,
+          classroomId: data.classroomId || null,
+          classroomName: data.classroomName || null,
+          syllabusPlanId: data.syllabusPlanId || null,
+          title: String(data.title || "").trim() || "Untitled lesson",
+          lessonDate,
+          durationMinutes:
+            Number(data.durationMinutes) > 0 ? Number(data.durationMinutes) : 45,
+          periodLabel: data.periodLabel || null,
+          schedulePeriodId,
+          timetableEntryId,
+          objectives: asJsonString(data.objectives ?? [], "[]"),
+          standards: data.standards || null,
+          warmUp: data.warmUp || null,
+          activities: asJsonString(data.activities ?? [], "[]"),
+          materials: data.materials != null ? asJsonString(data.materials, "[]") : null,
+          assessment: data.assessment || null,
+          differentiation: data.differentiation || null,
+          homework: data.homework || null,
+          reflection: data.reflection || null,
+          status: "DRAFT",
+        },
+      });
+    } catch (err: any) {
+      if (isUniqueConflict(err)) {
+        throw planError(
+          `A lesson plan already exists for this scheduled class on ${lessonDate}`,
+          409,
+          "LESSON_ALREADY_SCHEDULED"
+        );
+      }
+      throw err;
+    }
   },
 
   async update(
@@ -240,6 +386,7 @@ export const lessonPlanService = {
       "durationMinutes",
       "periodLabel",
       "schedulePeriodId",
+      "timetableEntryId",
       "standards",
       "warmUp",
       "assessment",
@@ -274,8 +421,46 @@ export const lessonPlanService = {
     if (updateData.title != null) {
       updateData.title = String(updateData.title).trim() || existing.title;
     }
+    if (updateData.lessonDate != null && !isValidYmd(updateData.lessonDate)) {
+      throw planError("lessonDate must be a real calendar date (YYYY-MM-DD)", 400, "INVALID_DATE");
+    }
 
-    return prisma.lessonPlan.update({ where: { id }, data: updateData });
+    const nextLessonDate = updateData.lessonDate ?? existing.lessonDate;
+    const nextEntryId =
+      updateData.timetableEntryId !== undefined
+        ? updateData.timetableEntryId || null
+        : existing.timetableEntryId;
+    if (nextEntryId) {
+      const entry = await resolveLinkedEntry({
+        schoolId: existing.schoolId,
+        teacherId: existing.teacherId,
+        timetableEntryId: nextEntryId,
+        lessonDate: nextLessonDate,
+      });
+      updateData.timetableEntryId = nextEntryId;
+      updateData.schedulePeriodId = entry.schedulePeriodId;
+      await assertNoLinkedDuplicate(
+        existing.schoolId,
+        nextEntryId,
+        nextLessonDate,
+        existing.id
+      );
+    } else if (existing.timetableEntryId) {
+      updateData.timetableEntryId = null;
+    }
+
+    try {
+      return await prisma.lessonPlan.update({ where: { id }, data: updateData });
+    } catch (err: any) {
+      if (isUniqueConflict(err)) {
+        throw planError(
+          `A lesson plan already exists for this scheduled class on ${nextLessonDate}`,
+          409,
+          "LESSON_ALREADY_SCHEDULED"
+        );
+      }
+      throw err;
+    }
   },
 
   async submit(id: string, actor: { id: string; role: string; name?: string }) {
@@ -387,35 +572,72 @@ export const lessonPlanService = {
       });
     }
 
-    return prisma.lessonPlan.create({
-      data: {
-        schoolId: existing.schoolId,
-        teacherId: existing.teacherId,
-        teacherName: existing.teacherName,
-        subjectId: existing.subjectId,
-        subjectName: existing.subjectName,
-        gradeLevelId: existing.gradeLevelId,
-        gradeLevelName: existing.gradeLevelName,
-        classroomId: existing.classroomId,
-        classroomName: existing.classroomName,
-        syllabusPlanId: existing.syllabusPlanId,
-        title: existing.title,
-        lessonDate: data.lessonDate || existing.lessonDate,
-        durationMinutes: existing.durationMinutes,
-        periodLabel: existing.periodLabel,
-        schedulePeriodId: existing.schedulePeriodId,
-        objectives: existing.objectives,
-        standards: existing.standards,
-        warmUp: existing.warmUp,
-        activities: existing.activities,
-        materials: existing.materials,
-        assessment: existing.assessment,
-        differentiation: existing.differentiation,
-        homework: existing.homework,
-        reflection: null,
-        status: "DRAFT",
-      },
-    });
+    const lessonDate = data.lessonDate || existing.lessonDate;
+    if (!isValidYmd(lessonDate)) {
+      throw planError("lessonDate must be a real calendar date (YYYY-MM-DD)", 400, "INVALID_DATE");
+    }
+
+    let timetableEntryId: string | null = null;
+    if (existing.timetableEntryId && lessonDate !== existing.lessonDate) {
+      try {
+        await resolveLinkedEntry({
+          schoolId: existing.schoolId,
+          teacherId: existing.teacherId,
+          timetableEntryId: existing.timetableEntryId,
+          lessonDate,
+        });
+        await assertNoLinkedDuplicate(
+          existing.schoolId,
+          existing.timetableEntryId,
+          lessonDate
+        );
+        timetableEntryId = existing.timetableEntryId;
+      } catch {
+        timetableEntryId = null;
+      }
+    }
+
+    try {
+      return await prisma.lessonPlan.create({
+        data: {
+          schoolId: existing.schoolId,
+          teacherId: existing.teacherId,
+          teacherName: existing.teacherName,
+          subjectId: existing.subjectId,
+          subjectName: existing.subjectName,
+          gradeLevelId: existing.gradeLevelId,
+          gradeLevelName: existing.gradeLevelName,
+          classroomId: existing.classroomId,
+          classroomName: existing.classroomName,
+          syllabusPlanId: existing.syllabusPlanId,
+          title: existing.title,
+          lessonDate,
+          durationMinutes: existing.durationMinutes,
+          periodLabel: existing.periodLabel,
+          schedulePeriodId: existing.schedulePeriodId,
+          timetableEntryId,
+          objectives: existing.objectives,
+          standards: existing.standards,
+          warmUp: existing.warmUp,
+          activities: existing.activities,
+          materials: existing.materials,
+          assessment: existing.assessment,
+          differentiation: existing.differentiation,
+          homework: existing.homework,
+          reflection: null,
+          status: "DRAFT",
+        },
+      });
+    } catch (err: any) {
+      if (isUniqueConflict(err)) {
+        throw planError(
+          `A lesson plan already exists for this scheduled class on ${lessonDate}`,
+          409,
+          "LESSON_ALREADY_SCHEDULED"
+        );
+      }
+      throw err;
+    }
   },
 
   async remove(id: string, actor: { id: string; role: string }) {
@@ -430,8 +652,8 @@ export const lessonPlanService = {
     lessonDate: string,
     actor: { id: string; role: string }
   ) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(lessonDate || "")) {
-      throw Object.assign(new Error("lessonDate must be YYYY-MM-DD"), { status: 400 });
+    if (!isValidYmd(lessonDate)) {
+      throw planError("lessonDate must be a real calendar date (YYYY-MM-DD)", 400, "INVALID_DATE");
     }
     const existing = await this.getById(id);
     assertCanOwn(existing, actor, "reschedule");
@@ -441,10 +663,274 @@ export const lessonPlanService = {
         { status: 409, code: "NOT_RESCHEDULABLE" }
       );
     }
-    return prisma.lessonPlan.update({
-      where: { id },
-      data: { lessonDate },
+    if (existing.timetableEntryId) {
+      await resolveLinkedEntry({
+        schoolId: existing.schoolId,
+        teacherId: existing.teacherId,
+        timetableEntryId: existing.timetableEntryId,
+        lessonDate,
+      });
+      await assertNoLinkedDuplicate(
+        existing.schoolId,
+        existing.timetableEntryId,
+        lessonDate,
+        existing.id
+      );
+    }
+    try {
+      return await prisma.lessonPlan.update({
+        where: { id },
+        data: { lessonDate },
+      });
+    } catch (err: any) {
+      if (isUniqueConflict(err)) {
+        throw planError(
+          `A lesson plan already exists for this scheduled class on ${lessonDate}`,
+          409,
+          "LESSON_ALREADY_SCHEDULED"
+        );
+      }
+      throw err;
+    }
+  },
+
+  async listScheduleOptions(schoolId: string, actor: { id: string }) {
+    const entries = await prisma.timetableEntry.findMany({
+      where: { schoolId, teacherId: actor.id },
+      include: {
+        schedulePeriod: true,
+        bellSchedule: { select: { id: true, name: true } },
+      },
+      orderBy: [{ dayOfWeek: "asc" }, { schedulePeriod: { orderIndex: "asc" } }],
     });
+    if (!entries.length) return [];
+
+    const classroomIds = [...new Set(entries.map((e) => e.classroomId))];
+    const allClassrooms = await listClassroomsBySchool(schoolId).catch(() => []);
+    const classroomById = new Map(
+      allClassrooms.filter((c) => classroomIds.includes(c.id)).map((c) => [c.id, c])
+    );
+    const subjectIds = [
+      ...new Set(
+        [
+          ...entries.map((e) => e.subjectId),
+          ...entries.map((e) => classroomById.get(e.classroomId)?.subjectId || null),
+        ].filter(Boolean) as string[]
+      ),
+    ];
+    const gradeIds = [
+      ...new Set(
+        entries
+          .map((e) => classroomById.get(e.classroomId)?.gradeLevelId || null)
+          .filter(Boolean) as string[]
+      ),
+    ];
+    const [subjects, grades] = await Promise.all([
+      subjectIds.length
+        ? prisma.subject.findMany({
+            where: { schoolId, id: { in: subjectIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      gradeIds.length
+        ? prisma.gradeLevel.findMany({
+            where: { schoolId, id: { in: gradeIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const gradeById = new Map(grades.map((g) => [g.id, g]));
+    const subjectById = new Map(subjects.map((s) => [s.id, s]));
+
+    return entries.map((entry) => {
+      const period = entry.schedulePeriod;
+      const classroom = classroomById.get(entry.classroomId) || null;
+      const subjectId = entry.subjectId || classroom?.subjectId || null;
+      const subject = subjectId ? subjectById.get(subjectId) : null;
+      const gradeLevelId = classroom?.gradeLevelId || null;
+      const gradeLevel = gradeLevelId ? gradeById.get(gradeLevelId) : null;
+      return {
+        timetableEntryId: entry.id,
+        schoolId: entry.schoolId,
+        teacherId: entry.teacherId,
+        teacherName: entry.teacherName,
+        bellScheduleId: entry.bellScheduleId,
+        bellScheduleName: entry.bellSchedule?.name || "",
+        dayOfWeek: entry.dayOfWeek,
+        schedulePeriodId: entry.schedulePeriodId,
+        periodLabel: periodDisplayLabel(period),
+        shortCode: period.shortCode,
+        startTime: period.startTime,
+        endTime: period.endTime,
+        durationMinutes: resolvePeriodDuration(period.startTime, period.endTime) ?? 45,
+        classroomId: entry.classroomId,
+        classroomName: entry.classroomName,
+        subjectId,
+        subjectName: subject?.name || entry.subjectName || null,
+        gradeLevelId,
+        gradeLevelName: gradeLevel?.name || null,
+        effectiveFrom: entry.effectiveFrom,
+        effectiveTo: entry.effectiveTo,
+      };
+    });
+  },
+
+  async prefillSchedulePlan(
+    schoolId: string,
+    body: {
+      timetableEntryId?: string;
+      lessonDate?: string;
+      contentSource?: "none" | "template" | "previous_plan" | "syllabus_unit";
+      templateId?: string;
+      previousPlanId?: string;
+      syllabusPlanId?: string;
+      unitIndex?: number;
+    },
+    actor: { id: string; role: string }
+  ) {
+    const timetableEntryId = String(body.timetableEntryId || "").trim();
+    const lessonDate = String(body.lessonDate || "").trim();
+    if (!timetableEntryId) {
+      throw planError("timetableEntryId is required", 400, "SCHEDULE_LINK_INVALID");
+    }
+    if (!isValidYmd(lessonDate)) {
+      throw planError("lessonDate must be a real calendar date (YYYY-MM-DD)", 400, "INVALID_DATE");
+    }
+
+    const entry = await resolveLinkedEntry({
+      schoolId,
+      teacherId: actor.id,
+      timetableEntryId,
+      lessonDate,
+    });
+    const classroom = await getClassroomById(entry.classroomId).catch(() => null);
+    const subjectId = entry.subjectId || classroom?.subjectId || null;
+    const [subject, grade] = await Promise.all([
+      subjectId
+        ? prisma.subject.findFirst({
+            where: { id: subjectId, schoolId },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve(null),
+      classroom?.gradeLevelId
+        ? prisma.gradeLevel.findFirst({
+            where: { id: classroom.gradeLevelId, schoolId },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    const context = deriveScheduleContext({
+      lessonDate,
+      entry,
+      period: entry.schedulePeriod,
+      classroom,
+      subject,
+      gradeLevel: grade,
+      bellScheduleId: entry.bellScheduleId,
+    });
+
+    let content: LessonContentSeed | null = null;
+    const source = body.contentSource || "none";
+    if (source === "template") {
+      if (!body.templateId) {
+        throw planError("templateId is required for this content source", 400, "PREFILL_SOURCE_INVALID");
+      }
+      const tpl = await prisma.lessonPlanTemplate.findFirst({
+        where: { id: body.templateId, schoolId },
+      });
+      if (!tpl) throw planError("Template not found", 404, "PREFILL_SOURCE_INVALID");
+      content = templateContent(tpl);
+    } else if (source === "previous_plan") {
+      const previous = body.previousPlanId
+        ? await prisma.lessonPlan.findFirst({
+            where: { id: body.previousPlanId, schoolId },
+          })
+        : await prisma.lessonPlan.findFirst({
+            where: {
+              schoolId,
+              teacherId: actor.id,
+              lessonDate: { lt: lessonDate },
+              ...(context.subjectId ? { subjectId: context.subjectId } : {}),
+            },
+            orderBy: [{ lessonDate: "desc" }, { updatedAt: "desc" }],
+          });
+      if (!previous) {
+        throw planError("Previous lesson plan not found", 404, "PREFILL_SOURCE_INVALID");
+      }
+      if (actor.role === "TEACHER" && previous.teacherId !== actor.id) {
+        throw planError(
+          "You can only reuse your own previous lesson plans",
+          403,
+          "PREFILL_SOURCE_INVALID"
+        );
+      }
+      content = {
+        source: "previous_plan",
+        sourceId: previous.id,
+        title: previous.title,
+        objectives: parseObjectives(previous.objectives),
+        standards: previous.standards,
+        warmUp: previous.warmUp,
+        activities: parseActivities(previous.activities),
+        materials: previous.materials ? parseStringList(previous.materials) : [],
+        assessment: previous.assessment,
+        differentiation: previous.differentiation,
+        homework: previous.homework,
+      };
+    } else if (source === "syllabus_unit") {
+      if (!body.syllabusPlanId || body.unitIndex == null) {
+        throw planError(
+          "syllabusPlanId and unitIndex are required for this content source",
+          400,
+          "PREFILL_SOURCE_INVALID"
+        );
+      }
+      const syllabus = await prisma.syllabusPlan.findFirst({
+        where: { id: body.syllabusPlanId, schoolId },
+      });
+      if (!syllabus) throw planError("Syllabus plan not found", 404, "PREFILL_SOURCE_INVALID");
+      if (syllabus.status !== "APPROVED") {
+        throw planError("Only approved syllabi can seed lesson plans", 409, "PREFILL_SOURCE_INVALID");
+      }
+      const units = parseSyllabusUnits(syllabus.units);
+      const unit = units[body.unitIndex];
+      if (!unit) throw planError("Unit index out of range", 400, "PREFILL_SOURCE_INVALID");
+      const activityText = unit.activities || "";
+      content = {
+        source: "syllabus",
+        sourceId: syllabus.id,
+        sourceLabel: unit.topic || unit.week || null,
+        title: unit.topic || `${syllabus.title} · ${unit.week || "Unit"}`,
+        objectives:
+          parseObjectives(syllabus.objectives).slice(0, 3).length > 0
+            ? parseObjectives(syllabus.objectives).slice(0, 3)
+            : [unit.topic || "Complete unit learning goals"].filter(Boolean),
+        standards: syllabus.standardsFramework,
+        activities: activityText
+          ? activityText
+              .split(/[;\n]+/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .map((title) => ({ title, minutes: null, description: "" }))
+          : [{ title: unit.topic || "Unit activities", minutes: 20, description: activityText }],
+        assessment: unit.assessment || null,
+        differentiation: syllabus.differentiation || null,
+        syllabusPlanId: syllabus.id,
+      };
+    } else if (source !== "none") {
+      throw planError("Unknown content source", 400, "PREFILL_SOURCE_INVALID");
+    }
+
+    const existingPlan = await prisma.lessonPlan.findFirst({
+      where: { schoolId, timetableEntryId, lessonDate },
+      select: { id: true, title: true, status: true },
+    });
+
+    return {
+      context,
+      existingPlan,
+      fields: buildLessonPrefillFields({ context, content }),
+    };
   },
 
   async listTemplates(

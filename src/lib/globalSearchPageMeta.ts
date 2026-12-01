@@ -17,6 +17,10 @@ export const GLOBAL_SEARCH_PAGE_META: Record<string, SearchPageMeta> = {
     title: "Setup checklist",
     keywords: ["onboarding", "getting started", "checklist", "setup"],
   },
+  "class-capacity": {
+    title: "Class capacity",
+    keywords: ["enrollment", "seat limits", "class size", "overflow"],
+  },
   calendar: {
     title: "School calendar",
     keywords: ["events", "holidays", "exams", "calendar"],
@@ -104,6 +108,10 @@ export const GLOBAL_SEARCH_PAGE_META: Record<string, SearchPageMeta> = {
   certificates: {
     title: "Certificates",
     keywords: ["templates", "awards", "diplomas", "generation"],
+  },
+  parents: {
+    title: "Parent access",
+    keywords: ["guardians", "parent credentials", "access codes", "portals"],
   },
   students: {
     title: "Students",

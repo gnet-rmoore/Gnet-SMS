@@ -316,6 +316,22 @@ router.get(
 );
 
 router.get(
+  "/api/schools/:schoolId/lesson-plans/schedule-options",
+  authenticate,
+  requireTenant,
+  requireRoles(ACADEMIC_STAFF),
+  lessonPlanController.listScheduleOptions
+);
+
+router.post(
+  "/api/schools/:schoolId/lesson-plans/prefill",
+  authenticate,
+  requireTenant,
+  requireRoles(ACADEMIC_STAFF),
+  lessonPlanController.prefillSchedulePlan
+);
+
+router.get(
   "/api/schools/:schoolId/lesson-plan-templates",
   authenticate,
   requireTenant,

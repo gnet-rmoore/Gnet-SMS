@@ -413,7 +413,7 @@ export default function PublicApplyPage() {
               {t("public:apply.successTitle")}
             </h1>
             <p className="text-slate-500 font-medium">
-              {t("public:apply.successDetail", { school: school.name, kind, number })}
+              {t("public:apply.successDetail", { school: school.name, kind })}
             </p>
             <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">

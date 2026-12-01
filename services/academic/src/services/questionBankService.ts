@@ -67,6 +67,8 @@ type SerializedBankItem = {
   gradeLevelId: string | null;
   topic: string | null;
   tags: string[];
+  difficulty: number | null;
+  mediaUrl: string | null;
   visibility: string;
   createdBy: string;
   updatedBy: string | null;
@@ -89,6 +91,8 @@ function serializeItem(item: any): SerializedBankItem {
     gradeLevelId: item.gradeLevelId ?? null,
     topic: item.topic ?? null,
     tags: parseBankTags(item.tags),
+    difficulty: item.difficulty ?? null,
+    mediaUrl: item.mediaUrl ?? null,
     visibility: item.visibility,
     createdBy: item.createdBy,
     updatedBy: item.updatedBy ?? null,
@@ -110,8 +114,26 @@ export type BankTaxonomyInput = {
   gradeLevelId?: string | null;
   topic?: string | null;
   tags?: unknown;
+  difficulty?: unknown;
+  mediaUrl?: unknown;
   visibility?: unknown;
 };
+
+/** Difficulty is an optional 1–5 integer; anything else is treated as unset. */
+function normalizeDifficulty(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  const i = Math.round(n);
+  return i >= 1 && i <= 5 ? i : null;
+}
+
+/** Media may be an absolute URL or a storage object key; keep it bounded. */
+function normalizeMediaUrl(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const s = String(value).trim();
+  return s ? s.slice(0, 2000) : null;
+}
 
 function taxonomyData(input: BankTaxonomyInput) {
   return {
@@ -119,6 +141,8 @@ function taxonomyData(input: BankTaxonomyInput) {
     gradeLevelId: input.gradeLevelId ? String(input.gradeLevelId) : null,
     topic: input.topic ? String(input.topic).trim().slice(0, 200) : null,
     tags: serializeBankTags(input.tags) || null,
+    difficulty: normalizeDifficulty(input.difficulty),
+    mediaUrl: normalizeMediaUrl(input.mediaUrl),
     visibility: normalizeVisibility(input.visibility),
   };
 }
@@ -148,8 +172,11 @@ export const questionBankService = {
       subjectId?: string;
       gradeLevelId?: string;
       visibility?: string;
+      difficulty?: number | string;
       mine?: boolean;
       search?: string;
+      page?: number | string;
+      pageSize?: number | string;
     } = {}
   ) {
     const rooms = await resolveRooms(schoolId, actor);
@@ -177,15 +204,28 @@ export const questionBankService = {
     if (filters.subjectId) where.subjectId = String(filters.subjectId);
     if (filters.gradeLevelId) where.gradeLevelId = String(filters.gradeLevelId);
     if (filters.visibility) where.visibility = normalizeVisibility(filters.visibility);
+    const difficulty = normalizeDifficulty(filters.difficulty);
+    if (difficulty !== null) where.difficulty = difficulty;
     if (filters.mine) where.createdBy = actor.id;
 
-    const items = await prisma.questionBankItem.findMany({
-      where,
-      include: { choices: { orderBy: { orderIndex: "asc" } } },
-      orderBy: { createdAt: "desc" },
-      take: 500,
-    });
-    return { items: items.map(serializeItem), total: items.length };
+    const page = Math.max(1, Math.trunc(Number(filters.page) || 1));
+    const pageSize = Math.min(
+      500,
+      Math.max(1, Math.trunc(Number(filters.pageSize) || 500))
+    );
+    const skip = (page - 1) * pageSize;
+
+    const [total, items] = await prisma.$transaction([
+      prisma.questionBankItem.count({ where }),
+      prisma.questionBankItem.findMany({
+        where,
+        include: { choices: { orderBy: { orderIndex: "asc" } } },
+        orderBy: { createdAt: "desc" },
+        skip,
+        take: pageSize,
+      }),
+    ]);
+    return { items: items.map(serializeItem), total, page, pageSize };
   },
 
   async getItem(id: string, schoolId: string, actor: QuestionBankActor) {

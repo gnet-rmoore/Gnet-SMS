@@ -332,8 +332,30 @@ export const scheduleService = {
     if (!this.canWrite(user.role, user.capabilities)) throw httpError("Forbidden", 403);
     const existing = await prisma.bellSchedule.findFirst({ where: { id, schoolId: user.schoolId } });
     if (!existing) throw httpError("Bell schedule not found", 404);
-    await prisma.bellSchedule.delete({ where: { id } });
-    return { ok: true };
+    const [periodRows, entryRows] = await Promise.all([
+      prisma.schedulePeriod.findMany({ where: { bellScheduleId: id }, select: { id: true } }),
+      prisma.timetableEntry.findMany({ where: { bellScheduleId: id }, select: { id: true } }),
+    ]);
+    const periodIds = periodRows.map((p) => p.id);
+    const entryIds = entryRows.map((e) => e.id);
+    const linkFilter = {
+      schoolId: user.schoolId,
+      OR: [
+        ...(entryIds.length ? [{ timetableEntryId: { in: entryIds } }] : []),
+        ...(periodIds.length ? [{ schedulePeriodId: { in: periodIds } }] : []),
+      ],
+    };
+    const linkedPlans = await prisma.lessonPlan.count({ where: linkFilter });
+    await prisma.$transaction(async (tx) => {
+      if (linkedPlans > 0) {
+        await tx.lessonPlan.updateMany({
+          where: linkFilter,
+          data: { timetableEntryId: null, schedulePeriodId: null },
+        });
+      }
+      await tx.bellSchedule.delete({ where: { id } });
+    });
+    return { ok: true, linkedPlans };
   },
 
   async replacePeriods(
@@ -392,20 +414,53 @@ export const scheduleService = {
       seenOrderIndexes.add(orderIndex);
     });
 
-    const existingEntries = await prisma.timetableEntry.count({
-      where: { bellScheduleId, schoolId: user.schoolId },
+    const [existingEntries, periodRows, entryRows] = await Promise.all([
+      prisma.timetableEntry.count({
+        where: { bellScheduleId, schoolId: user.schoolId },
+      }),
+      prisma.schedulePeriod.findMany({
+        where: { bellScheduleId, schoolId: user.schoolId },
+        select: { id: true },
+      }),
+      prisma.timetableEntry.findMany({
+        where: { bellScheduleId, schoolId: user.schoolId },
+        select: { id: true },
+      }),
+    ]);
+    const periodIds = periodRows.map((p) => p.id);
+    const entryIds = entryRows.map((e) => e.id);
+    const linkedPlans = await prisma.lessonPlan.count({
+      where: {
+        schoolId: user.schoolId,
+        OR: [
+          ...(entryIds.length ? [{ timetableEntryId: { in: entryIds } }] : []),
+          ...(periodIds.length ? [{ schedulePeriodId: { in: periodIds } }] : []),
+        ],
+      },
     });
-    if (existingEntries > 0 && !opts?.force) {
+    if ((existingEntries > 0 || linkedPlans > 0) && !opts?.force) {
       throw Object.assign(
         httpError(
-          `Replacing periods will remove ${existingEntries} scheduled timetable entries. Confirm to continue.`,
+          `Replacing periods will remove ${existingEntries} scheduled timetable entries and unlink ${linkedPlans} lesson plans. Confirm to continue.`,
           409
         ),
-        { code: "PERIODS_IN_USE", entries: existingEntries }
+        { code: "PERIODS_IN_USE", entries: existingEntries, linkedPlans }
       );
     }
 
     const row = await prisma.$transaction(async (tx) => {
+      if (linkedPlans > 0) {
+        await tx.lessonPlan.updateMany({
+          where: {
+            schoolId: user.schoolId,
+            OR: [
+              ...(entryIds.length ? [{ timetableEntryId: { in: entryIds } }] : []),
+              ...(periodIds.length ? [{ schedulePeriodId: { in: periodIds } }] : []),
+            ],
+          },
+          data: { timetableEntryId: null, schedulePeriodId: null },
+        });
+      }
       await tx.timetableEntry.deleteMany({ where: { bellScheduleId } });
       await tx.schedulePeriod.deleteMany({ where: { bellScheduleId } });
       await tx.schedulePeriod.createMany({
@@ -703,29 +758,44 @@ export const scheduleService = {
     }
 
     const replaceClassroomId = input.classroomId;
-    const created = await prisma.$transaction(async (tx) => {
-      if (replaceClassroomId) {
-        await tx.timetableEntry.deleteMany({
-          where: {
-            schoolId: user.schoolId,
-            bellScheduleId: input.bellScheduleId,
-            classroomId: replaceClassroomId,
-          },
-        });
-      } else {
-        await tx.timetableEntry.deleteMany({
-          where: { schoolId: user.schoolId, bellScheduleId: input.bellScheduleId },
-        });
+    const slotKey = (e: {
+      classroomId: string;
+      dayOfWeek: number;
+      schedulePeriodId: string;
+    }) => `${e.classroomId}|${e.dayOfWeek}|${e.schedulePeriodId}`;
+    const existingRows = await prisma.timetableEntry.findMany({
+      where: {
+        schoolId: user.schoolId,
+        bellScheduleId: input.bellScheduleId,
+        ...(replaceClassroomId ? { classroomId: replaceClassroomId } : {}),
+      },
+    });
+    const existingBySlot = new Map<string, (typeof existingRows)[number]>();
+    for (const row of existingRows) {
+      const key = slotKey(row);
+      if (!existingBySlot.has(key)) existingBySlot.set(key, row);
+    }
+    const keptIds = new Set<string>();
+    const changedIds = new Set<string>();
+    const rowData = entries.map((e) => {
+      const room = classroomMap.get(e.classroomId)!;
+      const teacher = teachers.get(e.teacherId)!;
+      const subjectId = e.subjectId || room.subjectId || null;
+      const subject = subjectId ? subjectById.get(subjectId) : null;
+      const prior = existingBySlot.get(slotKey(e));
+      if (prior) {
+        keptIds.add(prior.id);
+        if (
+          prior.teacherId !== e.teacherId ||
+          prior.effectiveFrom !== effectiveFrom ||
+          prior.effectiveTo !== effectiveTo
+        ) {
+          changedIds.add(prior.id);
+        }
       }
-
-      if (entries.length === 0) return [];
-
-      const data = entries.map((e) => {
-        const room = classroomMap.get(e.classroomId)!;
-        const teacher = teachers.get(e.teacherId)!;
-        const subjectId = e.subjectId || room.subjectId || null;
-        const subject = subjectId ? subjectById.get(subjectId) : null;
-        return {
+      return {
+        priorId: prior?.id || null,
+        data: {
           schoolId: user.schoolId,
           bellScheduleId: input.bellScheduleId,
           classroomId: e.classroomId,
@@ -740,10 +810,37 @@ export const scheduleService = {
           effectiveTo,
           locationOverride: e.locationOverride?.trim() || null,
           createdById: user.id,
-        };
-      });
+        },
+      };
+    });
+    const staleIds = existingRows.filter((r) => !keptIds.has(r.id)).map((r) => r.id);
 
-      await tx.timetableEntry.createMany({ data });
+    const created = await prisma.$transaction(async (tx) => {
+      if (staleIds.length > 0) {
+        await tx.lessonPlan.updateMany({
+          where: { schoolId: user.schoolId, timetableEntryId: { in: staleIds } },
+          data: { timetableEntryId: null },
+        });
+        await tx.timetableEntry.deleteMany({ where: { id: { in: staleIds } } });
+      }
+      if (changedIds.size > 0) {
+        await tx.lessonPlan.updateMany({
+          where: {
+            schoolId: user.schoolId,
+            timetableEntryId: { in: [...changedIds] },
+          },
+          data: { timetableEntryId: null },
+        });
+      }
+
+      for (const { priorId, data } of rowData) {
+        if (priorId) {
+          await tx.timetableEntry.update({ where: { id: priorId }, data });
+        } else {
+          await tx.timetableEntry.create({ data });
+        }
+      }
+
       return tx.timetableEntry.findMany({
         where: {
           schoolId: user.schoolId,
@@ -764,7 +861,13 @@ export const scheduleService = {
       where: { id, schoolId: user.schoolId },
     });
     if (!existing) throw httpError("Timetable entry not found", 404);
-    await prisma.timetableEntry.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.lessonPlan.updateMany({
+        where: { schoolId: user.schoolId, timetableEntryId: id },
+        data: { timetableEntryId: null },
+      });
+      await tx.timetableEntry.delete({ where: { id } });
+    });
     return { ok: true };
   },
 

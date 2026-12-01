@@ -177,6 +177,31 @@ export const lessonPlanController = {
     }
   },
 
+  async listScheduleOptions(req: any, res: Response) {
+    try {
+      const rows = await lessonPlanService.listScheduleOptions(
+        req.params.schoolId,
+        actorFrom(req)
+      );
+      res.json(rows);
+    } catch (err: any) {
+      sendErr(res, err, "Failed to fetch scheduled classes");
+    }
+  },
+
+  async prefillSchedulePlan(req: any, res: Response) {
+    try {
+      const row = await lessonPlanService.prefillSchedulePlan(
+        req.params.schoolId,
+        req.body || {},
+        actorFrom(req)
+      );
+      res.json(row);
+    } catch (err: any) {
+      sendErr(res, err, "Failed to prepare lesson plan prefill");
+    }
+  },
+
   async listTemplates(req: any, res: Response) {
     try {
       const actor = actorFrom(req);

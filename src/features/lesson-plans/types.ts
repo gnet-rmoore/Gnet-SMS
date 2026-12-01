@@ -24,6 +24,7 @@ export type LessonPlan = {
   durationMinutes: number;
   periodLabel?: string | null;
   schedulePeriodId?: string | null;
+  timetableEntryId?: string | null;
   objectives: string;
   standards?: string | null;
   warmUp?: string | null;
@@ -87,6 +88,7 @@ export type LessonPlanForm = {
   durationMinutes: number;
   periodLabel: string;
   schedulePeriodId: string;
+  timetableEntryId: string;
   subjectId: string;
   subjectName: string;
   gradeLevelId: string;
@@ -101,4 +103,64 @@ export type LessonPlanForm = {
   assessment: string;
   differentiation: string;
   homework: string;
+};
+
+export type LessonScheduleOption = {
+  timetableEntryId: string;
+  schoolId: string;
+  teacherId: string;
+  teacherName: string;
+  bellScheduleId: string;
+  bellScheduleName: string;
+  dayOfWeek: number;
+  schedulePeriodId: string;
+  periodLabel: string;
+  shortCode: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  classroomId: string;
+  classroomName: string;
+  subjectId: string | null;
+  subjectName: string | null;
+  gradeLevelId: string | null;
+  gradeLevelName: string | null;
+  effectiveFrom: string;
+  effectiveTo: string;
+};
+
+export type LessonPrefillSource =
+  | "none"
+  | "template"
+  | "previous_plan"
+  | "syllabus_unit";
+
+export type LessonPrefillField = {
+  value: unknown;
+  source: string;
+  certainty: "exact" | "derived" | "suggested";
+};
+
+export type LessonPrefillResponse = {
+  context: {
+    lessonDate: string;
+    dayOfWeek: number;
+    timetableEntryId: string | null;
+    schedulePeriodId: string | null;
+    bellScheduleId: string | null;
+    periodLabel: string | null;
+    startTime: string | null;
+    endTime: string | null;
+    durationMinutes: number;
+    subjectId: string | null;
+    subjectName: string | null;
+    gradeLevelId: string | null;
+    gradeLevelName: string | null;
+    classroomId: string | null;
+    classroomName: string | null;
+    teacherId: string | null;
+    teacherName: string | null;
+  };
+  existingPlan?: { id: string; title: string; status: string } | null;
+  fields: Record<string, LessonPrefillField>;
 };

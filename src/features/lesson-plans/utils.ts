@@ -63,6 +63,7 @@ export function emptyForm(today: string): LessonPlanForm {
     durationMinutes: 45,
     periodLabel: "",
     schedulePeriodId: "",
+    timetableEntryId: "",
     subjectId: "",
     subjectName: "",
     gradeLevelId: "",
@@ -90,6 +91,7 @@ export function hasLessonPlanDraftContent(form: LessonPlanForm): boolean {
       form.classroomId ||
       hasText(form.periodLabel) ||
       form.schedulePeriodId ||
+      form.timetableEntryId ||
       form.lessonDate !== todayIso() ||
       form.durationMinutes !== 45 ||
       (Array.isArray(form.objectives) && form.objectives.some(hasText)) ||
@@ -118,6 +120,7 @@ export function formFromPlan(plan: LessonPlan): LessonPlanForm {
     durationMinutes: plan.durationMinutes || 45,
     periodLabel: plan.periodLabel || "",
     schedulePeriodId: plan.schedulePeriodId || "",
+    timetableEntryId: plan.timetableEntryId || "",
     subjectId: plan.subjectId || "",
     subjectName: plan.subjectName || "",
     gradeLevelId: plan.gradeLevelId || "",
@@ -144,6 +147,7 @@ export function formToPayload(form: LessonPlanForm) {
     durationMinutes: Number(form.durationMinutes) || 45,
     periodLabel: form.periodLabel.trim() || null,
     schedulePeriodId: form.schedulePeriodId || null,
+    timetableEntryId: form.timetableEntryId || null,
     subjectId: form.subjectId,
     subjectName: form.subjectName,
     gradeLevelId: form.gradeLevelId || null,
@@ -165,6 +169,119 @@ export function formToPayload(form: LessonPlanForm) {
     differentiation: form.differentiation.trim() || null,
     homework: form.homework.trim() || null,
   };
+}
+
+export function isoWeekdayFromYmd(ymd: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || "");
+  if (!match) return 0;
+  const js = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  ).getUTCDay();
+  return js === 0 ? 7 : js;
+}
+
+export function isScheduleOptionOnDate(
+  option: {
+    dayOfWeek: number;
+    effectiveFrom?: string | null;
+    effectiveTo?: string | null;
+  },
+  ymd: string
+): boolean {
+  if (!ymd || option.dayOfWeek !== isoWeekdayFromYmd(ymd)) return false;
+  if (option.effectiveFrom && ymd < option.effectiveFrom) return false;
+  if (option.effectiveTo && ymd > option.effectiveTo) return false;
+  return true;
+}
+
+export function applyPrefillFields(
+  form: LessonPlanForm,
+  fields: Record<string, { value: unknown }>
+): LessonPlanForm {
+  const asText = (value: unknown) => (value == null ? "" : String(value));
+  const asTextList = (value: unknown): string[] => {
+    const rows = Array.isArray(value)
+      ? value.map((item) => String(item || "").trim()).filter(Boolean)
+      : [];
+    return rows.length ? rows : [""];
+  };
+  const asActivities = (value: unknown): LessonActivity[] => {
+    const rows = Array.isArray(value)
+      ? value
+          .map((item: any) => ({
+            title: String(item?.title || "").trim(),
+            minutes: item?.minutes == null ? null : Number(item.minutes),
+            description: String(item?.description || "").trim(),
+          }))
+          .filter((item) => item.title)
+      : [];
+    return rows.length ? rows : [{ title: "", minutes: 10, description: "" }];
+  };
+  const patch: Partial<LessonPlanForm> = {};
+  for (const [key, field] of Object.entries(fields || {})) {
+    switch (key) {
+      case "timetableEntryId":
+        patch.timetableEntryId = asText(field.value);
+        break;
+      case "schedulePeriodId":
+        patch.schedulePeriodId = asText(field.value);
+        break;
+      case "subjectId":
+        patch.subjectId = asText(field.value);
+        break;
+      case "gradeLevelId":
+        patch.gradeLevelId = asText(field.value);
+        break;
+      case "classroomId":
+        patch.classroomId = asText(field.value);
+        break;
+      case "periodLabel":
+        patch.periodLabel = asText(field.value);
+        break;
+      case "subjectName":
+        patch.subjectName = asText(field.value);
+        break;
+      case "gradeLevelName":
+        patch.gradeLevelName = asText(field.value);
+        break;
+      case "classroomName":
+        patch.classroomName = asText(field.value);
+        break;
+      case "title":
+        patch.title = asText(field.value);
+        break;
+      case "standards":
+        patch.standards = asText(field.value);
+        break;
+      case "warmUp":
+        patch.warmUp = asText(field.value);
+        break;
+      case "assessment":
+        patch.assessment = asText(field.value);
+        break;
+      case "differentiation":
+        patch.differentiation = asText(field.value);
+        break;
+      case "homework":
+        patch.homework = asText(field.value);
+        break;
+      case "durationMinutes":
+        patch.durationMinutes = Number(field.value) > 0 ? Number(field.value) : 45;
+        break;
+      case "objectives":
+        patch.objectives = asTextList(field.value);
+        break;
+      case "materials":
+        patch.materials = asTextList(field.value);
+        break;
+      case "activities":
+        patch.activities = asActivities(field.value);
+        break;
+      default:
+        break;
+    }
+  }
+  return { ...form, ...patch };
 }
 
 export function statusLabel(status: string) {
