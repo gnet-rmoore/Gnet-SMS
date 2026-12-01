@@ -33,6 +33,11 @@ export function IdentityNumberGenerationTab({
   const { t } = useTranslation(["pages", "common"]);
   const s = (key: string) => t(`settings.identityNumberTab.${key}`);
 
+  const defaultRules: Record<IdentityNumberKind, IdentityNumberRule> = {
+    student: {prefix:"", start:100000, step:1, padding:0, suffix:""},
+    staff: {prefix:"EMP", start:1, step:1, padding:4, suffix:""},
+  };
+
   const error = validateIdentityNumberRules(rules);
   const ruleKey = (kind: IdentityNumberKind) => (kind === "STUDENT" ? "student" : "staff");
 
@@ -42,8 +47,8 @@ export function IdentityNumberGenerationTab({
   };
 
   const renderRuleCard = (kind: IdentityNumberKind) => {
-    const rule = rules[ruleKey(kind)];
-    const counter = status?.counters[kind];
+    const rule = rules[ruleKey(kind)] || defaultRules[kind];
+    const counter = status?.counters?.[kind];
     const preview = formatIdentityNumber(rule, counter?.nextValue ?? rule.start);
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
