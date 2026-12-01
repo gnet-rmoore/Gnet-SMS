@@ -2,7 +2,7 @@ import express from "express";
 import { authenticate, requireTenant, requireRoles, requireResourceTenant } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
-import { requireExamCapability, requirePaperAuthor } from "src/middleware/examAccess";
+import { requireExamCapability, requirePaperAuthor } from "../middleware/examAccess";
 import { examPaperController } from "../controllers/examPaperController";
 import {
   examPaperDraftSchema,

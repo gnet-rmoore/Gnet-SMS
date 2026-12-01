@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "tsx src/server.ts",
-    "build": "esbuild src/server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "esbuild src/server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && npm run check:bundle-imports",
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test": "vitest run",
+    "check:bundle-imports": "node scripts/check-bundle-imports.mjs",
     "prisma:generate": "prisma generate",
     "db:push": "prisma db push --skip-generate --accept-data-loss"
   },

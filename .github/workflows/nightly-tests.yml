@@ -40,17 +40,71 @@ jobs:
       - run: npm run test:spa
       - name: Start compose stack
         run: docker compose up -d --build postgres redis identity lifecycle ops staff classroom academic finance comms api-gateway frontend-spa
+        env:
+          JWT_ACCESS_SECRET: ci-test-jwt-access-secret-not-for-production
+          SUPER_ADMIN_JWT_SECRET: ci-test-super-admin-jwt-secret-not-for-production
+          INTERNAL_SERVICE_TOKEN: ci-test-internal-service-token
+          PARENT_PAC_SECRET: ci-test-parent-pac-secret-not-for-production
+      - name: Wait for academic readiness
+        run: |
+          for i in $(seq 1 60); do
+            code=$(curl --silent --output /tmp/academic-ready.json --write-out '%{http_code}' --max-time 5 http://localhost:3015/health/ready || true)
+            container_id=$(docker compose ps -q academic)
+            health="missing"
+            if [ -n "$container_id" ]; then
+              health=$(docker inspect --format '{{.State.Health.Status}}' "$container_id" 2>/dev/null || true)
+            fi
+            if [ "$code" = "200" ] && curl -sf --max-time 5 http://localhost:3015/health/live >/dev/null && [ "$health" = "healthy" ]; then
+              cat /tmp/academic-ready.json
+              echo "academic Docker health, liveness, and readiness checks passed"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "academic service did not become healthy and ready (last HTTP status: ${code:-none}; Docker health: ${health:-unknown})"
+          docker compose ps -a || true
+          docker compose logs --no-color --tail=200 academic || true
+          exit 1
+        env:
+          JWT_ACCESS_SECRET: ci-test-jwt-access-secret-not-for-production
+          SUPER_ADMIN_JWT_SECRET: ci-test-super-admin-jwt-secret-not-for-production
+          INTERNAL_SERVICE_TOKEN: ci-test-internal-service-token
+          PARENT_PAC_SECRET: ci-test-parent-pac-secret-not-for-production
       - name: Wait for gateway
         run: |
           for i in $(seq 1 60); do
-            if curl -sf http://localhost:8081/health/live || curl -sf -o /dev/null -w "%{http_code}" http://localhost:8081/api/auth/login; then
+            if curl -sf --max-time 5 http://localhost:8081/health/live || curl -sf --max-time 5 -o /dev/null -w "%{http_code}" http://localhost:8081/api/auth/login; then
               exit 0
             fi
             sleep 5
           done
           echo "gateway not ready"
-          docker compose ps
+          docker compose ps -a || true
+          docker compose logs --no-color --tail=200 academic api-gateway || true
           exit 1
+        env:
+          JWT_ACCESS_SECRET: ci-test-jwt-access-secret-not-for-production
+          SUPER_ADMIN_JWT_SECRET: ci-test-super-admin-jwt-secret-not-for-production
+          INTERNAL_SERVICE_TOKEN: ci-test-internal-service-token
+          PARENT_PAC_SECRET: ci-test-parent-pac-secret-not-for-production
+      - name: Wait for frontend
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf --max-time 5 http://localhost:8080/ >/dev/null; then
+              echo "frontend is responding"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "frontend did not become ready"
+          docker compose ps -a || true
+          docker compose logs --no-color --tail=200 academic api-gateway frontend-spa || true
+          exit 1
+        env:
+          JWT_ACCESS_SECRET: ci-test-jwt-access-secret-not-for-production
+          SUPER_ADMIN_JWT_SECRET: ci-test-super-admin-jwt-secret-not-for-production
+          INTERNAL_SERVICE_TOKEN: ci-test-internal-service-token
+          PARENT_PAC_SECRET: ci-test-parent-pac-secret-not-for-production
       - run: npm run test:http-smoke
         env:
           GATEWAY_URL: http://localhost:8081

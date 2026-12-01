@@ -10,6 +10,7 @@ COPY prisma ./prisma
 COPY tsconfig.json ./
 COPY shared ../shared
 COPY src ./src
+COPY scripts ./scripts
 
 ENV NODE_ENV=production
 ENV DATABASE_PROVIDER=postgresql

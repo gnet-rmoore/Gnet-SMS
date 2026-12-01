@@ -132,6 +132,22 @@ jobs:
                   docker inspect --format '{{json .State}}' gnet-sms-academic-1 || true
                   exit 1
                 fi
+                echo '--- academic readiness ---'
+                academic_ready=0
+                for attempt in \$(seq 1 60); do
+                  if dc exec -T academic wget -qO- http://127.0.0.1:3015/health/ready >/dev/null 2>&1; then
+                    academic_ready=1
+                    break
+                  fi
+                  sleep 5
+                done
+                if [ \"\$academic_ready\" -ne 1 ]; then
+                  echo 'academic readiness check failed'
+                  dc ps -a || true
+                  dc logs --no-color --tail=200 academic api-gateway frontend-spa || true
+                  exit 1
+                fi
+                echo 'academic readiness check passed'
                 docker image prune -af || true
                 docker builder prune -af || true
                 echo '--- disk after deploy ---'
