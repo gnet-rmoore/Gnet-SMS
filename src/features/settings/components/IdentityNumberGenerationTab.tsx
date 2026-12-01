@@ -1,6 +1,6 @@
 import React from "react";
 import { motion } from "motion/react";
-import { Hash, Save, RefreshCw } from "lucide-react";
+import { Hash, Save, RefreshCw, HelpCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   formatIdentityNumber,
@@ -33,10 +33,7 @@ export function IdentityNumberGenerationTab({
   const { t } = useTranslation(["pages", "common"]);
   const s = (key: string) => t(`settings.identityNumberTab.${key}`);
 
-  const defaultRules: Record<IdentityNumberKind, IdentityNumberRule> = {
-    student: {prefix:"", start:100000, step:1, padding:0, suffix:""},
-    staff: {prefix:"EMP", start:1, step:1, padding:4, suffix:""},
-  };
+  const [showHelp, setShowHelp] = React.useState(false);
 
   const error = validateIdentityNumberRules(rules);
   const ruleKey = (kind: IdentityNumberKind) => (kind === "STUDENT" ? "student" : "staff");
@@ -202,16 +199,50 @@ export function IdentityNumberGenerationTab({
         <button
           type="button"
           disabled={saving || Boolean(error)}
-          onClick={onSave}
-          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+          onClick={() => setShowHelp(!showHelp)}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          aria-label={showHelp ? t("pages:bulkImport.helpClose") : t("pages:bulkImport.helpOpen")}
         >
-          {saving ? (
-            <RefreshCw className="h-4 w-4 animate-spin" />
-          ) : (
-            <Save className="h-4 w-4" />
-          )}
-          {saving ? s("saving") : s("save")}
+          <HelpCircle className="h-4 w-4" />
+          {showHelp ? s("helpClose") : s("helpOpen")}
         </button>
+        {showHelp && (
+          <div className="mt-3 max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex items-center justify-between gap-2 mb-6">
+              <h3 className="text-sm font-medium text-slate-900">{t("pages:identityNumberTab.helpTitle")}</h3>
+              <button
+                type="button"
+                onClick={() => setShowHelp(false)}
+                className="text-sm text-slate-500 underline underline-offset-2 cursor-pointer"
+                aria-label={t("pages:bulkImport.helpClose")}
+              >
+                <HelpCircle className="h-4 w-4 shrink-0" />
+              </button>
+            </div>
+            <div className="space-y-4 text-sm text-slate-700">
+              <div>
+                <p className="font-bold text-slate-900">{t("pages:identityNumberTab.helpPrefix")}:</p>
+                <p>{t("pages:identityNumberTab.helpPrefixDesc")}</p>
+              </div>
+              <div>
+                <p className="font-bold text-slate-900">{t("pages:identityNumberTab.helpStart")}:</p>
+                <p>{t("pages:identityNumberTab.helpStartDesc")}</p>
+              </div>
+              <div>
+                <p className="font-bold text-slate-900">{t("pages:identityNumberTab.helpStep")}:</p>
+                <p>{t("pages:identityNumberTab.helpStepDesc")}</p>
+              </div>
+              <div>
+                <p className="font-bold text-slate-900">{t("pages:identityNumberTab.helpPadding")}:</p>
+                <p>{t("pages:identityNumberTab.helpPaddingDesc")}</p>
+              </div>
+              <div>
+                <p className="font-bold text-slate-900">{t("pages:identityNumberTab.helpSuffix")}:</p>
+                <p>{t("pages:identityNumberTab.helpSuffixDesc")}</p>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </motion.div>
   );
