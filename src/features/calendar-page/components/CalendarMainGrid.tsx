@@ -114,7 +114,7 @@ export function CalendarMainGrid({
                   : "bg-white text-slate-800";
             const dayNumTone =
               isToday
-                ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/30"
+                ? "bg-indigo-600 text-white"
                 : isSelected
                   ? "bg-indigo-100 text-indigo-700"
                   : isSunday && cell.currentMonth
@@ -225,7 +225,7 @@ export function CalendarMainGrid({
                   key={ev.id}
                   type="button"
                   onClick={() => setSelectedEvent(ev)}
-                  className={`w-full rounded-2xl border border-slate-100/80 p-4 text-left transition-all hover:shadow-sm space-y-2 ${getCategoryAgendaCardClass(ev.category)}`}
+                  className={`w-full rounded-2xl border border-slate-100/80 p-4 text-left transition-all space-y-2 ${getCategoryAgendaCardClass(ev.category)}`}
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span

@@ -88,7 +88,7 @@ export function StudentDetailPanel({
                   </span>
                 </p>
                 <span
-                  className={`mt-2 inline-flex rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                  className={`mt-2 inline-flex rounded-lg px-2 py-0.5 text-xs font-bold uppercase tracking-wider ${
                     selectedStudent.isActive !== false
                       ? "border border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
                       : "border border-rose-500/30 bg-rose-500/15 text-rose-300"
