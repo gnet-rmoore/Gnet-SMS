@@ -1,0 +1,200 @@
+[
+  [
+    "Save your reference number — you will need it to check your admission status.",
+    "Conservez votre numéro de référence : vous en aurez besoin pour vérifier l’état de votre admission.",
+    "Guarda tu número de referencia; lo necesitarás para consultar el estado de tu admisión.",
+    "Bewahre deine Referenznummer auf – du benötigst sie, um den Status deiner Zulassung zu prüfen.",
+    "احتفظ برقمك المرجعي — ستحتاج إليه للتحقق من حالة القبول.",
+    "请保存参考编号，以便查询录取状态。",
+    "अपना संदर्भ नंबर संभालकर रखें—प्रवेश की स्थिति देखने के लिए इसकी आवश्यकता होगी।"
+  ],
+  [
+    "Check my admission status",
+    "Vérifier l’état de mon admission",
+    "Consultar el estado de mi admisión",
+    "Zulassungsstatus prüfen",
+    "تحقق من حالة قبولي",
+    "查询我的录取状态",
+    "मेरे प्रवेश की स्थिति देखें"
+  ],
+  [
+    "Schedule my entrance",
+    "Planifier mon examen d’entrée",
+    "Programar mi examen de ingreso",
+    "Meinen Aufnahmetest planen",
+    "حدد موعد اختبار القبول",
+    "预约我的入学考试",
+    "मेरी प्रवेश परीक्षा निर्धारित करें"
+  ],
+  [
+    "Admission details were sent to: {{details}}",
+    "Les informations d’admission ont été envoyées à : {{details}}",
+    "Los datos de admisión se enviaron a: {{details}}",
+    "Die Zulassungsinformationen wurden gesendet an: {{details}}",
+    "تم إرسال تفاصيل القبول إلى: {{details}}",
+    "录取信息已发送至：{{details}}",
+    "प्रवेश का विवरण यहां भेजा गया: {{details}}"
+  ],
+  [
+    "No parent email was provided — please contact the school for your details.",
+    "Aucune adresse e-mail de parent n’a été fournie — veuillez contacter l’établissement pour obtenir vos informations.",
+    "No se proporcionó el correo electrónico de un padre, madre o tutor. Contacta con la escuela para obtener tus datos.",
+    "Es wurde keine E-Mail-Adresse eines Elternteils angegeben – bitte wende dich für deine Angaben an die Schule.",
+    "لم يتم تقديم بريد إلكتروني لولي الأمر — يرجى التواصل مع المدرسة للحصول على بياناتك.",
+    "未提供家长电子邮箱，请联系学校获取相关信息。",
+    "अभिभावक का ईमेल नहीं दिया गया—अपने विवरण के लिए कृपया स्कूल से संपर्क करें।"
+  ],
+  [
+    "Father",
+    "Père",
+    "Padre",
+    "Vater",
+    "الأب",
+    "父亲",
+    "पिता"
+  ],
+  [
+    "Mother",
+    "Mère",
+    "Madre",
+    "Mutter",
+    "الأم",
+    "母亲",
+    "माता"
+  ],
+  [
+    "Guardian",
+    "Tuteur ou tutrice",
+    "Tutor o tutora",
+    "Erziehungsberechtigte Person",
+    "ولي الأمر",
+    "监护人",
+    "अभिभावक"
+  ],
+  [
+    "Preferred class (optional)",
+    "Classe souhaitée (facultatif)",
+    "Clase preferida (opcional)",
+    "Gewünschte Klasse (optional)",
+    "الصف المفضل (اختياري)",
+    "意向班级（可选）",
+    "पसंदीदा कक्षा (वैकल्पिक)"
+  ],
+  [
+    "No preference — assign a class later",
+    "Aucune préférence — attribuer une classe ultérieurement",
+    "Sin preferencia; asignar una clase más adelante",
+    "Keine Präferenz – Klasse später zuweisen",
+    "لا يوجد تفضيل — يُحدد الصف لاحقًا",
+    "无偏好——稍后分配班级",
+    "कोई प्राथमिकता नहीं—कक्षा बाद में निर्धारित करें"
+  ],
+  [
+    "{{count}} seats left",
+    "{{count}} places restantes",
+    "Quedan {{count}} plazas",
+    "{{count}} Plätze verfügbar",
+    "تبقى {{count}} مقاعد",
+    "还剩 {{count}} 个名额",
+    "{{count}} सीटें शेष"
+  ],
+  [
+    "Class is full",
+    "La classe est complète",
+    "La clase está llena",
+    "Die Klasse ist voll",
+    "الصف ممتلئ",
+    "班级已满",
+    "कक्षा भर चुकी है"
+  ],
+  [
+    "A seat is confirmed only after enrollment.",
+    "Une place n’est confirmée qu’après l’inscription.",
+    "La plaza solo se confirma después de la matrícula.",
+    "Ein Platz wird erst nach der Einschreibung bestätigt.",
+    "لا يتأكد المقعد إلا بعد التسجيل.",
+    "只有完成注册后，名额才会确认。",
+    "सीट की पुष्टि नामांकन के बाद ही होती है।"
+  ],
+  [
+    "Enter the reference number from your confirmation email.",
+    "Saisissez le numéro de référence figurant dans votre e-mail de confirmation.",
+    "Introduce el número de referencia que aparece en tu correo de confirmación.",
+    "Gib die Referenznummer aus deiner Bestätigungs-E-Mail ein.",
+    "أدخل الرقم المرجعي الوارد في رسالة التأكيد الإلكترونية.",
+    "请输入确认邮件中的参考编号。",
+    "पुष्टिकरण ईमेल में दिया गया संदर्भ नंबर दर्ज करें।"
+  ],
+  [
+    "Enter your application reference number.",
+    "Saisissez le numéro de référence de votre demande.",
+    "Introduce el número de referencia de tu solicitud.",
+    "Gib die Referenznummer deiner Bewerbung ein.",
+    "أدخل الرقم المرجعي لطلبك.",
+    "请输入申请参考编号。",
+    "अपने आवेदन का संदर्भ नंबर दर्ज करें।"
+  ],
+  [
+    "Use the reference number from your application confirmation email.",
+    "Utilisez le numéro de référence figurant dans l’e-mail de confirmation de votre demande.",
+    "Usa el número de referencia del correo de confirmación de tu solicitud.",
+    "Verwende die Referenznummer aus der Bestätigungs-E-Mail zu deiner Bewerbung.",
+    "استخدم الرقم المرجعي الوارد في رسالة تأكيد طلبك.",
+    "请使用申请确认邮件中的参考编号。",
+    "अपने आवेदन के पुष्टिकरण ईमेल में दिया गया संदर्भ नंबर इस्तेमाल करें।"
+  ],
+  [
+    "The registrar will contact you if anything else is needed. Bookmark this page to check again later.",
+    "Le service des admissions vous contactera si d’autres informations sont nécessaires. Ajoutez cette page à vos favoris pour revenir vérifier plus tard.",
+    "El área de admisiones se pondrá en contacto contigo si necesita algo más. Guarda esta página en favoritos para volver a consultarla.",
+    "Die Zulassungsstelle wird dich kontaktieren, falls weitere Informationen benötigt werden. Setze diese Seite als Lesezeichen, um später erneut nachzusehen.",
+    "سيتواصل معك مسؤول التسجيل إذا احتاج إلى أي معلومات أخرى. احفظ هذه الصفحة في المفضلة للتحقق لاحقًا.",
+    "如需补充信息，招生办公室会与你联系。请收藏此页面，以便稍后再次查询。",
+    "यदि कुछ और आवश्यक होगा तो प्रवेश कार्यालय आपसे संपर्क करेगा। बाद में फिर से देखने के लिए इस पृष्ठ को बुकमार्क करें।"
+  ],
+  [
+    "Entrance",
+    "Examen d’entrée",
+    "Ingreso",
+    "Aufnahmeprüfung",
+    "اختبار القبول",
+    "入学考试",
+    "प्रवेश परीक्षा"
+  ],
+  [
+    "School note: {{note}}",
+    "Note de l’établissement : {{note}}",
+    "Nota de la escuela: {{note}}",
+    "Hinweis der Schule: {{note}}",
+    "ملاحظة المدرسة: {{note}}",
+    "学校备注：{{note}}",
+    "स्कूल का नोट: {{note}}"
+  ],
+  [
+    "Date & time",
+    "Date et heure",
+    "Fecha y hora",
+    "Datum und Uhrzeit",
+    "التاريخ والوقت",
+    "日期和时间",
+    "तारीख और समय"
+  ],
+  [
+    "Location",
+    "Lieu",
+    "Ubicación",
+    "Ort",
+    "المكان",
+    "地点",
+    "स्थान"
+  ],
+  [
+    "Choose/change my entrance date",
+    "Choisir ou modifier la date de mon examen d’entrée",
+    "Elegir o cambiar la fecha de mi examen de ingreso",
+    "Aufnahmetermin auswählen/ändern",
+    "اختر موعد اختبار القبول أو غيّره",
+    "选择或更改我的入学考试日期",
+    "मेरी प्रवेश परीक्षा की तारीख चुनें/बदलें"
+  ]
+]

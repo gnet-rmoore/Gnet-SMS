@@ -1,62 +1,62 @@
 {
   "fr": {
-    "common": 2,
+    "common": 0,
     "nav": 3,
     "auth": 54,
     "errors": 0,
     "roles": 0,
-    "pages": 2077,
-    "public": 502,
-    "__totalMissing": 2638
+    "pages": 2041,
+    "public": 476,
+    "__totalMissing": 2574
   },
   "es": {
-    "common": 2,
+    "common": 0,
     "nav": 3,
     "auth": 54,
     "errors": 0,
     "roles": 0,
-    "pages": 2077,
-    "public": 502,
-    "__totalMissing": 2638
+    "pages": 2041,
+    "public": 476,
+    "__totalMissing": 2574
   },
   "de": {
-    "common": 2,
+    "common": 0,
     "nav": 3,
     "auth": 54,
     "errors": 0,
     "roles": 0,
-    "pages": 2077,
-    "public": 502,
-    "__totalMissing": 2638
+    "pages": 2041,
+    "public": 476,
+    "__totalMissing": 2574
   },
   "ar": {
-    "common": 2,
+    "common": 0,
     "nav": 3,
     "auth": 54,
     "errors": 0,
     "roles": 0,
-    "pages": 2077,
-    "public": 502,
-    "__totalMissing": 2638
+    "pages": 2041,
+    "public": 476,
+    "__totalMissing": 2574
   },
   "zh-Hans": {
-    "common": 2,
+    "common": 0,
     "nav": 3,
     "auth": 54,
     "errors": 0,
     "roles": 0,
-    "pages": 2077,
-    "public": 502,
-    "__totalMissing": 2638
+    "pages": 2041,
+    "public": 476,
+    "__totalMissing": 2574
   },
   "hi": {
-    "common": 2,
+    "common": 0,
     "nav": 3,
     "auth": 54,
     "errors": 0,
     "roles": 0,
-    "pages": 2077,
-    "public": 502,
-    "__totalMissing": 2638
+    "pages": 2041,
+    "public": 476,
+    "__totalMissing": 2574
   }
 }

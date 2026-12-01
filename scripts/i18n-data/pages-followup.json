@@ -1,0 +1,281 @@
+[
+  [
+    "Parent email",
+    "E-mail du parent",
+    "Correo electrónico del padre, de la madre o del tutor",
+    "E-Mail-Adresse eines Elternteils",
+    "البريد الإلكتروني لولي الأمر",
+    "家长电子邮箱",
+    "अभिभावक का ईमेल"
+  ],
+  [
+    "parent@example.com",
+    "parent@exemple.fr",
+    "tutor@ejemplo.com",
+    "eltern@beispiel.de",
+    "wali@example.com",
+    "jiazhang@example.com",
+    "abhibhavak@example.com"
+  ],
+  [
+    "Add a parent email to create and share a parent login for this student.",
+    "Ajoutez l’adresse e-mail d’un parent pour créer et partager un compte parent pour cet élève.",
+    "Añade el correo electrónico de un padre, madre o tutor para crear y compartir una cuenta para este estudiante.",
+    "Füge eine Eltern-E-Mail-Adresse hinzu, um ein Elternkonto für diesen Schüler zu erstellen und weiterzugeben.",
+    "أضف البريد الإلكتروني لولي الأمر لإنشاء حساب له ومشاركته مع هذا الطالب.",
+    "添加家长电子邮箱，为该学生创建并共享家长登录账号。",
+    "इस विद्यार्थी के लिए अभिभावक लॉगिन बनाने और साझा करने हेतु अभिभावक का ईमेल जोड़ें।"
+  ],
+  [
+    "Parent account credentials",
+    "Identifiants du compte parent",
+    "Credenciales de la cuenta del padre, madre o tutor",
+    "Zugangsdaten des Elternkontos",
+    "بيانات اعتماد حساب ولي الأمر",
+    "家长账户凭据",
+    "अभिभावक खाते के लॉगिन विवरण"
+  ],
+  [
+    "A parent account already existed for this email. Its password was not changed.",
+    "Un compte parent existait déjà pour cette adresse e-mail. Son mot de passe n’a pas été modifié.",
+    "Ya existía una cuenta parental con este correo electrónico. No se cambió su contraseña.",
+    "Für diese E-Mail-Adresse gab es bereits ein Elternkonto. Das Passwort wurde nicht geändert.",
+    "يوجد حساب لولي الأمر بهذا البريد الإلكتروني بالفعل. لم يتم تغيير كلمة المرور.",
+    "此电子邮箱已关联家长账户，密码未更改。",
+    "इस ईमेल के लिए अभिभावक खाता पहले से मौजूद था। उसका पासवर्ड नहीं बदला गया।"
+  ],
+  [
+    "The parent account was created but could not be linked to this student. Contact support to complete the link.",
+    "Le compte parent a été créé, mais n’a pas pu être associé à cet élève. Contactez l’assistance pour terminer l’association.",
+    "Se creó la cuenta parental, pero no se pudo vincular con este estudiante. Contacta con soporte para completar la vinculación.",
+    "Das Elternkonto wurde erstellt, konnte aber diesem Schüler nicht zugeordnet werden. Wende dich an den Support, um die Verknüpfung abzuschließen.",
+    "تم إنشاء حساب ولي الأمر، لكن تعذر ربطه بهذا الطالب. تواصل مع الدعم لإكمال الربط.",
+    "家长账户已创建，但无法与该学生关联。请联系支持人员完成关联。",
+    "अभिभावक खाता बनाया गया, लेकिन इस विद्यार्थी से लिंक नहीं हो सका। लिंक पूरा करने के लिए सहायता टीम से संपर्क करें।"
+  ],
+  [
+    "Identity numbers",
+    "Numéros d’identité",
+    "Números de identidad",
+    "Identitätsnummern",
+    "أرقام الهوية",
+    "身份编号",
+    "पहचान संख्या"
+  ],
+  [
+    "The current A4 transcript design used by the Transcripts page. More designs can be added later.",
+    "Le modèle actuel de relevé de notes au format A4 utilisé par la page des relevés. D’autres modèles pourront être ajoutés ultérieurement.",
+    "Diseño actual del expediente académico A4 que usa la página de expedientes. Más diseños podrán añadirse más adelante.",
+    "Das aktuelle A4-Zeugnisdesign der Seite „Zeugnisse“. Weitere Designs können später hinzugefügt werden.",
+    "تصميم كشف الدرجات الحالي بحجم A4 المستخدم في صفحة كشوف الدرجات. يمكن إضافة تصاميم أخرى لاحقًا.",
+    "成绩单页面当前使用的 A4 成绩单设计。以后可以添加更多设计。",
+    "ट्रांसक्रिप्ट पृष्ठ में उपयोग किया जाने वाला वर्तमान A4 ट्रांसक्रिप्ट डिज़ाइन। बाद में और डिज़ाइन जोड़े जा सकते हैं।"
+  ],
+  [
+    "Eight A4 landscape certificates for graduating students. Uses your school logo, name, address, and the template's original colors. Used on the Certificates page.",
+    "Huit certificats A4 en paysage pour les élèves diplômés. Utilise le logo, le nom et l’adresse de votre établissement ainsi que les couleurs d’origine du modèle. Utilisé sur la page des certificats.",
+    "Ocho certificados A4 apaisados para estudiantes que se gradúan. Usa el logotipo, nombre y dirección de tu centro, además de los colores originales de la plantilla. Se usa en la página de certificados.",
+    "Acht A4-Zertifikate im Querformat für Absolventen. Verwendet das Schullogo, den Namen und die Adresse sowie die Originalfarben der Vorlage. Wird auf der Zertifikatsseite verwendet.",
+    "ثماني شهادات أفقية بحجم A4 للطلاب المتخرجين. تستخدم شعار المدرسة واسمها وعنوانها وألوان القالب الأصلية. تُستخدم في صفحة الشهادات.",
+    "为毕业学生准备的八款 A4 横向证书。使用学校徽标、名称、地址及模板原始配色。用于证书页面。",
+    "स्नातक विद्यार्थियों के लिए आठ A4 लैंडस्केप प्रमाणपत्र। इसमें आपके स्कूल का लोगो, नाम, पता और टेम्पलेट के मूल रंग उपयोग होते हैं। प्रमाणपत्र पृष्ठ पर उपयोग किया जाता है।"
+  ],
+  [
+    "Choose one of two A4 designs for each category — fee payments, payslips, or expenses. School details and transaction data are filled in automatically.",
+    "Choisissez l’un des deux modèles A4 pour chaque catégorie : paiements de frais, bulletins de salaire ou dépenses. Les informations de l’établissement et les données de transaction sont ajoutées automatiquement.",
+    "Elige uno de los dos diseños A4 para cada categoría: pagos de cuotas, recibos de sueldo o gastos. Los datos del centro y de la transacción se completan automáticamente.",
+    "Wähle für jede Kategorie eines von zwei A4-Designs – Gebührenzahlungen, Gehaltsabrechnungen oder Ausgaben. Schuldaten und Transaktionsangaben werden automatisch eingefügt.",
+    "اختر أحد تصميمي A4 لكل فئة — مدفوعات الرسوم أو قسائم الرواتب أو المصروفات. تُملأ بيانات المدرسة والمعاملة تلقائيًا.",
+    "为每个类别选择两种 A4 设计之一——学费付款、工资单或支出。学校信息和交易数据会自动填入。",
+    "हर श्रेणी—शुल्क भुगतान, वेतन पर्ची या खर्च—के लिए दो A4 डिज़ाइनों में से एक चुनें। स्कूल का विवरण और लेन-देन डेटा अपने आप भरा जाता है।"
+  ],
+  [
+    "Certificate settings",
+    "Paramètres des certificats",
+    "Configuración de certificados",
+    "Zertifikatseinstellungen",
+    "إعدادات الشهادات",
+    "证书设置",
+    "प्रमाणपत्र सेटिंग"
+  ],
+  [
+    "Configure default wording and roster behavior for certificates.",
+    "Configurez le texte par défaut et le comportement de la liste des élèves pour les certificats.",
+    "Configura el texto predeterminado y el comportamiento de la lista de estudiantes para los certificados.",
+    "Lege den Standardtext und das Verhalten der Schülerliste für Zertifikate fest.",
+    "اضبط النص الافتراضي وسلوك قائمة الطلاب للشهادات.",
+    "配置证书的默认文案和学生名单行为。",
+    "प्रमाणपत्रों के लिए डिफ़ॉल्ट शब्दावली और विद्यार्थी सूची का व्यवहार निर्धारित करें।"
+  ],
+  [
+    "Certificate wording",
+    "Texte du certificat",
+    "Texto del certificado",
+    "Wortlaut des Zertifikats",
+    "نص الشهادة",
+    "证书文案",
+    "प्रमाणपत्र का पाठ"
+  ],
+  [
+    "Set the default text shown on generated certificates.",
+    "Définissez le texte par défaut affiché sur les certificats générés.",
+    "Establece el texto predeterminado que aparecerá en los certificados generados.",
+    "Lege den Standardtext fest, der auf erstellten Zertifikaten angezeigt wird.",
+    "حدد النص الافتراضي الذي سيظهر على الشهادات المُنشأة.",
+    "设置生成的证书上显示的默认文本。",
+    "बनाए गए प्रमाणपत्रों पर दिखने वाला डिफ़ॉल्ट पाठ सेट करें।"
+  ],
+  [
+    "Certificate title",
+    "Titre du certificat",
+    "Título del certificado",
+    "Zertifikatstitel",
+    "عنوان الشهادة",
+    "证书标题",
+    "प्रमाणपत्र का शीर्षक"
+  ],
+  [
+    "Lead-in text",
+    "Texte d’introduction",
+    "Texto introductorio",
+    "Einleitungstext",
+    "النص التمهيدي",
+    "引导文字",
+    "प्रस्तावना पाठ"
+  ],
+  [
+    "Certificate body",
+    "Corps du certificat",
+    "Cuerpo del certificado",
+    "Zertifikatstext",
+    "نص الشهادة",
+    "证书正文",
+    "प्रमाणपत्र का मुख्य पाठ"
+  ],
+  [
+    "Certificate ID prefix",
+    "Préfixe de l’identifiant du certificat",
+    "Prefijo del ID del certificado",
+    "Präfix der Zertifikats-ID",
+    "بادئة معرّف الشهادة",
+    "证书编号前缀",
+    "प्रमाणपत्र ID उपसर्ग"
+  ],
+  [
+    "Default issue date",
+    "Date de délivrance par défaut",
+    "Fecha de emisión predeterminada",
+    "Standard-Ausstellungsdatum",
+    "تاريخ الإصدار الافتراضي",
+    "默认签发日期",
+    "डिफ़ॉल्ट जारी करने की तारीख"
+  ],
+  [
+    "Default academic year",
+    "Année scolaire par défaut",
+    "Año académico predeterminado",
+    "Standard-Schuljahr",
+    "السنة الدراسية الافتراضية",
+    "默认学年",
+    "डिफ़ॉल्ट शैक्षणिक वर्ष"
+  ],
+  [
+    "Certificate roster",
+    "Liste des certificats",
+    "Lista de certificados",
+    "Zertifikatsliste",
+    "قائمة الشهادات",
+    "证书名单",
+    "प्रमाणपत्र सूची"
+  ],
+  [
+    "Control which students appear in the certificate roster.",
+    "Contrôlez quels élèves figurent dans la liste des certificats.",
+    "Controla qué estudiantes aparecen en la lista de certificados.",
+    "Lege fest, welche Schüler in der Zertifikatsliste erscheinen.",
+    "تحكم في الطلاب الذين يظهرون في قائمة الشهادات.",
+    "控制哪些学生显示在证书名单中。",
+    "नियंत्रित करें कि प्रमाणपत्र सूची में कौन से विद्यार्थी दिखाई दें।"
+  ],
+  [
+    "Enable roster",
+    "Activer la liste",
+    "Activar la lista",
+    "Liste aktivieren",
+    "تفعيل القائمة",
+    "启用名单",
+    "सूची सक्षम करें"
+  ],
+  [
+    "Search roster",
+    "Rechercher dans la liste",
+    "Buscar en la lista",
+    "Liste durchsuchen",
+    "البحث في القائمة",
+    "搜索名单",
+    "सूची में खोजें"
+  ],
+  [
+    "No students in the roster.",
+    "Aucun élève dans la liste.",
+    "No hay estudiantes en la lista.",
+    "Keine Schüler in der Liste.",
+    "لا يوجد طلاب في القائمة.",
+    "名单中没有学生。",
+    "सूची में कोई विद्यार्थी नहीं है।"
+  ],
+  [
+    "Selected students",
+    "Élèves sélectionnés",
+    "Estudiantes seleccionados",
+    "Ausgewählte Schüler",
+    "الطلاب المحددون",
+    "已选学生",
+    "चयनित विद्यार्थी"
+  ],
+  [
+    "Clear roster selection",
+    "Effacer la sélection de la liste",
+    "Borrar la selección de la lista",
+    "Auswahl der Liste aufheben",
+    "مسح تحديد القائمة",
+    "清除名单选择",
+    "सूची का चयन साफ़ करें"
+  ],
+  [
+    "{{count}} students in roster",
+    "{{count}} élèves dans la liste",
+    "{{count}} estudiantes en la lista",
+    "{{count}} Schüler in der Liste",
+    "{{count}} طالبًا في القائمة",
+    "名单中有 {{count}} 名学生",
+    "सूची में {{count}} विद्यार्थी"
+  ],
+  [
+    "Could not load identity number rules",
+    "Impossible de charger les règles des numéros d’identité",
+    "No se pudieron cargar las reglas de los números de identidad",
+    "Regeln für Identitätsnummern konnten nicht geladen werden",
+    "تعذر تحميل قواعد أرقام الهوية",
+    "无法加载身份编号规则",
+    "पहचान संख्या के नियम लोड नहीं हो सके"
+  ],
+  [
+    "Weights total {{total}}%. They must not exceed 100% to save.",
+    "Le total des pondérations est de {{total}} %. Il ne doit pas dépasser 100 % pour pouvoir enregistrer.",
+    "Las ponderaciones suman {{total}}%. No deben superar el 100% para guardar.",
+    "Die Gewichtungen ergeben {{total}} %. Zum Speichern dürfen sie 100 % nicht überschreiten.",
+    "مجموع الأوزان {{total}}٪. يجب ألا يتجاوز 100٪ حتى يمكن الحفظ.",
+    "权重总和为 {{total}}%。总和不得超过 100% 才能保存。",
+    "भार का कुल योग {{total}}% है। सहेजने के लिए यह 100% से अधिक नहीं होना चाहिए।"
+  ],
+  [
+    "Transcript",
+    "Relevé de notes",
+    "Expediente académico",
+    "Zeugnis",
+    "كشف الدرجات",
+    "成绩单",
+    "ट्रांसक्रिप्ट"
+  ]
+]
