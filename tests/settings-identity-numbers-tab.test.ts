@@ -50,8 +50,15 @@ assert(
   tab.includes("validateIdentityNumberRules(normalizedRules)"),
   "component validates normalized rules before save"
 );
+assert(tab.includes("onClick={onSave}"), "save button invokes the settings save handler");
+assert(tab.includes('loading={saving}'), "save button shows loading feedback and prevents repeat saves");
+assert(
+  tab.includes('t("common:saveChanges")') && tab.includes('t("common:saving")'),
+  "save button labels use localized common save strings"
+);
+assert(page.includes('showToast(t("settings.identityNumberTab.saved"))'), "successful save shows a notification");
 assert(tab.includes('s("previewOnly")'), "component shows the preview-only caveat");
-assert(tab.includes("disabled={saving || Boolean(error)}"), "invalid rules cannot be saved");
+assert(tab.includes("disabled={Boolean(error) || statusLoading}"), "invalid or loading rules cannot be saved");
 
 const api = read("../src/features/settings/api.ts");
 assert(api.includes("fetchIdentityNumberRules"), "settings API exposes the status endpoint");

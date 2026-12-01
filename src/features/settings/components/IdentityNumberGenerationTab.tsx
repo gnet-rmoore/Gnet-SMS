@@ -2,6 +2,7 @@ import React from "react";
 import { motion } from "motion/react";
 import { Hash, Save, RefreshCw, HelpCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../../components/ui/Button";
 import {
   formatIdentityNumber,
   parseIdentityNumberRules,
@@ -198,17 +199,29 @@ export function IdentityNumberGenerationTab({
         <p className="mt-1">{s("counterHint")}</p>
       </div>
 
-      <div className="flex justify-end border-t border-slate-100 pt-4">
-        <button
-          type="button"
-          disabled={saving || Boolean(error)}
-          onClick={() => setShowHelp(!showHelp)}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          aria-label={showHelp ? t("pages:bulkImport.helpClose") : t("pages:bulkImport.helpOpen")}
-        >
-          <HelpCircle className="h-4 w-4" />
-          {showHelp ? s("helpClose") : s("helpOpen")}
-        </button>
+      <div className="space-y-3 border-t border-slate-100 pt-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <button
+            type="button"
+            onClick={() => setShowHelp(!showHelp)}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
+            aria-label={showHelp ? t("pages:bulkImport.helpClose") : t("pages:bulkImport.helpOpen")}
+            aria-expanded={showHelp}
+          >
+            <HelpCircle className="h-4 w-4" />
+            {showHelp ? s("helpClose") : s("helpOpen")}
+          </button>
+          <Button
+            variant="primary"
+            loading={saving}
+            disabled={Boolean(error) || statusLoading}
+            onClick={onSave}
+            className="w-full sm:w-auto"
+          >
+            {!saving && <Save className="h-4 w-4" aria-hidden="true" />}
+            {saving ? t("common:saving") : t("common:saveChanges")}
+          </Button>
+        </div>
         {showHelp && (
           <div className="mt-3 max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex items-center justify-between gap-2 mb-6">
