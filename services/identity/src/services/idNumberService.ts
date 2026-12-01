@@ -2,6 +2,7 @@ import prisma from "../lib/prisma";
 import { logSystemEvent } from "../utils/logger";
 import { isStaffIdentityRole, SCHOOL_ASSIGNABLE_ROLES } from "../lib/roleChange";
 import {
+  getIdentityNumberRule,
   formatIdentityNumber,
   isIdentityNumberCounterOverflow,
   parseIdentityNumberGeneration,
@@ -111,7 +112,7 @@ export async function allocateIdentityNumber(
   kind: IdentityNumberKind
 ): Promise<string> {
   const rules = await loadRules(schoolId);
-  const rule: IdentityNumberRule = rules[kind];
+  const rule: IdentityNumberRule = getIdentityNumberRule(rules, kind);
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     let counter = await prisma.identityNumberCounter.findUnique({
@@ -157,7 +158,7 @@ export async function getIdentityNumberStatus(
   const counters = {} as Record<IdentityNumberKind, IdentityNumberCounterStatus>;
 
   for (const kind of kinds) {
-    const rule = rules[kind];
+    const rule = getIdentityNumberRule(rules, kind);
     const counter = await prisma.identityNumberCounter.findUnique({
       where: { schoolId_kind: { schoolId, kind } },
     });

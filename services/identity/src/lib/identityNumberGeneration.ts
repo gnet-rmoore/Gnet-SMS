@@ -25,6 +25,14 @@ export const DEFAULT_IDENTITY_NUMBER_GENERATION: IdentityNumberGeneration = {
   staff: { prefix: "EMP", start: 1, step: 1, padding: 4, suffix: "" },
 };
 
+export function getIdentityNumberRule(
+  generation: Partial<IdentityNumberGeneration> | null | undefined,
+  kind: IdentityNumberKind
+): IdentityNumberRule {
+  const key = kind === "STUDENT" ? "student" : "staff";
+  return generation?.[key] ?? DEFAULT_IDENTITY_NUMBER_GENERATION[key];
+}
+
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   if (value === undefined || value === null || value === "") return fallback;
   const parsed = Math.trunc(Number(value));

@@ -3,6 +3,7 @@ import { createAssert } from "./helpers/assert.ts";
 import {
   DEFAULT_IDENTITY_NUMBER_GENERATION,
   formatIdentityNumber,
+  getIdentityNumberRule,
   isIdentityNumberCounterOverflow,
   normalizeSuppliedIdentityNumber,
   parseIdentityNumberGeneration,
@@ -29,6 +30,30 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 assert(
   DEFAULT_IDENTITY_NUMBER_GENERATION.student.start === 100000,
   "student numbering starts at 100000"
+);
+assert(
+  getIdentityNumberRule(undefined, "STUDENT").start === DEFAULT_IDENTITY_NUMBER_GENERATION.student.start &&
+    getIdentityNumberRule({ version: 1 }, "STAFF").start === DEFAULT_IDENTITY_NUMBER_GENERATION.staff.start,
+  "missing backend rules resolve to complete defaults"
+);
+assert(
+  getIdentityNumberRule(
+    {
+      version: 1,
+      student: { prefix: "STU", start: 500, step: 1, padding: 4, suffix: "" },
+      staff: DEFAULT_IDENTITY_NUMBER_GENERATION.staff,
+    },
+    "STUDENT"
+  ).start === 500 &&
+    getIdentityNumberRule(
+      {
+        version: 1,
+        student: DEFAULT_IDENTITY_NUMBER_GENERATION.student,
+        staff: { prefix: "EMP", start: 20, step: 2, padding: 4, suffix: "" },
+      },
+      "STAFF"
+    ).start === 20,
+  "uppercase identity kinds resolve their lowercase rule keys"
 );
 assert(
   formatIdentityNumber(DEFAULT_IDENTITY_NUMBER_GENERATION.staff, 7) === "EMP0007",
@@ -105,6 +130,10 @@ assert(!canManageIdentityNumberRules("PRINCIPAL"), "principal cannot manage iden
 assert(!canManageIdentityNumberRules("VPI"), "VPI cannot manage identity rules");
 
 const identityService = read("../services/identity/src/services/idNumberService.ts");
+assert(
+  identityService.includes("getIdentityNumberRule(rules, kind)"),
+  "identity allocation and status resolve rules before reading their fields"
+);
 assert(identityService.includes('previewOnly: true'), "status previews are never reserved");
 assert(identityService.includes('schoolId_kind'), "counters are keyed by school and kind");
 assert(identityService.includes('studentIdNumber: null'), "student backfill targets missing IDs");
