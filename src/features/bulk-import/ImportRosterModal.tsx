@@ -231,6 +231,22 @@ export function ImportRosterModal({
     );
   };
 
+  const idField = kind === "student" ? "studentIdNumber" : "employeeId";
+  const formatPreviewDetail = (row: BulkImportPreview["rows"][number]) => {
+    if (!row.ok) return row.errors.join("; ");
+    const idValue = row.normalized?.[idField];
+    return [
+      row.normalized?.name,
+      row.normalized?.email,
+      row.normalized?.role || row.normalized?.gradeLevelId,
+      idValue
+        ? `${t("pages:bulkImport.idLabel")}: ${String(idValue)}`
+        : t("pages:bulkImport.idWillBeGenerated"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+
   const handleDownloadTemplate = async () => {
     setError("");
     setTemplateWarnings([]);
@@ -417,15 +433,7 @@ export function ImportRosterModal({
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-slate-700 font-medium">
-                          {r.ok
-                            ? [
-                                r.normalized?.name,
-                                r.normalized?.email,
-                                r.normalized?.role || r.normalized?.gradeLevelId,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")
-                            : r.errors.join("; ")}
+                          {formatPreviewDetail(r)}
                         </td>
                       </tr>
                     ))}

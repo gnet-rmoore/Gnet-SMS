@@ -35,6 +35,14 @@ export function isSchoolAssignableRole(role: string): role is SchoolAssignableRo
   return (SCHOOL_ASSIGNABLE_ROLES as readonly string[]).includes(role);
 }
 
+export function isStaffIdentityRole(role: string): boolean {
+  return isSchoolAssignableRole(role) && role !== "STUDENT" && role !== "PARENT";
+}
+
+export function canManageIdentityNumberRules(role: string): boolean {
+  return role === "SCHOOL_ADMIN" || role === "IT_ADMIN";
+}
+
 export type RoleChangeActor = {
   id: string;
   role: string;

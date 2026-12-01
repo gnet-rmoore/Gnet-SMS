@@ -22,6 +22,7 @@ import {
   maskParentAccessCode,
 } from "../src/domain/parentAccess";
 import { encryptCredentialSecret } from "../src/lib/credentialCrypto";
+import { backfillIdentityNumbers } from "../src/services/idNumberService";
 
 const prisma = new PrismaClient();
 
@@ -159,6 +160,8 @@ async function seedDemo() {
       },
     });
   }
+
+  await backfillIdentityNumbers(school.id);
 
   const parent = await prisma.user.findUnique({
     where: { email: "parent@yoursms.com" },

@@ -295,6 +295,7 @@ Client may parse CSV/XLSX locally and POST JSON (MVP — no multipart on Identit
 - [ ] Staff template; roles TEACHER / ACCOUNTANT etc.; invalid `STUDENT` role rejected
 - [ ] Atomic fail on one bad row leaves staff count unchanged
 - [ ] Successful import appears on Staff Management; credentials download works
+- [ ] Rows with a blank Employee ID receive a generated ID; supplied IDs are kept and do not consume the counter
 - [ ] Principal/VPA/Admin can import; Registrar cannot (403)
 
 ### Regression
@@ -341,6 +342,18 @@ Admission enroll enforces fee/docs policy, creates applications, and may create 
 ---
 
 ## 7. Change log
+
+### 2026-11-29 — Generated student & staff IDs on import
+
+- **Change:** Student and staff/teacher import rows with a blank ID now receive a generated ID from the school's configurable Identity Number rules; supplied IDs remain authoritative and do not consume a counter. Student IDs accept normalized uppercase IDs of 4–64 characters (previously digits-only 4–20). Preview rows show that an ID will be generated without consuming a counter.
+- **Services:** identity (`bulkImportService`, `domain/bulkImport`, `allocateStudentId`, `allocateIdentityNumber`)
+- **UI / API:** `POST …/students|staff|teachers/import(/preview)`
+- **Status:** done
+- **Verify:**
+  - [ ] Import a student row with no ID → generated numeric ID (default `100000+`)
+  - [ ] Import a staff row with no ID → generated `EMP…` ID
+  - [ ] Import a row with a supplied ID → ID preserved and counter not advanced
+  - [ ] `npm run test:bulk-import`, `npm run test:teacher-import`, `npm run test:identity-numbers`
 
 ### 2026-07-30 — Phases 1–2 shipped
 

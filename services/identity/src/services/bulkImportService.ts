@@ -10,6 +10,8 @@ import { temporaryPasswordFields } from "../lib/credentialCrypto";
 import { generateTemporaryPassword } from "../lib/tempPassword";
 import { createZipArchive } from "../lib/zip";
 import { allocateStudentId } from "./studentIdService";
+import { allocateIdentityNumber, withStudentIdRetry } from "./idNumberService";
+import { normalizeSuppliedIdentityNumber } from "../lib/identityNumberGeneration";
 import {
   type ClassGroupRef,
   filterNonEmptyRows,
@@ -40,6 +42,26 @@ async function existingEmailSet(emails: string[]): Promise<Set<string>> {
     select: { email: true },
   });
   return new Set(found.map((u) => u.email.toLowerCase()));
+}
+
+async function allocateAvoidingUsed(
+  schoolId: string,
+  kind: "STUDENT" | "STAFF",
+  used: Set<string>
+): Promise<string> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const value =
+      kind === "STUDENT"
+        ? await allocateStudentId(schoolId)
+        : await allocateIdentityNumber(schoolId, "STAFF");
+    if (!used.has(value)) {
+      used.add(value);
+      return value;
+    }
+  }
+  throw Object.assign(new Error("Could not allocate an identity number, try again"), {
+    status: 503,
+  });
 }
 
 type StudentImportFailure = {
@@ -74,9 +96,7 @@ function normalizedImportStudentIds(rows: Record<string, unknown>[]): string[] {
   const ids = new Set<string>();
   for (const raw of rows) {
     const { row } = normalizeRowKeys(raw, "student");
-    const studentIdNumber = String(row.studentIdNumber || "")
-      .trim()
-      .replace(/\s+/g, "");
+    const studentIdNumber = normalizeSuppliedIdentityNumber(row.studentIdNumber);
     if (studentIdNumber) ids.add(studentIdNumber);
   }
   return [...ids];
@@ -589,6 +609,9 @@ export const bulkImportService = {
 
     const created: CreatedStudent[] = [];
     const verificationTargets: Array<{ id: string; email: string }> = [];
+    const usedStudentIds = new Set(
+      accepted.map((row) => row.studentIdNumber).filter((value): value is string => Boolean(value))
+    );
     for (let i = 0; i < accepted.length; i++) {
       const row = accepted[i];
       const index = acceptedIndices[i];
@@ -630,37 +653,42 @@ export const bulkImportService = {
           }
         }
         const passwordHash = bcrypt.hashSync(row.temporaryPassword, 10);
-        user = await prisma.user.create({
-          data: {
-            name: row.name,
-            email: row.email,
-            passwordHash,
-            role: "STUDENT",
-            schoolId,
-            studentIdNumber: row.studentIdNumber || (await allocateStudentId(schoolId)),
-            dob: row.dob,
-            gender: row.gender,
-            phone: row.phone,
-            address: row.address,
-            parentName: row.parentName,
-            parentPhone: row.parentPhone,
-            gradeLevelId: row.gradeLevelId,
-            feeCohort: row.feeCohort,
-            documents: row.documents as any,
-            customFields: row.customFields as any,
-            ...temporaryPasswordFields(row.temporaryPassword),
-            mustChangePassword: true,
-            isActive: true,
-          } as any,
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            role: true,
-            ...({ studentIdNumber: true } as any),
-            gradeLevelId: true,
-          },
-        }) as any;
+        user = (await withStudentIdRetry(
+          row.studentIdNumber || null,
+          () => allocateAvoidingUsed(schoolId, "STUDENT", usedStudentIds),
+          (studentIdNumber) =>
+            prisma.user.create({
+              data: {
+                name: row.name,
+                email: row.email,
+                passwordHash,
+                role: "STUDENT",
+                schoolId,
+                studentIdNumber,
+                dob: row.dob,
+                gender: row.gender,
+                phone: row.phone,
+                address: row.address,
+                parentName: row.parentName,
+                parentPhone: row.parentPhone,
+                gradeLevelId: row.gradeLevelId,
+                feeCohort: row.feeCohort,
+                documents: row.documents as any,
+                customFields: row.customFields as any,
+                ...temporaryPasswordFields(row.temporaryPassword),
+                mustChangePassword: true,
+                isActive: true,
+              } as any,
+              select: {
+                id: true,
+                name: true,
+                email: true,
+                role: true,
+                ...({ studentIdNumber: true } as any),
+                gradeLevelId: true,
+              },
+            }) as any
+        )) as any;
       } catch (err: any) {
         failed.push({
           index,
@@ -942,6 +970,13 @@ export const bulkImportService = {
     }
 
     const prepared = validated.prepared as PreparedStaffRow[];
+    const usedStaffIds = new Set(
+      prepared.map((row) => row.employeeId).filter((value): value is string => Boolean(value))
+    );
+    const staffIds: string[] = [];
+    for (const row of prepared) {
+      staffIds.push(row.employeeId || (await allocateAvoidingUsed(schoolId, "STAFF", usedStaffIds)));
+    }
     const verifyEmails = await emailAuthService.isEmailVerificationRequired();
     const created = await prisma.$transaction(
       async (tx) => {
@@ -950,9 +985,11 @@ export const bulkImportService = {
           name: string;
           email: string;
           role: string;
+          employeeId: string | null;
           temporaryPassword: string;
         }> = [];
-        for (const row of prepared) {
+        for (let index = 0; index < prepared.length; index += 1) {
+          const row = prepared[index];
           const clash = await tx.user.findUnique({
             where: { email: row.email },
             select: { id: true },
@@ -981,7 +1018,7 @@ export const bulkImportService = {
               passwordHash,
               role: row.role,
               schoolId,
-              employeeId: row.employeeId,
+              employeeId: staffIds[index],
               department: row.department,
               designation: row.designation,
               phone: row.phone,
@@ -1000,6 +1037,7 @@ export const bulkImportService = {
               name: true,
               email: true,
               role: true,
+              employeeId: true,
             },
           });
           out.push({ ...user, temporaryPassword: row.temporaryPassword });
@@ -1144,9 +1182,19 @@ export const bulkImportService = {
       throw err;
     }
 
+    const usedTeacherIds = new Set(
+      validated.prepared
+        .map((row) => row.employeeId)
+        .filter((value): value is string => Boolean(value))
+    );
+    const teacherIds: string[] = [];
+    for (const row of validated.prepared) {
+      teacherIds.push(row.employeeId || (await allocateAvoidingUsed(schoolId, "STAFF", usedTeacherIds)));
+    }
     const hashedRows = await Promise.all(
-      validated.prepared.map(async (row) => ({
+      validated.prepared.map(async (row, index) => ({
         row,
+        employeeId: teacherIds[index],
         passwordHash: await bcrypt.hash(row.temporaryPassword, 10),
       }))
     );
@@ -1176,7 +1224,7 @@ export const bulkImportService = {
             role: "TEACHER";
             temporaryPassword: string;
           }> = [];
-          for (const { row, passwordHash } of hashedRows) {
+          for (const { row, employeeId, passwordHash } of hashedRows) {
             const clash = await tx.user.findUnique({
               where: { email: row.email },
               select: { id: true },
@@ -1206,7 +1254,7 @@ export const bulkImportService = {
                 passwordHash,
                 role: "TEACHER",
                 schoolId,
-                employeeId: row.employeeId,
+                employeeId,
                 department: row.department,
                 designation: row.designation,
                 phone: row.phone,

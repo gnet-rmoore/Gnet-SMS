@@ -5,10 +5,16 @@ import {
   validatePasswordAgainstPolicy,
   DEFAULT_SECURITY_POLICY,
 } from "../lib/securityPolicy";
-import { assertSchoolAdminRoleChange, isSchoolAssignableRole } from "../lib/roleChange";
+import {
+  assertSchoolAdminRoleChange,
+  isSchoolAssignableRole,
+  isStaffIdentityRole,
+} from "../lib/roleChange";
+import { normalizeSuppliedIdentityNumber } from "../lib/identityNumberGeneration";
 import { assertCanSetUserPassword } from "../domain/passwordResetPolicy";
 import { normalizeLocale } from "../i18n/emailCatalogs";
 import { allocateStudentId } from "./studentIdService";
+import { allocateIdentityNumber, withStudentIdRetry } from "./idNumberService";
 import {
   emptyGuideProgress,
   isUnder13,
@@ -147,6 +153,7 @@ export const userService = {
       parentEmail,
       gradeLevelId,
       feeCohort,
+      studentIdNumber,
     } = data;
 
     if (!name?.trim() || !email?.trim()) {
@@ -188,6 +195,23 @@ export const userService = {
       }
     }
 
+    const suppliedStudentIdNumber =
+      studentIdNumber === undefined || studentIdNumber === null || studentIdNumber === ""
+        ? null
+        : normalizeSuppliedIdentityNumber(studentIdNumber);
+    if (studentIdNumber && !suppliedStudentIdNumber) {
+      throw Object.assign(new Error("Invalid student ID number"), { status: 400 });
+    }
+    if (suppliedStudentIdNumber) {
+      const conflictingStudent = await prisma.user.findUnique({
+        where: { studentIdNumber: suppliedStudentIdNumber },
+        select: { id: true },
+      });
+      if (conflictingStudent) {
+        throw Object.assign(new Error("Student ID number already exists"), { status: 409 });
+      }
+    }
+
     await assertStudentQuota(schoolId);
 
     const temporaryPassword =
@@ -200,43 +224,50 @@ export const userService = {
       feeCohort && ["NEW", "RETURNING"].includes(String(feeCohort).toUpperCase())
         ? String(feeCohort).toUpperCase()
         : "NEW";
-    const user = await prisma.user.create({
-      data: {
-        name: name.trim(),
-        email: normalizedEmail,
-        passwordHash,
-        role: "STUDENT",
-        schoolId,
-        dob: dob ? new Date(dob) : null,
-        gender: gender || null,
-        phone: phone?.trim() || null,
-        address: address?.trim() || null,
-        parentName: parentName?.trim() || null,
-        parentPhone: parentPhone?.trim() || null,
-        gradeLevelId,
-        feeCohort: cohort,
-        ...temporaryPasswordFields(temporaryPassword),
-        mustChangePassword: true,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-        gradeLevelId: true,
-        feeCohort: true,
-        dob: true,
-        gender: true,
-        phone: true,
-        address: true,
-        parentName: true,
-        parentPhone: true,
-        mustChangePassword: true,
-      },
-    });
+    const user = await withStudentIdRetry(
+      suppliedStudentIdNumber,
+      () => allocateStudentId(schoolId),
+      (studentIdNumber) =>
+        prisma.user.create({
+          data: {
+            name: name.trim(),
+            email: normalizedEmail,
+            passwordHash,
+            role: "STUDENT",
+            schoolId,
+            studentIdNumber,
+            dob: dob ? new Date(dob) : null,
+            gender: gender || null,
+            phone: phone?.trim() || null,
+            address: address?.trim() || null,
+            parentName: parentName?.trim() || null,
+            parentPhone: parentPhone?.trim() || null,
+            gradeLevelId,
+            feeCohort: cohort,
+            ...temporaryPasswordFields(temporaryPassword),
+            mustChangePassword: true,
+            isActive: true,
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            studentIdNumber: true,
+            isActive: true,
+            createdAt: true,
+            gradeLevelId: true,
+            feeCohort: true,
+            dob: true,
+            gender: true,
+            phone: true,
+            address: true,
+            parentName: true,
+            parentPhone: true,
+            mustChangePassword: true,
+          },
+        })
+    );
 
     let linkedParentEmail: string | null = null;
     let parentTemporaryPassword: string | undefined;
@@ -402,7 +433,15 @@ export const userService = {
   ) {
     const target = await prisma.user.findUnique({
       where: { id: targetUserId },
-      select: { id: true, role: true, schoolId: true, name: true, email: true },
+      select: {
+        id: true,
+        role: true,
+        schoolId: true,
+        name: true,
+        email: true,
+        studentIdNumber: true,
+        employeeId: true,
+      },
     });
     if (!target) {
       throw Object.assign(new Error("User not found"), { status: 404 });
@@ -418,31 +457,70 @@ export const userService = {
       nextRole,
       schoolAdminCount,
     });
-    if (!decision.ok) {
+    if (decision.ok === false) {
       throw Object.assign(new Error(decision.error), { status: decision.status });
     }
 
-    if (decision.fromRole === decision.toRole) {
-      return {
-        id: target.id,
-        name: target.name,
-        email: target.email,
-        role: target.role,
-        schoolId: target.schoolId,
-        unchanged: true,
-      };
-    }
+    const needsStudentId = decision.toRole === "STUDENT" && !target.studentIdNumber;
+    const needsStaffId = isStaffIdentityRole(decision.toRole) && !target.employeeId;
 
-    const [updated] = await prisma.$transaction([
-      prisma.user.update({
+    if (decision.fromRole === decision.toRole) {
+      if (!needsStudentId && !needsStaffId) {
+        return {
+          id: target.id,
+          name: target.name,
+          email: target.email,
+          role: target.role,
+          schoolId: target.schoolId,
+          unchanged: true,
+        };
+      }
+      const updated = await prisma.user.update({
         where: { id: targetUserId },
-        data: { role: decision.toRole },
+        data: {
+          ...(needsStudentId
+            ? { studentIdNumber: await allocateStudentId(target.schoolId as string) }
+            : {}),
+          ...(needsStaffId
+            ? { employeeId: await allocateIdentityNumber(target.schoolId as string, "STAFF") }
+            : {}),
+        },
         select: {
           id: true,
           name: true,
           email: true,
           role: true,
           schoolId: true,
+          studentIdNumber: true,
+          employeeId: true,
+          isActive: true,
+          photoUrl: true,
+        },
+      });
+      return { ...updated, unchanged: true };
+    }
+
+    const identityData = {
+      ...(needsStudentId
+        ? { studentIdNumber: await allocateStudentId(target.schoolId as string) }
+        : {}),
+      ...(needsStaffId
+        ? { employeeId: await allocateIdentityNumber(target.schoolId as string, "STAFF") }
+        : {}),
+    };
+
+    const [updated] = await prisma.$transaction([
+      prisma.user.update({
+        where: { id: targetUserId },
+        data: { role: decision.toRole, ...identityData },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          schoolId: true,
+          studentIdNumber: true,
+          employeeId: true,
           isActive: true,
           photoUrl: true,
         },
@@ -576,6 +654,7 @@ export const userService = {
       isActive,
       mustChangePassword,
       photoUrl,
+      employeeId,
     } = data;
 
     if (!name?.trim() || !email?.trim()) {
@@ -592,6 +671,23 @@ export const userService = {
       throw new Error("User with this email already exists");
     }
 
+    const suppliedEmployeeId =
+      employeeId === undefined || employeeId === null || employeeId === ""
+        ? null
+        : normalizeSuppliedIdentityNumber(employeeId);
+    if (employeeId && !suppliedEmployeeId) {
+      throw Object.assign(new Error("Invalid employee ID number"), { status: 400 });
+    }
+    if (suppliedEmployeeId) {
+      const conflictingEmployee = await prisma.user.findFirst({
+        where: { schoolId, employeeId: suppliedEmployeeId },
+        select: { id: true },
+      });
+      if (conflictingEmployee) {
+        throw Object.assign(new Error("Employee ID number already exists"), { status: 409 });
+      }
+    }
+
     await assertStaffQuota(schoolId);
 
     const temporaryPassword =
@@ -602,6 +698,8 @@ export const userService = {
 
     const passwordHash = bcrypt.hashSync(temporaryPassword, 10);
     const tempMustChange = mustChangePassword !== undefined ? Boolean(mustChangePassword) : true;
+    const assignedEmployeeId =
+      suppliedEmployeeId || (await allocateIdentityNumber(schoolId, "STAFF"));
     const user = await prisma.user.create({
       data: {
         name: name.trim(),
@@ -609,6 +707,7 @@ export const userService = {
         passwordHash,
         role: staffRole,
         schoolId,
+        employeeId: assignedEmployeeId,
         phone: phone?.trim() || null,
         address: address?.trim() || null,
         dob: dob ? new Date(dob) : null,
@@ -624,6 +723,7 @@ export const userService = {
         name: true,
         email: true,
         role: true,
+        employeeId: true,
         phone: true,
         dob: true,
         gender: true,
@@ -946,6 +1046,14 @@ export const userService = {
         });
         return { ...updated, created: false };
       }
+      if (isStaffIdentityRole(existing.role) && existing.schoolId && !existing.employeeId) {
+        const employeeId = await allocateIdentityNumber(existing.schoolId, "STAFF");
+        const updated = await prisma.user.update({
+          where: { id: existing.id },
+          data: { employeeId },
+        });
+        return { ...updated, created: false };
+      }
       return {
         ...existing,
         created: false,
@@ -964,40 +1072,47 @@ export const userService = {
     const mustChange =
       data.mustChangePassword !== undefined ? Boolean(data.mustChangePassword) : true;
 
-    const studentIdNumber =
-      data.role === "STUDENT" && data.schoolId
-        ? await allocateStudentId(data.schoolId)
+    const employeeId =
+      isStaffIdentityRole(data.role) && data.schoolId
+        ? await allocateIdentityNumber(data.schoolId, "STAFF")
         : null;
 
-    const user = await prisma.user.create({
-      data: {
-        email: data.email,
-        name: data.name,
-        studentIdNumber,
-        passwordHash,
-        role: data.role,
-        schoolId: data.schoolId,
-        dob: data.dob ? new Date(data.dob) : null,
-        gender: data.gender || null,
-        address: data.address || null,
-        phone: data.phone || null,
-        parentName: data.parentName || null,
-        parentPhone: data.parentPhone || null,
-        gradeLevelId: data.gradeLevelId || null,
-        feeCohort:
-          data.role === "STUDENT"
-            ? data.feeCohort &&
-              ["NEW", "RETURNING"].includes(String(data.feeCohort).toUpperCase())
-              ? String(data.feeCohort).toUpperCase()
-              : "NEW"
-            : null,
-        isActive: true,
-        mustChangePassword: mustChange,
-        ...(mustChange
-          ? temporaryPasswordFields(tempPassword)
-          : clearTemporaryPasswordFields()),
-      },
-    });
+    const createUser = (studentIdNumber: string | null) =>
+      prisma.user.create({
+        data: {
+          email: data.email,
+          name: data.name,
+          studentIdNumber,
+          employeeId,
+          passwordHash,
+          role: data.role,
+          schoolId: data.schoolId,
+          dob: data.dob ? new Date(data.dob) : null,
+          gender: data.gender || null,
+          address: data.address || null,
+          phone: data.phone || null,
+          parentName: data.parentName || null,
+          parentPhone: data.parentPhone || null,
+          gradeLevelId: data.gradeLevelId || null,
+          feeCohort:
+            data.role === "STUDENT"
+              ? data.feeCohort &&
+                ["NEW", "RETURNING"].includes(String(data.feeCohort).toUpperCase())
+                ? String(data.feeCohort).toUpperCase()
+                : "NEW"
+              : null,
+          isActive: true,
+          mustChangePassword: mustChange,
+          ...(mustChange
+            ? temporaryPasswordFields(tempPassword)
+            : clearTemporaryPasswordFields()),
+        },
+      });
+
+    const user =
+      data.role === "STUDENT" && data.schoolId
+        ? await withStudentIdRetry(null, () => allocateStudentId(data.schoolId), createUser)
+        : await createUser(null);
 
     if (data.sendWelcomeEmail !== false && data.password) {
       try {
@@ -1066,7 +1181,7 @@ export const userService = {
     identifier: { idNumber?: string | null; email?: string | null },
     dob?: string | null
   ) {
-    const idNumber = String(identifier?.idNumber || "").trim();
+    const idNumber = String(identifier?.idNumber || "").trim().toUpperCase();
     const email = String(identifier?.email || "").trim().toLowerCase();
     if (!idNumber && !email) {
       throw Object.assign(new Error("Student ID or email is required"), { status: 400 });

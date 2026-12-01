@@ -646,5 +646,266 @@
     "جهة الاتصال",
     "联系方式",
     "संपर्क"
+  ],
+  [
+    "Identity number rules",
+    "Règles des numéros d’identité",
+    "Reglas de números de identidad",
+    "Regeln für Identitätsnummern",
+    "قواعد أرقام الهوية",
+    "身份编号规则",
+    "पहचान नंबर नियम"
+  ],
+  [
+    "Configure how new student and staff ID numbers are generated. Existing ID numbers are never changed.",
+    "Configurez la génération des nouveaux numéros d’élève et de personnel. Les numéros existants ne sont jamais modifiés.",
+    "Configura cómo se generan los nuevos números de identificación de estudiantes y personal. Los números existentes nunca se cambian.",
+    "Legen Sie fest, wie neue Schüler- und Mitarbeiter-IDs generiert werden. Bestehende IDs werden nie geändert.",
+    "قم بتكوين كيفية إنشاء أرقام الطلاب والموظفين الجدد. لا يتم تغيير الأرقام الحالية أبدًا.",
+    "配置新生和教职工编号的生成方式。已有编号永远不会更改。",
+    "नए छात्र और कर्मचारी ID कैसे बनाए जाएँ, यह कॉन्फ़िगर करें। मौजूदा नंबर कभी नहीं बदले जाते।"
+  ],
+  [
+    "Student ID numbers",
+    "Numéros d’élève",
+    "Números de estudiantes",
+    "Schüler-IDs",
+    "أرقام الطلاب",
+    "学生编号",
+    "छात्र ID"
+  ],
+  [
+    "Staff ID numbers",
+    "Numéros du personnel",
+    "Números del personal",
+    "Mitarbeiter-IDs",
+    "أرقام الموظفين",
+    "教职工编号",
+    "कर्मचारी ID"
+  ],
+  [
+    "Student IDs are unique across the whole platform.",
+    "Les numéros d’élève sont uniques sur toute la plateforme.",
+    "Los números de estudiantes son únicos en toda la plataforma.",
+    "Schüler-IDs sind plattformweit eindeutig.",
+    "أرقام الطلاب فريدة على مستوى المنصة بالكامل.",
+    "学生编号在整个平台内唯一。",
+    "छात्र ID पूरे प्लेटफ़ॉर्म पर अद्वितीय हैं।"
+  ],
+  [
+    "Staff IDs are unique within this school.",
+    "Les numéros du personnel sont uniques dans cet établissement.",
+    "Los números del personal son únicos en esta escuela.",
+    "Mitarbeiter-IDs sind innerhalb dieser Schule eindeutig.",
+    "أرقام الموظفين فريدة داخل هذه المدرسة.",
+    "教职工编号在本校内唯一。",
+    "कर्मचारी ID इस स्कूल के भीतर अद्वितीय हैं।"
+  ],
+  [
+    "Prefix",
+    "Préfixe",
+    "Prefijo",
+    "Präfix",
+    "البادئة",
+    "前缀",
+    "उपसर्ग"
+  ],
+  [
+    "Start",
+    "Début",
+    "Inicio",
+    "Startwert",
+    "البداية",
+    "起始值",
+    "प्रारंभ"
+  ],
+  [
+    "Step",
+    "Pas",
+    "Paso",
+    "Schrittweite",
+    "الخطوة",
+    "步长",
+    "चरण"
+  ],
+  [
+    "Padding",
+    "Remplissage",
+    "Relleno",
+    "Auffüllung",
+    "الحشو",
+    "补位",
+    "पैडिंग"
+  ],
+  [
+    "Suffix",
+    "Suffixe",
+    "Sufijo",
+    "Suffix",
+    "اللاحقة",
+    "后缀",
+    "प्रत्यय"
+  ],
+  [
+    "Next ID",
+    "Prochain ID",
+    "Siguiente ID",
+    "Nächste ID",
+    "المعرف التالي",
+    "下一个编号",
+    "अगला ID"
+  ],
+  [
+    "Last issued",
+    "Dernier émis",
+    "Último emitido",
+    "Zuletzt vergeben",
+    "آخر معرف صادر",
+    "最后发放",
+    "अंतिम जारी"
+  ],
+  [
+    "Never",
+    "Jamais",
+    "Nunca",
+    "Nie",
+    "أبدًا",
+    "从未",
+    "कभी नहीं"
+  ],
+  [
+    "Preview only — not reserved; a global student collision can skip to a later value.",
+    "Aperçu uniquement — non réservé ; une collision étudiante globale peut passer à une valeur ultérieure.",
+    "Solo vista previa: no se reserva; una colisión global de estudiantes puede omitir un valor posterior.",
+    "Nur Vorschau — nicht reserviert; eine globale Schülerkollision kann zu einem späteren Wert überspringen.",
+    "معاينة فقط - غير محجوز؛ قد يؤدي تعارض عالمي في أرقام الطلاب إلى التخطي إلى قيمة لاحقة.",
+    "仅供预览——不会预留；学生编号全局冲突时可能跳到后面的值。",
+    "केवल पूर्वावलोकन — आरक्षित नहीं; वैश्विक छात्र ID टकराव से बाद के मान पर जा सकता है।"
+  ],
+  [
+    "Refresh status",
+    "Actualiser le statut",
+    "Actualizar estado",
+    "Status aktualisieren",
+    "تحديث الحالة",
+    "刷新状态",
+    "स्थिति रीफ़्रेश करें"
+  ],
+  [
+    "Changing rules affects future assignments only. Already-issued IDs stay unchanged.",
+    "Modifier les règles n’affecte que les attributions futures. Les ID déjà émis restent inchangés.",
+    "Cambiar las reglas solo afecta a futuras asignaciones. Los ID ya emitidos no cambian.",
+    "Regeländerungen wirken nur auf künftige Zuweisungen. Bereits vergebene IDs bleiben unverändert.",
+    "تغيير القواعد يؤثر على التخصيصات المستقبلية فقط. المعرفات الصادرة بالفعل لا تتغير.",
+    "更改规则仅影响未来的分配。已发放的编号保持不变。",
+    "नियम बदलने से केवल भविष्य के आवंटन प्रभावित होते हैं। पहले जारी किए गए ID अपरिवर्तित रहते हैं।"
+  ],
+  [
+    "Counters do not reset. Gaps can occur when an assignment is cancelled.",
+    "Les compteurs ne sont pas réinitialisés. Des écarts peuvent survenir lorsqu’une attribution est annulée.",
+    "Los contadores no se reinician. Pueden aparecer huecos si se cancela una asignación.",
+    "Zähler werden nicht zurückgesetzt. Lücken können entstehen, wenn eine Zuweisung abgebrochen wird.",
+    "لا تتم إعادة تعيين العدادات. قد تظهر فجوات عند إلغاء التخصيص.",
+    "计数器不会重置。取消分配时可能出现跳号。",
+    "काउंटर रीसेट नहीं होते। आवंटन रद्द होने पर अंतराल हो सकते हैं।"
+  ],
+  [
+    "Saving…",
+    "Enregistrement…",
+    "Guardando…",
+    "Speichern…",
+    "جارٍ الحفظ…",
+    "保存中…",
+    "सहेजा जा रहा है…"
+  ],
+  [
+    "Save identity number rules",
+    "Enregistrer les règles des numéros d’identité",
+    "Guardar reglas de números de identidad",
+    "Regeln für Identitätsnummern speichern",
+    "حفظ قواعد أرقام الهوية",
+    "保存身份编号规则",
+    "पहचान नंबर नियम सहेजें"
+  ],
+  [
+    "Identity number rules saved",
+    "Règles des numéros d’identité enregistrées",
+    "Reglas de números de identidad guardadas",
+    "Regeln für Identitätsnummern gespeichert",
+    "تم حفظ قواعد أرقام الهوية",
+    "身份编号规则已保存",
+    "पहचान नंबर नियम सहेजे गए"
+  ],
+  [
+    "Failed to save identity number rules",
+    "Échec de l’enregistrement des règles des numéros d’identité",
+    "No se pudieron guardar las reglas de números de identidad",
+    "Regeln für Identitätsnummern konnten nicht gespeichert werden",
+    "فشل حفظ قواعد أرقام الهوية",
+    "保存身份编号规则失败",
+    "पहचान नंबर नियम सहेजने में विफल"
+  ],
+  [
+    "Prefix may contain up to 8 uppercase letters, numbers, or hyphens.",
+    "Le préfixe peut contenir jusqu’à 8 lettres majuscules, chiffres ou tirets.",
+    "El prefijo puede tener hasta 8 letras mayúsculas, números o guiones.",
+    "Das Präfix darf bis zu 8 Großbuchstaben, Zahlen oder Bindestriche enthalten.",
+    "يمكن أن تحتوي البادئة على ما يصل إلى 8 أحرف كبيرة أو أرقام أو شرطات.",
+    "前缀最多可包含 8 个大写字母、数字或连字符。",
+    "उपसर्ग में अधिकतम 8 बड़े अक्षर, अंक या हाइफ़न हो सकते हैं।"
+  ],
+  [
+    "Suffix may contain up to 8 uppercase letters, numbers, or hyphens.",
+    "Le suffixe peut contenir jusqu’à 8 lettres majuscules, chiffres ou tirets.",
+    "El sufijo puede tener hasta 8 letras mayúsculas, números o guiones.",
+    "Das Suffix darf bis zu 8 Großbuchstaben, Zahlen oder Bindestriche enthalten.",
+    "يمكن أن تحتوي اللاحقة على ما يصل إلى 8 أحرف كبيرة أو أرقام أو شرطات.",
+    "后缀最多可包含 8 个大写字母、数字或连字符。",
+    "प्रत्यय में अधिकतम 8 बड़े अक्षर, अंक या हाइफ़न हो सकते हैं।"
+  ],
+  [
+    "Start must be between 1 and 2,000,000,000.",
+    "Le début doit être compris entre 1 et 2 000 000 000.",
+    "El inicio debe estar entre 1 y 2.000.000.000.",
+    "Der Startwert muss zwischen 1 und 2.000.000.000 liegen.",
+    "يجب أن تكون البداية بين 1 و2,000,000,000.",
+    "起始值必须在 1 到 2,000,000,000 之间。",
+    "प्रारंभ 1 और 2,000,000,000 के बीच होना चाहिए।"
+  ],
+  [
+    "Step must be between 1 and 100.",
+    "Le pas doit être compris entre 1 et 100.",
+    "El paso debe estar entre 1 y 100.",
+    "Die Schrittweite muss zwischen 1 und 100 liegen.",
+    "يجب أن تكون الخطوة بين 1 و100.",
+    "步长必须在 1 到 100 之间。",
+    "चरण 1 और 100 के बीच होना चाहिए।"
+  ],
+  [
+    "Padding must be between 0 and 10.",
+    "Le remplissage doit être compris entre 0 et 10.",
+    "El relleno debe estar entre 0 y 10.",
+    "Die Auffüllung muss zwischen 0 und 10 liegen.",
+    "يجب أن يكون الحشو بين 0 و10.",
+    "补位必须在 0 到 10 之间。",
+    "पैडिंग 0 और 10 के बीच होनी चाहिए।"
+  ],
+  [
+    "Use a prefix, suffix, or at least 4 digits so generated IDs meet the minimum length.",
+    "Utilisez un préfixe, un suffixe ou au moins 4 chiffres pour que les ID générés respectent la longueur minimale.",
+    "Usa un prefijo, un sufijo o al menos 4 dígitos para que los ID generados cumplan la longitud mínima.",
+    "Verwenden Sie ein Präfix, ein Suffix oder mindestens 4 Ziffern, damit generierte IDs die Mindestlänge erfüllen.",
+    "استخدم بادئة أو لاحقة أو 4 أرقام على الأقل حتى تستوفي المعرفات المولدة الحد الأدنى للطول.",
+    "请使用前缀、后缀或至少 4 位数字，使生成的编号满足最短长度。",
+    "उत्पन्न ID न्यूनतम लंबाई पूरी करें, इसलिए उपसर्ग, प्रत्यय या कम से कम 4 अंक उपयोग करें।"
+  ],
+  [
+    "The start value plus the step is too close to the counter limit.",
+    "La valeur de départ plus le pas est trop proche de la limite du compteur.",
+    "El valor inicial más el paso está demasiado cerca del límite del contador.",
+    "Startwert plus Schrittweite liegen zu nah an der Zählergrenze.",
+    "قيمة البداية زائد الخطوة قريبة جدًا من حد العداد.",
+    "起始值加上步长过于接近计数器上限。",
+    "प्रारंभ मान और चरण काउंटर सीमा के बहुत करीब हैं।"
   ]
 ]

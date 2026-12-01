@@ -1,5 +1,8 @@
 import type { Request, Response } from "express";
 import { schoolService } from "../services/schoolService";
+import { getIdentityNumberStatus } from "../services/idNumberService";
+import { canManageIdentityNumberRules } from "../lib/roleChange";
+import { logSystemEvent } from "../utils/logger";
 
 /** Ported from src/server/controllers/schoolController.ts */
 export const schoolController = {
@@ -142,12 +145,57 @@ export const schoolController = {
     if (user?.role !== "SUPER_ADMIN" && user?.schoolId !== schoolId) {
       return res.status(403).json({ error: "Unauthorized" });
     }
+    const managesIdentityRules =
+      req.body?.identityNumberGeneration !== undefined &&
+      canManageIdentityNumberRules(String(user?.role || ""));
+    if (req.body?.identityNumberGeneration !== undefined && !managesIdentityRules) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
 
     try {
+      const beforeSchool = managesIdentityRules
+        ? await schoolService.getSchoolById(schoolId)
+        : null;
       const updatedSchool = await schoolService.updateSchool(schoolId, req.body);
+      if (managesIdentityRules) {
+        await logSystemEvent(
+          "identity_number_rules_updated",
+          "IDENTITY",
+          "Identity number rules updated",
+          "INFO",
+          req,
+          {
+            schoolId,
+            entityType: "IDENTITY_NUMBER_RULES",
+            entityId: schoolId,
+            tags: ["identity-number", "rules"],
+            before: { identityNumberGeneration: beforeSchool?.identityNumberGeneration ?? null },
+            after: { identityNumberGeneration: updatedSchool?.identityNumberGeneration ?? null },
+          }
+        );
+      }
       res.json(updatedSchool);
-    } catch (error) {
-      res.status(500).json({ error: "Failed to update school" });
+    } catch (error: any) {
+      const status = Number(error?.status) || 500;
+      res.status(status).json({ error: error?.message || "Failed to update school" });
+    }
+  },
+
+  async getIdentityNumberRules(req: Request, res: Response) {
+    const { schoolId } = req.params;
+    const user = (req as any).user;
+    if (user?.role !== "SUPER_ADMIN" && user?.schoolId !== schoolId) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    if (!canManageIdentityNumberRules(String(user?.role || ""))) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const status = await getIdentityNumberStatus(schoolId);
+      res.json(status);
+    } catch (error: any) {
+      const code = Number(error?.status) || 500;
+      res.status(code).json({ error: error?.message || "Failed to load identity number rules" });
     }
   },
 

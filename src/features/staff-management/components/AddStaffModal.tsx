@@ -56,14 +56,20 @@ type Props = {
   open: boolean;
   submitting: boolean;
   onClose: () => void;
-  onSubmit: (payload: Record<string, unknown>) => Promise<{ temporaryPassword?: string } | void>;
+  onSubmit: (
+    payload: Record<string, unknown>
+  ) => Promise<{ temporaryPassword?: string; employeeId?: string } | void>;
 };
 
 export function AddStaffModal({ open, submitting, onClose, onSubmit }: Props) {
   const { t } = useTranslation(["pages", "common"]);
   const [form, setForm] = useState<AddStaffFormValues>(emptyForm);
   const [error, setError] = useState("");
-  const [createdCreds, setCreatedCreds] = useState<{ email: string; password: string } | null>(null);
+  const [createdCreds, setCreatedCreds] = useState<{
+    email: string;
+    password?: string;
+    employeeId?: string;
+  } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -138,9 +144,10 @@ export function AddStaffModal({ open, submitting, onClose, onSubmit }: Props) {
       const temp =
         (result as any)?.temporaryPassword ||
         (form.passwordMode === "custom" ? form.password.trim() : undefined);
+      const employeeId = (result as any)?.employeeId as string | undefined;
 
-      if (temp) {
-        setCreatedCreds({ email: form.email.trim().toLowerCase(), password: temp });
+      if (temp || employeeId) {
+        setCreatedCreds({ email: form.email.trim().toLowerCase(), password: temp, employeeId });
       } else {
         handleClose();
       }
@@ -151,7 +158,14 @@ export function AddStaffModal({ open, submitting, onClose, onSubmit }: Props) {
 
   const copyCredentials = async () => {
     if (!createdCreds) return;
-    const text = `${t("common:email")}: ${createdCreds.email}\n${t("common:temporaryPassword")}: ${createdCreds.password}`;
+    const lines = [`${t("common:email")}: ${createdCreds.email}`];
+    if (createdCreds.employeeId) {
+      lines.push(`${t("pages:staff.employeeId")}: ${createdCreds.employeeId}`);
+    }
+    if (createdCreds.password) {
+      lines.push(`${t("common:temporaryPassword")}: ${createdCreds.password}`);
+    }
+    const text = lines.join("\n");
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -210,17 +224,29 @@ export function AddStaffModal({ open, submitting, onClose, onSubmit }: Props) {
           <div className="p-8 space-y-6 overflow-y-auto">
             <div className="rounded-2xl border border-emerald-100 bg-emerald-50/80 p-5 space-y-3">
               <p className="text-sm font-semibold text-emerald-900">
-                {t("pages:staff.tempCredsHint")}
+                {createdCreds.password
+                  ? t("pages:staff.tempCredsHint")
+                  : t("pages:staff.employeeIdHint")}
               </p>
               <div className="space-y-2 font-mono text-sm">
+                {createdCreds.employeeId && (
+                  <div className="flex justify-between gap-3 rounded-xl bg-white border border-emerald-100 px-4 py-3">
+                    <span className="text-slate-500">{t("pages:staff.employeeId")}</span>
+                    <span className="text-slate-900 font-semibold break-all text-end">
+                      {createdCreds.employeeId}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between gap-3 rounded-xl bg-white border border-emerald-100 px-4 py-3">
                   <span className="text-slate-500">{t("common:email")}</span>
                   <span className="text-slate-900 font-semibold break-all text-end">{createdCreds.email}</span>
                 </div>
-                <div className="flex justify-between gap-3 rounded-xl bg-white border border-emerald-100 px-4 py-3">
-                  <span className="text-slate-500">{t("common:password")}</span>
-                  <span className="text-slate-900 font-semibold">{createdCreds.password}</span>
-                </div>
+                {createdCreds.password && (
+                  <div className="flex justify-between gap-3 rounded-xl bg-white border border-emerald-100 px-4 py-3">
+                    <span className="text-slate-500">{t("common:password")}</span>
+                    <span className="text-slate-900 font-semibold">{createdCreds.password}</span>
+                  </div>
+                )}
               </div>
               <button
                 type="button"

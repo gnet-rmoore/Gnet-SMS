@@ -692,6 +692,11 @@ assert(BULK_IMPORT_MAX_ROWS === 1500, "max rows constant");
     !modal.includes("failures.slice(0, 8)") && !modal.includes("importWarnings.slice(0, 5)"),
     "import modal shows every skipped row and warning"
   );
+  assert(
+    modal.includes("idWillBeGenerated") &&
+      modal.includes('kind === "student" ? "studentIdNumber" : "employeeId"'),
+    "import preview marks blank IDs as generated"
+  );
 
   const studentsPage = readFileSync("src/features/students/Page.tsx", "utf8");
   const staffPage = readFileSync("src/pages/School/StaffManagement.tsx", "utf8");

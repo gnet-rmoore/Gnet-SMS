@@ -4,6 +4,7 @@
  */
 
 import { isSchoolAssignableRole, SCHOOL_ASSIGNABLE_ROLES } from "../lib/roleChange";
+import { normalizeSuppliedIdentityNumber } from "../lib/identityNumberGeneration";
 import { generateTemporaryPassword } from "../lib/tempPassword";
 import {
   DEFAULT_SECURITY_POLICY,
@@ -277,24 +278,20 @@ function parseEmail(raw: unknown, field: string, errors: string[]): string {
   return email;
 }
 
-function parseStudentId(raw: unknown, errors: string[]): string | null {
-  const value = cellStr(raw);
-  if (!value) return null;
-  if (!/^\d{4,20}$/.test(value)) {
-    errors.push("studentIdNumber must contain 4 to 20 digits");
-    return null;
+function parseIdentityId(raw: unknown, errors: string[], field: string): string | null {
+  const value = normalizeSuppliedIdentityNumber(cellStr(raw));
+  if (!value && cellStr(raw)) {
+    errors.push(`${field} must be 4 to 64 letters, numbers, dots, slashes, dashes, or underscores`);
   }
   return value;
 }
 
+function parseStudentId(raw: unknown, errors: string[]): string | null {
+  return parseIdentityId(raw, errors, "studentIdNumber");
+}
+
 function parseEmployeeId(raw: unknown, errors: string[]): string | null {
-  const value = cellStr(raw).toUpperCase();
-  if (!value) return null;
-  if (!/^[A-Z0-9][A-Z0-9._/-]{1,63}$/.test(value)) {
-    errors.push("employeeId must be 2 to 64 letters, numbers, dots, slashes, dashes, or underscores");
-    return null;
-  }
-  return value;
+  return parseIdentityId(raw, errors, "employeeId");
 }
 
 const MAX_JSON_FIELD_CHARS = 10000;

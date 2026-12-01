@@ -71,6 +71,7 @@ model School {
   payrollAttendanceRules String?
   /// JSON: securityPolicy — password / session rules for the school
   securityPolicy     String?
+  identityNumberGeneration String?
   /// Default UI language (BCP 47): en | fr | ar | es | de | zh-Hans | hi
   defaultLocale      String    @default("en")
   /// Whether the calendar shows official (national + international) holidays — display only, never blocks classes
@@ -107,6 +108,7 @@ model School {
   mailDeliveryLogs MailDeliveryLog[]
   apiKeys        SchoolApiKey[]
   studentIdCounters StudentIdCounter[]
+  identityNumberCounters IdentityNumberCounter[]
   parentAccessCodes ParentAccessCode[]
   parentPhoneLogins ParentPhoneLogin[]
   parentPhoneLoginRequests ParentPhoneLoginRequest[]
@@ -235,6 +237,28 @@ model StudentIdCounter {
   updatedAt DateTime @updatedAt
 
   school   School @relation(fields: [schoolId], references: [id])
+  @@schema("identity")
+}
+
+enum IdentityNumberKind {
+  STUDENT
+  STAFF
+
+  @@schema("identity")
+}
+
+model IdentityNumberCounter {
+  id         String              @id @default(uuid())
+  schoolId   String
+  kind       IdentityNumberKind
+  nextValue  Int
+  lastIssued String?
+  updatedAt  DateTime            @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, kind])
+  @@index([schoolId])
   @@schema("identity")
 }
 

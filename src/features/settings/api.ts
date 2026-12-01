@@ -1,4 +1,7 @@
 import { api } from "../../services/api";
+import type { IdentityNumberRulesStatus } from "../../lib/identityNumberGeneration";
+
+export type { IdentityNumberRulesStatus };
 
 export type SchoolApiKeyRow = {
   id: string;
@@ -15,6 +18,8 @@ export type SchoolApiKeyRow = {
 export const settingsApi = {
   fetchSchool: (schoolId: string) => api.get(`/api/schools/${schoolId}`),
   updateSchool: (schoolId: string, data: unknown) => api.patch(`/api/schools/${schoolId}`, data),
+  fetchIdentityNumberRules: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/identity-number-rules`) as Promise<IdentityNumberRulesStatus>,
   updateReceiptTemplate: (
     schoolId: string,
     payload: { receiptTemplates: Partial<Record<string, string>> }

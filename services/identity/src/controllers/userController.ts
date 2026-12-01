@@ -83,7 +83,7 @@ export const userController = {
       );
       res.json(student);
     } catch (err: any) {
-      res.status(400).json({ error: err.message || "Failed to enroll student" });
+      res.status(Number(err?.status) || 400).json({ error: err.message || "Failed to enroll student" });
     }
   },
 
@@ -220,7 +220,7 @@ export const userController = {
       );
       res.json(staff);
     } catch (err: any) {
-      res.status(400).json({ error: err.message || "Failed to create staff" });
+      res.status(Number(err?.status) || 400).json({ error: err.message || "Failed to create staff" });
     }
   },
 

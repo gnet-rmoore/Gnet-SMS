@@ -239,6 +239,41 @@ assert(
   "school update rejects unknown transcript template"
 );
 
+const validIdentityRules = {
+  version: 1 as const,
+  student: { prefix: "", start: 100000, step: 1, padding: 0, suffix: "" },
+  staff: { prefix: "EMP", start: 1, step: 1, padding: 4, suffix: "" },
+};
+assert(
+  schoolUpdateSchema.shape.identityNumberGeneration.safeParse(validIdentityRules).success,
+  "school update accepts valid identity number rules"
+);
+assert(
+  schoolUpdateSchema.shape.identityNumberGeneration.safeParse(JSON.stringify(validIdentityRules)).success,
+  "school update accepts serialized identity number rules"
+);
+assert(
+  !schoolUpdateSchema.shape.identityNumberGeneration.safeParse({
+    ...validIdentityRules,
+    staff: { ...validIdentityRules.staff, prefix: "emp" },
+  }).success,
+  "school update rejects lowercase identity rule prefixes"
+);
+assert(
+  !schoolUpdateSchema.shape.identityNumberGeneration.safeParse({
+    ...validIdentityRules,
+    staff: { ...validIdentityRules.staff, start: 1_999_999_950, step: 100 },
+  }).success,
+  "school update rejects identity rules too close to the counter limit"
+);
+assert(
+  !schoolUpdateSchema.shape.identityNumberGeneration.safeParse({
+    ...validIdentityRules,
+    student: { prefix: "", start: 1, step: 1, padding: 0, suffix: "" },
+  }).success,
+  "school update rejects identity rules with a short first ID"
+);
+
 console.log("\n=========================================");
 if (failed > 0) {
   console.error(`${failed} test(s) failed`);

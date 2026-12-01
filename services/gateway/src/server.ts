@@ -77,6 +77,7 @@ const SCHOOL_SUFFIX_TO_SERVICE: Record<string, ServiceKey> = {
   "api-keys": "identity",
   "receipt-template": "identity",
   "certificate-settings": "identity",
+  "identity-number-rules": "identity",
   subjects: "academic",
   "subject-offerings": "academic",
   "my-applications": "lifecycle",

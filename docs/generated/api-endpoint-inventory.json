@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-28T15:12:38.459Z",
-  "total": 643,
-  "publicOrSchool": 576,
+  "generatedAt": "2026-12-01T10:25:14.341Z",
+  "total": 644,
+  "publicOrSchool": 577,
   "internal": 67,
   "byService": {
     "academic": 201,
@@ -9,7 +9,7 @@
     "classroom": 50,
     "comms": 33,
     "finance": 49,
-    "identity": 187,
+    "identity": 188,
     "lifecycle": 42,
     "ops": 22,
     "staff": 26
@@ -3086,6 +3086,13 @@
       "path": "/api/schools/:schoolId/guide-stats",
       "service": "identity",
       "file": "services/identity/src/routes/userRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/identity-number-rules",
+      "service": "identity",
+      "file": "services/identity/src/routes/schoolRoutes.ts",
       "internal": false
     },
     {

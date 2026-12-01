@@ -11,6 +11,7 @@ import { resolveEmailLocale, tEmail } from "../i18n/emailCatalogs";
 import { logSystemEvent } from "../utils/logger";
 import { ALLOWED_SCHOOL_STATUSES } from "../domain/schoolStatus";
 import { parseSecurityPolicy, serializeSecurityPolicy } from "../lib/securityPolicy";
+import { allocateIdentityNumber } from "./idNumberService";
 
 export { isSchoolLoginAllowed, ALLOWED_SCHOOL_STATUSES } from "../domain/schoolStatus";
 
@@ -101,6 +102,7 @@ export async function provisionSchool(data: ProvisionSchoolInput, req?: any) {
       passwordHash,
       role: "SCHOOL_ADMIN",
       schoolId: school.id,
+      employeeId: await allocateIdentityNumber(school.id, "STAFF"),
       mustChangePassword: true,
     },
   });

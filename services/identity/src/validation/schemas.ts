@@ -9,6 +9,7 @@ import {
   normalizeCategories,
   validateGradebookConfigTotals,
 } from "../lib/gradebookConfig";
+import { validateIdentityNumberGeneration } from "../lib/identityNumberGeneration";
 
 const RECEIPT_TEMPLATES_BY_TYPE: Record<string, readonly string[]> = {
   FEE_PAYMENT: ["FEE_OFFICIAL_RECEIPT", "FEE_PAYMENT_CONFIRMATION"],
@@ -176,6 +177,42 @@ export const certificateSettingsUpdateSchema = z.object({
   certificateRoster: certificateRosterSchema.optional(),
 });
 
+const identityNumberRuleSchema = z.object({
+  prefix: z.string().regex(/^[A-Z0-9-]{0,8}$/, "prefix must contain only uppercase letters, numbers, or hyphens"),
+  start: z.number().int().min(1).max(2_000_000_000),
+  step: z.number().int().min(1).max(100),
+  padding: z.number().int().min(0).max(10),
+  suffix: z.string().regex(/^[A-Z0-9-]{0,8}$/, "suffix must contain only uppercase letters, numbers, or hyphens"),
+});
+
+export const identityNumberGenerationSchema = z
+  .object({
+    version: z.literal(1),
+    student: identityNumberRuleSchema,
+    staff: identityNumberRuleSchema,
+  })
+  .superRefine((value, ctx) => {
+    const error = validateIdentityNumberGeneration(value);
+    if (error) ctx.addIssue({ code: z.ZodIssueCode.custom, message: error });
+  });
+
+const identityNumberGenerationInputSchema = z.union([
+  identityNumberGenerationSchema,
+  z.string().superRefine((raw, ctx) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid identity number rules JSON" });
+      return;
+    }
+    const result = identityNumberGenerationSchema.safeParse(parsed);
+    if (!result.success) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: result.error.issues[0]?.message || "Invalid identity number rules" });
+    }
+  }),
+]);
+
 export const schoolUpdateSchema = z
   .object({
     name: z.string().min(1),
@@ -236,6 +273,7 @@ export const schoolUpdateSchema = z
         allowSmsMfa: z.boolean(),
       }),
     ]),
+    identityNumberGeneration: identityNumberGenerationInputSchema.optional(),
     guideRequired: z.boolean(),
   })
   .partial();

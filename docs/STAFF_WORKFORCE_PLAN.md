@@ -8,10 +8,10 @@
 
 | Area | Behavior |
 | :--- | :--- |
-| Add staff | School Admin / Principal / VPA / IT Admin open **Add staff member** on Staff Management |
-| Bulk import (planned) | CSV/Excel → atomic Identity batch create; same fields/roles as Add staff — see `docs/BULK_IMPORT_PLAN.md` |
-| Fields | Name, email, role, phone, DOB, gender, address, joining date, active flag, password (auto or custom), require password change |
-| API | `POST /api/schools/:schoolId/staff` → Identity; returns `temporaryPassword` when generated |
+| Add staff | School Admin / Principal / VPA / IT Admin open **Add staff member** on Staff Management; success panel shows the generated **Employee ID** |
+| Bulk import | CSV/Excel → atomic Identity batch create; same fields/roles as Add staff — see `docs/BULK_IMPORT_PLAN.md` |
+| Fields | Name, email, role, phone, DOB, gender, address, joining date, active flag, password (auto or custom), require password change; Employee ID is generated when omitted |
+| API | `POST /api/schools/:schoolId/staff` → Identity; returns `temporaryPassword` when generated and the generated `employeeId` |
 | Edit | `PATCH /api/users/:id` — same profile fields + active status |
 | List | `GET /api/schools/:schoolId/staff` — excludes students/parents; includes contact & employment fields |
 | Payroll (admin) | School Admin / Accountant: `/:slug/payroll` — period filter, create/edit/delete, mark paid, **mark unpaid (correction)**, CSV export, payslip drawer with **official PDF** download |
@@ -21,6 +21,18 @@
 | Staff tasks (admin) | School Admin / Principal / VPA / VPI: `/:slug/staff-tasks` — assign tasks; assignee updates status in Staff Portal |
 | Staff Portal tasks | Kanban (todo / in progress / done); search + priority filter; assignee-only status updates; tab badge prefetch |
 | Official payslips | Mark PAID → Staff calls Finance `POST /api/internal/receipts/issue` (`PAYSLIP`); mark unpaid → voids issued payslip via `POST /api/internal/receipts/void-by-source`; see `docs/RECEIPTS_PLATFORM_PLAN.md` |
+
+### 2026-11-29 — Automatic staff employee IDs
+
+- **Change:** Staff accounts receive a generated `employeeId` (default `EMP0001`, `EMP0002`, …) when none is supplied, using the school's configurable Staff ID rule. Applies to manual add, bulk staff/teacher import, role changes, school provisioning, demo/seed backfill, and internal find-or-create. The Add Staff success panel now shows the generated Employee ID even when no temporary password is returned.
+- **Services:** identity (`idNumberService`, `allocateIdentityNumber`, backfill), frontend-spa (`AddStaffModal`)
+- **UI / API:** `/{slug}/staff` → Add staff member; `POST /api/schools/:schoolId/staff`
+- **Status:** done
+- **Verify:**
+  - [ ] Add staff with auto password → success panel shows Employee ID + email + password
+  - [ ] Add staff without generated password → success panel still shows Employee ID
+  - [ ] Configure a Staff ID rule in Settings → Identity Numbers → new staff use it
+  - [ ] `npm run test:identity-numbers`, `npm run test:teacher-import`
 
 ### 2026-07-29 — Accountant mark unpaid / void payslip
 

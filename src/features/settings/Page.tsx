@@ -37,6 +37,13 @@ import {
 } from "./components/LeavePoliciesSettingsCard";
 import { staffService } from "../../services/staffService";
 import { SecuritySettingsTab, type SecurityPolicyForm } from "./components/SecuritySettingsTab";
+import { IdentityNumberGenerationTab } from "./components/IdentityNumberGenerationTab";
+import {
+  DEFAULT_IDENTITY_NUMBER_RULES,
+  parseIdentityNumberRules,
+  type IdentityNumberRules,
+  type IdentityNumberRulesStatus,
+} from "../../lib/identityNumberGeneration";
 import { ApiKeysSettingsCard } from "./components/ApiKeysSettingsCard";
 import { NotificationsSettingsTab } from "./components/NotificationsSettingsTab";
 import {
@@ -111,6 +118,7 @@ const TAB_IDS = [
   "GRADING",
   "SECURITY",
   "API_KEYS",
+  "IDENTITY_NUMBERS",
   "NOTIFICATIONS",
   "PLAN",
 ] as const;
@@ -218,6 +226,13 @@ export const Settings = () => {
   const [brandColor, setBrandColor] = React.useState(DEFAULT_BRAND);
   const [securityPolicy, setSecurityPolicy] =
     React.useState<SecurityPolicyForm>(DEFAULT_SECURITY);
+  const [identityRules, setIdentityRules] = React.useState<IdentityNumberRules>(
+    DEFAULT_IDENTITY_NUMBER_RULES
+  );
+  const [identityStatus, setIdentityStatus] = React.useState<IdentityNumberRulesStatus | null>(
+    null
+  );
+  const [identityStatusLoading, setIdentityStatusLoading] = React.useState(false);
   const [notificationPrefs, setNotificationPrefs] = React.useState<NotificationPrefRow[]>(
     () => defaultNotificationPrefs()
   );
@@ -314,6 +329,8 @@ export const Settings = () => {
     } else {
       setSecurityPolicy(DEFAULT_SECURITY);
     }
+
+    setIdentityRules(parseIdentityNumberRules(s.identityNumberGeneration));
   }, [user?.role]);
 
   // Consolidated syncFromSchool - runs when either schoolData or school changes
@@ -321,6 +338,29 @@ export const Settings = () => {
     const source = schoolData || school;
     if (source) syncFromSchool(source);
   }, [schoolData, school, syncFromSchool]);
+
+  const loadIdentityStatus = React.useCallback(async () => {
+    if (!school?.id) return;
+    setIdentityStatusLoading(true);
+    try {
+      const next = await settingsApi.fetchIdentityNumberRules(school.id);
+      setIdentityStatus(next);
+      setIdentityRules(next.rules);
+    } catch (err: any) {
+      setIdentityStatus(null);
+      showToast(
+        err?.message || t("pages:settings.toast.identityNumbersLoadFailed"),
+        "error"
+      );
+    } finally {
+      setIdentityStatusLoading(false);
+    }
+  }, [school?.id, showToast, t]);
+
+  React.useEffect(() => {
+    if (activeTab !== "IDENTITY_NUMBERS" || !canManageFullSettings) return;
+    void loadIdentityStatus();
+  }, [activeTab, canManageFullSettings, loadIdentityStatus]);
 
   React.useEffect(() => {
     if (!school?.id) return;
@@ -450,12 +490,13 @@ export const Settings = () => {
     { id: "GRADING", label: t("settings.tabs.grading"), icon: Award },
     { id: "SECURITY", label: t("settings.tabs.security"), icon: Shield },
     { id: "API_KEYS", label: t("settings.tabs.apiKeys"), icon: Key },
+    { id: "IDENTITY_NUMBERS", label: t("settings.tabs.identityNumbers"), icon: Hash },
     { id: "NOTIFICATIONS", label: t("settings.tabs.notifications"), icon: Bell },
     { id: "PLAN", label: t("settings.tabs.plan"), icon: CreditCard },
   ] as const;
 
   const tabs = isItAdmin
-    ? allTabs.filter((tab) => ["SECURITY", "API_KEYS"].includes(tab.id))
+    ? allTabs.filter((tab) => ["SECURITY", "API_KEYS", "IDENTITY_NUMBERS"].includes(tab.id))
     : certificateOnly
       ? allTabs.filter((tab) => tab.id === "CERTIFICATES")
       : receiptTemplateOnly
@@ -465,8 +506,10 @@ export const Settings = () => {
               : tab.id === "APPEARANCE"
           )
         : canManageCertificates
-          ? [...allTabs]
-          : allTabs.filter((tab) => tab.id !== "CERTIFICATES");
+          ? allTabs.filter((tab) => canManageFullSettings || tab.id !== "IDENTITY_NUMBERS")
+          : allTabs.filter(
+              (tab) => tab.id !== "CERTIFICATES" && tab.id !== "IDENTITY_NUMBERS"
+            );
 
   React.useEffect(() => {
     if ((receiptTemplateOnly || certificateOnly) && !tabs.some((tab) => tab.id === activeTab)) {
@@ -476,11 +519,17 @@ export const Settings = () => {
 
   React.useEffect(() => {
     if (!isItAdmin) return;
-    if (!["SECURITY", "API_KEYS"].includes(activeTab)) {
+    if (!["SECURITY", "API_KEYS", "IDENTITY_NUMBERS"].includes(activeTab)) {
       setActiveTab("SECURITY");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isItAdmin, activeTab]);
+
+  React.useEffect(() => {
+    if (activeTab === "IDENTITY_NUMBERS" && !canManageFullSettings) {
+      setActiveTab(tabs[0]?.id || "GENERAL");
+    }
+  }, [activeTab, canManageFullSettings, tabs, setActiveTab]);
 
   const handleAddScale = () => {
     setNewScales([
@@ -711,6 +760,25 @@ export const Settings = () => {
       showToast(t("settings.toast.securitySaved"));
     } catch (err: any) {
       showToast(err.message || t("settings.toast.securitySaveFailed"), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveIdentityNumbers = async () => {
+    if (!school?.id || !canManageFullSettings) return;
+    setSaving(true);
+    try {
+      const updatedSchool = await settingsApi.updateSchool(school.id, {
+        identityNumberGeneration: identityRules,
+      });
+      setSchool(updatedSchool);
+      syncFromSchool(updatedSchool);
+      await loadIdentityStatus();
+      refetchSettings();
+      showToast(t("settings.identityNumberTab.saved"));
+    } catch (err: any) {
+      showToast(err.message || t("settings.identityNumberTab.saveFailed"), "error");
     } finally {
       setSaving(false);
     }
@@ -1036,6 +1104,18 @@ export const Settings = () => {
                 onSave={() => void handleSaveSecurity()}
               />
             </>
+          )}
+
+          {activeTab === "IDENTITY_NUMBERS" && canManageFullSettings && (
+            <IdentityNumberGenerationTab
+              rules={identityRules}
+              setRules={setIdentityRules}
+              status={identityStatus}
+              statusLoading={identityStatusLoading}
+              saving={saving}
+              onSave={() => void handleSaveIdentityNumbers()}
+              onRefreshStatus={() => void loadIdentityStatus()}
+            />
           )}
 
           {activeTab === "API_KEYS" && canManageApiKeys && school?.id && (

@@ -1,0 +1,213 @@
+import React from "react";
+import { motion } from "motion/react";
+import { Hash, Save, RefreshCw } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import {
+  formatIdentityNumber,
+  validateIdentityNumberRules,
+  type IdentityNumberKind,
+  type IdentityNumberRule,
+  type IdentityNumberRules,
+  type IdentityNumberRulesStatus,
+} from "../../../lib/identityNumberGeneration";
+
+type Props = {
+  rules: IdentityNumberRules;
+  setRules: (rules: IdentityNumberRules) => void;
+  status: IdentityNumberRulesStatus | null;
+  statusLoading: boolean;
+  saving: boolean;
+  onSave: () => void;
+  onRefreshStatus: () => void;
+};
+
+export function IdentityNumberGenerationTab({
+  rules,
+  setRules,
+  status,
+  statusLoading,
+  saving,
+  onSave,
+  onRefreshStatus,
+}: Props) {
+  const { t } = useTranslation(["pages", "common"]);
+  const s = (key: string) => t(`settings.identityNumberTab.${key}`);
+
+  const error = validateIdentityNumberRules(rules);
+  const ruleKey = (kind: IdentityNumberKind) => (kind === "STUDENT" ? "student" : "staff");
+
+  const patchRule = (kind: IdentityNumberKind, partial: Partial<IdentityNumberRule>) => {
+    const key = ruleKey(kind);
+    setRules({ ...rules, [key]: { ...rules[key], ...partial } });
+  };
+
+  const renderRuleCard = (kind: IdentityNumberKind) => {
+    const rule = rules[ruleKey(kind)];
+    const counter = status?.counters[kind];
+    const preview = formatIdentityNumber(rule, counter?.nextValue ?? rule.start);
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-sm font-extrabold tracking-tight text-slate-900">
+            {s(kind === "STUDENT" ? "studentTitle" : "staffTitle")}
+          </h3>
+          <span className="rounded-lg bg-indigo-50 px-2.5 py-1 font-mono text-xs font-bold text-indigo-700">
+            {preview}
+          </span>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          {s(kind === "STUDENT" ? "studentHint" : "staffHint")}
+        </p>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <label className="block">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              {s("prefix")}
+            </span>
+            <input
+              value={rule.prefix}
+              maxLength={8}
+              onChange={(event) =>
+                patchRule(kind, { prefix: event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, "") })
+              }
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm uppercase outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              {s("start")}
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={2000000000}
+              value={rule.start}
+              onChange={(event) =>
+                patchRule(kind, {
+                  start: Math.min(2_000_000_000, Math.max(1, Number(event.target.value) || 1)),
+                })
+              }
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              {s("step")}
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={rule.step}
+              onChange={(event) =>
+                patchRule(kind, {
+                  step: Math.min(100, Math.max(1, Number(event.target.value) || 1)),
+                })
+              }
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              {s("padding")}
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={10}
+              value={rule.padding}
+              onChange={(event) =>
+                patchRule(kind, {
+                  padding: Math.min(10, Math.max(0, Number(event.target.value) || 0)),
+                })
+              }
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              {s("suffix")}
+            </span>
+            <input
+              value={rule.suffix}
+              maxLength={8}
+              onChange={(event) =>
+                patchRule(kind, { suffix: event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, "") })
+              }
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-sm uppercase outline-none focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/15"
+            />
+          </label>
+        </div>
+        <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-500">
+          <span>
+            {s("nextId")}: <strong className="font-mono text-slate-800">{preview}</strong>
+          </span>
+          <span>
+            {s("lastIssued")}:{" "}
+            <strong className="font-mono text-slate-800">{counter?.lastIssued || s("never")}</strong>
+          </span>
+          {counter?.previewOnly && <span>{s("previewOnly")}</span>}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 15 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+      className="space-y-8"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-extrabold tracking-tight text-slate-900">
+            <Hash className="h-5 w-5 text-indigo-600" />
+            {s("title")}
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">{s("subtitle")}</p>
+        </div>
+        <button
+          type="button"
+          disabled={statusLoading}
+          onClick={onRefreshStatus}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-4 w-4 ${statusLoading ? "animate-spin" : ""}`} />
+          {s("refresh")}
+        </button>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          {s(error)}
+        </div>
+      )}
+
+      <div className="space-y-5">
+        {renderRuleCard("STUDENT")}
+        {renderRuleCard("STAFF")}
+      </div>
+
+      <div className="border-t border-slate-100 pt-4 text-xs text-slate-500">
+        <p>{s("immutableHint")}</p>
+        <p className="mt-1">{s("counterHint")}</p>
+      </div>
+
+      <div className="flex justify-end border-t border-slate-100 pt-4">
+        <button
+          type="button"
+          disabled={saving || Boolean(error)}
+          onClick={onSave}
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+        >
+          {saving ? (
+            <RefreshCw className="h-4 w-4 animate-spin" />
+          ) : (
+            <Save className="h-4 w-4" />
+          )}
+          {saving ? s("saving") : s("save")}
+        </button>
+      </div>
+    </motion.div>
+  );
+}

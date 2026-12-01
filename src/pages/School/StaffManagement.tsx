@@ -389,7 +389,7 @@ export const StaffManagement = () => {
       }
       await fetchData();
       showToast(t("pages:staff.toast.added"));
-      return data as { temporaryPassword?: string };
+      return data as { temporaryPassword?: string; employeeId?: string };
     } finally {
       setSubmitting(false);
     }

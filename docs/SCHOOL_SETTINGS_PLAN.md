@@ -204,6 +204,17 @@ Ship each phase with: tests (where helpers/API), rebuild touched images (`identi
 
 ## 6. Change log
 
+### 2026-11-29 — Identity Numbers tab (student & staff ID rules)
+
+- **Change:** New **Identity Numbers** settings tab lets `SCHOOL_ADMIN` and `IT_ADMIN` configure separate prefix, start, step, padding, and suffix rules for student and staff IDs. Rules are stored on `School.identityNumberGeneration`; counters live in `IdentityNumberCounter` keyed by `(schoolId, kind)`. Shows a non-consuming next-ID preview, the preview-only caveat, and the last issued value. Changes affect future IDs only.
+- **Services:** identity (`identityNumberGeneration` lib, `idNumberService`, `GET /api/schools/:schoolId/identity-number-rules`, field-level PATCH guard), frontend-spa (`IdentityNumberGenerationTab`, settings API, i18n)
+- **Status:** done
+- **Verify:**
+  - [ ] `SCHOOL_ADMIN` / `IT_ADMIN` see and can save the tab; `PRINCIPAL`, `VPI`, `REGISTRAR`, `ACCOUNTANT` do not (including via `?tab=IDENTITY_NUMBERS`)
+  - [ ] `PATCH /api/schools/:schoolId` with `identityNumberGeneration` returns 403 for `PRINCIPAL`
+  - [ ] New student and staff IDs use the configured rules; existing IDs are unchanged
+  - [ ] `npm run test:identity-numbers`, `npm run test:settings`
+
 ### 2026-08-04 — Require password change on next login (enforcement)
 
 - **Change:** Identity already persisted `mustChangePassword` and returned it on login/session refresh; the SPA did not store or enforce it. Authenticated users with the flag are now redirected to `/change-password-required` until they set a new password (self-service with current password). Works for school users and Super Admin operators.

@@ -71,6 +71,14 @@ router.patch(
   schoolController.updateSchool
 );
 
+router.get(
+  "/api/schools/:schoolId/identity-number-rules",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "IT_ADMIN"]),
+  schoolController.getIdentityNumberRules
+);
+
 router.patch(
   "/api/schools/:schoolId/receipt-template",
   authenticate,

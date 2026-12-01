@@ -13,6 +13,10 @@ import {
   parseSecurityPolicy,
   serializeSecurityPolicy,
 } from "../lib/securityPolicy";
+import {
+  parseIdentityNumberGeneration,
+  serializeIdentityNumberGeneration,
+} from "../lib/identityNumberGeneration";
 import { parseAdmissionPolicy, mergeAdmissionPolicy } from "../lib/admissionPolicy";
 import {
   createBackgroundUploadUrl,
@@ -89,6 +93,7 @@ export const schoolService = {
       ...school,
       payrollAttendanceRules: parsePayrollAttendanceRules(school.payrollAttendanceRules),
       securityPolicy: parseSecurityPolicy(school.securityPolicy),
+      identityNumberGeneration: parseIdentityNumberGeneration(school.identityNumberGeneration),
       admissionPolicy: parseAdmissionPolicy(school.admissionPolicy),
       certificateDefaults: parseCertificateDefaults(school.certificateDefaults),
       documentSignatories: parseDocumentSignatories(school.documentSignatories),
@@ -343,6 +348,15 @@ export const schoolService = {
               ),
             }
           : {}),
+        ...(data.identityNumberGeneration !== undefined
+          ? {
+              identityNumberGeneration: serializeIdentityNumberGeneration(
+                typeof data.identityNumberGeneration === "string"
+                  ? parseIdentityNumberGeneration(data.identityNumberGeneration)
+                  : data.identityNumberGeneration
+              ),
+            }
+          : {}),
         ...(data.examDeliveryDefault !== undefined
           ? {
               examDeliveryDefault: ["ONLINE", "OFFLINE", "HYBRID"].includes(
@@ -369,6 +383,7 @@ export const schoolService = {
       ...updated,
       payrollAttendanceRules: parsePayrollAttendanceRules(updated.payrollAttendanceRules),
       securityPolicy: parseSecurityPolicy(updated.securityPolicy),
+      identityNumberGeneration: parseIdentityNumberGeneration(updated.identityNumberGeneration),
       admissionPolicy: parseAdmissionPolicy(updated.admissionPolicy),
       certificateDefaults: parseCertificateDefaults(updated.certificateDefaults),
       documentSignatories: parseDocumentSignatories(updated.documentSignatories),

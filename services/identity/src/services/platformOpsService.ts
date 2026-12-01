@@ -5,6 +5,7 @@ import prisma from "../lib/prisma";
 import { logSystemEvent } from "../utils/logger";
 import { getJwtAccessSecret } from "../middleware/auth";
 import { capabilityService } from "./capabilityService";
+import { backfillIdentityNumbers } from "./idNumberService";
 import { isSchoolLoginAllowed } from "../domain/schoolStatus";
 import { isRegistrationEmailConfirmationRequired } from "../domain/registrationEmailPolicy";
 import { parsePlatformLogoDataUrl } from "../domain/platformLogo";
@@ -2014,6 +2015,8 @@ export const platformOpsService = {
       });
       users.push(u);
     }
+
+    await backfillIdentityNumbers(school.id);
 
     await logSystemEvent(
       "demo_school_seeded",
