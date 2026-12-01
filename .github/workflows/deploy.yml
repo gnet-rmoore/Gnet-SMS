@@ -126,6 +126,8 @@ jobs:
                   dc ps -a || true
                   echo '=== compose logs (tail 300) ==='
                   dc logs --no-color --tail=300 || true
+                  echo '=== academic and gateway startup logs ==='
+                  dc logs --no-color --tail=100 academic api-gateway || true
                   echo '=== academic inspect ==='
                   docker inspect --format '{{json .State}}' gnet-sms-academic-1 || true
                   exit 1

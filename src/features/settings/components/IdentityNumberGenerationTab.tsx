@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { Hash, Save, RefreshCw, HelpCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  DEFAULT_IDENTITY_NUMBER_RULES,
   formatIdentityNumber,
   validateIdentityNumberRules,
   type IdentityNumberKind,
@@ -44,7 +45,8 @@ export function IdentityNumberGenerationTab({
   };
 
   const renderRuleCard = (kind: IdentityNumberKind) => {
-    const rule = rules[ruleKey(kind)] || defaultRules[kind];
+    const key = ruleKey(kind);
+    const rule = rules[key] || DEFAULT_IDENTITY_NUMBER_RULES[key];
     const counter = status?.counters?.[kind];
     const preview = formatIdentityNumber(rule, counter?.nextValue ?? rule.start);
     return (
