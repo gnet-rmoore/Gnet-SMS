@@ -254,6 +254,138 @@ export const examPaperService = {
     };
   },
 
+  /**
+   * Duplicate an exam paper into a new DRAFT exam in the same school.
+   *
+   * Questions/choices and the current PDF are copied (snapshot semantics) so the
+   * copy is independent of the source. Attempts, grades and seat allocations are
+   * deliberately not copied.
+   */
+  async duplicate(
+    examId: string,
+    schoolId: string,
+    actor: PaperActor,
+    opts: { title?: string } = {}
+  ) {
+    const source = await prisma.exam.findFirst({
+      where: { id: examId, schoolId },
+      include: {
+        questions: {
+          orderBy: { orderIndex: "asc" },
+          include: { choices: { orderBy: { orderIndex: "asc" } } },
+        },
+        rosterFlags: true,
+        paperPackages: { orderBy: { revision: "desc" }, take: 1 },
+      },
+    });
+    if (!source) throw httpError("Exam not found", 404);
+
+    if (actor.role === "TEACHER") {
+      await assertTeacherCanAuthorExam({
+        userId: actor.id,
+        schoolId,
+        role: actor.role,
+        exam: source,
+      });
+    }
+
+    const title = (opts.title?.trim() || `${source.title} (Copy)`).slice(0, 200);
+    const sourcePackage = source.paperPackages[0] || null;
+
+    const created = await prisma.$transaction(async (tx) => {
+      const exam = await tx.exam.create({
+        data: {
+          schoolId,
+          title,
+          startDate: source.startDate,
+          endDate: source.endDate,
+          gradeSubmissionDeadline: source.gradeSubmissionDeadline,
+          duration: source.duration,
+          status: "SCHEDULED",
+          isGradesReleased: false,
+          examComponentId: source.examComponentId,
+          isOnline: source.isOnline,
+          maxViolations: source.maxViolations,
+          showResultsImmediately: source.showResultsImmediately,
+          instructions: source.instructions,
+          classId: source.classId,
+          subjectId: source.subjectId,
+          deliveryMode: source.deliveryMode,
+          paperStatus: "DRAFT",
+          paperDueAt: source.paperDueAt,
+          retakePolicy: source.retakePolicy,
+          proctorLevel: source.proctorLevel,
+          kioskConfig: source.kioskConfig,
+          autoPostGrades: source.autoPostGrades,
+        },
+      });
+
+      const pkg = await tx.examPaperPackage.create({
+        data: {
+          examId: exam.id,
+          schoolId,
+          authorId: actor.id,
+          status: "DRAFT",
+          revision: 1,
+          deliveryMode: sourcePackage?.deliveryMode || source.deliveryMode || "ONLINE",
+          pdfObjectKey: sourcePackage?.pdfObjectKey ?? null,
+          pdfFileName: sourcePackage?.pdfFileName ?? null,
+          pdfFileUrl: sourcePackage?.pdfFileUrl ?? null,
+          pdfUploadedAt: sourcePackage?.pdfUploadedAt ?? null,
+        },
+      });
+
+      for (const question of source.questions) {
+        await tx.examQuestion.create({
+          data: {
+            examId: exam.id,
+            schoolId,
+            type: question.type,
+            prompt: question.prompt,
+            points: question.points,
+            orderIndex: question.orderIndex,
+            correctAnswer: question.correctAnswer,
+            caseSensitive: question.caseSensitive,
+            choices: {
+              create: question.choices.map((choice) => ({
+                schoolId,
+                label: choice.label,
+                text: choice.text,
+                isCorrect: choice.isCorrect,
+                orderIndex: choice.orderIndex,
+              })),
+            },
+          },
+        });
+      }
+
+      for (const flag of source.rosterFlags) {
+        await tx.examPaperRosterFlag.create({
+          data: {
+            examId: exam.id,
+            schoolId,
+            studentId: flag.studentId,
+            leg: flag.leg,
+          },
+        });
+      }
+
+      return { exam, pkg };
+    });
+
+    await recordRevision(
+      toSnapshot(created.pkg, { examId: created.exam.id, schoolId }),
+      "CREATE",
+      actor.id
+    );
+
+    return {
+      examId: created.exam.id,
+      packageId: created.pkg.id,
+      title: created.exam.title,
+    };
+  },
+
   async updateDraft(
     examId: string,
     schoolId: string,

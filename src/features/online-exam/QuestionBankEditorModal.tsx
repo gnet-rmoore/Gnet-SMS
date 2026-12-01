@@ -48,6 +48,8 @@ export function QuestionBankEditorModal({
   const [gradeLevelId, setGradeLevelId] = React.useState("");
   const [topic, setTopic] = React.useState("");
   const [tags, setTags] = React.useState("");
+  const [difficulty, setDifficulty] = React.useState("");
+  const [mediaUrl, setMediaUrl] = React.useState("");
   const [visibility, setVisibility] = React.useState<BankVisibility>("SHARED");
   const [busy, setBusy] = React.useState(false);
   const snapshotRef = React.useRef("");
@@ -66,6 +68,8 @@ export function QuestionBankEditorModal({
             gradeLevelId: "",
             topic: "",
             tags: "",
+            difficulty: "",
+            mediaUrl: "",
             visibility: "SHARED" as BankVisibility,
           }
         : item
@@ -75,6 +79,8 @@ export function QuestionBankEditorModal({
               gradeLevelId: item.gradeLevelId || "",
               topic: item.topic || "",
               tags: (item.tags || []).join(", "),
+              difficulty: item.difficulty ? String(item.difficulty) : "",
+              mediaUrl: item.mediaUrl || "",
               visibility: item.visibility || "SHARED",
             }
           : {
@@ -83,6 +89,8 @@ export function QuestionBankEditorModal({
               gradeLevelId: "",
               topic: "",
               tags: "",
+              difficulty: "",
+              mediaUrl: "",
               visibility: "SHARED" as BankVisibility,
             };
     setDraft(next.question);
@@ -90,6 +98,8 @@ export function QuestionBankEditorModal({
     setGradeLevelId(next.gradeLevelId);
     setTopic(next.topic);
     setTags(next.tags);
+    setDifficulty(next.difficulty);
+    setMediaUrl(next.mediaUrl);
     setVisibility(next.visibility);
     snapshotRef.current = JSON.stringify(next);
   }, [open, item, defaultSubjectId, draftQuestion, draftMode]);
@@ -123,9 +133,11 @@ export function QuestionBankEditorModal({
         gradeLevelId,
         topic,
         tags,
+        difficulty,
+        mediaUrl,
         visibility,
       }),
-    [draft, subjectId, gradeLevelId, topic, tags, visibility]
+    [draft, subjectId, gradeLevelId, topic, tags, difficulty, mediaUrl, visibility]
   );
   const isDirty =
     open && snapshotRef.current.length > 0 && formSnapshot !== snapshotRef.current;
@@ -184,6 +196,8 @@ export function QuestionBankEditorModal({
           gradeLevelId: gradeLevelId || null,
           topic: topic.trim() || null,
           tags: tags.trim() || undefined,
+          difficulty: difficulty ? Number(difficulty) : null,
+          mediaUrl: mediaUrl.trim() || null,
           visibility,
         };
         if (item) {
@@ -415,6 +429,30 @@ export function QuestionBankEditorModal({
                   value={tags}
                   onChange={(e) => setTags(e.target.value)}
                   placeholder={q("tagsPlaceholder")}
+                  className={`${fieldInput} mt-1.5`}
+                />
+              </div>
+              <div>
+                <label className={fieldLabel}>{q("difficultyLabel")}</label>
+                <select
+                  value={difficulty}
+                  onChange={(e) => setDifficulty(e.target.value)}
+                  className={`${fieldSelect} mt-1.5`}
+                >
+                  <option value="">{q("difficultyAny")}</option>
+                  {[1, 2, 3, 4, 5].map((level) => (
+                    <option key={level} value={String(level)}>
+                      {q("difficultyLevel").replace("{{level}}", String(level))}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className={fieldLabel}>{q("mediaUrlLabel")}</label>
+                <input
+                  value={mediaUrl}
+                  onChange={(e) => setMediaUrl(e.target.value)}
+                  placeholder={q("mediaUrlPlaceholder")}
                   className={`${fieldInput} mt-1.5`}
                 />
               </div>

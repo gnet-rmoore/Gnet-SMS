@@ -101,6 +101,26 @@ export const examPaperController = {
     }
   },
 
+  async duplicate(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!TEACHER_ROLES.includes(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const data = await examPaperService.duplicate(
+        req.params.id,
+        user.schoolId,
+        { id: user.id, role: user.role },
+        { title: req.body?.title }
+      );
+      res.status(201).json(data);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to duplicate paper", code: err.code });
+    }
+  },
+
   async submit(req: Request, res: Response) {
     const user = (req as any).user;
     if (!TEACHER_ROLES.includes(user.role)) {

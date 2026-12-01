@@ -6,6 +6,12 @@ export const examPaperApi = {
   update: (examId: string, data: Record<string, unknown>) =>
     api.put(`/api/exams/${examId}/paper`, data),
   submit: (examId: string) => api.post(`/api/exams/${examId}/paper/submit`, {}),
+  duplicate: (examId: string, body: { title?: string } = {}) =>
+    api.post(`/api/exams/${examId}/paper/duplicate`, body) as Promise<{
+      examId: string;
+      packageId: string;
+      title: string;
+    }>,
   presignPdf: (examId: string, fileName: string) =>
     api.post(`/api/exams/${examId}/paper/pdf/presign`, {
       fileName,

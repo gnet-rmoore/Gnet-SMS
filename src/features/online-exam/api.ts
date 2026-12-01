@@ -107,6 +107,8 @@ export type BankItem = {
   gradeLevelId: string | null;
   topic: string | null;
   tags: string[];
+  difficulty: number | null;
+  mediaUrl: string | null;
   visibility: BankVisibility;
   createdBy: string;
   updatedBy: string | null;
@@ -122,6 +124,8 @@ export type BankTaxonomy = {
   gradeLevelId?: string | null;
   topic?: string | null;
   tags?: string[] | string;
+  difficulty?: number | string | null;
+  mediaUrl?: string | null;
   visibility?: BankVisibility;
 };
 
@@ -130,8 +134,11 @@ export type BankListFilters = {
   subjectId?: string;
   gradeLevelId?: string;
   visibility?: BankVisibility;
+  difficulty?: string;
   mine?: boolean;
   search?: string;
+  page?: number;
+  pageSize?: number;
 };
 
 export const onlineExamApi = {
@@ -308,10 +315,13 @@ export const questionBankApi = {
         subjectId: filters.subjectId,
         gradeLevelId: filters.gradeLevelId,
         visibility: filters.visibility,
+        difficulty: filters.difficulty,
         mine: filters.mine ? "true" : undefined,
         search: filters.search,
+        page: filters.page,
+        pageSize: filters.pageSize,
       },
-    }) as Promise<{ items: BankItem[]; total: number }>,
+    }) as Promise<{ items: BankItem[]; total: number; page?: number; pageSize?: number }>,
 
   get: (schoolId: string, itemId: string) =>
     api.get(`/api/schools/${schoolId}/question-bank/${itemId}`) as Promise<{ item: BankItem }>,

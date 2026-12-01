@@ -11,6 +11,7 @@ import {
   gradeImportRowsSchema,
   examScheduleCreateSchema,
   examScheduleUpdateSchema,
+  examScheduleProctorsSchema,
 } from "../validation/schemas";
 
 /** Same paths as monolith src/server/routes/examRoutes.ts. */
@@ -21,6 +22,7 @@ const EXAM_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
 const EXAM_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
 /** Exam sitting schedules are managed by school leadership only — not teachers. */
 const SCHEDULE_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
+const SCHEDULE_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "TEACHER"];
 const GRADE_IMPORT_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL"];
 
 router.get(
@@ -87,6 +89,14 @@ router.put(
 );
 
 router.get(
+  "/api/schools/:schoolId/exam-schedules",
+  authenticate,
+  requireTenant,
+  requireRoles(SCHEDULE_READ_ROLES),
+  examController.listSchoolExamSchedules
+);
+
+router.get(
   "/api/exams/:id/schedule",
   authenticate,
   requireRoles(EXAM_READ_ROLES),
@@ -118,6 +128,23 @@ router.delete(
   requireRoles(SCHEDULE_WRITE_ROLES),
   requireResourceTenant(resourceLoaders.examSchedule),
   examController.deleteExamSchedule
+);
+
+router.get(
+  "/api/exam-schedules/:scheduleId/proctors",
+  authenticate,
+  requireRoles(SCHEDULE_READ_ROLES),
+  requireResourceTenant(resourceLoaders.examSchedule),
+  examController.listExamScheduleProctors
+);
+
+router.put(
+  "/api/exam-schedules/:scheduleId/proctors",
+  authenticate,
+  requireRoles(SCHEDULE_WRITE_ROLES),
+  requireResourceTenant(resourceLoaders.examSchedule),
+  validateBody(examScheduleProctorsSchema),
+  examController.setExamScheduleProctors
 );
 
 router.get(

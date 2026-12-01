@@ -1,9 +1,10 @@
 import React from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
+  Copy,
   FileUp,
   Loader2,
   Save,
@@ -104,10 +105,12 @@ function toApiQuestions(drafts: DraftQuestion[]): OnlineQuestionInput[] {
 export default function ExamPaperPage() {
   const { t } = useTranslation(["pages", "common"]);
   const { examId } = useParams();
+  const navigate = useNavigate();
   const { school, user } = useAuthStore();
   const { toast, showToast } = usePageToast();
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
+  const [duplicating, setDuplicating] = React.useState(false);
   const [title, setTitle] = React.useState("");
   const [canEdit, setCanEdit] = React.useState(true);
   const [isQuiz, setIsQuiz] = React.useState(false);
@@ -294,6 +297,30 @@ export default function ExamPaperPage() {
     }
   };
 
+  const handleDuplicate = async () => {
+    if (!examId || duplicating) return;
+    const ok = await confirmAction({
+      title: t("examPaper.confirm.duplicateTitle"),
+      text: t("examPaper.confirm.duplicateText"),
+      confirmText: t("examPaper.confirm.duplicateConfirm"),
+    });
+    if (!ok) return;
+    setDuplicating(true);
+    try {
+      const result = await examPaperApi.duplicate(examId);
+      showToast(t("examPaper.toast.duplicated"));
+      if (school?.slug) {
+        navigate(`/${school.slug}/exams/${result.examId}/paper`);
+      } else {
+        await load();
+      }
+    } catch (err: any) {
+      await alertError(t("examPaper.duplicateFailed"), err?.message);
+    } finally {
+      setDuplicating(false);
+    }
+  };
+
   const downloadPdf = async () => {
     if (!examId) return;
     try {
@@ -359,6 +386,19 @@ export default function ExamPaperPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleDuplicate}
+            disabled={duplicating}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            {duplicating ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Copy className="w-4 h-4" />
+            )}
+            {t("examPaper.duplicate")}
+          </button>
           {canEdit && (
             <>
               <button

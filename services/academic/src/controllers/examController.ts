@@ -513,6 +513,33 @@ export const examController = {
     }
   },
 
+  async listSchoolExamSchedules(req: Request, res: Response) {
+    try {
+      const fromRaw = req.query.from as string | undefined;
+      const toRaw = req.query.to as string | undefined;
+      if (!fromRaw || !toRaw) {
+        res.status(400).json({ error: "from and to are required", code: "INVALID_RANGE" });
+        return;
+      }
+      const from = new Date(fromRaw);
+      const to = new Date(toRaw);
+      if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || to <= from) {
+        res.status(400).json({ error: "Invalid date range", code: "INVALID_RANGE" });
+        return;
+      }
+      if (to.getTime() - from.getTime() > 31 * 24 * 60 * 60 * 1000) {
+        res.status(400).json({ error: "Range cannot exceed 31 days", code: "INVALID_RANGE" });
+        return;
+      }
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      const rows = await examScheduleService.listForRange(req.params.schoolId, from, to);
+      res.json(rows);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to list schedules" });
+    }
+  },
+
   async createExamSchedule(req: Request, res: Response) {
     try {
       const user = (req as any).user;
@@ -525,7 +552,11 @@ export const examController = {
       );
       res.status(201).json(row);
     } catch (err: any) {
-      res.status(err.status || 500).json({ error: err.message || "Failed to create schedule", code: err.code });
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to create schedule",
+        code: err.code,
+        conflicts: err.conflicts,
+      });
     }
   },
 
@@ -536,7 +567,11 @@ export const examController = {
       const row = await examScheduleService.updateFor(req.params.scheduleId, user.schoolId, req.body || {});
       res.json(row);
     } catch (err: any) {
-      res.status(err.status || 500).json({ error: err.message || "Failed to update schedule", code: err.code });
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to update schedule",
+        code: err.code,
+        conflicts: err.conflicts,
+      });
     }
   },
 
@@ -548,6 +583,39 @@ export const examController = {
       res.json(row);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to delete schedule" });
+    }
+  },
+
+  async listExamScheduleProctors(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      const rows = await examScheduleService.listProctors(
+        req.params.scheduleId,
+        user.schoolId
+      );
+      res.json(rows);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to list proctors", code: err.code });
+    }
+  },
+
+  async setExamScheduleProctors(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      const rows = await examScheduleService.setProctors(
+        req.params.scheduleId,
+        user.schoolId,
+        req.body?.proctors || []
+      );
+      res.json(rows);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to save proctors", code: err.code });
     }
   },
 };

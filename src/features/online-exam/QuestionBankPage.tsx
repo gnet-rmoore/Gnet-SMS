@@ -44,6 +44,7 @@ export default function QuestionBankPage() {
   const [subjectId, setSubjectId] = React.useState("");
   const [gradeLevelId, setGradeLevelId] = React.useState("");
   const [visibility, setVisibility] = React.useState<"" | BankVisibility>("");
+  const [difficulty, setDifficulty] = React.useState("");
   const [mine, setMine] = React.useState(false);
 
   const [editorOpen, setEditorOpen] = React.useState(false);
@@ -83,6 +84,7 @@ export default function QuestionBankPage() {
         subjectId: subjectId || undefined,
         gradeLevelId: gradeLevelId || undefined,
         visibility: visibility || undefined,
+        difficulty: difficulty || undefined,
         mine,
       });
       setItems(data.items || []);
@@ -91,7 +93,7 @@ export default function QuestionBankPage() {
     } finally {
       setLoading(false);
     }
-  }, [schoolId, search, subjectId, gradeLevelId, visibility, mine, t]);
+  }, [schoolId, search, subjectId, gradeLevelId, visibility, difficulty, mine, t]);
 
   React.useEffect(() => {
     const handle = setTimeout(load, 250);
@@ -235,6 +237,19 @@ export default function QuestionBankPage() {
             ))}
           </select>
           <select
+            value={difficulty}
+            onChange={(e) => setDifficulty(e.target.value)}
+            className={fieldSelect}
+            aria-label={t("onlineExams.questionBank.difficultyLabel")}
+          >
+            <option value="">{t("onlineExams.questionBank.difficultyAny")}</option>
+            {[1, 2, 3, 4, 5].map((level) => (
+              <option key={level} value={String(level)}>
+                {t("onlineExams.questionBank.difficultyLevel", { level })}
+              </option>
+            ))}
+          </select>
+          <select
             value={visibility}
             onChange={(e) => setVisibility(e.target.value as "" | BankVisibility)}
             className={fieldSelect}
@@ -281,6 +296,13 @@ export default function QuestionBankPage() {
                   <span className="font-mono text-slate-500">
                     {item.points} {t("onlineExams.questionBank.points")}
                   </span>
+                  {item.difficulty ? (
+                    <span className="rounded-full bg-amber-50 text-amber-700 px-2 py-0.5 font-medium">
+                      {t("onlineExams.questionBank.difficultyBadge", {
+                        level: item.difficulty,
+                      })}
+                    </span>
+                  ) : null}
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
                       item.visibility === "SHARED"

@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-01T10:25:14.341Z",
-  "total": 644,
-  "publicOrSchool": 577,
+  "generatedAt": "2026-12-01T10:09:02.384Z",
+  "total": 650,
+  "publicOrSchool": 583,
   "internal": 67,
   "byService": {
-    "academic": 201,
+    "academic": 207,
     "campus": 33,
     "classroom": 50,
     "comms": 33,
@@ -227,6 +227,20 @@
     },
     {
       "method": "GET",
+      "path": "/api/exam-schedules/:scheduleId/proctors",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "PUT",
+      "path": "/api/exam-schedules/:scheduleId/proctors",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
       "path": "/api/exams/:examId/gradesheet/:studentId/pdf",
       "service": "academic",
       "file": "services/academic/src/routes/pdfRoutes.ts",
@@ -361,6 +375,13 @@
     {
       "method": "PUT",
       "path": "/api/exams/:id/paper",
+      "service": "academic",
+      "file": "services/academic/src/routes/examPaperRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/exams/:id/paper/duplicate",
       "service": "academic",
       "file": "services/academic/src/routes/examPaperRoutes.ts",
       "internal": false
@@ -885,6 +906,13 @@
     },
     {
       "method": "GET",
+      "path": "/api/schools/:schoolId/exam-schedules",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
       "path": "/api/schools/:schoolId/exams",
       "service": "academic",
       "file": "services/academic/src/routes/examRoutes.ts",
@@ -1089,6 +1117,20 @@
     {
       "method": "GET",
       "path": "/api/schools/:schoolId/lesson-plans/pending",
+      "service": "academic",
+      "file": "services/academic/src/routes/academicRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/lesson-plans/prefill",
+      "service": "academic",
+      "file": "services/academic/src/routes/academicRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/lesson-plans/schedule-options",
       "service": "academic",
       "file": "services/academic/src/routes/academicRoutes.ts",
       "internal": false

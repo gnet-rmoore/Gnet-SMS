@@ -158,6 +158,19 @@ export const examScheduleUpdateSchema = z.object({
   note: z.string().max(1000).nullable().optional(),
 });
 
+export const examProctorRoles = ["INVIGILATOR", "LEAD", "IT_SUPPORT"] as const;
+
+export const examScheduleProctorsSchema = z.object({
+  proctors: z
+    .array(
+      z.object({
+        userId: z.string().uuid(),
+        role: z.enum(examProctorRoles).default("INVIGILATOR"),
+      })
+    )
+    .max(50),
+});
+
 export const onlineExamQuestionsSchema = z.object({
   questions: z.array(onlineQuestionSchema).max(100),
 });
@@ -260,6 +273,10 @@ export const examPaperReviewSchema = z.object({
   duration: z.coerce.number().int().min(1).max(600).optional(),
 });
 
+export const examPaperDuplicateSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+});
+
 export const examPaperRosterSchema = z.object({
   entries: z
     .array(
@@ -291,6 +308,8 @@ const questionBankTaxonomySchema = z.object({
   gradeLevelId: z.string().nullable().optional(),
   topic: z.string().max(200).nullable().optional(),
   tags: z.union([z.string().max(2000), z.array(z.string().max(40)).max(20)]).optional(),
+  difficulty: z.coerce.number().int().min(1).max(5).nullable().optional(),
+  mediaUrl: z.string().max(2000).nullable().optional(),
   visibility: z.enum(["PRIVATE", "SHARED"]).optional(),
 });
 

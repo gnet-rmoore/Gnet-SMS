@@ -18,4 +18,12 @@ export const examsApi = {
     api.patch(`/api/exam-schedules/${scheduleId}`, data),
   deleteSchedule: (scheduleId: string) =>
     api.delete(`/api/exam-schedules/${scheduleId}`),
+  listScheduleProctors: (scheduleId: string) =>
+    api.get(`/api/exam-schedules/${scheduleId}/proctors`) as Promise<
+      { id: string; userId: string; role: string; name: string | null; email: string | null }[]
+    >,
+  setScheduleProctors: (
+    scheduleId: string,
+    proctors: { userId: string; role: string }[]
+  ) => api.put(`/api/exam-schedules/${scheduleId}/proctors`, { proctors }),
 };

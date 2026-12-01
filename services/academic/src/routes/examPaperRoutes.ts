@@ -2,6 +2,7 @@ import express from "express";
 import { authenticate, requireTenant, requireRoles, requireResourceTenant } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
+import { requireExamCapability, requirePaperAuthor } from "../middleware/examAccess";
 import { examPaperController } from "../controllers/examPaperController";
 import {
   examPaperDraftSchema,
@@ -9,6 +10,7 @@ import {
   examPaperConfirmPdfSchema,
   examPaperReviewSchema,
   examPaperRosterSchema,
+  examPaperDuplicateSchema,
 } from "../validation/schemas";
 
 const router = express.Router();
@@ -27,8 +29,8 @@ router.get(
 router.post(
   "/api/exam-papers/:packageId/review",
   authenticate,
-  requireRoles(REVIEW),
   requireResourceTenant(resourceLoaders.examPaperPackage),
+  requireExamCapability("action.exam_paper.approve", REVIEW),
   validateBody(examPaperReviewSchema),
   examPaperController.review
 );
@@ -46,6 +48,7 @@ router.put(
   authenticate,
   requireRoles(WRITE),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   validateBody(examPaperDraftSchema),
   examPaperController.updatePaper
 );
@@ -55,7 +58,18 @@ router.post(
   authenticate,
   requireRoles(WRITE),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   examPaperController.submit
+);
+
+router.post(
+  "/api/exams/:id/paper/duplicate",
+  authenticate,
+  requireRoles(WRITE),
+  requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
+  validateBody(examPaperDuplicateSchema),
+  examPaperController.duplicate
 );
 
 router.post(
@@ -63,6 +77,7 @@ router.post(
   authenticate,
   requireRoles(WRITE),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   validateBody(examPaperPresignSchema),
   examPaperController.presignPdf
 );
@@ -72,6 +87,7 @@ router.post(
   authenticate,
   requireRoles(WRITE),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   validateBody(examPaperConfirmPdfSchema),
   examPaperController.confirmPdf
 );
@@ -81,6 +97,7 @@ router.delete(
   authenticate,
   requireRoles(WRITE),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   examPaperController.clearPdf
 );
 
@@ -97,6 +114,7 @@ router.put(
   authenticate,
   requireRoles(WRITE),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   validateBody(examPaperRosterSchema),
   examPaperController.setRoster
 );
