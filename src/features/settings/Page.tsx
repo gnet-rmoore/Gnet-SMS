@@ -344,8 +344,11 @@ export const Settings = () => {
     setIdentityStatusLoading(true);
     try {
       const next = await settingsApi.fetchIdentityNumberRules(school.id);
+      if (!next || !next.rules) {
+        throw new Error(t("pages:settings.toast.identityNumbersLoadFailed"));
+      }
       setIdentityStatus(next);
-      setIdentityRules(next.rules);
+      setIdentityRules(parseIdentityNumberRules(next.rules));
     } catch (err: any) {
       setIdentityStatus(null);
       showToast(

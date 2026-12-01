@@ -3,8 +3,8 @@ import { motion } from "motion/react";
 import { Hash, Save, RefreshCw, HelpCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
-  DEFAULT_IDENTITY_NUMBER_RULES,
   formatIdentityNumber,
+  parseIdentityNumberRules,
   validateIdentityNumberRules,
   type IdentityNumberKind,
   type IdentityNumberRule,
@@ -36,17 +36,18 @@ export function IdentityNumberGenerationTab({
 
   const [showHelp, setShowHelp] = React.useState(false);
 
-  const error = validateIdentityNumberRules(rules);
+  const normalizedRules = parseIdentityNumberRules(rules);
+  const error = validateIdentityNumberRules(normalizedRules);
   const ruleKey = (kind: IdentityNumberKind) => (kind === "STUDENT" ? "student" : "staff");
 
   const patchRule = (kind: IdentityNumberKind, partial: Partial<IdentityNumberRule>) => {
     const key = ruleKey(kind);
-    setRules({ ...rules, [key]: { ...rules[key], ...partial } });
+    setRules({ ...normalizedRules, [key]: { ...normalizedRules[key], ...partial } });
   };
 
   const renderRuleCard = (kind: IdentityNumberKind) => {
     const key = ruleKey(kind);
-    const rule = rules[key] || DEFAULT_IDENTITY_NUMBER_RULES[key];
+    const rule = normalizedRules[key];
     const counter = status?.counters?.[kind];
     const preview = formatIdentityNumber(rule, counter?.nextValue ?? rule.start);
     return (

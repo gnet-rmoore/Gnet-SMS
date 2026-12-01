@@ -42,7 +42,14 @@ assert(
 
 const tab = read("../src/features/settings/components/IdentityNumberGenerationTab.tsx");
 assert(tab.includes("const ruleKey"), "component maps kinds to lowercase rule keys");
-assert(tab.includes("validateIdentityNumberRules(rules)"), "component validates before save");
+assert(
+  tab.includes("parseIdentityNumberRules(rules)"),
+  "component normalizes incomplete rules before reading rule fields"
+);
+assert(
+  tab.includes("validateIdentityNumberRules(normalizedRules)"),
+  "component validates normalized rules before save"
+);
 assert(tab.includes('s("previewOnly")'), "component shows the preview-only caveat");
 assert(tab.includes("disabled={saving || Boolean(error)}"), "invalid rules cannot be saved");
 

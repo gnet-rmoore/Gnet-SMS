@@ -78,6 +78,11 @@ assert(
   "empty stored rules fall back to staff padding 4"
 );
 assert(
+  parseIdentityNumberRules(undefined).student.start === DEFAULT_IDENTITY_NUMBER_RULES.student.start &&
+    parseIdentityNumberRules(undefined).staff.start === DEFAULT_IDENTITY_NUMBER_RULES.staff.start,
+  "missing frontend rules normalize to complete defaults"
+);
+assert(
   parseIdentityNumberRules(JSON.stringify(DEFAULT_IDENTITY_NUMBER_RULES)).staff.padding === 4,
   "frontend parses serialized rules without losing staff padding"
 );
