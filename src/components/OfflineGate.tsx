@@ -1,37 +1,59 @@
 import React from "react";
 import OfflinePage from "../pages/errors/OfflinePage";
+import { probeAppReachability } from "../lib/connectivity";
 
 type Props = {
   children: React.ReactNode;
 };
 
 /**
- * When the browser goes offline, replace the tree with the branded Offline page.
- * Restores children automatically when connectivity returns.
+ * Show the offline page only after a same-origin reachability probe fails.
+ * Browser network events trigger fresh probes but never determine the state.
  */
 export function OfflineGate({ children }: Props) {
-  const [online, setOnline] = React.useState(() =>
-    typeof navigator === "undefined" ? true : navigator.onLine
-  );
+  const [unreachable, setUnreachable] = React.useState(false);
+  const probeRef = React.useRef<() => Promise<void>>(async () => {});
 
   React.useEffect(() => {
-    const goOnline = () => setOnline(true);
-    const goOffline = () => setOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
+    let active = true;
+    let latestProbe = 0;
+
+    const probe = async () => {
+      const currentProbe = ++latestProbe;
+      const reachable = await probeAppReachability();
+      if (active && currentProbe === latestProbe) {
+        setUnreachable(!reachable);
+      }
+    };
+    probeRef.current = probe;
+
+    const onNetworkHint = () => {
+      void probe();
+    };
+
+    void probe();
+
+    window.addEventListener("online", onNetworkHint);
+    window.addEventListener("offline", onNetworkHint);
     return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
+      active = false;
+      window.removeEventListener("online", onNetworkHint);
+      window.removeEventListener("offline", onNetworkHint);
     };
   }, []);
 
-  if (!online) {
+  React.useEffect(() => {
+    if (!unreachable) return;
+    const interval = window.setInterval(() => {
+      void probeRef.current();
+    }, 10000);
+    return () => window.clearInterval(interval);
+  }, [unreachable]);
+
+  if (unreachable) {
     return (
       <OfflinePage
-        onRetry={() => {
-          if (navigator.onLine) setOnline(true);
-          else window.location.reload();
-        }}
+        onRetry={() => void probeRef.current()}
       />
     );
   }

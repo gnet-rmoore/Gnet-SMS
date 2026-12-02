@@ -51,6 +51,7 @@ const ForbiddenPage = lazy(() => import("./pages/errors/ForbiddenPage"));
 const ServerErrorPage = lazy(() => import("./pages/errors/ServerErrorPage"));
 const OfflinePage = lazy(() => import("./pages/errors/OfflinePage"));
 const ConnectionStatusPage = lazy(() => import("./pages/errors/ConnectionStatusPage"));
+const HttpErrorPage = lazy(() => import("./pages/errors/HttpErrorPage"));
 const MockCheckoutPage = lazy(() => import("./pages/MockCheckout"));
 const SchoolOnboardingPage = lazy(() => import("./pages/School/Onboarding"));
 const PlatformGuidePage = lazy(() => import("./features/platform-guide/Page"));
@@ -259,6 +260,7 @@ export default function App() {
         <Route path="/404" element={<NotFoundPage />} />
         <Route path="/forbidden" element={<ForbiddenPage />} />
         <Route path="/error" element={<ServerErrorPage />} />
+        <Route path="/error/:status" element={<HttpErrorPage />} />
         <Route path="/offline" element={<OfflinePage />} />
         <Route path="/connection" element={<ConnectionStatusPage />} />
         <Route path="/register-school" element={<RegisterSchoolPage />} />

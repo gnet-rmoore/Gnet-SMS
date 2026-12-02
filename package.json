@@ -54,6 +54,7 @@
     "test:math-equation": "tsx tests/math-equation.test.ts",
     "test:question-bank": "tsx tests/question-bank.test.ts",
     "test:i18n": "tsx tests/i18n-resolve.test.ts",
+    "test:error-pages": "tsx tests/error-pages.test.ts && tsx tests/connectivity.test.ts",
     "test:guide": "tsx tests/guide-track.test.ts",
     "test:email-i18n": "tsx tests/email-i18n.test.ts",
     "test:email-providers": "tsx tests/email-providers.test.ts",

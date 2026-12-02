@@ -33,10 +33,7 @@ export class AppErrorBoundary extends React.Component<Props, State> {
 
   render() {
     if (this.state.error) {
-      if (
-        isNetworkFailure(this.state.error) ||
-        (typeof navigator !== "undefined" && !navigator.onLine)
-      ) {
+      if (isNetworkFailure(this.state.error)) {
         return <ConnectionStatusPage onRetry={this.clear} />;
       }
       return <ServerErrorPage error={this.state.error} onRetry={this.clear} />;

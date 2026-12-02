@@ -289,9 +289,9 @@ const fr: any = {
       maintenanceMessage: "La plateforme est en cours de maintenance programmée.",
       maintenanceHint:
         "Réessayez dans quelques instants. Votre compte et vos données sont en sécurité.",
-      offlineTitle: "Vous semblez hors ligne",
+      offlineTitle: "Impossible de joindre Gnet SMS",
       offlineMessage:
-        "Impossible de joindre le serveur. Vérifiez votre connexion Internet et réessayez.",
+        "L’application ne répond pas. Votre appareil est peut-être hors ligne ou le service temporairement indisponible. Vérifiez votre connexion et réessayez.",
       mfaTitle: "Ce code de vérification n’a pas fonctionné",
       mfaMessage: "Le code est incorrect ou a expiré.",
       mfaHint:
@@ -1943,8 +1943,8 @@ const ar: any = {
       notFoundHint: "انتظر بضع ثوانٍ ثم اختر «تسجيل الدخول» مجددًا.",
       maintenanceMessage: "المنصة تخضع حاليًا لصيانة مجدولة.",
       maintenanceHint: "حاول مرة أخرى بعد قليل. حسابك وبياناتك في أمان.",
-      offlineTitle: "يبدو أنك غير متصل",
-      offlineMessage: "تعذّر الوصول إلى الخادم. تحقق من اتصالك بالإنترنت وحاول مجددًا.",
+      offlineTitle: "تعذر الوصول إلى Gnet SMS",
+      offlineMessage: "تعذر الاتصال بالتطبيق. قد يكون جهازك غير متصل أو قد تكون الخدمة غير متاحة مؤقتًا. تحقق من اتصالك وحاول مجددًا.",
       mfaTitle: "رمز التحقق هذا لم يعمل",
       mfaMessage: "الرمز غير صحيح أو انتهت صلاحيته.",
       mfaHint:
@@ -2531,9 +2531,9 @@ const es: any = {
       notFoundHint: "Espera unos segundos y selecciona «Iniciar sesión» de nuevo.",
       maintenanceMessage: "La plataforma está en mantenimiento programado en este momento.",
       maintenanceHint: "Inténtalo de nuevo en breve. Tu cuenta y tus datos están a salvo.",
-      offlineTitle: "Parece que estás sin conexión",
+      offlineTitle: "No podemos conectar con Gnet SMS",
       offlineMessage:
-        "No pudimos conectar con el servidor. Comprueba tu conexión a Internet e inténtalo de nuevo.",
+        "No se pudo contactar con la aplicación. Puede que su dispositivo esté sin conexión o que el servicio no esté disponible temporalmente. Revise su conexión e inténtelo de nuevo.",
       mfaTitle: "Ese código de verificación no funcionó",
       mfaMessage: "El código es incorrecto o ha caducado.",
       mfaHint:
@@ -3128,9 +3128,9 @@ const de: any = {
       notFoundHint: "Warte einige Sekunden und wähle dann erneut „Anmelden“.",
       maintenanceMessage: "Die Plattform wird gerade gewartet.",
       maintenanceHint: "Versuche es gleich erneut. Dein Konto und deine Daten sind sicher.",
-      offlineTitle: "Du scheinst offline zu sein",
+      offlineTitle: "Gnet SMS ist nicht erreichbar",
       offlineMessage:
-        "Der Server war nicht erreichbar. Prüfe deine Internetverbindung und versuche es erneut.",
+        "Die App konnte nicht kontaktiert werden. Ihr Gerät ist möglicherweise offline oder der Dienst vorübergehend nicht verfügbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
       mfaTitle: "Der Bestätigungscode hat nicht funktioniert",
       mfaMessage: "Der Code ist falsch oder abgelaufen.",
       mfaHint:
@@ -3717,8 +3717,8 @@ const zhHans: any = {
       notFoundHint: "请等待几秒钟，然后再次点击“登录”。",
       maintenanceMessage: "平台正在进行计划维护。",
       maintenanceHint: "请稍后重试。您的账户和数据是安全的。",
-      offlineTitle: "您似乎已离线",
-      offlineMessage: "无法连接到服务器。请检查网络连接后重试。",
+      offlineTitle: "无法连接到 Gnet SMS",
+      offlineMessage: "无法联系应用。您的设备可能处于离线状态，也可能是服务暂时不可用。请检查网络后重试。",
       mfaTitle: "验证码未通过",
       mfaMessage: "验证码不正确或已过期。",
       mfaHint:
@@ -4297,8 +4297,8 @@ const hi: any = {
       notFoundHint: "कुछ क्षण प्रतीक्षा करें, फिर फिर से “साइन इन” चुनें।",
       maintenanceMessage: "प्लेटफ़ॉर्म अभी निर्धारित रखरखाव से गुज़र रहा है।",
       maintenanceHint: "कृपया थोड़ी देर में पुनः प्रयास करें। आपका खाता और डेटा सुरक्षित हैं।",
-      offlineTitle: "आप ऑफ़लाइन प्रतीत होते हैं",
-      offlineMessage: "हम सर्वर तक नहीं पहुँच सके। अपना इंटरनेट कनेक्शन जाँचें और पुनः प्रयास करें।",
+      offlineTitle: "Gnet SMS से संपर्क नहीं हो सका",
+      offlineMessage: "ऐप तक पहुँचा नहीं जा सका। आपका डिवाइस ऑफ़लाइन हो सकता है या सेवा अस्थायी रूप से अनुपलब्ध हो सकती है। कनेक्शन जाँचकर फिर कोशिश करें।",
       mfaTitle: "वह सत्यापन कोड काम नहीं किया",
       mfaMessage: "कोड गलत है या समाप्त हो गया है।",
       mfaHint:

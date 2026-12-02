@@ -1,11 +1,15 @@
 /**
  * Error home-path helper + public error routes present in App.
- * Run: npx tsx tests/error-pages.test.ts
+ * Run: npm run test:error-pages
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveErrorHomePath } from "../src/lib/errorHomePath";
+import {
+  HTTP_ERROR_STATUSES,
+  parseHttpErrorStatus,
+} from "../src/lib/httpErrorStatuses";
 
 assert.equal(
   resolveErrorHomePath({ accessToken: null, role: null, schoolSlug: null }),
@@ -27,6 +31,11 @@ assert.equal(
   }),
   "/demo/dashboard"
 );
+assert.deepEqual(HTTP_ERROR_STATUSES, [400, 401, 403, 404, 408, 429, 500, 502, 503, 504]);
+for (const status of HTTP_ERROR_STATUSES) {
+  assert.equal(parseHttpErrorStatus(String(status)), status);
+}
+assert.equal(parseHttpErrorStatus("418"), null);
 
 const appSrc = fs.readFileSync(path.join(process.cwd(), "src/App.tsx"), "utf8");
 for (const p of [
@@ -36,6 +45,7 @@ for (const p of [
   "/offline",
   "/connection",
   "/school-unavailable",
+  "/error/:status",
 ]) {
   assert.match(appSrc, new RegExp(`path="${p.replace("/", "\\/")}"`));
 }
@@ -45,15 +55,30 @@ const boundarySrc = fs.readFileSync(
 );
 assert.match(boundarySrc, /ConnectionStatusPage/);
 assert.match(boundarySrc, /isNetworkFailure/);
+assert.doesNotMatch(boundarySrc, /navigator\.onLine/);
 const connectionSrc = fs.readFileSync(
   path.join(process.cwd(), "src/pages/errors/ConnectionStatusPage.tsx"),
   "utf8"
 );
-assert.match(connectionSrc, /connection\.onlineTitle/);
-assert.match(connectionSrc, /offline\.title/);
+assert.match(connectionSrc, /connection\.issueTitle/);
+assert.doesNotMatch(connectionSrc, /navigator\.onLine/);
 assert.match(appSrc, /AppErrorBoundary/);
 assert.match(appSrc, /OfflineGate/);
 assert.match(appSrc, /path="\*"/);
+const offlineGateSrc = fs.readFileSync(
+  path.join(process.cwd(), "src/components/OfflineGate.tsx"),
+  "utf8"
+);
+assert.match(offlineGateSrc, /probeAppReachability/);
+assert.doesNotMatch(offlineGateSrc, /navigator\.onLine/);
+assert.match(offlineGateSrc, /setUnreachable\(!reachable\)/);
+const httpPageSrc = fs.readFileSync(
+  path.join(process.cwd(), "src/pages/errors/HttpErrorPage.tsx"),
+  "utf8"
+);
+assert.match(httpPageSrc, /ForbiddenPage/);
+assert.match(httpPageSrc, /NotFoundPage/);
+assert.match(httpPageSrc, /ServerErrorPage/);
 
 const pr = fs.readFileSync(
   path.join(process.cwd(), "src/components/ProtectedRoute.tsx"),

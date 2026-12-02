@@ -1,5 +1,4 @@
-import React from "react";
-import { Wifi, WifiOff, CloudOff, RefreshCw } from "lucide-react";
+import { Info, Wifi, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ErrorPageShell } from "../../components/errors/ErrorPageShell";
 import { useErrorHomePath } from "../../lib/errorHomePath";
@@ -21,20 +20,6 @@ export function isNetworkFailure(error?: Error | null): boolean {
 export default function ConnectionStatusPage({ onRetry, embedded = false }: Props) {
   const { t } = useTranslation(["public", "common"]);
   const home = useErrorHomePath();
-  const [online, setOnline] = React.useState(() =>
-    typeof navigator === "undefined" ? true : navigator.onLine
-  );
-
-  React.useEffect(() => {
-    const goOnline = () => setOnline(true);
-    const goOffline = () => setOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
-  }, []);
 
   const retry = () => {
     if (onRetry) {
@@ -44,40 +29,18 @@ export default function ConnectionStatusPage({ onRetry, embedded = false }: Prop
     window.location.reload();
   };
 
-  if (!online) {
-    return (
-      <ErrorPageShell
-        langId="error-connection-lang"
-        tone="indigo"
-        icon={WifiOff}
-        code="OFFLINE"
-        eyebrow={t("public:errorPages.connection.eyebrow")}
-        title={t("public:errorPages.offline.title")}
-        body={t("public:errorPages.offline.body")}
-        hints={[
-          { icon: CloudOff, text: t("public:errorPages.offline.hint") },
-          { icon: RefreshCw, text: t("public:errorPages.offline.hintRetry") },
-        ]}
-        secondary={{ to: home, label: t("public:errorPages.goHome") }}
-        primary={{ label: t("public:errorPages.tryAgain"), onClick: retry }}
-        footerNote={t("public:errorPages.footerNote")}
-        embedded={embedded}
-      />
-    );
-  }
-
   return (
     <ErrorPageShell
       langId="error-connection-lang"
       tone="amber"
       icon={Wifi}
-      code="ONLINE"
+      code="CONNECTION"
       eyebrow={t("public:errorPages.connection.eyebrow")}
-      title={t("public:errorPages.connection.onlineTitle")}
-      body={t("public:errorPages.connection.onlineBody")}
+      title={t("public:errorPages.connection.issueTitle")}
+      body={t("public:errorPages.connection.issueBody")}
       hints={[
-        { icon: CloudOff, text: t("public:errorPages.connection.onlineHint") },
-        { icon: RefreshCw, text: t("public:errorPages.connection.onlineHintRetry") },
+        { icon: Info, text: t("public:errorPages.connection.issueHint") },
+        { icon: RefreshCw, text: t("public:errorPages.connection.issueHintRetry") },
       ]}
       secondary={{ to: home, label: t("public:errorPages.goHome") }}
       primary={{ label: t("public:errorPages.tryAgain"), onClick: retry }}

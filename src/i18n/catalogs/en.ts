@@ -422,8 +422,9 @@ export const enAuth = {
     notFoundHint: "Wait a few seconds, then select “Sign in” again.",
     maintenanceMessage: "The platform is undergoing scheduled maintenance right now.",
     maintenanceHint: "Please try again shortly. Your account and data are safe.",
-    offlineTitle: "You appear to be offline",
-    offlineMessage: "We couldn’t reach the server. Check your internet connection and try again.",
+    offlineTitle: "We can’t reach Gnet SMS",
+    offlineMessage:
+      "The app could not be contacted. Your device may be offline, or the service may be temporarily unavailable. Check your connection and try again.",
     mfaTitle: "That verification code didn’t work",
     mfaMessage: "The code is incorrect or has expired.",
     mfaHint:
@@ -834,19 +835,63 @@ export const enPublic = {
       },
     },
     offline: {
-      eyebrow: "No connection",
-      title: "You’re offline",
-      body: "Gnet SMS needs an internet connection to load school data. Check Wi‑Fi or mobile data, then try again.",
-      hint: "Pages you already opened may still show, but saves and new loads will fail until you’re back online.",
-      hintRetry: "When your connection returns, this page closes automatically — or tap Try again.",
+      eyebrow: "App unreachable",
+      title: "We can’t reach Gnet SMS",
+      body: "The app could not be contacted. Your device may be offline, or the service may be temporarily unavailable.",
+      hint: "Check Wi-Fi or mobile data. If other sites work, the Gnet SMS service may need a moment to recover.",
+      hintRetry: "This page checks again automatically. You can also retry now.",
     },
     connection: {
       eyebrow: "Connection status",
-      onlineTitle: "You’re online",
-      onlineBody:
-        "Your device is connected, but the app could not reach the server. Try again, or contact your school admin if it keeps happening.",
-      onlineHint: "A temporary network or server problem may be blocking this page.",
-      onlineHintRetry: "Reload the page, or switch networks and try again.",
+      issueTitle: "Part of the app didn’t load",
+      issueBody:
+        "A requested page or resource could not be loaded. This does not by itself mean your device is offline.",
+      issueHint: "A temporary network issue or a recently updated app resource may have caused this.",
+      issueHintRetry: "Try again. If other sites work but this continues, contact your school admin.",
+    },
+    http: {
+      400: {
+        eyebrow: "Bad request",
+        title: "We couldn’t process that request",
+        body: "The request was incomplete or contained information the server could not use.",
+        hint: "Go back, check the information, and try again. If you opened a saved link, start from the school portal.",
+      },
+      401: {
+        eyebrow: "Sign-in required",
+        title: "Please sign in again",
+        body: "Your session may have expired, or you may need to sign in before opening this page.",
+        hint: "Sign in and retry. Your account data has not been removed.",
+      },
+      408: {
+        eyebrow: "Request timed out",
+        title: "That took too long",
+        body: "The server did not receive the request in time, often because of a slow or interrupted connection.",
+        hint: "Check your connection and retry. If you were saving or paying, first check whether it completed.",
+      },
+      429: {
+        eyebrow: "Too many requests",
+        title: "Please wait before trying again",
+        body: "A temporary limit was reached because too many requests were made in a short time.",
+        hint: "Wait a little before retrying. Repeated refreshes may extend the limit.",
+      },
+      502: {
+        eyebrow: "Gateway error",
+        title: "A service returned an invalid response",
+        body: "Gnet SMS could not complete this request because a connected service did not respond correctly.",
+        hint: "Try again shortly. If you were saving or paying, check whether it completed before repeating the action.",
+      },
+      503: {
+        eyebrow: "Service unavailable",
+        title: "This service is temporarily unavailable",
+        body: "The service may be under heavy load or undergoing maintenance. Your account is not the cause.",
+        hint: "Wait a moment and retry. Check whether a save or payment completed before submitting it again.",
+      },
+      504: {
+        eyebrow: "Gateway timeout",
+        title: "A service took too long to respond",
+        body: "Gnet SMS did not receive a response in time. The request may still have completed.",
+        hint: "Wait briefly, then check the result before repeating a save or payment.",
+      },
     },
   },
   checkout: {
