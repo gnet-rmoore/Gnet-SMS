@@ -47,6 +47,7 @@ export function ParentAccessPage() {
   const p = (key: string, opts?: Record<string, unknown>) => t(`parentAccess.${key}`, opts);
   const school = useAuthStore((state) => state.school);
   const user = useAuthStore((state) => state.user);
+  const [familyLinksDrawerOpen, setFamilyLinksDrawerOpen] = React.useState(false);
   const capabilities = useAuthStore((state) => state.capabilities);
   const setAuth = useAuthStore((state) => state.setAuth);
 
@@ -500,7 +501,7 @@ export function ParentAccessPage() {
                         {canManageFamilyLinks && (
                           <button
                             type="button"
-                            onClick={() => openFamilyLinks(parent)}
+                            onClick={() => setFamilyLinksDrawerOpen(true)}
                             className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
                           >
                             <Link2 className="h-3.5 w-3.5" aria-hidden />
@@ -553,7 +554,7 @@ export function ParentAccessPage() {
       </section>
 
       {canManageFamilyLinks && school?.id && (
-        <FamilyLinks schoolId={school.id} preferredParent={preferredFamilyLinkParent} />
+        {/* <FamilyLinks schoolId={school.id} preferredParent={preferredFamilyLinkParent} /> */}
       )}
 
       <DetailDrawerShell
