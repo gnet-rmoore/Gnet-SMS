@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { CertificateDefaults } from "../features/certificates/types";
+import { DEFAULT_ROLE_CAPABILITIES } from "../lib/capabilities";
 
 export interface AuthUser {
   id: string;
@@ -148,16 +149,21 @@ export const useAuthStore = create<AuthState>()(
       quotas: null,
       impersonation: null,
       setAuth: (user, accessToken, school, capabilities, entitlements, quotas) =>
-        set((state) => ({
-          user,
-          accessToken,
-          school: school === undefined ? state.school : school,
-          capabilities:
-            capabilities === undefined ? state.capabilities : capabilities,
-          entitlements:
-            entitlements === undefined ? state.entitlements : entitlements,
-          quotas: quotas === undefined ? state.quotas : quotas,
-        })),
+        set((state) => {
+          const caps =
+            capabilities !== undefined
+              ? [...new Set([...capabilities, ...(DEFAULT_ROLE_CAPABILITIES[user.role] || [])])]
+              : DEFAULT_ROLE_CAPABILITIES[user.role] || [];
+          return {
+            user,
+            accessToken,
+            school: school === undefined ? state.school : school,
+            capabilities: caps,
+            entitlements:
+              entitlements === undefined ? state.entitlements : entitlements,
+            quotas: quotas === undefined ? state.quotas : quotas,
+          };
+        }),
       updateUser: (patch) =>
         set((state) => {
           if (!state.user) return state;

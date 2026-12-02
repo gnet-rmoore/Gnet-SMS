@@ -1,5 +1,10 @@
 import express from "express";
 import { parentAccessController } from "../controllers/parentAccessController";
+import { parentStudentLinkController } from "../controllers/parentStudentLinkController";
+import {
+  PARENT_STUDENT_LINK_CAPABILITY,
+  PARENT_STUDENT_LINK_ROLES,
+} from "../domain/parentStudentLink";
 import {
   authenticate,
   authenticateSuperAdmin,
@@ -17,6 +22,8 @@ import {
   parentPhoneCodeSchema,
   parentPhoneEnabledSchema,
   parentPhoneRequestSchema,
+  parentStudentLinkSchema,
+  parentStudentUnlinkSchema,
 } from "../validation/schemas";
 
 const router = express.Router();
@@ -136,6 +143,57 @@ router.post(
   requireRoles(ADMIN_ROLES),
   requireCapability(ADMIN_CAPABILITY, ADMIN_ROLES),
   parentAccessController.resetLockout
+);
+
+router.get(
+  "/api/schools/:schoolId/parent-student-links/parents",
+  authenticate,
+  requireTenant,
+  requireRoles([...PARENT_STUDENT_LINK_ROLES]),
+  requireCapability(PARENT_STUDENT_LINK_CAPABILITY, [...PARENT_STUDENT_LINK_ROLES]),
+  parentStudentLinkController.listParents
+);
+router.get(
+  "/api/schools/:schoolId/parent-student-links/students",
+  authenticate,
+  requireTenant,
+  requireRoles([...PARENT_STUDENT_LINK_ROLES]),
+  requireCapability(PARENT_STUDENT_LINK_CAPABILITY, [...PARENT_STUDENT_LINK_ROLES]),
+  parentStudentLinkController.listStudents
+);
+router.get(
+  "/api/schools/:schoolId/parents/:parentId/children",
+  authenticate,
+  requireTenant,
+  requireRoles([...PARENT_STUDENT_LINK_ROLES]),
+  requireCapability(PARENT_STUDENT_LINK_CAPABILITY, [...PARENT_STUDENT_LINK_ROLES]),
+  parentStudentLinkController.listChildren
+);
+router.get(
+  "/api/schools/:schoolId/students/:studentId/parents",
+  authenticate,
+  requireTenant,
+  requireRoles([...PARENT_STUDENT_LINK_ROLES]),
+  requireCapability(PARENT_STUDENT_LINK_CAPABILITY, [...PARENT_STUDENT_LINK_ROLES]),
+  parentStudentLinkController.listParentsForStudent
+);
+router.post(
+  "/api/schools/:schoolId/parent-student-links",
+  authenticate,
+  requireTenant,
+  requireRoles([...PARENT_STUDENT_LINK_ROLES]),
+  requireCapability(PARENT_STUDENT_LINK_CAPABILITY, [...PARENT_STUDENT_LINK_ROLES]),
+  validateBody(parentStudentLinkSchema),
+  parentStudentLinkController.link
+);
+router.post(
+  "/api/schools/:schoolId/parent-student-links/unlink",
+  authenticate,
+  requireTenant,
+  requireRoles([...PARENT_STUDENT_LINK_ROLES]),
+  requireCapability(PARENT_STUDENT_LINK_CAPABILITY, [...PARENT_STUDENT_LINK_ROLES]),
+  validateBody(parentStudentUnlinkSchema),
+  parentStudentLinkController.unlink
 );
 
 router.post(

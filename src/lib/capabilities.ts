@@ -62,6 +62,12 @@ export const CAPABILITY_CATALOG: CapabilityDef[] = [
     "lockedForSchoolAdmin": false
   },
   {
+    "key": "action.parent_student_link.manage",
+    "label": "Link parent accounts to students",
+    "category": "Actions \u00b7 Admin",
+    "lockedForSchoolAdmin": false
+  },
+  {
     "key": "action.roles.assign",
     "label": "Assign user roles",
     "category": "Actions \u00b7 Admin",
@@ -452,6 +458,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "action.lesson_plans.approve",
     "action.payroll.run",
     "action.parent_access.manage",
+    "action.parent_student_link.manage",
     "action.users.reveal_temporary_password",
     "action.roles.assign",
     "action.roles.customize",
@@ -581,6 +588,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "action.admissions.manage",
     "action.bulk_import.roster",
     "action.parent_access.manage",
+    "action.parent_student_link.manage",
     "action.users.reveal_temporary_password",
     "action.settings.templates",
     "action.transcripts.prepare",
