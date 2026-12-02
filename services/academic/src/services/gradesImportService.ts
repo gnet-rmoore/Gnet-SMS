@@ -2,6 +2,7 @@ import prisma from "../lib/prisma";
 import {
   getClassroomById,
   getClassroomMembers,
+  getClassroomsByMember,
   listClassroomsBySchool,
   listSubjectRooms,
   type ClassroomRef,
@@ -19,8 +20,11 @@ import {
   GRADE_IMPORT_MAX_ROWS,
   appendImportError,
   gradeImportEntryKey,
+  gradeImportTeacherSubjectRoomIds,
   isGradeImportRole,
+  isGradeImportRoomAllowed,
   normalizeGradeImportRows,
+  scopeGradeImportRooms,
   type GradeImportLegendCategory,
   type GradeImportRowInput,
   type NormalizedGradeImportRow,
@@ -143,7 +147,11 @@ async function resolveSubjectScope(
   input: ScopeInput
 ): Promise<SubjectScope> {
   if (!isGradeImportRole(actor.role)) {
-    throw httpError("Only school admins and principals can import grades", 403, "GRADE_IMPORT_FORBIDDEN");
+    throw httpError(
+      "Only school admins, principals, and assigned teachers can import grades",
+      403,
+      "GRADE_IMPORT_FORBIDDEN"
+    );
   }
 
   const classRoom = await getClassroomById(input.classId);
@@ -151,10 +159,28 @@ async function resolveSubjectScope(
     throw httpError("Class not found", 404, "CLASSROOM_NOT_FOUND");
   }
 
+  const teacherRoomIds =
+    actor.role === "TEACHER"
+      ? gradeImportTeacherSubjectRoomIds(
+          await getClassroomsByMember(actor.id, ["TEACHER", "CO_TEACHER"], schoolId)
+        )
+      : null;
+
   const allRooms = await listClassroomsBySchool(schoolId).catch(() => [] as ClassroomRef[]);
-  const childRooms = (await listSubjectRooms(schoolId, classRoom.id)).filter((room) =>
-    allRooms.length ? allRooms.some((candidate) => candidate.id === room.id) : true
+  const childRooms = scopeGradeImportRooms(
+    (await listSubjectRooms(schoolId, classRoom.id)).filter((room) =>
+      allRooms.length ? allRooms.some((candidate) => candidate.id === room.id) : true
+    ),
+    teacherRoomIds
   );
+
+  if (
+    teacherRoomIds &&
+    !isGradeImportRoomAllowed(classRoom.id, teacherRoomIds) &&
+    childRooms.length === 0
+  ) {
+    throw httpError("You are not assigned to this classroom", 403, "NOT_CLASS_MEMBER");
+  }
 
   let gradingClassroom: ClassroomRef | null = null;
   if (input.gradingClassroomId) {
@@ -225,6 +251,13 @@ async function resolveSubjectScope(
   }
   if (input.subjectId && !gradingClassroom.subjectId && input.subjectId !== subjectId) {
     throw httpError("Subject does not match the grading classroom", 400, "SUBJECT_MISMATCH");
+  }
+  if (!isGradeImportRoomAllowed(gradingClassroom.id, teacherRoomIds)) {
+    throw httpError(
+      "You can only import grades for subjects assigned to you",
+      403,
+      "NOT_CLASS_MEMBER"
+    );
   }
 
   await assertTeacherClassAccess(actor.id, gradingClassroom.id, actor.role);
@@ -554,7 +587,11 @@ async function validateImport(
   }
 ): Promise<ValidationResult> {
   if (!isGradeImportRole(actor.role)) {
-    throw httpError("Only school admins and principals can import grades", 403, "GRADE_IMPORT_FORBIDDEN");
+    throw httpError(
+      "Only school admins, principals, and assigned teachers can import grades",
+      403,
+      "GRADE_IMPORT_FORBIDDEN"
+    );
   }
   if (body.rows.length > GRADE_IMPORT_MAX_ROWS) {
     throw httpError(`Maximum ${GRADE_IMPORT_MAX_ROWS} rows per import`, 413, "TOO_MANY_IMPORT_ROWS");

@@ -4,6 +4,7 @@ import { validateBody } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { examController } from "../controllers/examController";
 import { SCHOOL_EXAM_CREATE_ROLES } from "../lib/examAuthorScope";
+import { GRADE_IMPORT_ROLES as DOMAIN_GRADE_IMPORT_ROLES } from "../domain/gradeImport";
 import {
   gradeEntryUpsertSchema,
   gradeEntryBulkSchema,
@@ -23,7 +24,7 @@ const EXAM_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
 /** Exam sitting schedules are managed by school leadership only — not teachers. */
 const SCHEDULE_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
 const SCHEDULE_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "TEACHER"];
-const GRADE_IMPORT_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL"];
+const GRADE_IMPORT_ROLES = [...DOMAIN_GRADE_IMPORT_ROLES];
 
 router.get(
   "/api/students/:studentId/grades",

@@ -2,9 +2,12 @@ import {
   GRADE_IMPORT_MAX_ROWS,
   GRADE_IMPORT_ROLES,
   gradeImportEntryKey,
+  gradeImportTeacherSubjectRoomIds,
   isGradeImportRole,
+  isGradeImportRoomAllowed,
   mapGradeImportSheetRow,
   normalizeGradeImportRows,
+  scopeGradeImportRooms,
 } from "../services/academic/src/domain/gradeImport.ts";
 import {
   buildGradeImportRows,
@@ -41,13 +44,63 @@ console.log("=========================================\n");
 
 assert(GRADE_IMPORT_MAX_ROWS === 2000, "import row limit is 2000");
 assert(
-  GRADE_IMPORT_ROLES.join(",") === "SCHOOL_ADMIN,PRINCIPAL",
-  "only school admins and principals can import"
+  GRADE_IMPORT_ROLES.join(",") === "SCHOOL_ADMIN,PRINCIPAL,TEACHER",
+  "school admins, principals, and teachers can import"
 );
 assert(isGradeImportRole("SCHOOL_ADMIN"), "school admin allowed");
 assert(isGradeImportRole("PRINCIPAL"), "principal allowed");
-assert(!isGradeImportRole("TEACHER"), "teacher blocked");
+assert(isGradeImportRole("TEACHER"), "teacher allowed for assigned subjects");
 assert(!isGradeImportRole("VPI"), "VPI blocked");
+
+{
+  const assignedTeacherRooms = [
+    { id: "room-math", subjectId: "sub-math", parentClassroomId: "class-a" },
+    { id: "class-a", subjectId: null, parentClassroomId: null },
+  ];
+  const teacherRoomIds = gradeImportTeacherSubjectRoomIds(assignedTeacherRooms);
+  assert(
+    teacherRoomIds !== null && teacherRoomIds.has("room-math"),
+    "teacher room IDs include an assigned subject room"
+  );
+  assert(
+    !teacherRoomIds?.has("class-a"),
+    "parent class groups are not grade-import subject rooms"
+  );
+  assert(
+    !isGradeImportRoomAllowed("class-a", teacherRoomIds),
+    "teacher may not import against a parent class group"
+  );
+  assert(
+    isGradeImportRoomAllowed("room-math", teacherRoomIds),
+    "teacher may import an assigned subject room"
+  );
+  assert(
+    !isGradeImportRoomAllowed("room-science", teacherRoomIds),
+    "teacher may not import an unassigned subject room"
+  );
+  assert(
+    gradeImportTeacherSubjectRoomIds(null) === null,
+    "admin/principal grade import scope is unrestricted"
+  );
+  assert(
+    isGradeImportRoomAllowed("room-science", null),
+    "admin/principal may import any subject room"
+  );
+
+  const subjectRooms = [
+    { id: "room-math", subjectId: "sub-math" },
+    { id: "room-science", subjectId: "sub-science" },
+  ];
+  const scopedRooms = scopeGradeImportRooms(subjectRooms, teacherRoomIds);
+  assert(
+    scopedRooms.length === 1 && scopedRooms[0].id === "room-math",
+    "teacher subject list is filtered to assigned rooms"
+  );
+  assert(
+    scopeGradeImportRooms(subjectRooms, null).length === 2,
+    "admin/principal subject list is not filtered"
+  );
+}
 
 {
   const mapped = mapGradeImportSheetRow({

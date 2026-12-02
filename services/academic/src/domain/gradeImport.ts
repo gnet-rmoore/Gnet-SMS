@@ -1,5 +1,5 @@
 export const GRADE_IMPORT_MAX_ROWS = 2000;
-export const GRADE_IMPORT_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL"] as const;
+export const GRADE_IMPORT_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "TEACHER"] as const;
 
 export type GradeImportLegendCategory = "CLASS" | "ASSIGNMENT" | "QUIZ";
 
@@ -116,6 +116,42 @@ function parseGradeNumber(value: number | string): number {
 
 export function isGradeImportRole(role?: string | null): boolean {
   return Boolean(role && (GRADE_IMPORT_ROLES as readonly string[]).includes(role));
+}
+
+export type GradeImportRoomRef = {
+  id: string;
+  subjectId?: string | null;
+  parentClassroomId?: string | null;
+};
+
+/**
+ * Subject-room IDs a teacher may download/import grades for.
+ * Parent class groups (no `subjectId`) are excluded because grades are always
+ * recorded against a subject room. `null` = unrestricted (admins/principals).
+ */
+export function gradeImportTeacherSubjectRoomIds(
+  assignedRooms: readonly GradeImportRoomRef[] | null | undefined
+): Set<string> | null {
+  if (!assignedRooms) return null;
+  return new Set(
+    assignedRooms.filter((room) => Boolean(room.subjectId)).map((room) => room.id)
+  );
+}
+
+/** Keep only the subject rooms the teacher is assigned to. */
+export function scopeGradeImportRooms<T extends GradeImportRoomRef>(
+  rooms: readonly T[],
+  teacherRoomIds: ReadonlySet<string> | null
+): T[] {
+  return teacherRoomIds ? rooms.filter((room) => teacherRoomIds.has(room.id)) : [...rooms];
+}
+
+/** Whether a teacher may use this classroom/subject room for a grade import. */
+export function isGradeImportRoomAllowed(
+  roomId: string,
+  teacherRoomIds: ReadonlySet<string> | null
+): boolean {
+  return !teacherRoomIds || teacherRoomIds.has(roomId);
 }
 
 export function mapGradeImportSheetRow(
