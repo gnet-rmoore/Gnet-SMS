@@ -1,4 +1,5 @@
 import { useAuthStore } from "../store/authStore";
+import { downloadPdf } from "../lib/pdf-download";
 
 export type ReceiptType = "FEE_PAYMENT" | "EXPENSE" | "PAYSLIP" | "TRANSACTION";
 
@@ -29,14 +30,7 @@ async function downloadBlob(url: string, filename: string): Promise<void> {
     throw new Error(body.error || body.message || "Download failed");
   }
   const blob = await res.blob();
-  const objectUrl = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = objectUrl;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(objectUrl);
+  await downloadPdf({ filename, source: { kind: "blob", blob } });
 }
 
 export const receiptsApi = {

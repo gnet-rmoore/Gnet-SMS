@@ -20,6 +20,7 @@ import { sampleCertificateData } from "../src/features/certificates/sampleData.t
 const root = path.resolve(import.meta.dirname, "..");
 const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
 const exists = (file: string) => fs.existsSync(path.join(root, file));
+const pdfEngine = read("src/lib/pdf-download/index.ts");
 
 let failed = 0;
 function assert(cond: boolean, msg: string) {
@@ -348,9 +349,7 @@ assert(
 );
 assert(
   exportHelper.includes("background: #ffffff !important") &&
-    exportHelper.includes("backgroundColor: \"#ffffff\"") &&
-    exportHelper.includes("pdf.setFillColor(255, 255, 255)") &&
-    exportHelper.includes("pdf.rect(0, 0, PDF_W_MM, PDF_H_MM, \"F\")"),
+    pdfEngine.includes('backgroundColor: "#ffffff"'),
   "PDF page background is white"
 );
 assert(
@@ -361,8 +360,9 @@ assert(
   "PDF capture keeps supplied certificate colors"
 );
 assert(
-  exportHelper.includes("canvas.toDataURL(\"image/png\")") &&
-    exportHelper.includes("\"PNG\", 0, 0, PDF_W_MM, PDF_H_MM"),
+  exportHelper.includes('kind: "pages"') &&
+    exportHelper.includes("scale: 2") &&
+    pdfEngine.includes('pdf.addImage(canvas, "PNG"'),
   "PDF embeds the full certificate losslessly"
 );
 assert(exportHelper.includes("orientation: \"landscape\"") && exportHelper.includes("format: \"a4\""), "PDF uses A4 landscape");

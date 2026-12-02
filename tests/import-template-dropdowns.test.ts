@@ -87,6 +87,21 @@ async function main() {
     ) && !student.workbook.includes("DV_StudentGradeLevel"),
     "student workbook declares class-group and fee-cohort dynamic names"
   );
+  const studentOptionsXml = readSheetXml(student.files, "Dropdown_Options");
+  check(
+    studentOptionsXml.includes("<v>Class Group</v>") &&
+      studentOptionsXml.includes("<v>Grade 7-A</v>") &&
+      studentOptionsXml.includes("<v>Grade 8-B</v>"),
+    "student class-group dropdown is populated from school options"
+  );
+  check(
+    studentOptionsXml.includes("<v>Fee Cohort</v>") &&
+      studentOptionsXml.includes("<v>NEW</v>") &&
+      studentOptionsXml.includes("<v>RETURNING</v>") &&
+      student.sheet.includes('sqref="E2:E1501"') &&
+      student.sheet.includes("<formula1>DV_FeeCohort</formula1>"),
+    "student fee-cohort dropdown offers NEW and RETURNING"
+  );
   check(
     student.sheet.includes('type="list"') &&
       student.sheet.includes('showDropDown="0"') &&

@@ -33,6 +33,7 @@ import { ExamScheduleModal } from "../exams/components/ExamScheduleModal";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { cardShell } from "../academics-shared/FeatureModalShell";
 import { alertError, confirmAction } from "../../lib/swal";
+import { downloadPdf } from "../../lib/pdf-download";
 import { DataTable, dataTableClass } from "../../components/ui";
 import { ExamGradeEntryPanel } from "../gradebook/components/ExamGradeEntryPanel";
 import {
@@ -436,7 +437,15 @@ export const ExamDetails = () => {
     doc.text("Class Teacher Signature", 130, finalY + 20);
     doc.line(110, finalY + 15, 170, finalY + 15);
     
-    doc.save(`${result.student.name}_Report_Card.pdf`);
+    void downloadPdf({
+      filename: `${result.student.name}_Report_Card.pdf`,
+      source: { kind: "blob", blob: doc.output("blob") },
+    }).catch((error) =>
+      alertError(
+        t("examDetails.toast.processFailed"),
+        error instanceof Error ? error.message : undefined
+      )
+    );
   };
 
   if (loading && !exam) return <div className="flex items-center justify-center h-96"><div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" /></div>;

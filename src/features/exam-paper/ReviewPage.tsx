@@ -7,6 +7,7 @@ import { useAuthStore } from "../../store/authStore";
 import { examPaperApi } from "./api";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { alertError, confirmAction } from "../../lib/swal";
+import { downloadPdf } from "../../lib/pdf-download";
 import { format } from "date-fns";
 
 export default function ExamPaperReviewPage() {
@@ -93,9 +94,14 @@ export default function ExamPaperReviewPage() {
     setBusyId(pkgId);
     try {
       const data = await examPaperApi.pdfDownload(examId);
-      if (data?.downloadUrl) window.open(data.downloadUrl, "_blank", "noopener,noreferrer");
+      if (!data?.downloadUrl) throw new Error("The uploaded PDF is unavailable");
+      const pkg = rows.find((row) => row.id === pkgId);
+      await downloadPdf({
+        filename: pkg?.pdfFileName || "uploaded-exam-paper.pdf",
+        source: { kind: "url", url: data.downloadUrl },
+      });
     } catch (err: any) {
-      await alertError("Could not open uploaded PDF", err?.message);
+      await alertError("Could not download uploaded PDF", err?.message);
     } finally {
       setBusyId(null);
     }

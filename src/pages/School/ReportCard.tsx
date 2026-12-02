@@ -2,10 +2,10 @@ import React from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
 import { ReportCardTemplate } from "../../components/ReportCardTemplates";
+import { downloadPdf } from "../../lib/pdf-download";
+import { alertError } from "../../lib/swal";
 import { Download, ArrowLeft, Printer, AlertCircle } from "lucide-react";
 import { motion } from "motion/react";
-import html2canvas from "html2canvas";
-import jsPDF from "jspdf";
 import { api } from "../../services/api";
 import type { GradeLegendLike } from "../../lib/gradeLegend";
 import {
@@ -129,40 +129,10 @@ export const ReportCard = () => {
   }, [fetchData]);
 
   const handleDownloadPDF = async () => {
-    // Try server-side PDF generation first
+    setDownloading(true);
     try {
-      setDownloading(true);
-      const response = await fetch(`/api/exams/${examId}/report-card/${studentId}/pdf`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-
-      if (response.ok) {
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${studentName.replace(/\s+/g, "_")}_ReportCard_${grades[0]?.exam?.title?.replace(/\s+/g, "_") || templateDef.key || "Report"}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-        setDownloading(false);
-        return;
-      }
-      console.warn("Server PDF generation failed, falling back to client-side:", response.status);
-    } catch (serverError) {
-      console.warn("Server PDF generation error, falling back to client-side:", serverError);
-    }
-
-    // Fallback to client-side html2canvas + jsPDF
-    const element = document.getElementById("report-card");
-    if (!element) {
-      setDownloading(false);
-      return;
-    }
-
-    try {
-      // Liberian bifolds use their own sheets; IPREP booklet + international cards use .intl-a4-page
+      const element = document.getElementById("report-card");
+      if (!element) throw new Error("The report-card document is not available");
       const sheetSel = liberianBifold
         ? ".a4-portrait-sheet, .grades-inside-spread, .grading-spread, .bifold-sheet"
         : ".intl-a4-page, .report-card-sheet, #report-card > div, .report-card-page";
@@ -172,39 +142,26 @@ export const ReportCard = () => {
           (n) => !(n.classList.contains("grades-sheet") && n.querySelector(".grades-inside-spread"))
         );
       }
-      if (targets.length === 0) targets = [element];
-
-      const orientation = semesterBiFold ? "landscape" : "portrait";
-      const pdf = new jsPDF({
-        orientation,
-        unit: "mm",
-        format: "a4",
-      });
-      const pageW = pdf.internal.pageSize.getWidth();
-      const pageH = pdf.internal.pageSize.getHeight();
-
-      for (let i = 0; i < targets.length; i++) {
-        const node = targets[i] as HTMLElement;
-        const canvas = await html2canvas(node, {
-          scale: 2,
-          useCORS: true,
-          logging: false,
-          backgroundColor: "#ffffff",
-          width: node.offsetWidth,
-          height: node.offsetHeight,
-        });
-        const imgData = canvas.toDataURL("image/png");
-        if (i > 0) pdf.addPage("a4", orientation);
-        pdf.addImage(imgData, "PNG", 0, 0, pageW, pageH);
+      if (targets.length === 0) {
+        throw new Error("No report-card document pages are available");
       }
 
+      const orientation = semesterBiFold ? "landscape" : "portrait";
       const examLabel =
         grades[0]?.exam?.title?.replace(/\s+/g, "_") ||
         templateDef.key ||
         "Report";
-      pdf.save(`${studentName.replace(/\s+/g, "_")}_ReportCard_${examLabel}.pdf`);
+      await downloadPdf({
+        filename: `${studentName.replace(/\s+/g, "_")}_ReportCard_${examLabel}.pdf`,
+        source: {
+          kind: "pages",
+          elements: targets,
+          page: { format: "a4", orientation, scale: 2 },
+        },
+      });
     } catch (error) {
       console.error("Failed to generate PDF:", error);
+      await alertError("PDF download failed", error instanceof Error ? error.message : undefined);
     } finally {
       setDownloading(false);
     }

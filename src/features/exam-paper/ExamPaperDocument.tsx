@@ -1,6 +1,7 @@
 ﻿import React from "react";
 import { format } from "date-fns";
 import { RichContent } from "../online-exam/RichContent";
+import { downloadPdf } from "../../lib/pdf-download";
 
 export type PaperQuestion = {
   id: string;
@@ -736,9 +737,6 @@ function createPageShell(
 }
 
 export async function downloadExamPaperPdf(element: HTMLElement, filename: string) {
-  const html2canvas = (await import("html2canvas")).default;
-  const { jsPDF } = await import("jspdf");
-
   const root = element.cloneNode(true) as HTMLElement;
   root.id = "exam-paper-export-root";
   root.style.margin = "0";
@@ -819,26 +817,14 @@ export async function downloadExamPaperPdf(element: HTMLElement, filename: strin
       });
     });
 
-    const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-    for (let i = 0; i < built.length; i++) {
-      const pageEl = built[i];
-      const canvas = await html2canvas(pageEl, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: "#ffffff",
-        width: pageEl.offsetWidth,
-        height: pageEl.offsetHeight,
-        windowWidth: pageEl.scrollWidth,
-        windowHeight: pageEl.scrollHeight,
-      });
-      const imgData = canvas.toDataURL("image/png");
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
-      if (i > 0) pdf.addPage();
-      pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight, undefined, "FAST");
-    }
-    pdf.save(filename);
+    await downloadPdf({
+      filename,
+      source: {
+        kind: "pages",
+        elements: built,
+        page: { format: "a4", orientation: "portrait", scale: 2 },
+      },
+    });
   } finally {
     if (staging.parentNode) staging.parentNode.removeChild(staging);
   }

@@ -7,6 +7,7 @@ import { expensesApi } from "../api";
 import { receiptsApi } from "../../../services/receiptsApi";
 import type { BudgetAllocation } from "../types";
 import { confirmAction } from "../../../lib/swal";
+import { downloadPdf } from "../../../lib/pdf-download";
 
 export type PageActionsDeps = {
   school: any;
@@ -509,7 +510,7 @@ export function usePageActions(deps: PageActionsDeps) {
   const forecastData = getForecastingData();
 
   // Export Unified Transactions Master Ledger to PDF
-  const handleExportTransactionsPDF = () => {
+  const handleExportTransactionsPDF = async () => {
     try {
       const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
       const primaryColor = [79, 70, 229]; // Indigo-600
@@ -607,7 +608,10 @@ export function usePageActions(deps: PageActionsDeps) {
         doc.text(t("expenses.pdf.approvedBy"), 140, finalY + 4);
       }
 
-      doc.save(`Ledger_${school?.name?.replace(/\s+/g, "_") || "statement"}.pdf`);
+      await downloadPdf({
+        filename: `Ledger_${school?.name?.replace(/\s+/g, "_") || "statement"}.pdf`,
+        source: { kind: "blob", blob: doc.output("blob") },
+      });
       showToast(t("expenses.toast.pdfExported"), "success");
     } catch (err) {
       console.error(err);
@@ -616,7 +620,7 @@ export function usePageActions(deps: PageActionsDeps) {
   };
 
   // Export consolidated Profit & Loss Statement (Classic P&L)
-  const handleDownloadPLReport = () => {
+  const handleDownloadPLReport = async () => {
     if (!summary) {
       showToast(t("expenses.toast.noSummaryExport"), "error");
       return;
@@ -734,7 +738,10 @@ export function usePageActions(deps: PageActionsDeps) {
       doc.setTextColor(lightGray[0], lightGray[1], lightGray[2]);
       doc.text(t("expenses.pdf.margin", { percent: marginPercent }), 110, nextY2 + 14);
 
-      doc.save(`PL_${school?.name?.replace(/\s+/g, "_") || "statement"}.pdf`);
+      await downloadPdf({
+        filename: `PL_${school?.name?.replace(/\s+/g, "_") || "statement"}.pdf`,
+        source: { kind: "blob", blob: doc.output("blob") },
+      });
       showToast(t("expenses.toast.plExported"), "success");
     } catch (err) {
       console.error(err);

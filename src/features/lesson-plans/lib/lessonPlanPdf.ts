@@ -1,4 +1,6 @@
 import { jsPDF } from "jspdf";
+import { downloadPdf } from "../../../lib/pdf-download";
+import { alertError } from "../../../lib/swal";
 import type { LessonPlan } from "../types";
 import {
   formatDayLabel,
@@ -100,7 +102,12 @@ export function downloadLessonPlanPdf(plan: LessonPlan, schoolName?: string) {
   if (plan.homework) section("Homework", plan.homework);
 
   const safe = (plan.title || "lesson-plan").replace(/[^\w\-]+/g, "_").slice(0, 40);
-  doc.save(`${safe}-${plan.lessonDate}.pdf`);
+  void downloadPdf({
+    filename: `${safe}-${plan.lessonDate}.pdf`,
+    source: { kind: "blob", blob: doc.output("blob") },
+  }).catch(async (error) => {
+    await alertError("PDF download failed", error instanceof Error ? error.message : undefined);
+  });
 }
 
 /** Multi-plan week pack PDF. */
@@ -195,5 +202,10 @@ export function downloadWeekPackPdf(
     y += 8;
   }
 
-  doc.save(`lesson-week-pack-${weekLabel.replace(/\s+/g, "-")}.pdf`);
+  void downloadPdf({
+    filename: `lesson-week-pack-${weekLabel.replace(/\s+/g, "-")}.pdf`,
+    source: { kind: "blob", blob: doc.output("blob") },
+  }).catch(async (error) => {
+    await alertError("PDF download failed", error instanceof Error ? error.message : undefined);
+  });
 }

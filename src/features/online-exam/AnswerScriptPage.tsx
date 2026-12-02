@@ -1,7 +1,5 @@
 import React from "react";
 import { Link, useParams } from "react-router-dom";
-import html2canvas from "html2canvas";
-import jsPDF from "jspdf";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -16,6 +14,7 @@ import { onlineExamApi } from "./api";
 import { RichContent } from "./RichContent";
 import { SchoolLogo } from "../report-cards/components/pages/BifoldChrome";
 import { alertError } from "../../lib/swal";
+import { downloadPdf } from "../../lib/pdf-download";
 import { api } from "../../services/api";
 import { useAuthStore } from "../../store/authStore";
 import { useTranslation } from "react-i18next";
@@ -124,38 +123,36 @@ export default function AnswerScriptPage() {
 
   const handleDownloadPDF = async () => {
     const element = document.getElementById("answer-script");
-    if (!element) return;
+    if (!element) {
+      await alertError("PDF download failed", "The answer script is not available.");
+      return;
+    }
     setDownloading(true);
     try {
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: "#ffffff",
-      });
-      const imgData = canvas.toDataURL("image/png");
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-      const imgProps = pdf.getImageProperties(imgData);
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = (imgProps.height * pdfWidth) / imgProps.width;
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      let heightLeft = pdfHeight;
-      let position = 0;
-      pdf.addImage(imgData, "PNG", 0, position, pdfWidth, pdfHeight);
-      heightLeft -= pageHeight;
-      while (heightLeft > 0) {
-        position -= pageHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, "PNG", 0, position, pdfWidth, pdfHeight);
-        heightLeft -= pageHeight;
-      }
       const studentSlug = String(attempt.studentName || attempt.studentId || "student").replace(
         /\s+/g,
         "_"
       );
-      pdf.save(`${studentSlug}_AnswerScript_${String(resultExam.title || "exam").replace(/\s+/g, "_")}.pdf`);
+      await downloadPdf({
+        filename: `${studentSlug}_AnswerScript_${String(resultExam.title || "exam").replace(/\s+/g, "_")}.pdf`,
+        source: {
+          kind: "pages",
+          elements: [element],
+          page: {
+            format: "a4",
+            orientation: "portrait",
+            pagination: "split",
+            pageBreakSelector: ".answer-block",
+            marginMm: 12,
+          },
+        },
+      });
     } catch (error) {
       console.error("Failed to generate PDF:", error);
+      await alertError(
+        "PDF download failed",
+        error instanceof Error ? error.message : undefined
+      );
     } finally {
       setDownloading(false);
     }

@@ -8,6 +8,7 @@ import { receiptsApi } from "../../../services/receiptsApi";
 import type { FeeClassroom, FeePayment, FeeTemplate } from "../types";
 import { feeAmountPaid, feeBalance, isFeeOpen, isFeeOverdue } from "../types";
 import { confirmAction } from "../../../lib/swal";
+import { downloadPdf } from "../../../lib/pdf-download";
 import { formatMoney } from "../../../i18n/format";
 import { unwrapItems } from "../../../lib/apiEnvelope";
 
@@ -879,7 +880,7 @@ export function usePageActions(deps: PageActionsDeps) {
     }
   };
 
-const handleExportLedgerPDF = () => {
+const handleExportLedgerPDF = async () => {
     try {
       const doc = new jsPDF({
         orientation: "landscape",
@@ -962,11 +963,12 @@ const handleExportLedgerPDF = () => {
         bodyStyles: { fontSize: 8.5 },
       });
 
-      doc.save(
-        t("fees.export.filename", {
+      await downloadPdf({
+        filename: t("fees.export.filename", {
           date: new Date().toISOString().split("T")[0],
-        })
-      );
+        }),
+        source: { kind: "blob", blob: doc.output("blob") },
+      });
     } catch (err) {
       console.error(err);
       showToast(t("fees.toast.exportLedgerFailed"), "error");

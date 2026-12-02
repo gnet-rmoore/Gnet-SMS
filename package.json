@@ -63,6 +63,7 @@
     "test:report-card": "tsx tests/report-card-liberia.test.ts && tsx tests/report-card-quarterly.test.ts",
     "test:gradesheet": "tsx tests/gradesheet-templates.test.ts",
     "test:certificates": "tsx tests/certificate-templates.test.ts",
+    "test:pdf-download": "tsx tests/pdf-download-engine.test.ts",
     "test:promotion-statement": "tsx tests/promotion-statement.test.ts",
     "test:gradebook": "tsx tests/gradebook-local.test.ts && tsx tests/assessment-structure.test.ts",
     "test:grades-import": "tsx tests/grades-import.test.ts && tsx tests/grades-import-roles.test.ts",

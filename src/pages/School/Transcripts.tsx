@@ -38,6 +38,7 @@ import {
   SAMPLE_TRANSCRIPT_RECORDS,
   TranscriptPreview,
 } from "../../features/transcripts/components/TranscriptPreview";
+import { downloadPdf } from "../../lib/pdf-download";
 import { canonicalGradeName } from "../../features/academics-shared/gradeSubjectLabels";
 
 const PREPARE_ROLES = ["SCHOOL_ADMIN", "REGISTRAR"];
@@ -282,14 +283,10 @@ export const Transcripts = () => {
     setDownloading(true);
     try {
       const blob = await fetchTranscriptPdf(record.id);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = transcriptPdfFilename(record);
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      await downloadPdf({
+        filename: transcriptPdfFilename(record),
+        source: { kind: "blob", blob },
+      });
     } catch (err) {
       showToast(errorMessage(err), "error");
     } finally {

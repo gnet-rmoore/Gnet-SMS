@@ -9,10 +9,10 @@ import {
 import { useDocumentOfficialSignatures } from "../../hooks/useDocumentOfficialSignatures";
 import { useAcademicCalendarQuery } from "../../features/academics-shared/calendar/useAcademicCalendar";
 import { academicYearLabel } from "../../features/academics-shared/calendar/selectors";
+import { downloadPdf } from "../../lib/pdf-download";
+import { alertError } from "../../lib/swal";
 import { Download, ArrowLeft, Printer, AlertCircle } from "lucide-react";
 import { motion } from "motion/react";
-import html2canvas from "html2canvas";
-import jsPDF from "jspdf";
 
 interface GradeEntry {
   id: string;
@@ -115,74 +115,24 @@ export const GradeSheet = () => {
   }, [fetchData]);
 
   const handleDownloadPDF = async () => {
-    // Try server-side PDF generation first (higher quality)
+    setDownloading(true);
     try {
-      setDownloading(true);
-      const response = await fetch(`/api/exams/${examId}/gradesheet/${studentId}/pdf`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
+      const root = document.getElementById("grade-sheet");
+      const pages = root
+        ? Array.from(root.querySelectorAll<HTMLElement>(".sheet, .intl-a4-page"))
+        : [];
+      const filename = `${studentName.replace(/\s+/g, "_")}_GradeSheet_${grades[0]?.exam.title.replace(/\s+/g, "_")}.pdf`;
+      await downloadPdf({
+        filename,
+        source: {
+          kind: "pages",
+          elements: pages,
+          page: { format: templateDef.pdfFormat, orientation: "portrait", scale: 2 },
+        },
       });
-
-      if (response.ok) {
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${studentName.replace(/\s+/g, "_")}_GradeSheet_${grades[0]?.exam.title.replace(/\s+/g, "_")}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-        setDownloading(false);
-        return;
-      }
-      console.warn("Server PDF generation failed, falling back to client-side:", response.status);
-    } catch (serverError) {
-      console.warn("Server PDF generation error, falling back to client-side:", serverError);
-    }
-
-    // Fallback to client-side html2canvas + jsPDF
-    const element = document.getElementById("grade-sheet");
-    if (!element) {
-      setDownloading(false);
-      return;
-    }
-
-    try {
-      const canvas = await html2canvas(element, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: "#ffffff",
-      });
-
-      const imgData = canvas.toDataURL("image/png");
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: templateDef.pdfFormat,
-      });
-
-      const imgProps = pdf.getImageProperties(imgData);
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = (imgProps.height * pdfWidth) / imgProps.width;
-      const pageHeight = pdf.internal.pageSize.getHeight();
-
-      let heightLeft = pdfHeight;
-      let position = 0;
-      pdf.addImage(imgData, "PNG", 0, position, pdfWidth, pdfHeight);
-      heightLeft -= pageHeight;
-      while (heightLeft > 0) {
-        position -= pageHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, "PNG", 0, position, pdfWidth, pdfHeight);
-        heightLeft -= pageHeight;
-      }
-
-      pdf.save(
-        `${studentName.replace(/\s+/g, "_")}_GradeSheet_${grades[0]?.exam.title.replace(/\s+/g, "_")}.pdf`
-      );
     } catch (error) {
       console.error("Failed to generate PDF:", error);
+      await alertError("PDF download failed", error instanceof Error ? error.message : undefined);
     } finally {
       setDownloading(false);
     }

@@ -1,4 +1,5 @@
 import type { PromotionStatement, StatementCell } from "../../year-transition/api";
+import { downloadPdf } from "../../../lib/pdf-download";
 
 const CELL_COLUMNS: Array<{ key: Extract<keyof StatementCell, string>; label: string }> = [
   { key: "opening", label: "Opening" },
@@ -304,7 +305,10 @@ export async function exportStatementPdf(statement: PromotionStatement) {
     });
   }
 
-  doc.save(`${baseFilename(statement)}.pdf`);
+  await downloadPdf({
+    filename: `${baseFilename(statement)}.pdf`,
+    source: { kind: "blob", blob: doc.output("blob") },
+  });
 }
 
 export function exportStatementCsv(statement: PromotionStatement) {

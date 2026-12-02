@@ -1,14 +1,9 @@
-import html2canvas from "html2canvas";
-import { jsPDF } from "jspdf";
+import { downloadPdf } from "../../../lib/pdf-download";
 
 const PRINT_ROOT_ID = "certificate-print-root";
 const PRINT_STYLE_ID = "certificate-scoped-print-style";
-const PDF_CAPTURE_HOLDER_ID = "certificate-pdf-capture-holder";
 const CERT_W = 1123;
 const CERT_H = 794;
-const PDF_W_MM = 297;
-const PDF_H_MM = 210;
-
 function sheetFrom(container: HTMLElement): HTMLElement | null {
   return container.querySelector<HTMLElement>("[data-cert-canvas]");
 }
@@ -76,21 +71,6 @@ export function printCertificates(containers: HTMLElement[]): boolean {
   return true;
 }
 
-async function waitForCertificateAssets(root: HTMLElement) {
-  const fontReady = (document as Document & { fonts?: FontFaceSet }).fonts?.ready;
-  if (fontReady) await fontReady;
-  const images = Array.from(root.querySelectorAll("img"));
-  await Promise.all(
-    images.map((img) => {
-      if (img.complete) return Promise.resolve();
-      return new Promise<void>((resolve) => {
-        img.addEventListener("load", () => resolve(), { once: true });
-        img.addEventListener("error", () => resolve(), { once: true });
-      });
-    })
-  );
-}
-
 const CAPTURE_CSS = `
   html, body { background: #ffffff !important; }
   .cert-capture,
@@ -133,8 +113,6 @@ const CAPTURE_CSS = `
 `;
 
 function createCaptureSheet(sheet: HTMLElement) {
-  document.getElementById(PDF_CAPTURE_HOLDER_ID)?.remove();
-
   const clone = sheet.cloneNode(true) as HTMLElement;
   clone.classList.add("cert-capture");
   clone.setAttribute("data-cert-pdf-capture", "true");
@@ -163,7 +141,6 @@ function createCaptureSheet(sheet: HTMLElement) {
   }
 
   const holder = document.createElement("div");
-  holder.id = PDF_CAPTURE_HOLDER_ID;
   holder.style.cssText = `position:fixed;left:0;top:0;width:${CERT_W}px;height:${CERT_H}px;background:#ffffff;overflow:hidden;pointer-events:none;z-index:-1;`;
   holder.appendChild(clone);
   document.body.appendChild(holder);
@@ -176,45 +153,23 @@ export async function exportCertificatesPdf(
 ): Promise<boolean> {
   const sheets = sheetsFrom(containers);
   if (!sheets.length) return false;
-
-  const pdf = new jsPDF({
-    orientation: "landscape",
-    unit: "mm",
-    format: "a4",
-    compress: true,
-  });
-
-  for (let index = 0; index < sheets.length; index += 1) {
-    if (index > 0) pdf.addPage("a4", "landscape");
-    pdf.setFillColor(255, 255, 255);
-    pdf.rect(0, 0, PDF_W_MM, PDF_H_MM, "F");
-
-    const { clone, holder } = createCaptureSheet(sheets[index]);
-    try {
-      await waitForCertificateAssets(clone);
-      const canvas = await html2canvas(clone, {
-        scale: 2,
-        backgroundColor: "#ffffff",
-        useCORS: true,
-        allowTaint: false,
-        width: CERT_W,
-        height: CERT_H,
-        windowWidth: CERT_W,
-        windowHeight: CERT_H,
-        scrollX: 0,
-        scrollY: 0,
-        onclone: (doc) => {
-          const injected = doc.createElement("style");
-          injected.textContent = CAPTURE_CSS;
-          doc.head.appendChild(injected);
+  const captures = sheets.map(createCaptureSheet);
+  try {
+    await downloadPdf({
+      filename: fileName || "certificates.pdf",
+      source: {
+        kind: "pages",
+        elements: captures.map(({ clone }) => clone),
+        page: {
+          format: "a4",
+          orientation: "landscape",
+          scale: 2,
+          captureStyles: [CAPTURE_CSS],
         },
-      });
-      pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, PDF_W_MM, PDF_H_MM);
-    } finally {
-      holder.remove();
-    }
+      },
+    });
+  } finally {
+    captures.forEach(({ holder }) => holder.remove());
   }
-
-  pdf.save(fileName || "certificates.pdf");
   return true;
 }

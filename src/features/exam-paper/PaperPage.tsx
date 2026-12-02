@@ -28,6 +28,7 @@ import { ImportQuestionsModal } from "../online-exam/ImportQuestionsModal";
 import { QuestionBankEditorModal } from "../online-exam/QuestionBankEditorModal";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { alertError, confirmAction } from "../../lib/swal";
+import { downloadPdf as savePdfDownload } from "../../lib/pdf-download";
 
 const TYPE_LABELS: Record<QuestionType, string> = {
   MULTIPLE_CHOICE: "Multiple choice",
@@ -325,9 +326,13 @@ export default function ExamPaperPage() {
     if (!examId) return;
     try {
       const data = await examPaperApi.pdfDownload(examId);
-      if (data.downloadUrl) window.open(data.downloadUrl, "_blank", "noopener,noreferrer");
+      if (!data.downloadUrl) throw new Error("The uploaded PDF is unavailable");
+      await savePdfDownload({
+        filename: pdfName || "uploaded-exam-paper.pdf",
+        source: { kind: "url", url: data.downloadUrl },
+      });
     } catch (err: any) {
-      await alertError("Could not open PDF", err?.message);
+      await alertError("Could not download PDF", err?.message);
     }
   };
 

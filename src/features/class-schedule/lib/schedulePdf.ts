@@ -1,4 +1,6 @@
 import { jsPDF } from "jspdf";
+import { downloadPdf } from "../../../lib/pdf-download";
+import { alertError } from "../../../lib/swal";
 import { DAY_LABELS, GRID_DAYS, cellKey, type SchedulePeriodDto, type TimetableEntryDto } from "../types";
 
 type DraftLike = {
@@ -148,7 +150,12 @@ export async function downloadScheduleWeekPdf(opts: {
   });
 
   const safeName = (opts.classroomName || "timetable").replace(/[^\w\-]+/g, "_").slice(0, 40);
-  doc.save(`${safeName}-schedule.pdf`);
+  await downloadPdf({
+    filename: `${safeName}-schedule.pdf`,
+    source: { kind: "blob", blob: doc.output("blob") },
+  }).catch(async (error) => {
+    await alertError("PDF download failed", error instanceof Error ? error.message : undefined);
+  });
 }
 
 /** Build cell map from timetable entries for PDF. */
