@@ -6,6 +6,7 @@ import {
   Copy,
   Eye,
   KeyRound,
+  Link2,
   Phone,
   RefreshCw,
   Search,
@@ -16,10 +17,12 @@ import {
 import { Button, DetailDrawerShell } from "../../components/ui";
 import { TemporaryPasswordRevealModal } from "../../components/TemporaryPasswordRevealModal";
 import { roleAccessApi } from "../role-access/api";
-import { hasCapabilityOrRole } from "../../lib/capabilities";
+import { hasCapability, hasCapabilityOrRole } from "../../lib/capabilities";
 import { canResetParentPassword } from "../../lib/passwordResetPolicy";
 import { api } from "../../services/api";
 import { useAuthStore } from "../../store/authStore";
+import { FamilyLinks } from "./FamilyLinks";
+import type { FamilyLinkParent } from "./familyLinksApi";
 
 type Row = Record<string, any>;
 
@@ -58,6 +61,8 @@ export function ParentAccessPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [selectedParentId, setSelectedParentId] = React.useState<string | null>(null);
+  const [preferredFamilyLinkParent, setPreferredFamilyLinkParent] =
+    React.useState<FamilyLinkParent | null>(null);
   const [resetInput, setResetInput] = React.useState("");
   const [mustChangePassword, setMustChangePassword] = React.useState(true);
   const [temporaryPassword, setTemporaryPassword] = React.useState<string | null>(null);
@@ -205,6 +210,9 @@ export function ParentAccessPage() {
     role: "PARENT",
     schoolId: school?.id,
   });
+  const canManageFamilyLinks =
+    (user?.role === "SCHOOL_ADMIN" || user?.role === "REGISTRAR") &&
+    hasCapability(capabilities, "action.parent_student_link.manage");
 
   const openParent = (parent: Row) => {
     setSelectedParentId(String(parent.id));
@@ -226,6 +234,23 @@ export function ParentAccessPage() {
     setCodeRevealUnavailable(false);
     setCodeCopied(false);
     setError(null);
+  };
+
+  const openFamilyLinks = (parent: Row) => {
+    if (!canManageFamilyLinks) return;
+    setPreferredFamilyLinkParent({
+      id: String(parent.id),
+      name: String(parent.name || ""),
+      email: String(parent.email || ""),
+      isActive: parent.isActive !== false,
+      schoolId: parent.schoolId ? String(parent.schoolId) : school?.id ?? null,
+    });
+    closeParent();
+    window.setTimeout(() => {
+      document
+        .getElementById("family-links-section")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 0);
   };
 
   const copyTemporaryPassword = async () => {
@@ -472,6 +497,16 @@ export function ParentAccessPage() {
                           <Eye className="h-3.5 w-3.5" aria-hidden />
                           {p("viewDetails")}
                         </button>
+                        {canManageFamilyLinks && (
+                          <button
+                            type="button"
+                            onClick={() => openFamilyLinks(parent)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <Link2 className="h-3.5 w-3.5" aria-hidden />
+                            {p("familyLinksManage")}
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={busy}
@@ -516,6 +551,10 @@ export function ParentAccessPage() {
           </div>
         )}
       </section>
+
+      {canManageFamilyLinks && school?.id && (
+        <FamilyLinks schoolId={school.id} preferredParent={preferredFamilyLinkParent} />
+      )}
 
       <DetailDrawerShell
         open={Boolean(selectedParent)}
@@ -599,6 +638,18 @@ export function ParentAccessPage() {
                 >
                   {t("common:refresh")}
                 </Button>
+                {canManageFamilyLinks && (
+                  <Button
+                    type="button"
+                    size="compact"
+                    variant="secondary"
+                    disabled={busy || drawerBusy}
+                    onClick={() => openFamilyLinks(selectedParent)}
+                  >
+                    <Link2 className="h-4 w-4" aria-hidden />
+                    {p("familyLinksManage")}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="compact"

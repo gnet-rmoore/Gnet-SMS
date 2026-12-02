@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-01T10:09:02.384Z",
-  "total": 650,
-  "publicOrSchool": 583,
+  "generatedAt": "2026-12-02T15:14:45.879Z",
+  "total": 656,
+  "publicOrSchool": 589,
   "internal": 67,
   "byService": {
     "academic": 207,
@@ -9,7 +9,7 @@
     "classroom": 50,
     "comms": 33,
     "finance": 49,
-    "identity": 188,
+    "identity": 194,
     "lifecycle": 42,
     "ops": 22,
     "staff": 26
@@ -3159,6 +3159,41 @@
       "internal": false
     },
     {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/parent-student-links",
+      "service": "identity",
+      "file": "services/identity/src/routes/parentAccessRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/parent-student-links/parents",
+      "service": "identity",
+      "file": "services/identity/src/routes/parentAccessRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/parent-student-links/students",
+      "service": "identity",
+      "file": "services/identity/src/routes/parentAccessRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/parent-student-links/unlink",
+      "service": "identity",
+      "file": "services/identity/src/routes/parentAccessRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/parents/:parentId/children",
+      "service": "identity",
+      "file": "services/identity/src/routes/parentAccessRoutes.ts",
+      "internal": false
+    },
+    {
       "method": "PATCH",
       "path": "/api/schools/:schoolId/receipt-template",
       "service": "identity",
@@ -3254,6 +3289,13 @@
       "path": "/api/schools/:schoolId/students",
       "service": "identity",
       "file": "services/identity/src/routes/userRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/students/:studentId/parents",
+      "service": "identity",
+      "file": "services/identity/src/routes/parentAccessRoutes.ts",
       "internal": false
     },
     {

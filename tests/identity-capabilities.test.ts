@@ -91,4 +91,21 @@ for (const role of ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL", "IT_ADMIN"]) {
   assert(defaults.includes("nav.parent-access"), `${role} has parent access nav`);
 }
 
+assert(
+  isKnownCapability("action.parent_student_link.manage"),
+  "parent_student_link.manage is known"
+);
+for (const role of ["SCHOOL_ADMIN", "REGISTRAR"]) {
+  assert(
+    (DEFAULT_ROLE_CAPABILITIES[role] || []).includes("action.parent_student_link.manage"),
+    `${role} can manage family links`
+  );
+}
+for (const role of ["PRINCIPAL", "IT_ADMIN", "TEACHER", "PARENT"]) {
+  assert(
+    !(DEFAULT_ROLE_CAPABILITIES[role] || []).includes("action.parent_student_link.manage"),
+    `${role} cannot manage family links by default`
+  );
+}
+
 summary("identity-capabilities");

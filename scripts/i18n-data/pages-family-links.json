@@ -1,0 +1,344 @@
+[
+  [
+    "Family links",
+    "Liens familiaux",
+    "Vínculos familiares",
+    "Familienverknüpfungen",
+    "روابط العائلة",
+    "家庭关联",
+    "परिवार लिंक"
+  ],
+  [
+    "Link existing parent accounts to students, review current relationships, and remove incorrect links.",
+    "Associez des comptes parent existants à des élèves, consultez les relations actuelles et supprimez les liens incorrects.",
+    "Vincule cuentas de padres existentes con estudiantes, revise las relaciones actuales y elimine vínculos incorrectos.",
+    "Verknüpfen Sie vorhandene Elternkonten mit Schülern, prüfen Sie aktuelle Beziehungen und entfernen Sie falsche Verknüpfungen.",
+    "اربط حسابات أولياء الأمور الحالية بالطلاب، وراجع العلاقات الحالية، وأزل الروابط غير الصحيحة.",
+    "将现有家长账户关联到学生，查看当前关系，并移除错误的关联。",
+    "मौजूदा अभिभावक खातों को विद्यार्थियों से जोड़ें, वर्तमान संबंधों की समीक्षा करें और गलत लिंक हटाएँ।"
+  ],
+  [
+    "Select a parent account",
+    "Sélectionner un compte parent",
+    "Seleccionar una cuenta de padre",
+    "Elternkonto auswählen",
+    "اختر حساب ولي أمر",
+    "选择家长账户",
+    "अभिभावक खाता चुनें"
+  ],
+  [
+    "Search parents by name or email",
+    "Rechercher des parents par nom ou e-mail",
+    "Buscar padres por nombre o correo electrónico",
+    "Eltern nach Name oder E-Mail suchen",
+    "ابحث عن أولياء الأمور بالاسم أو البريد الإلكتروني",
+    "按姓名或邮箱搜索家长",
+    "नाम या ईमेल से अभिभावक खोजें"
+  ],
+  [
+    "No eligible parent accounts found.",
+    "Aucun compte parent éligible trouvé.",
+    "No se encontraron cuentas de padre elegibles.",
+    "Keine berechtigten Elternkonten gefunden.",
+    "لم يتم العثور على حسابات أولياء أمور مؤهلة.",
+    "未找到符合条件的家长账户。",
+    "कोई पात्र अभिभावक खाता नहीं मिला।"
+  ],
+  [
+    "Linked children",
+    "Enfants liés",
+    "Hijos vinculados",
+    "Verknüpfte Kinder",
+    "الأبناء المرتبطون",
+    "已关联的子女",
+    "जुड़े हुए बच्चे"
+  ],
+  [
+    "Select a parent account to see linked children.",
+    "Sélectionnez un compte parent pour voir les enfants liés.",
+    "Seleccione una cuenta de padre para ver los hijos vinculados.",
+    "Wählen Sie ein Elternkonto aus, um verknüpfte Kinder zu sehen.",
+    "اختر حساب ولي أمر لعرض الأبناء المرتبطين.",
+    "选择家长账户以查看已关联的子女。",
+    "जुड़े हुए बच्चों को देखने के लिए अभिभावक खाता चुनें।"
+  ],
+  [
+    "This parent is not linked to any student in this school.",
+    "Ce parent n'est lié à aucun élève de cette école.",
+    "Este padre no está vinculado a ningún estudiante de esta escuela.",
+    "Dieses Elternteil ist mit keinem Schüler dieser Schule verknüpft.",
+    "ولي الأمر هذا غير مرتبط بأي طالب في هذه المدرسة.",
+    "该家长未关联本校的任何学生。",
+    "यह अभिभावक इस स्कूल के किसी भी विद्यार्थी से जुड़ा नहीं है।"
+  ],
+  [
+    "Inactive account",
+    "Compte inactif",
+    "Cuenta inactiva",
+    "Inaktives Konto",
+    "حساب غير نشط",
+    "非活跃账户",
+    "निष्क्रिय खाता"
+  ],
+  [
+    "Unlink",
+    "Dissocier",
+    "Desvincular",
+    "Verknüpfung entfernen",
+    "إلغاء الربط",
+    "取消关联",
+    "लिंक हटाएँ"
+  ],
+  [
+    "Select students to link",
+    "Sélectionner les élèves à lier",
+    "Seleccionar estudiantes para vincular",
+    "Schüler zum Verknüpfen auswählen",
+    "اختر الطلاب لربطهم",
+    "选择要关联的学生",
+    "जोड़ने के लिए विद्यार्थी चुनें"
+  ],
+  [
+    "Search students by name, email, or student ID",
+    "Rechercher des élèves par nom, e-mail ou identifiant élève",
+    "Buscar estudiantes por nombre, correo electrónico o ID de estudiante",
+    "Schüler nach Name, E-Mail oder Schüler-ID suchen",
+    "ابحث عن الطلاب بالاسم أو البريد الإلكتروني أو معرّف الطالب",
+    "按姓名、邮箱或学号搜索学生",
+    "नाम, ईमेल या विद्यार्थी आईडी से विद्यार्थी खोजें"
+  ],
+  [
+    "No active students found.",
+    "Aucun élève actif trouvé.",
+    "No se encontraron estudiantes activos.",
+    "Keine aktiven Schüler gefunden.",
+    "لم يتم العثور على طلاب نشطين.",
+    "未找到活跃学生。",
+    "कोई सक्रिय विद्यार्थी नहीं मिला।"
+  ],
+  [
+    "View linked parents",
+    "Voir les parents liés",
+    "Ver padres vinculados",
+    "Verknüpfte Eltern anzeigen",
+    "عرض أولياء الأمور المرتبطين",
+    "查看已关联的家长",
+    "जुड़े हुए अभिभावक देखें"
+  ],
+  [
+    "Hide linked parents",
+    "Masquer les parents liés",
+    "Ocultar padres vinculados",
+    "Verknüpfte Eltern ausblenden",
+    "إخفاء أولياء الأمور المرتبطين",
+    "隐藏已关联的家长",
+    "जुड़े हुए अभिभावक छिपाएँ"
+  ],
+  [
+    "No parent accounts are linked to this student.",
+    "Aucun compte parent n'est lié à cet élève.",
+    "No hay cuentas de padre vinculadas a este estudiante.",
+    "Mit diesem Schüler sind keine Elternkonten verknüpft.",
+    "لا توجد حسابات أولياء أمور مرتبطة بهذا الطالب.",
+    "没有家长账户关联到该学生。",
+    "इस विद्यार्थी से कोई अभिभावक खाता जुड़ा नहीं है।"
+  ],
+  [
+    "{{count}} student(s) selected",
+    "{{count}} élève(s) sélectionné(s)",
+    "{{count}} estudiante(s) seleccionado(s)",
+    "{{count}} Schüler ausgewählt",
+    "تم تحديد {{count}} من الطلاب",
+    "已选择 {{count}} 名学生",
+    "{{count}} विद्यार्थी चुने गए"
+  ],
+  [
+    "Link selected students",
+    "Lier les élèves sélectionnés",
+    "Vincular estudiantes seleccionados",
+    "Ausgewählte Schüler verknüpfen",
+    "ربط الطلاب المحددين",
+    "关联所选学生",
+    "चुने गए विद्यार्थियों को जोड़ें"
+  ],
+  [
+    "Select a parent account before linking students.",
+    "Sélectionnez un compte parent avant de lier des élèves.",
+    "Seleccione una cuenta de padre antes de vincular estudiantes.",
+    "Wählen Sie vor dem Verknüpfen ein Elternkonto aus.",
+    "اختر حساب ولي أمر قبل ربط الطلاب.",
+    "关联学生前请先选择家长账户。",
+    "विद्यार्थियों को जोड़ने से पहले अभिभावक खाता चुनें।"
+  ],
+  [
+    "Linked {{count}} student(s). {{already}} were already linked.",
+    "{{count}} élève(s) lié(s). {{already}} l'étaient déjà.",
+    "Se vincularon {{count}} estudiante(s). {{already}} ya estaban vinculados.",
+    "{{count}} Schüler verknüpft. {{already}} waren bereits verknüpft.",
+    "تم ربط {{count}} من الطلاب. كان {{already}} مرتبطًا مسبقًا.",
+    "已关联 {{count}} 名学生。{{already}} 名此前已关联。",
+    "{{count}} विद्यार्थी जोड़े गए। {{already}} पहले से जुड़े हुए थे।"
+  ],
+  [
+    "Removed {{count}} link(s).",
+    "{{count}} lien(s) supprimé(s).",
+    "Se eliminaron {{count}} vínculo(s).",
+    "{{count}} Verknüpfung(en) entfernt.",
+    "تمت إزالة {{count}} من الروابط.",
+    "已移除 {{count}} 个关联。",
+    "{{count}} लिंक हटाए गए।"
+  ],
+  [
+    "Confirm parent-student link",
+    "Confirmer le lien parent-élève",
+    "Confirmar vínculo padre-estudiante",
+    "Eltern-Schüler-Verknüpfung bestätigen",
+    "تأكيد ربط ولي الأمر بالطالب",
+    "确认家长与学生关联",
+    "अभिभावक-विद्यार्थी लिंक की पुष्टि करें"
+  ],
+  [
+    "Link {{parent}} to the following student accounts? This grants parent-portal access to those students and may make the parent eligible for future student notifications.",
+    "Lier {{parent}} aux comptes élèves suivants ? Cela accorde au parent l'accès au portail parent pour ces élèves et peut le rendre éligible à de futures notifications concernant les élèves.",
+    "¿Vincular a {{parent}} con las siguientes cuentas de estudiante? Esto otorga al padre acceso al portal para padres para esos estudiantes y puede hacerlo elegible para futuras notificaciones de estudiantes.",
+    "{{parent}} mit den folgenden Schülerkonten verknüpfen? Dies gewährt dem Elternteil Zugriff auf das Elternportal für diese Schüler und kann es für künftige Schülerbenachrichtigungen berechtigen.",
+    "هل تريد ربط {{parent}} بحسابات الطلاب التالية؟ يمنح هذا ولي الأمر حق الوصول إلى بوابة أولياء الأمور لهؤلاء الطلاب وقد يجعله مؤهلاً لتلقي إشعارات الطلاب المستقبلية.",
+    "要将 {{parent}} 关联到以下学生账户吗？这将授予该家长访问这些学生家长门户的权限，并可能使其有资格接收未来的学生通知。",
+    "क्या {{parent}} को निम्नलिखित विद्यार्थी खातों से जोड़ें? इससे अभिभावक को उन विद्यार्थियों के लिए अभिभावक पोर्टल तक पहुँच मिलेगी और वे भविष्य की विद्यार्थी सूचनाओं के लिए पात्र हो सकते हैं।"
+  ],
+  [
+    "Confirm unlink",
+    "Confirmer la dissociation",
+    "Confirmar desvinculación",
+    "Verknüpfung entfernen bestätigen",
+    "تأكيد إلغاء الربط",
+    "确认取消关联",
+    "लिंक हटाने की पुष्टि करें"
+  ],
+  [
+    "Remove the link between {{parent}} and the following student account? The parent will lose access to this child through the explicit relationship.",
+    "Supprimer le lien entre {{parent}} et le compte élève suivant ? Le parent perdra l'accès à cet enfant via cette relation explicite.",
+    "¿Eliminar el vínculo entre {{parent}} y la siguiente cuenta de estudiante? El padre perderá el acceso a este hijo mediante la relación explícita.",
+    "Die Verknüpfung zwischen {{parent}} und dem folgenden Schülerkonto entfernen? Das Elternteil verliert dadurch den Zugriff auf dieses Kind über die ausdrückliche Beziehung.",
+    "هل تريد إزالة الربط بين {{parent}} وحساب الطالب التالي؟ سيفقد ولي الأمر الوصول إلى هذا الابن عبر العلاقة الصريحة.",
+    "要移除 {{parent}} 与以下学生账户之间的关联吗？该家长将无法再通过此明确关系访问该子女。",
+    "क्या {{parent}} और निम्नलिखित विद्यार्थी खाते के बीच का लिंक हटाएँ? अभिभावक इस स्पष्ट संबंध के माध्यम से इस बच्चे तक पहुँच खो देंगे।"
+  ],
+  [
+    "Reason (optional)",
+    "Motif (facultatif)",
+    "Motivo (opcional)",
+    "Grund (optional)",
+    "السبب (اختياري)",
+    "原因（可选）",
+    "कारण (वैकल्पिक)"
+  ],
+  [
+    "Why is this link being removed?",
+    "Pourquoi ce lien est-il supprimé ?",
+    "¿Por qué se elimina este vínculo?",
+    "Warum wird diese Verknüpfung entfernt?",
+    "لماذا تتم إزالة هذا الربط؟",
+    "为什么要移除此关联？",
+    "यह लिंक क्यों हटाया जा रहा है?"
+  ],
+  [
+    "Keep this short and do not include contact details or unrelated sensitive information.",
+    "Restez bref et n'incluez pas de coordonnées ni d'informations sensibles non liées.",
+    "Sea breve y no incluya datos de contacto ni información sensible no relacionada.",
+    "Kurz halten und keine Kontaktdaten oder unbezogenen sensiblen Informationen angeben.",
+    "اجعل الإجابة مختصرة ولا تتضمن تفاصيل الاتصال أو معلومات حساسة غير ذات صلة.",
+    "请保持简短，不要包含联系方式或无关的敏感信息。",
+    "इसे संक्षिप्त रखें और संपर्क विवरण या असंबंधित संवेदनशील जानकारी शामिल न करें।"
+  ],
+  [
+    "Link {{count}} student(s)",
+    "Lier {{count}} élève(s)",
+    "Vincular {{count}} estudiante(s)",
+    "{{count}} Schüler verknüpfen",
+    "ربط {{count}} من الطلاب",
+    "关联 {{count}} 名学生",
+    "{{count}} विद्यार्थियों को जोड़ें"
+  ],
+  [
+    "Unlink student",
+    "Dissocier l'élève",
+    "Desvincular estudiante",
+    "Schülerverknüpfung entfernen",
+    "إلغاء ربط الطالب",
+    "取消关联学生",
+    "विद्यार्थी का लिंक हटाएँ"
+  ],
+  [
+    "Manage family links",
+    "Gérer les liens familiaux",
+    "Gestionar vínculos familiares",
+    "Familienverknüpfungen verwalten",
+    "إدارة روابط العائلة",
+    "管理家庭关联",
+    "परिवार लिंक प्रबंधित करें"
+  ],
+  [
+    "Parent accounts appear here after they are created and associated with this school.",
+    "Les comptes parent apparaissent ici après leur création et leur association à cette école.",
+    "Las cuentas de padre aparecen aquí después de crearse y asociarse a esta escuela.",
+    "Elternkonten erscheinen hier, nachdem sie erstellt und dieser Schule zugeordnet wurden.",
+    "تظهر حسابات أولياء الأمور هنا بعد إنشائها وربطها بهذه المدرسة.",
+    "家长账户在创建并关联到本校后会显示在这里。",
+    "अभिभावक खाते बनाए जाने और इस स्कूल से जुड़े होने के बाद यहाँ दिखाई देते हैं।"
+  ],
+  [
+    "This parent account is inactive. Existing links can be removed, but new links cannot be added.",
+    "Ce compte parent est inactif. Les liens existants peuvent être supprimés, mais de nouveaux liens ne peuvent pas être ajoutés.",
+    "Esta cuenta de padre está inactiva. Se pueden eliminar vínculos existentes, pero no agregar nuevos.",
+    "Dieses Elternkonto ist inaktiv. Bestehende Verknüpfungen können entfernt, aber keine neuen hinzugefügt werden.",
+    "حساب ولي الأمر هذا غير نشط. يمكن إزالة الروابط الحالية، لكن لا يمكن إضافة روابط جديدة.",
+    "该家长账户为非活跃状态。可以移除现有关系，但不能新增关联。",
+    "यह अभिभावक खाता निष्क्रिय है। मौजूदा लिंक हटाए जा सकते हैं, लेकिन नए लिंक नहीं जोड़े जा सकते।"
+  ],
+  [
+    "Already linked",
+    "Déjà lié",
+    "Ya vinculado",
+    "Bereits verknüpft",
+    "مرتبط بالفعل",
+    "已关联",
+    "पहले से जुड़ा है"
+  ],
+  [
+    "Clear selection",
+    "Effacer la sélection",
+    "Borrar selección",
+    "Auswahl löschen",
+    "مسح التحديد",
+    "清除选择",
+    "चयन साफ़ करें"
+  ],
+  [
+    "Remove {{name}} from selection",
+    "Retirer {{name}} de la sélection",
+    "Quitar a {{name}} de la selección",
+    "{{name}} aus der Auswahl entfernen",
+    "إزالة {{name}} من التحديد",
+    "从选择中移除 {{name}}",
+    "चयन से {{name}} हटाएँ"
+  ],
+  [
+    "You can select up to {{max}} students at a time.",
+    "Vous pouvez sélectionner jusqu'à {{max}} élèves à la fois.",
+    "Puede seleccionar hasta {{max}} estudiantes a la vez.",
+    "Sie können bis zu {{max}} Schüler gleichzeitig auswählen.",
+    "يمكنك تحديد ما يصل إلى {{max}} طالبًا في المرة الواحدة.",
+    "一次最多可选择 {{max}} 名学生。",
+    "आप एक बार में अधिकतम {{max}} विद्यार्थी चुन सकते हैं।"
+  ],
+  [
+    "Parent account",
+    "Compte parent",
+    "Cuenta de padre",
+    "Elternkonto",
+    "حساب ولي الأمر",
+    "家长账户",
+    "अभिभावक खाता"
+  ]
+]
