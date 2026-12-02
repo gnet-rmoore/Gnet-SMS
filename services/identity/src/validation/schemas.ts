@@ -10,6 +10,10 @@ import {
   validateGradebookConfigTotals,
 } from "../lib/gradebookConfig";
 import { validateIdentityNumberGeneration } from "../lib/identityNumberGeneration";
+import {
+  PARENT_STUDENT_LINK_MAX_BATCH,
+  PARENT_STUDENT_LINK_REASON_MAX,
+} from "../domain/parentStudentLink";
 
 const RECEIPT_TEMPLATES_BY_TYPE: Record<string, readonly string[]> = {
   FEE_PAYMENT: ["FEE_OFFICIAL_RECEIPT", "FEE_PAYMENT_CONFIRMATION"],
@@ -285,4 +289,21 @@ export const credentialCreateSchema = z.object({
   provider: z.string().trim().min(1).max(40).optional(),
   secret: z.string().max(2000).optional(),
   metadata: z.unknown().optional(),
+});
+
+const uniqueStudentIds = z
+  .array(z.string().uuid())
+  .min(1)
+  .max(PARENT_STUDENT_LINK_MAX_BATCH)
+  .refine((ids) => new Set(ids).size === ids.length, "studentIds must be unique");
+
+export const parentStudentLinkSchema = z.object({
+  parentId: z.string().uuid(),
+  studentIds: uniqueStudentIds,
+});
+
+export const parentStudentUnlinkSchema = z.object({
+  parentId: z.string().uuid(),
+  studentIds: uniqueStudentIds,
+  reason: z.string().trim().max(PARENT_STUDENT_LINK_REASON_MAX).optional(),
 });
