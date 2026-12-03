@@ -215,7 +215,7 @@ assert.match(loginErrorAlertSource, /setDismissed\(true\), 8000/);
 
 const enCatalog = readFileSync(new URL("../src/i18n/catalogs/en.ts", import.meta.url), "utf8");
 assert.match(enCatalog, /subtitle: "Use the 6-digit code issued by the school"/);
-assert.match(enCatalog, /parentAccess: "Parents"/);
+assert.match(enCatalog, /parentAccess: "Parent Access"/);
 assert.match(enCatalog, /revealCode: "Reveal code"/);
 
 const parentAccessRoutes = readFileSync(
@@ -239,6 +239,13 @@ const parentAccessPage = readFileSync(
 assert.match(parentAccessPage, /DetailDrawerShell/);
 assert.match(parentAccessPage, /parent-password\/reset/);
 assert.match(parentAccessPage, /canResetParentPassword\(/);
+assert.match(
+  parentAccessPage,
+  /user \? \{ id: user\.id, role: user\.role, schoolId: school\?\.id \} : null/
+);
+assert.match(parentAccessPage, /<ListPagination/);
+assert.match(parentAccessPage, /pageSize: parentPageSize/);
+assert.match(parentAccessPage, /phoneEnableRequiresVerified/);
 
 const clientPasswordPolicy = readFileSync(
   new URL("../src/lib/passwordResetPolicy.ts", import.meta.url),
@@ -263,6 +270,8 @@ const parentAccessService = readFileSync(
   new URL("../services/identity/src/services/parentAccessService.ts", import.meta.url),
   "utf8"
 );
+assert.match(parentAccessService, /skip: \(page - 1\) \* pageSize/);
+assert.match(parentAccessService, /take: pageSize/);
 assert.match(parentAccessService, /encryptCredentialSecret\(code\)/);
 assert.match(parentAccessService, /revealParentAccessCode\(/);
 assert.match(parentAccessService, /decryptCredentialSecret\(row\.codeEncrypted\)/);

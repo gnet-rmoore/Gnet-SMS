@@ -272,7 +272,7 @@ export const arResources = {
       "certificates": "Certificates",
       "children": "الأبناء",
       "family": "العائلة",
-      "parentAccess": "Parents",
+      "parentAccess": "إدارة وصول أولياء الأمور",
       "procurement": "المشتريات",
       "securitySurveillance": "الأمن والمراقبة",
       "transportation": "النقل",

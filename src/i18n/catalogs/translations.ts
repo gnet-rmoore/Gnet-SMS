@@ -203,7 +203,7 @@ const fr: any = {
       certificates: "Certificats",
       children: "Enfants",
       family: "Famille",
-      parentAccess: "Espace parents",
+      parentAccess: "Accès parents",
       procurement: "Achats",
       securitySurveillance: "Sécurité et surveillance",
       transportation: "Transport",
@@ -1686,6 +1686,8 @@ const fr: any = {
       codeRevealUnavailable:
         "Ce code a été émis avant l’activation de l’affichage des codes. Régénérez-le pour voir et copier le code complet.",
       phoneEnable: "Activer la connexion par téléphone",
+      phoneEnableRequiresVerified:
+        "Un numéro de téléphone vérifié est requis. Le parent doit d’abord envoyer et vérifier une demande de connexion par téléphone.",
       phoneDisable: "Désactiver la connexion par téléphone",
       status: "Statut",
       requestedAt: "Demandé le",
@@ -1860,7 +1862,7 @@ const ar: any = {
       certificates: "الشهادات",
       children: "الأبناء",
       family: "العائلة",
-      parentAccess: "أولياء الأمور",
+      parentAccess: "إدارة وصول أولياء الأمور",
       procurement: "المشتريات",
       securitySurveillance: "الأمن والمراقبة",
       transportation: "النقل",
@@ -2272,6 +2274,8 @@ const ar: any = {
       codeEmailed: "تم إرسال الرمز الجديد إلى ولي الأمر عبر البريد الإلكتروني أيضًا.",
       codeRevealUnavailable: "تم إصدار هذا الرمز قبل تفعيل عرض الرموز. أعد إنشاء الرمز لعرضه ونسخه كاملًا.",
       phoneEnable: "تفعيل تسجيل الدخول بالهاتف",
+      phoneEnableRequiresVerified:
+        "يلزم رقم هاتف تم التحقق منه. يجب على ولي الأمر إرسال طلب تسجيل الدخول بالهاتف والتحقق منه أولاً.",
       phoneDisable: "تعطيل تسجيل الدخول بالهاتف",
       status: "الحالة",
       requestedAt: "تاريخ الطلب",
@@ -2445,7 +2449,7 @@ const es: any = {
       certificates: "Certificados",
       children: "Hijos",
       family: "Familia",
-      parentAccess: "Padres",
+      parentAccess: "Acceso de padres",
       procurement: "Adquisiciones",
       securitySurveillance: "Seguridad y vigilancia",
       transportation: "Transporte",
@@ -2869,6 +2873,8 @@ const es: any = {
       codeRevealUnavailable:
         "Este código se emitió antes de habilitar la visualización de códigos. Regenérezlo para ver y copiar el código completo.",
       phoneEnable: "Habilitar inicio de sesión por teléfono",
+      phoneEnableRequiresVerified:
+        "Se requiere un número de teléfono verificado. El padre debe enviar y verificar primero una solicitud de inicio de sesión por teléfono.",
       phoneDisable: "Deshabilitar inicio de sesión por teléfono",
       status: "Estado",
       requestedAt: "Solicitado",
@@ -3042,7 +3048,7 @@ const de: any = {
       certificates: "Zertifikate",
       children: "Kinder",
       family: "Familie",
-      parentAccess: "Eltern",
+      parentAccess: "Elternzugang",
       procurement: "Beschaffung",
       securitySurveillance: "Sicherheit & Überwachung",
       transportation: "Transport",
@@ -3465,6 +3471,8 @@ const de: any = {
       codeRevealUnavailable:
         "Dieser Code wurde ausgestellt, bevor die Code-Anzeige aktiviert wurde. Erstellen Sie ihn neu, um den vollständigen Code zu sehen und zu kopieren.",
       phoneEnable: "Telefonanmeldung aktivieren",
+      phoneEnableRequiresVerified:
+        "Zum Aktivieren ist eine verifizierte Telefonnummer erforderlich. Der Elternteil muss zuerst eine Anfrage zur Telefonanmeldung senden und verifizieren.",
       phoneDisable: "Telefonanmeldung deaktivieren",
       status: "Status",
       requestedAt: "Angefordert",
@@ -3637,7 +3645,7 @@ const zhHans: any = {
       certificates: "证书",
       children: "子女",
       family: "家庭",
-      parentAccess: "家长",
+      parentAccess: "家长访问",
       procurement: "采购",
       securitySurveillance: "安保与监控",
       transportation: "交通",
@@ -4040,6 +4048,7 @@ const zhHans: any = {
       codeEmailed: "新访问码也已通过邮件发送给家长。",
       codeRevealUnavailable: "此访问码是在启用代码查看功能之前生成的。请重新生成以查看并复制完整代码。",
       phoneEnable: "启用手机号登录",
+      phoneEnableRequiresVerified: "启用手机号登录前必须先验证号码。家长需要先提交并验证手机号登录申请。",
       phoneDisable: "停用手机号登录",
       status: "状态",
       requestedAt: "申请时间",
@@ -4213,7 +4222,7 @@ const hi: any = {
       certificates: "प्रमाणपत्र",
       children: "बच्चे",
       family: "परिवार",
-      parentAccess: "अभिभावक",
+      parentAccess: "अभिभावक पहुँच",
       procurement: "खरीद",
       securitySurveillance: "सुरक्षा और निगरानी",
       transportation: "परिवहन",
@@ -4628,6 +4637,8 @@ const hi: any = {
       codeRevealUnavailable:
         "यह कोड कोड देखने की सुविधा सक्षम होने से पहले जारी किया गया था। पूरा कोड देखने और कॉपी करने के लिए इसे पुनः बनाएँ।",
       phoneEnable: "फ़ोन लॉगिन सक्षम करें",
+      phoneEnableRequiresVerified:
+        "फ़ोन लॉगिन सक्षम करने के लिए सत्यापित फ़ोन नंबर आवश्यक है। अभिभावक को पहले फ़ोन लॉगिन अनुरोध भेजकर सत्यापित करना होगा।",
       phoneDisable: "फ़ोन लॉगिन अक्षम करें",
       status: "स्थिति",
       requestedAt: "अनुरोधित",

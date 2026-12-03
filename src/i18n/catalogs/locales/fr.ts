@@ -272,7 +272,7 @@ export const frResources = {
       "certificates": "Certificates",
       "children": "Enfants",
       "family": "Famille",
-      "parentAccess": "Parents",
+      "parentAccess": "Accès parents",
       "procurement": "Achats",
       "securitySurveillance": "Sécurité et surveillance",
       "transportation": "Transport",

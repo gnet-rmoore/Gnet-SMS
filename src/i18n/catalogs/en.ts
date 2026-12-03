@@ -305,7 +305,7 @@ export const enNav = {
     certificates: "Certificates",
     children: "Children",
     family: "Family",
-    parentAccess: "Parents",
+    parentAccess: "Parent Access",
     procurement: "Procurement",
     securitySurveillance: "Security & Surveillance",
     transportation: "Transportation",
@@ -1399,6 +1399,8 @@ export const enPages = {
       "This code was issued before viewable codes were enabled. Regenerate it to see and copy the full code.",
     phoneEnable: "Enable phone login",
     phoneDisable: "Disable phone login",
+    phoneEnableRequiresVerified:
+      "A verified phone number is required. The parent must submit and verify a phone sign-in request first.",
     status: "Status",
     requestedAt: "Requested",
     parent: "Parent",

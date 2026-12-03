@@ -272,7 +272,7 @@ export const hiResources = {
       "certificates": "Certificates",
       "children": "बच्चे",
       "family": "परिवार",
-      "parentAccess": "Parents",
+      "parentAccess": "अभिभावक पहुँच",
       "procurement": "खरीद",
       "securitySurveillance": "सुरक्षा एवं निगरानी",
       "transportation": "परिवहन",

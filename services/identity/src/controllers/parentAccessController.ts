@@ -192,7 +192,11 @@ export const parentAccessController = {
       return res.json(
         await parentAccessService.listParentDirectory(
           String(req.params.schoolId || ""),
-          req.query.search ? String(req.query.search) : undefined
+          req.query.search ? String(req.query.search) : undefined,
+          {
+            page: Number(req.query.page),
+            pageSize: Number(req.query.pageSize),
+          }
         )
       );
     } catch (err: any) {

@@ -14,7 +14,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { Button, DetailDrawerShell } from "../../components/ui";
+import { Button, DetailDrawerShell, ListPagination } from "../../components/ui";
 import { TemporaryPasswordRevealModal } from "../../components/TemporaryPasswordRevealModal";
 import { roleAccessApi } from "../role-access/api";
 import { hasCapability, hasCapabilityOrRole } from "../../lib/capabilities";
@@ -55,6 +55,11 @@ export function ParentAccessPage() {
   const [requests, setRequests] = React.useState<Row[]>([]);
   const [parents, setParents] = React.useState<Row[]>([]);
   const [search, setSearch] = React.useState("");
+  const [searchInput, setSearchInput] = React.useState("");
+  const [parentPage, setParentPage] = React.useState(1);
+  const [parentPageSize, setParentPageSize] = React.useState(25);
+  const [parentTotal, setParentTotal] = React.useState(0);
+  const [parentLoading, setParentLoading] = React.useState(false);
   const [newCode, setNewCode] = React.useState<string | null>(null);
   const [codeEmailed, setCodeEmailed] = React.useState(false);
   const [revealedCode, setRevealedCode] = React.useState<string | null>(null);
@@ -76,25 +81,55 @@ export function ParentAccessPage() {
     email?: string | null;
     role?: string | null;
   } | null>(null);
+  const loadSequence = React.useRef(0);
 
   const load = React.useCallback(async (options?: { clearError?: boolean }) => {
     if (!school?.id) return;
+    const sequence = ++loadSequence.current;
     if (options?.clearError !== false) setError(null);
+    setParentLoading(true);
     try {
       const [requestRows, parentRows] = await Promise.all([
         api.get(`/api/schools/${school.id}/parent-phone-login-requests`),
-        api.get(`/api/schools/${school.id}/parent-access`, { params: { search } }),
+        api.get(`/api/schools/${school.id}/parent-access`, {
+          params: {
+            search: search || undefined,
+            page: parentPage,
+            pageSize: parentPageSize,
+          },
+        }),
       ]);
+      if (sequence !== loadSequence.current) return;
       setRequests(Array.isArray(requestRows) ? requestRows : []);
-      setParents(Array.isArray(parentRows) ? parentRows : []);
+      setParents(Array.isArray(parentRows?.items) ? parentRows.items : []);
+      setParentTotal(Number(parentRows?.total) || 0);
+      const responsePage = Number(parentRows?.page);
+      if (Number.isInteger(responsePage) && responsePage > 0 && responsePage !== parentPage) {
+        setParentPage(responsePage);
+      }
     } catch (err: any) {
-      setError(err?.message || t("common:errorGeneric"));
+      if (sequence === loadSequence.current) {
+        setError(err?.message || t("common:errorGeneric"));
+      }
+    } finally {
+      if (sequence === loadSequence.current) setParentLoading(false);
     }
-  }, [school?.id, search, t]);
+  }, [school?.id, search, parentPage, parentPageSize, t]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  const applySearch = () => {
+    const nextSearch = searchInput.trim();
+    setSearchInput(nextSearch);
+    if (nextSearch === search && parentPage === 1) {
+      void load();
+      return;
+    }
+    setSearch(nextSearch);
+    setParentPage(1);
+  };
 
   const refreshSession = React.useCallback(async () => {
     try {
@@ -207,11 +242,14 @@ export function ParentAccessPage() {
     ["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR", "IT_ADMIN", "SUPER_ADMIN"],
     user?.role
   );
-  const canResetSelectedPassword = canResetParentPassword(user, {
-    id: String(selectedParent?.id || ""),
-    role: "PARENT",
-    schoolId: school?.id,
-  });
+  const canResetSelectedPassword = canResetParentPassword(
+    user ? { id: user.id, role: user.role, schoolId: school?.id } : null,
+    {
+      id: String(selectedParent?.id || ""),
+      role: "PARENT",
+      schoolId: school?.id,
+    }
+  );
   const canManageFamilyLinks =
     (user?.role === "SCHOOL_ADMIN" || user?.role === "REGISTRAR") &&
     hasCapability(capabilities, "action.parent_student_link.manage");
@@ -395,7 +433,10 @@ export function ParentAccessPage() {
         )}
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section
+        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+        aria-busy={parentLoading}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
             <UserRound className="h-5 w-5 text-blue-600" aria-hidden />
@@ -405,10 +446,10 @@ export function ParentAccessPage() {
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
               <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") void load();
+                  if (event.key === "Enter") applySearch();
                 }}
                 placeholder={p("searchPlaceholder")}
                 className="w-full rounded-xl border border-slate-200 py-2 ps-9 pe-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
@@ -416,8 +457,8 @@ export function ParentAccessPage() {
             </div>
             <button
               type="button"
-              onClick={() => void load()}
-              disabled={busy}
+              onClick={applySearch}
+              disabled={parentLoading}
               className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
             >
               {t("common:search")}
@@ -426,7 +467,9 @@ export function ParentAccessPage() {
         </div>
 
         {parents.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-500">{p("noParents")}</p>
+          <p className="mt-4 text-sm text-slate-500">
+            {parentLoading ? t("common:loading") : p("noParents")}
+          </p>
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[64rem] text-start text-sm">
@@ -526,7 +569,16 @@ export function ParentAccessPage() {
                         </button>
                         <button
                           type="button"
-                          disabled={busy || !parent.phoneLogin}
+                          disabled={
+                            busy ||
+                            !parent.phoneLogin ||
+                            (!parent.phoneLogin.enabled && !parent.phoneLogin.verifiedAt)
+                          }
+                          title={
+                            !parent.phoneLogin?.enabled && !parent.phoneLogin?.verifiedAt
+                              ? p("phoneEnableRequiresVerified")
+                              : undefined
+                          }
                           onClick={() =>
                             void runAction(`/api/users/${parent.id}/parent-login`, "PATCH", {
                               enabled: !parent.phoneLogin?.enabled,
@@ -544,6 +596,17 @@ export function ParentAccessPage() {
             </table>
           </div>
         )}
+        <ListPagination
+          total={parentTotal}
+          page={parentPage}
+          pageSize={parentPageSize}
+          onPageChange={setParentPage}
+          onPageSizeChange={(size) => {
+            setParentPage(1);
+            setParentPageSize(size);
+          }}
+          className="mt-4"
+        />
       </section>
 
       <DetailDrawerShell
@@ -703,7 +766,17 @@ export function ParentAccessPage() {
                   type="button"
                   size="compact"
                   variant="secondary"
-                  disabled={busy || drawerBusy || !selectedParent.phoneLogin}
+                  disabled={
+                    busy ||
+                    drawerBusy ||
+                    !selectedParent.phoneLogin ||
+                    (!selectedParent.phoneLogin.enabled && !selectedParent.phoneLogin.verifiedAt)
+                  }
+                  title={
+                    !selectedParent.phoneLogin?.enabled && !selectedParent.phoneLogin?.verifiedAt
+                      ? p("phoneEnableRequiresVerified")
+                      : undefined
+                  }
                   onClick={() =>
                     void runAction(`/api/users/${selectedParent.id}/parent-login`, "PATCH", {
                       enabled: !selectedParent.phoneLogin?.enabled,

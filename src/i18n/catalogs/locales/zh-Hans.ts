@@ -272,7 +272,7 @@ export const zhHansResources = {
       "certificates": "Certificates",
       "children": "子女",
       "family": "家庭",
-      "parentAccess": "Parents",
+      "parentAccess": "家长访问",
       "procurement": "采购",
       "securitySurveillance": "安全与监控",
       "transportation": "交通",

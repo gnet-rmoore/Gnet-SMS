@@ -272,7 +272,7 @@ export const deResources = {
       "certificates": "Certificates",
       "children": "Kinder",
       "family": "Familie",
-      "parentAccess": "Parents",
+      "parentAccess": "Elternzugang",
       "procurement": "Beschaffung",
       "securitySurveillance": "Sicherheit & Überwachung",
       "transportation": "Transport",

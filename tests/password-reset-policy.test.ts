@@ -9,6 +9,7 @@ import {
   canResetParentPassword,
   PasswordResetDeniedError,
 } from "../services/identity/src/domain/passwordResetPolicy";
+import { canResetParentPassword as canResetParentPasswordInUi } from "../src/lib/passwordResetPolicy";
 
 const schoolA = "school-a";
 const schoolB = "school-b";
@@ -87,6 +88,20 @@ assert.throws(
 
 assert.equal(canResetParentPassword(schoolAdminA, parentA), true);
 assert.equal(canResetParentPassword(itAdminA, parentA), true);
+assert.equal(
+  canResetParentPasswordInUi(
+    { id: schoolAdminA.id, role: schoolAdminA.role, schoolId: schoolA },
+    parentA
+  ),
+  true
+);
+assert.equal(
+  canResetParentPasswordInUi(
+    { id: itAdminA.id, role: itAdminA.role, schoolId: schoolA },
+    parentA
+  ),
+  true
+);
 assert.equal(canResetParentPassword(principalA, parentA), false);
 assert.equal(canResetParentPassword(registrarA, parentA), false);
 assert.equal(canResetParentPassword(superAdmin, parentA), false);

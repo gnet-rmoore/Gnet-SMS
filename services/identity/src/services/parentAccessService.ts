@@ -714,8 +714,17 @@ export const parentAccessService = {
     return phoneLoginMetadata(updated);
   },
 
-  async listParentDirectory(schoolId: string, search?: string) {
+  async listParentDirectory(
+    schoolId: string,
+    search?: string,
+    pagination: { page?: number; pageSize?: number } = {}
+  ) {
     const query = String(search || "").trim().toLowerCase();
+    const requestedPage = Number(pagination.page);
+    const requestedPageSize = Number(pagination.pageSize);
+    const pageSize = Number.isSafeInteger(requestedPageSize) && requestedPageSize > 0
+      ? Math.min(requestedPageSize, 100)
+      : 25;
     const where: any = {
       role: "PARENT",
       AND: [
@@ -737,9 +746,16 @@ export const parentAccessService = {
           : []),
       ],
     };
+    const total = await prisma.user.count({ where });
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    const page = Number.isSafeInteger(requestedPage) && requestedPage > 0
+      ? Math.min(requestedPage, pageCount)
+      : 1;
     const parents = await prisma.user.findMany({
       where,
-      orderBy: { name: "asc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      orderBy: [{ name: "asc" }, { id: "asc" }],
       select: {
         id: true,
         name: true,
@@ -752,17 +768,22 @@ export const parentAccessService = {
         parentPhoneLogins: { where: { schoolId } },
       },
     });
-    return parents.map((parent) => ({
-      id: parent.id,
-      name: parent.name,
-      email: parent.email,
-      schoolId: parent.schoolId,
-      isActive: Boolean(parent.isActive),
-      mustChangePassword: Boolean(parent.mustChangePassword),
-      temporaryPasswordIssuedAt: parent.temporaryPasswordIssuedAt?.toISOString() ?? null,
-      accessCode: parent.parentAccessCodes[0] ? parentAccessMetadata(parent.parentAccessCodes[0]) : null,
-      phoneLogin: parent.parentPhoneLogins[0] ? phoneLoginMetadata(parent.parentPhoneLogins[0]) : null,
-    }));
+    return {
+      items: parents.map((parent) => ({
+        id: parent.id,
+        name: parent.name,
+        email: parent.email,
+        schoolId: parent.schoolId,
+        isActive: Boolean(parent.isActive),
+        mustChangePassword: Boolean(parent.mustChangePassword),
+        temporaryPasswordIssuedAt: parent.temporaryPasswordIssuedAt?.toISOString() ?? null,
+        accessCode: parent.parentAccessCodes[0] ? parentAccessMetadata(parent.parentAccessCodes[0]) : null,
+        phoneLogin: parent.parentPhoneLogins[0] ? phoneLoginMetadata(parent.parentPhoneLogins[0]) : null,
+      })),
+      total,
+      page,
+      pageSize,
+    };
   },
 
   async selfStatus(parentId: string) {
