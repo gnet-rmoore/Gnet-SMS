@@ -62,6 +62,15 @@ assert(
   "map includes parent-phone-login-requests → identity"
 );
 assert(
+  mapKeys.has("parent-student-links") &&
+    /"parent-student-links":\s*"identity"/.test(gatewaySrc),
+  "map routes parent-student-links to identity"
+);
+assert(
+  mapKeys.has("parents") && /^\s*parents:\s*"identity"/m.test(gatewaySrc),
+  "map routes school-scoped parents to identity"
+);
+assert(
   gatewaySrc.includes('"/api/parent-phone-login-requests"'),
   "gateway routes parent review endpoints to identity"
 );
