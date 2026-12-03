@@ -8,7 +8,6 @@ export type ScheduleExamField =
   | "startDate"
   | "endDate"
   | "gradeSubmissionDeadline"
-  | "duration"
   | "paperDueAt";
 
 export type ScheduleExamErrors = Partial<Record<ScheduleExamField, string>>;
@@ -21,6 +20,31 @@ function parseDate(value?: string | null): Date | null {
 
 function day(value?: string | null): string {
   return value?.slice(0, 10) || "";
+}
+
+export function getDefaultGradeSubmissionDeadline(endDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(endDate);
+  if (!match) return "";
+
+  const [, yearText, monthText, dayText, hourText, minuteText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const dateOfMonth = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const deadline = new Date(Date.UTC(year, month - 1, dateOfMonth, hour, minute));
+  if (
+    deadline.getUTCFullYear() !== year ||
+    deadline.getUTCMonth() !== month - 1 ||
+    deadline.getUTCDate() !== dateOfMonth ||
+    deadline.getUTCHours() !== hour ||
+    deadline.getUTCMinutes() !== minute
+  ) {
+    return "";
+  }
+
+  deadline.setUTCDate(deadline.getUTCDate() + 7);
+  return deadline.toISOString().slice(0, 16);
 }
 
 export function validateScheduleExamForm(
@@ -56,19 +80,22 @@ export function validateScheduleExamForm(
     errors.endDate = "The exam must end within the selected academic period.";
   }
 
-  const duration = Number(form.duration);
-  if (!Number.isInteger(duration) || duration < 1) {
-    errors.duration = "Enter a whole number of minutes greater than zero.";
-  }
-
-  if (form.gradeSubmissionDeadline && !parseDate(form.gradeSubmissionDeadline)) {
+  const gradeDeadline = parseDate(form.gradeSubmissionDeadline);
+  if (!form.gradeSubmissionDeadline) {
+    errors.gradeSubmissionDeadline = "Enter a grade submission deadline.";
+  } else if (!gradeDeadline) {
     errors.gradeSubmissionDeadline = "Enter a valid grade submission deadline.";
+  } else if (endDate && gradeDeadline < endDate) {
+    errors.gradeSubmissionDeadline =
+      "The grade submission deadline must be on or after the exam end.";
   }
-  const paperDueAt = parseDate(form.paperDueAt);
-  if (form.paperDueAt && !paperDueAt) {
-    errors.paperDueAt = "Enter a valid paper deadline.";
-  } else if (paperDueAt && startDate && paperDueAt > startDate) {
-    errors.paperDueAt = "The paper deadline must be on or before the exam start.";
+  if (form.deliveryMode !== "ONLINE") {
+    const paperDueAt = parseDate(form.paperDueAt);
+    if (form.paperDueAt && !paperDueAt) {
+      errors.paperDueAt = "Enter a valid paper deadline.";
+    } else if (paperDueAt && startDate && paperDueAt > startDate) {
+      errors.paperDueAt = "The paper deadline must be on or before the exam start.";
+    }
   }
 
   return errors;

@@ -1,4 +1,7 @@
-import { validateScheduleExamForm } from "../src/features/exams/scheduleExamValidation.ts";
+import {
+  getDefaultGradeSubmissionDeadline,
+  validateScheduleExamForm,
+} from "../src/features/exams/scheduleExamValidation.ts";
 import {
   emptyScheduleForm,
   type ScheduleExamFormData,
@@ -42,7 +45,6 @@ const validForm: ScheduleExamFormData = {
   startDate: "2026-02-10T09:00",
   endDate: "2026-02-10T11:00",
   gradeSubmissionDeadline: "2026-02-15T17:00",
-  duration: "120",
   paperDueAt: "2026-02-09T17:00",
 };
 
@@ -91,40 +93,69 @@ assert(
   "rejects dates outside the selected academic period"
 );
 assert(
-  Boolean(
-    validateScheduleExamForm(
-      { ...validForm, duration: "0" },
-      period,
-      component
-    ).duration
-  ),
-  "requires a positive whole-number duration"
-);
-assert(
-  Object.keys(
-    validateScheduleExamForm({ ...validForm, paperDueAt: "" }, period, component)
-  ).length === 0,
-  "paper deadline is optional (empty is valid)"
-);
-assert(
   Object.keys(
     validateScheduleExamForm(
-      { ...validForm, paperDueAt: "", gradeSubmissionDeadline: "" },
+      { ...validForm, deliveryMode: "OFFLINE", paperDueAt: "" },
       period,
       component
     )
   ).length === 0,
-  "paper deadline and grade deadline can both be omitted"
+  "paper deadline is optional for offline exams"
+);
+assert(
+  Object.keys(
+    validateScheduleExamForm(
+      {
+        ...validForm,
+        deliveryMode: "OFFLINE",
+        paperDueAt: "",
+        gradeSubmissionDeadline: "",
+      },
+      period,
+      component
+    )
+  ).includes("gradeSubmissionDeadline"),
+  "requires a grade submission deadline even when paper deadline is omitted"
 );
 assert(
   Boolean(
     validateScheduleExamForm(
-      { ...validForm, paperDueAt: "2026-02-10T10:00" },
+      {
+        ...validForm,
+        deliveryMode: "OFFLINE",
+        paperDueAt: "2026-02-10T10:00",
+      },
       period,
       component
     ).paperDueAt
   ),
   "rejects a paper deadline after the exam begins"
+);
+assert(
+  !validateScheduleExamForm(
+    { ...validForm, paperDueAt: "2026-02-10T10:00" },
+    period,
+    component
+  ).paperDueAt,
+  "ignores a stale paper deadline when the delivery mode is online"
+);
+assert(
+  getDefaultGradeSubmissionDeadline("2026-12-29T11:30") === "2027-01-05T11:30",
+  "defaults grade deadline to exactly one week after end date without changing its time"
+);
+assert(
+  getDefaultGradeSubmissionDeadline("2026-02-31T11:30") === "",
+  "rejects an invalid end date instead of generating a shifted deadline"
+);
+assert(
+  Boolean(
+    validateScheduleExamForm(
+      { ...validForm, gradeSubmissionDeadline: "2026-02-10T10:00" },
+      period,
+      component
+    ).gradeSubmissionDeadline
+  ),
+  "does not allow a grade deadline before the exam ends"
 );
 
 if (failures > 0) process.exit(1);

@@ -15,7 +15,6 @@ import {
   Pencil,
   FileSearch,
   MonitorPlay,
-  ShieldCheck,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
@@ -65,7 +64,6 @@ export const Exams = () => {
   const canManageSchedules = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(
     user?.role || ""
   );
-  const canAuthorOnline = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "");
   const isStaff = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"].includes(
     user?.role || ""
   );
@@ -201,7 +199,6 @@ export const Exams = () => {
         startDate: formData.startDate || undefined,
         endDate: formData.endDate || undefined,
         gradeSubmissionDeadline: formData.gradeSubmissionDeadline || undefined,
-        duration: parseInt(formData.duration, 10) || undefined,
         examComponentId: formData.examComponentId,
         deliveryMode: formData.deliveryMode,
         paperDueAt: formData.paperDueAt || null,
@@ -595,12 +592,6 @@ export const Exams = () => {
                         {format(new Date(exam.startDate), "MMM d, yyyy · p")}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 text-slate-600">
-                      <Clock className="w-4 h-4 shrink-0" />
-                      <span className="text-sm font-bold font-mono">
-                        {t("exams.durationMin", { count: exam.duration })}
-                      </span>
-                    </div>
                     <div className="flex items-center gap-2 text-rose-600">
                       <AlertCircle className="w-4 h-4 shrink-0" />
                       <span className="text-xs font-bold">
@@ -610,34 +601,6 @@ export const Exams = () => {
                       </span>
                     </div>
                   </div>
-
-                  {delivery.online && isStaff && (
-                    <div className="flex flex-wrap gap-2">
-                      {canAuthorOnline && (
-                        <Link
-                          to={`/${slug}/exams/${exam.id}/online`}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-100 bg-indigo-50 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
-                        >
-                          <MonitorPlay className="w-3.5 h-3.5" />
-                          {t("onlineExams.author.title")}
-                        </Link>
-                      )}
-                      <Link
-                        to={`/${slug}/online-exams/${exam.id}/preview`}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        {t("onlineExams.preview.testThisExam")}
-                      </Link>
-                      <Link
-                        to={`/${slug}/online-exams/${exam.id}/proctor`}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        {t("onlineExams.proctor.title")}
-                      </Link>
-                    </div>
-                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">

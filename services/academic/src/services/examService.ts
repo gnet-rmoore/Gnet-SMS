@@ -563,13 +563,20 @@ export const examService = {
       );
     }
     const gradeSubmissionDeadline = new Date(
-      data.gradeSubmissionDeadline || component?.gradeSubmissionDeadline || endDate
+      data.gradeSubmissionDeadline ||
+        new Date(endDate.getTime() + 7 * 24 * 60 * 60 * 1000)
     );
     if (Number.isNaN(gradeSubmissionDeadline.getTime())) {
       throw Object.assign(new Error("Invalid date values"), { status: 400 });
     }
     if (endDate < startDate) {
       throw Object.assign(new Error("End must be on or after start"), { status: 400 });
+    }
+    if (gradeSubmissionDeadline < endDate) {
+      throw Object.assign(
+        new Error("Grade submission deadline must be on or after the exam end"),
+        { status: 400 }
+      );
     }
 
     if (component) {
@@ -586,13 +593,21 @@ export const examService = {
       }
     }
 
-    const duration = Number(data.duration);
-    if (!Number.isFinite(duration) || duration < 1) {
+    const duration =
+      data.duration === undefined || data.duration === null || data.duration === ""
+        ? undefined
+        : Number(data.duration);
+    if (duration !== undefined && (!Number.isFinite(duration) || duration < 1)) {
       throw Object.assign(new Error("Duration must be at least 1 minute"), { status: 400 });
     }
 
+    const deliveryModeRaw = String(data.deliveryMode || "ONLINE").toUpperCase();
+    const deliveryMode = ["ONLINE", "OFFLINE", "HYBRID"].includes(deliveryModeRaw)
+      ? deliveryModeRaw
+      : "ONLINE";
+
     let paperDueAt: Date | null = null;
-    if (data.paperDueAt) {
+    if (deliveryMode !== "ONLINE" && data.paperDueAt) {
       paperDueAt = new Date(data.paperDueAt);
       if (Number.isNaN(paperDueAt.getTime())) {
         throw Object.assign(new Error("Invalid paper deadline"), { status: 400 });
@@ -605,11 +620,6 @@ export const examService = {
       }
     }
 
-    const deliveryModeRaw = String(data.deliveryMode || "ONLINE").toUpperCase();
-    const deliveryMode = ["ONLINE", "OFFLINE", "HYBRID"].includes(deliveryModeRaw)
-      ? deliveryModeRaw
-      : "ONLINE";
-
     const classId = data.classId ? String(data.classId) : null;
     const subjectId = data.subjectId ? String(data.subjectId) : null;
 
@@ -620,7 +630,7 @@ export const examService = {
         startDate,
         endDate,
         gradeSubmissionDeadline,
-        duration: Math.round(duration),
+        ...(duration === undefined ? {} : { duration: Math.round(duration) }),
         examComponentId,
         deliveryMode,
         paperDueAt,

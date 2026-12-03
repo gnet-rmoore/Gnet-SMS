@@ -38,7 +38,6 @@ export type ScheduleExamFormData = {
   startDate: string;
   endDate: string;
   gradeSubmissionDeadline: string;
-  duration: string;
   examComponentId: string;
   periodId: string;
   deliveryMode: string;
@@ -52,7 +51,6 @@ export const emptyScheduleForm = (): ScheduleExamFormData => ({
   startDate: "",
   endDate: "",
   gradeSubmissionDeadline: "",
-  duration: "",
   examComponentId: "",
   periodId: "",
   deliveryMode: "ONLINE",

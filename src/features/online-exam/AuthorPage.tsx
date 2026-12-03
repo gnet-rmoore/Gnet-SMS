@@ -51,6 +51,7 @@ export default function OnlineExamAuthorPage() {
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [title, setTitle] = React.useState("Online exam");
+  const [durationMinutes, setDurationMinutes] = React.useState("60");
   const [isOnline, setIsOnline] = React.useState(true);
   const [isQuiz, setIsQuiz] = React.useState(false);
   const [maxViolations, setMaxViolations] = React.useState("3");
@@ -93,6 +94,7 @@ export default function OnlineExamAuthorPage() {
         const data = await onlineExamApi.getQuestions(examId);
         if (cancelled) return;
         setTitle(data.exam?.title || "Online exam");
+        setDurationMinutes(String(data.exam?.duration ?? 60));
         setIsOnline(Boolean(data.exam?.isOnline));
         setIsQuiz(Boolean(data.exam?.isQuiz));
         setMaxViolations(String(data.exam?.maxViolations ?? 3));
@@ -181,6 +183,14 @@ export default function OnlineExamAuthorPage() {
 
   const handleSave = async () => {
     if (!examId) return;
+    const duration = Number(durationMinutes);
+    if (
+      canEditSettings &&
+      (!Number.isInteger(duration) || duration < 1 || duration > 600)
+    ) {
+      await alertError(t("onlineExams.author.invalidDuration"));
+      return;
+    }
     setSaving(true);
     try {
       const config: OnlineExamConfig = {
@@ -192,6 +202,7 @@ export default function OnlineExamAuthorPage() {
         autoPostGrades,
       };
       if (canEditSettings) {
+        config.duration = duration;
         const blockedEvents: string[] = ["TAB_BLUR", "VISIBILITY_HIDDEN", "COPY_ATTEMPT"];
         if (kioskFullscreen) blockedEvents.push("EXIT_FULLSCREEN");
         if (kioskScreenShare) blockedEvents.push("SCREEN_SHARE_STOPPED");
@@ -347,6 +358,38 @@ export default function OnlineExamAuthorPage() {
           </button>
         </div>
       </motion.div>
+
+      <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
+        <div>
+          <h2 className="font-extrabold tracking-tight text-slate-900">
+            {t("onlineExams.author.paperDuration")}
+          </h2>
+          <p className="text-sm text-slate-500">
+            {t("onlineExams.author.paperDurationHint")}
+          </p>
+        </div>
+        {!canEditSettings && (
+          <p className="rounded-2xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            {t("onlineExams.author.settingsAdminOnly")}
+          </p>
+        )}
+        <div className="max-w-sm">
+          <label htmlFor="online-exam-duration" className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+            {t("exams.durationMinutes")}
+          </label>
+          <input
+            id="online-exam-duration"
+            type="number"
+            min={1}
+            max={600}
+            step={1}
+            value={durationMinutes}
+            disabled={!canEditSettings}
+            onChange={(e) => setDurationMinutes(e.target.value)}
+            className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 font-mono disabled:opacity-60"
+          />
+        </div>
+      </div>
 
       <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-6">
         <div className="flex items-center gap-3">

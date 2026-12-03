@@ -56,6 +56,7 @@ export type OnlineExamConfig = {
     waitingPeriodHours?: number;
     scoreRetention?: "best" | "last" | "average";
   } | null;
+  duration?: number;
 };
 
 export type QuestionImportRowResult = {

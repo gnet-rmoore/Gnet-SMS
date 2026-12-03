@@ -14,6 +14,7 @@ import type { ExamComponent, Period } from "../../academic-calendar/types";
 import type { ScheduleExamFormData } from "../types";
 import {
   validateScheduleExamForm,
+  getDefaultGradeSubmissionDeadline,
   type ScheduleExamErrors,
   type ScheduleExamField,
 } from "../scheduleExamValidation";
@@ -49,6 +50,7 @@ export function ScheduleExamModal({
   const { slug } = useParams();
   const { calendar, loading, activePeriod } = useAcademicCalendarQuery();
   const [errors, setErrors] = React.useState<ScheduleExamErrors>({});
+  const gradeDeadlineEdited = React.useRef(false);
 
   const periods: Period[] = Array.isArray(calendar?.periods) ? calendar.periods : [];
   const selectedPeriod =
@@ -66,8 +68,15 @@ export function ScheduleExamModal({
 
   const periodMin = toDayBound(selectedPeriod?.startDate);
   const periodMax = toDayBound(selectedPeriod?.endDate, true);
+  const deliveryModeHintKey =
+    formData.deliveryMode === "ONLINE"
+      ? "deliveryModeOnlineHint"
+      : formData.deliveryMode === "HYBRID"
+        ? "deliveryModeHybridHint"
+        : "deliveryModeOfflineHint";
 
   const onPeriodChange = (periodId: string) => {
+    gradeDeadlineEdited.current = false;
     const previousTitle =
       selectedPeriod && selectedComponent
         ? `${selectedPeriod.shortCode}: ${selectedComponent.label}`
@@ -86,6 +95,7 @@ export function ScheduleExamModal({
 
   const onComponentChange = (componentId: string) => {
     if (!componentId || !selectedPeriod) {
+      gradeDeadlineEdited.current = false;
       const previousTitle =
         selectedPeriod && selectedComponent
           ? `${selectedPeriod.shortCode}: ${selectedComponent.label}`
@@ -110,14 +120,13 @@ export function ScheduleExamModal({
       toDateTimeLocal(component.examEndDate, "17:00") ||
       toDateTimeLocal(component.examStartDate, "17:00") ||
       toDateTimeLocal(selectedPeriod.endDate, "17:00");
-    const deadline =
-      toDateTimeLocal(component.gradeSubmissionDeadline, "23:59") ||
-      (end ? `${end.substring(0, 10)}T23:59` : "");
+    const deadline = getDefaultGradeSubmissionDeadline(end);
     const previousTitle =
       selectedPeriod && selectedComponent
         ? `${selectedPeriod.shortCode}: ${selectedComponent.label}`
         : "";
 
+    gradeDeadlineEdited.current = false;
     setFormData((prev) => ({
       ...prev,
       examComponentId: String(component.id),
@@ -128,12 +137,19 @@ export function ScheduleExamModal({
       startDate: start,
       endDate: end,
       gradeSubmissionDeadline: deadline,
-      duration: prev.duration || "120",
     }));
     setErrors({});
   };
 
   const updateField = (field: ScheduleExamField, value: string) => {
+    if (field === "gradeSubmissionDeadline") {
+      if (value) {
+        gradeDeadlineEdited.current = true;
+      } else {
+        gradeDeadlineEdited.current = false;
+        value = getDefaultGradeSubmissionDeadline(formData.endDate);
+      }
+    }
     setFormData((previous) => ({ ...previous, [field]: value }));
     setErrors((previous) => {
       if (!previous[field]) return previous;
@@ -142,6 +158,16 @@ export function ScheduleExamModal({
       return next;
     });
   };
+
+  React.useEffect(() => {
+    if (gradeDeadlineEdited.current) return;
+    const deadline = getDefaultGradeSubmissionDeadline(formData.endDate);
+    setFormData((previous) =>
+      previous.gradeSubmissionDeadline === deadline
+        ? previous
+        : { ...previous, gradeSubmissionDeadline: deadline }
+    );
+  }, [formData.endDate, setFormData]);
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     const validation = validateScheduleExamForm(
@@ -192,9 +218,7 @@ export function ScheduleExamModal({
         </div>
       }
     >
-      {/* Custom validation below renders visible messages; native validation
-          would silently block submit on hidden/empty fields (e.g. the optional
-          paper deadline when its max is earlier than a previously picked value). */}
+      {/* Custom validation below keeps errors visible for mode-gated fields. */}
       <form
         id="schedule-exam-form"
         noValidate
@@ -361,40 +385,20 @@ export function ScheduleExamModal({
         />
 
         <div className="space-y-1.5">
-          <label htmlFor="exam-duration" className={fieldLabel}>
-            {t("exams.scheduleModal.durationMinutes")}
-          </label>
-          <input
-            id="exam-duration"
-            type="number"
-            min={1}
-            value={formData.duration}
-            onChange={(e) => updateField("duration", e.target.value)}
-            placeholder="120"
-            className={fieldInput}
-            aria-invalid={Boolean(errors.duration)}
-            required
-          />
-          {errorMessage("duration") && (
-            <p className="text-xs font-semibold text-rose-600" role="alert">
-              {errorMessage("duration")}
-            </p>
-          )}
-        </div>
-
-        <div className="space-y-1.5">
           <label htmlFor="exam-delivery-mode" className={fieldLabel}>
             {t("exams.scheduleModal.deliveryMode")}
           </label>
           <select
             id="exam-delivery-mode"
             value={formData.deliveryMode}
-            onChange={(e) =>
+            onChange={(e) => {
+              const deliveryMode = e.target.value;
               setFormData((previous) => ({
                 ...previous,
-                deliveryMode: e.target.value,
-              }))
-            }
+                deliveryMode,
+                ...(deliveryMode === "ONLINE" ? { paperDueAt: "" } : {}),
+              }));
+            }}
             className={fieldInput}
           >
             <option value="ONLINE">{t("exams.scheduleModal.deliveryModeOnline")}</option>
@@ -402,19 +406,20 @@ export function ScheduleExamModal({
             <option value="HYBRID">{t("exams.scheduleModal.deliveryModeHybrid")}</option>
           </select>
           <p className="text-xs font-medium text-slate-500">
-            {t("exams.scheduleModal.deliveryModeHint")}
+            {t(`exams.scheduleModal.${deliveryModeHintKey}`)}
           </p>
         </div>
 
-        <FriendlyDateTimeField
-          id="exam-paper-due"
-          label={t("exams.scheduleModal.paperDeadline")}
-          value={formData.paperDueAt}
-          onChange={(paperDueAt) => updateField("paperDueAt", paperDueAt)}
-          max={formData.startDate || undefined}
-          hint={t("exams.scheduleModal.paperDeadlineHint")}
-          error={errorMessage("paperDueAt")}
-        />
+        {formData.deliveryMode !== "ONLINE" && (
+          <FriendlyDateTimeField
+            id="exam-paper-due"
+            label={t("exams.scheduleModal.paperDeadline")}
+            value={formData.paperDueAt}
+            onChange={(paperDueAt) => updateField("paperDueAt", paperDueAt)}
+            hint={t("exams.scheduleModal.paperDeadlineHint")}
+            error={errorMessage("paperDueAt")}
+          />
+        )}
       </form>
     </FeatureModalShell>
   );
