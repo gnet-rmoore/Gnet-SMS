@@ -26,8 +26,13 @@ type PagingInput = {
 };
 
 function paging(input?: PagingInput) {
-  const page = Math.max(1, Number(input?.page) || 1);
-  const pageSize = Math.min(100, Math.max(1, Number(input?.pageSize) || 25));
+  const rawPage = Number(input?.page);
+  const rawPageSize = Number(input?.pageSize);
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+  const pageSize =
+    Number.isFinite(rawPageSize) && rawPageSize > 0
+      ? Math.min(100, Math.floor(rawPageSize))
+      : 25;
   const q = String(input?.q || "").trim();
   return { page, pageSize, q };
 }
@@ -98,7 +103,7 @@ function auditRow(data: {
     entityType: "ParentStudent",
     entityId: `${data.parentId}:${data.studentId}`,
     dataSensitivity: "PII",
-    beforeValue: data.removed ? JSON.stringify(pair) : null,
+    beforeValue: data.removed ? JSON.stringify({ ...pair, reason: data.reason }) : null,
     afterValue: data.removed ? null : JSON.stringify({ ...pair, reason: data.reason }),
     tags: data.removed
       ? "parent,student,link,removed"
@@ -274,12 +279,16 @@ export const parentStudentLinkService = {
         existing.map((link: any) => link.studentId)
       );
 
+      let createdIds: string[] = [];
       if (missingIds.length > 0) {
-        await tx.parentStudent.createMany({
+        const created = await tx.parentStudent.createManyAndReturn({
           data: missingIds.map((studentId: string) => ({ parentId, studentId })),
           skipDuplicates: true,
+          select: { studentId: true },
         });
-        for (const studentId of missingIds) {
+        const createdSet = new Set(created.map((row: any) => row.studentId));
+        createdIds = missingIds.filter((studentId: string) => createdSet.has(studentId));
+        for (const studentId of createdIds) {
           await tx.systemLog.create({
             data: auditRow({
               action: "parent_student_link_created",
@@ -292,11 +301,16 @@ export const parentStudentLinkService = {
           });
         }
       }
+      const createdSet = new Set(createdIds);
+      const alreadyLinkedIds = [
+        ...existingIds,
+        ...missingIds.filter((studentId: string) => !createdSet.has(studentId)),
+      ];
 
       return {
         parent: parentSummary(parent),
-        linked: missingIds.map((studentId: string) => ({ parentId, studentId })),
-        alreadyLinked: existingIds.map((studentId: string) => ({ parentId, studentId })),
+        linked: createdIds.map((studentId: string) => ({ parentId, studentId })),
+        alreadyLinked: alreadyLinkedIds.map((studentId: string) => ({ parentId, studentId })),
       };
     });
   },

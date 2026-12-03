@@ -151,9 +151,9 @@ export const useAuthStore = create<AuthState>()(
       setAuth: (user, accessToken, school, capabilities, entitlements, quotas) =>
         set((state) => {
           const caps =
-            capabilities !== undefined
-              ? [...new Set([...capabilities, ...(DEFAULT_ROLE_CAPABILITIES[user.role] || [])])]
-              : DEFAULT_ROLE_CAPABILITIES[user.role] || [];
+            capabilities === undefined || capabilities === null
+              ? DEFAULT_ROLE_CAPABILITIES[user.role] || []
+              : capabilities;
           return {
             user,
             accessToken,

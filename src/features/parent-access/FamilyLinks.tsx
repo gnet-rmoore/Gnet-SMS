@@ -45,9 +45,11 @@ function studentLabel(student: FamilyLinkStudent) {
 export function FamilyLinks({
   schoolId,
   preferredParent,
+  onModalStateChange,
 }: {
   schoolId: string;
   preferredParent?: FamilyLinkParent | null;
+  onModalStateChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation(["pages", "common"]);
   const p = (key: string, opts?: Record<string, unknown>) => t(`parentAccess.${key}`, opts);
@@ -105,9 +107,9 @@ export function FamilyLinks({
 
   React.useEffect(() => {
     if (!schoolId) return;
+    const seq = ++parentSeq.current;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      const seq = ++parentSeq.current;
       setParents([]);
       setParentTotal(0);
       setParentsLoading(true);
@@ -139,9 +141,9 @@ export function FamilyLinks({
 
   React.useEffect(() => {
     if (!schoolId) return;
+    const seq = ++studentSeq.current;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      const seq = ++studentSeq.current;
       setStudents([]);
       setStudentTotal(0);
       setStudentsLoading(true);
@@ -175,6 +177,14 @@ export function FamilyLinks({
       controller.abort();
     };
   }, [selectedParent?.id, studentPage, studentQuery, studentRefreshKey, schoolId, t]);
+
+  React.useEffect(() => {
+    onModalStateChange?.(Boolean(confirm));
+  }, [confirm, onModalStateChange]);
+
+  React.useEffect(() => {
+    return () => onModalStateChange?.(false);
+  }, [onModalStateChange]);
 
   React.useEffect(() => {
     if (!confirm) return;

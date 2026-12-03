@@ -4,6 +4,7 @@ const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input
 
 export function useDrawerA11y({
   open,
+  suspend = false,
   panelRef,
   initialFocusRef,
   restoreTriggerRef,
@@ -11,6 +12,7 @@ export function useDrawerA11y({
   onRequestClose,
 }: {
   open: boolean;
+  suspend?: boolean;
   panelRef: RefObject<HTMLElement | null>;
   initialFocusRef?: RefObject<HTMLElement | null>;
   restoreTriggerRef?: RefObject<HTMLElement | null>;
@@ -21,12 +23,21 @@ export function useDrawerA11y({
   closeRef.current = onRequestClose;
   const trapRefRef = useRef(trapRef);
   trapRefRef.current = trapRef;
+  const suspendRef = useRef(suspend);
+  suspendRef.current = suspend;
 
   useEffect(() => {
     if (!open) return;
-    const previouslyFocused = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || suspend) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
     const frame = requestAnimationFrame(() => {
       (initialFocusRef?.current || panelRef.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();
     });
@@ -56,11 +67,10 @@ export function useDrawerA11y({
     window.addEventListener("keydown", onKeyDown);
     return () => {
       cancelAnimationFrame(frame);
-      document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKeyDown);
-      (restoreTriggerRef?.current || previouslyFocused)?.focus();
+      if (!suspendRef.current) (restoreTriggerRef?.current || previouslyFocused)?.focus();
     };
     // Refs are read at event time; do not re-subscribe on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, suspend]);
 }

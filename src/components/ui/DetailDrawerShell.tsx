@@ -50,7 +50,8 @@ export function DetailDrawerShell({
   }, [open]);
 
   useDrawerA11y({
-    open: a11yActive && !suspendA11y,
+    open: a11yActive,
+    suspend: suspendA11y,
     panelRef,
     initialFocusRef: closeRef,
     onRequestClose: onClose,

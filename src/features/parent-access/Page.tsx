@@ -48,6 +48,7 @@ export function ParentAccessPage() {
   const school = useAuthStore((state) => state.school);
   const user = useAuthStore((state) => state.user);
   const [familyLinksDrawerOpen, setFamilyLinksDrawerOpen] = React.useState(false);
+  const [familyLinksConfirmOpen, setFamilyLinksConfirmOpen] = React.useState(false);
   const capabilities = useAuthStore((state) => state.capabilities);
   const setAuth = useAuthStore((state) => state.setAuth);
 
@@ -238,20 +239,21 @@ export function ParentAccessPage() {
   };
 
   const openFamilyLinks = (parent: Row) => {
-    if (!canManageFamilyLinks) return;
+    if (!canManageFamilyLinks || !school?.id) return;
     setPreferredFamilyLinkParent({
       id: String(parent.id),
       name: String(parent.name || ""),
       email: String(parent.email || ""),
       isActive: parent.isActive !== false,
-      schoolId: parent.schoolId ? String(parent.schoolId) : school?.id ?? null,
+      schoolId: parent.schoolId ? String(parent.schoolId) : school.id,
     });
     closeParent();
-    window.setTimeout(() => {
-      document
-        .getElementById("family-links-section")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 0);
+    setFamilyLinksDrawerOpen(true);
+  };
+
+  const closeFamilyLinksDrawer = () => {
+    setFamilyLinksDrawerOpen(false);
+    setFamilyLinksConfirmOpen(false);
   };
 
   const copyTemporaryPassword = async () => {
@@ -501,22 +503,13 @@ export function ParentAccessPage() {
                         {canManageFamilyLinks && (
                           <button
                             type="button"
-                            onClick={() => setFamilyLinksDrawerOpen(true)}
+                            onClick={() => openFamilyLinks(parent)}
                             className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
                           >
                             <Link2 className="h-3.5 w-3.5" aria-hidden />
                             {p("familyLinksManage")}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void regenerateAccessCode(String(parent.id))}
-                          className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
-                        >
-                          <KeyRound className="h-3.5 w-3.5" aria-hidden />
-                          {p("regenerate")}
-                        </button>
                         <button
                           type="button"
                           disabled={busy}
@@ -552,10 +545,6 @@ export function ParentAccessPage() {
           </div>
         )}
       </section>
-
-      {canManageFamilyLinks && school?.id && (
-        {/* <FamilyLinks schoolId={school.id} preferredParent={preferredFamilyLinkParent} /> */}
-      )}
 
       <DetailDrawerShell
         open={Boolean(selectedParent)}
@@ -790,6 +779,27 @@ export function ParentAccessPage() {
           </div>
         ) : null}
       </DetailDrawerShell>
+
+      {familyLinksDrawerOpen && canManageFamilyLinks && school?.id ? (
+        <DetailDrawerShell
+          open={familyLinksDrawerOpen}
+          onClose={closeFamilyLinksDrawer}
+          eyebrow={p("familyLinksManage")}
+          title={p("familyLinksTitle")}
+          subtitle={p("familyLinksSubtitle")}
+          headerLead={<Link2 className="h-8 w-8 text-indigo-300" aria-hidden />}
+          bodyClassName="p-4 sm:p-6"
+          layerClass="z-[110]"
+          suspendA11y={familyLinksConfirmOpen}
+        >
+          <FamilyLinks
+            schoolId={school.id}
+            preferredParent={preferredFamilyLinkParent}
+            onModalStateChange={setFamilyLinksConfirmOpen}
+          />
+        </DetailDrawerShell>
+      ) : null}
+
       <TemporaryPasswordRevealModal
         open={Boolean(revealTarget)}
         target={revealTarget}

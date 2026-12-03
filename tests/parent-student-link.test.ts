@@ -172,7 +172,22 @@ assert(
     service.includes("parent_student_link_removed"),
   "each changed pair writes durable audit rows inside the transaction"
 );
-assert(service.includes("skipDuplicates: true"), "duplicate link races are idempotent");
+assert(
+  service.includes("tx.parentStudent.createManyAndReturn({") &&
+    service.includes("skipDuplicates: true") &&
+    service.includes("createdSet"),
+  "duplicate link races are idempotent without false audit rows"
+);
+assert(
+  service.includes(
+    "beforeValue: data.removed ? JSON.stringify({ ...pair, reason: data.reason })"
+  ),
+  "unlink audit rows retain the optional reason"
+);
+assert(
+  service.includes("Math.floor(rawPage)") && service.includes("Math.floor(rawPageSize)"),
+  "pagination inputs are normalized to integers"
+);
 assert(!service.includes("ensureForStudent"), "staff linking does not provision all-parent access codes");
 assert(!service.includes("ensureParentAccessCode"), "staff linking does not create credentials");
 assert(service.includes("parentSchoolAssociationWhere"), "school association is verified server-side");
@@ -190,9 +205,36 @@ const controller = read("services/identity/src/controllers/parentStudentLinkCont
 assert(controller.includes("canManageParentStudentLinks"), "controller re-checks link management authority");
 assert(controller.includes("listParentsForStudent"), "student-to-parent relationships are viewable");
 
+const parentAccess = read("services/identity/src/services/parentAccessService.ts");
+const drawerA11y = read("src/hooks/useDrawerA11y.ts");
+const detailDrawer = read("src/components/ui/DetailDrawerShell.tsx");
 const page = read("src/features/parent-access/Page.tsx");
 const familyLinks = read("src/features/parent-access/FamilyLinks.tsx");
-assert(page.includes("<FamilyLinks"), "Parent Access page renders the Family links section");
+assert(
+  parentAccess.includes("isActive: Boolean(parent.isActive)"),
+  "parent directory exposes active state to the family-link drawer"
+);
+assert(
+  drawerA11y.includes("suspend = false") &&
+    drawerA11y.includes("if (!open || suspend) return;") &&
+    drawerA11y.includes("if (!suspendRef.current)"),
+  "nested confirmations suspend drawer keyboard handling without unlocking scroll"
+);
+assert(
+  detailDrawer.includes("suspend: suspendA11y"),
+  "detail drawer forwards nested-modal suspension to the a11y hook"
+);
+assert(
+  page.includes("familyLinksDrawerOpen") &&
+    page.includes("<FamilyLinks") &&
+    page.includes("suspendA11y={familyLinksConfirmOpen}"),
+  "Family links render inside an accessible drawer"
+);
+assert(
+  page.includes("onClick={() => openFamilyLinks(parent)}") &&
+    page.includes("preferredParent={preferredFamilyLinkParent}"),
+  "the manage action opens the drawer for the clicked parent"
+);
 assert(
   page.includes('"action.parent_student_link.manage"'),
   "Family links UI is capability-gated"
@@ -214,8 +256,12 @@ assert(
   "Page strict gate requires School Admin or Registrar + capability"
 );
 assert(
-  page.includes('<FamilyLinks') && page.includes('"action.parent_student_link.manage"'),
-  "Parent Access page renders FamilyLinks and is capability-gated"
+  page.includes("onModalStateChange={setFamilyLinksConfirmOpen}"),
+  "drawer a11y is suspended while a nested family-link confirmation is open"
+);
+assert(
+  (page.match(/regenerateAccessCode\(/g) || []).length === 1,
+  "Regenerate code remains only in the parent detail drawer"
 );
 assert(
   familyLinks.includes("familyLinksSelectionLimit") &&
@@ -230,5 +276,17 @@ assert(
   familyLinks.includes('aria-controls="family-links-student-list"') &&
     familyLinks.includes('aria-expanded'),
   "FamilyLinks accessibility attributes present"
+);
+assert(
+  familyLinks.includes("onModalStateChange?.(Boolean(confirm))") &&
+    familyLinks.includes("onModalStateChange?.(false)"),
+  "FamilyLinks reports nested confirmation state to the drawer"
+);
+assert(
+  familyLinks.indexOf("const seq = ++parentSeq.current;") <
+    familyLinks.indexOf("const timer = window.setTimeout") &&
+    familyLinks.indexOf("const seq = ++studentSeq.current;") <
+      familyLinks.indexOf("const timer = window.setTimeout", familyLinks.indexOf("const seq = ++studentSeq.current;")),
+  "search changes invalidate stale in-flight responses before the debounce fires"
 );
 summary("parent-student-link");
