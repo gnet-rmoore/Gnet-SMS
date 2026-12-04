@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-02T15:44:39.244Z",
-  "total": 656,
-  "publicOrSchool": 589,
-  "internal": 67,
+  "generatedAt": "2026-12-04T15:13:46.791Z",
+  "total": 676,
+  "publicOrSchool": 605,
+  "internal": 71,
   "byService": {
-    "academic": 207,
+    "academic": 222,
     "campus": 33,
     "classroom": 50,
     "comms": 33,
-    "finance": 49,
+    "finance": 54,
     "identity": 194,
     "lifecycle": 42,
     "ops": 22,
@@ -83,6 +83,20 @@
       "path": "/api/divisions/:id",
       "service": "academic",
       "file": "services/academic/src/routes/academicRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/exam-admit-cards/:code/check-in",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/exam-admit-cards/:code/verify",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
       "internal": false
     },
     {
@@ -226,6 +240,20 @@
       "internal": false
     },
     {
+      "method": "POST",
+      "path": "/api/exam-schedules/:scheduleId/admit-cards/issue",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/exam-schedules/:scheduleId/admit-cards/revoke",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
       "method": "GET",
       "path": "/api/exam-schedules/:scheduleId/proctors",
       "service": "academic",
@@ -235,6 +263,27 @@
     {
       "method": "PUT",
       "path": "/api/exam-schedules/:scheduleId/proctors",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/exam-schedules/:scheduleId/seats",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/exam-schedules/:scheduleId/seats/generate",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/exam-schedules/:scheduleId/seats/preview",
       "service": "academic",
       "file": "services/academic/src/routes/examRoutes.ts",
       "internal": false
@@ -527,6 +576,27 @@
       "internal": false
     },
     {
+      "method": "POST",
+      "path": "/api/exams/:id/schedule/auto-apply",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/exams/:id/schedule/auto-proposal",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/exams/:id/schedule/conflicts",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
       "method": "GET",
       "path": "/api/exams/:id/submissions-summary",
       "service": "academic",
@@ -611,6 +681,13 @@
       "internal": true
     },
     {
+      "method": "GET",
+      "path": "/api/internal/schools/:schoolId/academic-years/:yearKey/calendar-periods",
+      "service": "academic",
+      "file": "services/academic/src/routes/academicRoutes.ts",
+      "internal": true
+    },
+    {
       "method": "POST",
       "path": "/api/internal/schools/:schoolId/calendar/attendance-event",
       "service": "academic",
@@ -671,6 +748,13 @@
       "path": "/api/internal/schools/:schoolId/instructional-days",
       "service": "academic",
       "file": "services/academic/src/routes/calendarRoutes.ts",
+      "internal": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/internal/schools/:schoolId/periods/:periodId",
+      "service": "academic",
+      "file": "services/academic/src/routes/academicRoutes.ts",
       "internal": true
     },
     {
@@ -907,6 +991,27 @@
     {
       "method": "GET",
       "path": "/api/schools/:schoolId/exam-schedules",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/exam-venues",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/exam-venues",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/schools/:schoolId/exam-venues/:venueId",
       "service": "academic",
       "file": "services/academic/src/routes/examRoutes.ts",
       "internal": false
@@ -2375,6 +2480,20 @@
       "internal": true
     },
     {
+      "method": "POST",
+      "path": "/api/internal/schools/:schoolId/exam-due-date-clearance",
+      "service": "finance",
+      "file": "services/finance/src/routes/financeRoutes.ts",
+      "internal": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/internal/schools/:schoolId/exam-installment-clearance",
+      "service": "finance",
+      "file": "services/finance/src/routes/financeRoutes.ts",
+      "internal": true
+    },
+    {
       "method": "GET",
       "path": "/api/my-fee-payment-txns",
       "service": "finance",
@@ -2580,6 +2699,27 @@
     {
       "method": "GET",
       "path": "/api/schools/:schoolId/finance/summary",
+      "service": "finance",
+      "file": "services/finance/src/routes/financeRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/installment-plan",
+      "service": "finance",
+      "file": "services/finance/src/routes/financeRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "PUT",
+      "path": "/api/schools/:schoolId/installment-plan",
+      "service": "finance",
+      "file": "services/finance/src/routes/financeRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/installment-plan/setup",
       "service": "finance",
       "file": "services/finance/src/routes/financeRoutes.ts",
       "internal": false
