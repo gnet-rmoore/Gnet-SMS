@@ -91,4 +91,7 @@ export const roleAccessApi = {
     }) as Promise<RoleCapabilityMatrix>,
 
   refreshSession: () => api.get(`/api/auth/me`) as Promise<AuthSessionPayload>,
+
+  createCustomRole: (schoolId: string, role: { name: string; description: string; permissions: string[] }) =>
+    api.post(`/api/schools/${schoolId}/roles`, role) as Promise<RoleCapabilityMatrix>,
 };

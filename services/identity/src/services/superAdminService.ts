@@ -673,6 +673,42 @@ export const superAdminService = {
     }
   },
 
+  async createCustomRole(schoolId: string, data: { name: string; description?: string; permissions?: string[] }) {
+    const name = String(data.name).trim();
+    const description = String(data.description ?? "").trim();
+    const permissions = Array.isArray(data.permissions) ? data.permissions : [];
+    if (!name) {
+      throw Object.assign(new Error("Role name is required"), { status: 400, code: "ROLE_NAME_REQUIRED" });
+    }
+    try {
+      const role = await prisma.role.create({
+        data: {
+          name,
+          description,
+          isCustom: true,
+          isActive: true,
+          permissions,
+          tenant: {
+            connect: { id: schoolId },
+          },
+        },
+      });
+      return role;
+    } catch (err: any) {
+      if (err?.code === "P2003") {
+        throw Object.assign(new Error("Invalid tenant ID"), { status: 400, code: "INVALID_TENANT" });
+      }
+      if (err?.code === "P2002") {
+        throw Object.assign(new Error("A role with this name already exists in this school"), {
+          status: 409,
+          code: "ROLE_NAME_EXISTS",
+        });
+      }
+      console.error("Error creating custom role:", err);
+      throw err;
+    }
+  },
+
   async deleteCredential(id: string, req?: any) {
     const before = await prisma.systemCredential.findUnique({ where: { id } });
     if (!before) {

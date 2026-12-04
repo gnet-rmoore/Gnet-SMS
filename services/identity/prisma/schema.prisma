@@ -1,7 +1,7 @@
 // Identity & Platform schema (Phase 3-5 extraction)
 // Target Postgres schema: `identity` (see MICROSERVICES_ROADMAP.md §4 Phase A)
 //
-// Owns: User, ParentStudent, School, SchoolRegistration, InviteToken,
+// Owns: Tenant, Role, User, ParentStudent, School, SchoolRegistration, InviteToken,
 // SystemLog, SystemCredential.
 
 generator client {
@@ -592,4 +592,45 @@ model MailDeliveryLog {
   @@index([schoolId, createdAt])
   @@index([ok, createdAt])
   @@schema("identity")
+
+model Tenant {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  slug        String    @unique
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([isActive])
+  @@schema("identity")
+}
+
+model Role {
+  id                String    @id @default(uuid())
+  name              String    @unique
+  description       String?
+  isCustom          Boolean   @default(false)
+  isActive          Boolean   @default(true)
+  tenant            Tenant    @relation(fields: [tenantId], references: [id])
+  tenantId          String?
+  permissions       JSONB     DEFAULT '[]'
+  inheritFrom       String?   @map("inherit_from") @referenceRole("Role")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  createdBy         String?
+  updatedBy         String?
+
+  @@unique([name, tenantId])
+  @@index([isCustom])
+  @@index([isActive])
+  @@schema("identity")
+}
+
+/// Reference role relation (self-referential for inheritance)
+@map("inherit_from")
+model RoleRelation {
+  role  String   @referenceRoleName("Role.name")
+  roles String[] @default([])
+}
+
 }

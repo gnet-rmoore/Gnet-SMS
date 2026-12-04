@@ -5,6 +5,7 @@ import { useAuthStore } from "../../store/authStore";
 import { ASSIGNABLE_SCHOOL_ROLES, schoolRoleLabel } from "../../lib/roleAccess";
 import { fieldInput, fieldLabel } from "../academics-shared/FeatureModalShell";
 import { confirmAction } from "../../lib/swal";
+import { PERMISSIONS_CATALOG } from "../../i18n/catalogs/permissions";
 import {
   roleAccessApi,
   type CapabilityDef,
@@ -16,6 +17,12 @@ type Props = {
   showToast: (msg: string, kind?: "success" | "error" | "info") => void;
 };
 
+type NewRoleForm = {
+  name: string;
+  description: string;
+  permissions: Set<string>;
+};
+
 export function CustomizeRolesPanel({ showToast }: Props) {
   const { t } = useTranslation(["pages", "common"]);
   const { school, setAuth, setCapabilities } = useAuthStore();
@@ -24,6 +31,8 @@ export function CustomizeRolesPanel({ showToast }: Props) {
   const [draft, setDraft] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [newRole, setNewRole] = useState<NewRoleForm | null>(null);
+  const [creatingNew, setCreatingNew] = useState(false);
 
   const load = async () => {
     if (!school?.id) return;
@@ -60,9 +69,119 @@ export function CustomizeRolesPanel({ showToast }: Props) {
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [matrix]);
 
+  // --- New role creation state ---
+  const onCreateNewRole = async () => {
+    if (!newRole || !newRole.name?.trim()) return;
+    setCreatingNew(true);
+    try {
+      const m = await roleAccessApi.createCustomRole(school!.id, {
+        name: newRole.name.trim(),
+        description: newRole.description.trim(),
+        permissions: Array.from(newRole.permissions),
+      });
+      setMatrix(m);
+      showToast(t("roleAccess.toast.customRoleCreated", { role: newRole.name }));
+      setNewRole(null);
+      setCreatingNew(false);
+    } catch (e: any) {
+      showToast(e?.message || t("roleAccess.toast.createRoleFailed"), "error");
+      setCreatingNew(false);
+    }
+  };
+
   const defaults = useMemo(
     () => new Set(matrix?.roles[role]?.defaults || []),
     [matrix, role]
+  );
+
+  // --- New role creation form ---
+  const newRoleForm = (
+    <div className="rounded-2xl border border-indigo-300 bg-indigo-50 p-4 mb-4">
+      <h3 className="font-bold text-sm text-indigo-700 mb-3">
+        {t("roleAccess.createCustomRole")}
+      </h3>
+      <div className="space-y-3">
+        <div>
+          <label className={fieldLabel}>Role name</label>
+          <input
+            className={`${fieldInput} mt-1.5`}
+            value={newRole?.name || ""}
+            onChange={(e) =>
+              setNewRole((prev) => ({ ...prev, name: e.target.value.trim() }))
+            }
+            disabled={creatingNew}
+            placeholder="e.g. ExamInvigilator"
+          />
+        </div>
+        <div>
+          <label className={fieldLabel}>Description</label>
+          <input
+            className={`${fieldInput} mt-1.5`}
+            value={newRole?.description || ""}
+            onChange={(e) =>
+              setNewRole((prev) => ({ ...prev, description: e.target.value.trim() }))
+            }
+            disabled={creatingNew}
+            placeholder="Optional description"
+          />
+        </div>
+        <div>
+          <label className={fieldLabel}>Permissions</label>
+          <p className="text-xs text-slate-500">
+            {t("roleAccess.selectedPermissions", { count: newRole?.permissions.size || 0 })}{
+              newRole?.permissions.size > 0 && (
+                <span className="ml-2">
+                  {Array.from(newRole.permissions)
+                    .slice(0, 3)
+                    .map((k) => `<span className="inline-block px-1 py-0.5 text-xs rounded bg-slate-200 mr-1">${k}</span>`)
+                    .join("")}
+                  {newRole.permissions.size > 3 && `+${newRole.permissions.size - 3} more`}
+                </span>
+              )
+            }
+          </p>
+          <select
+            multiple
+            className={`${fieldInput} mt-1.5 w-full h-24`}
+            disabled={creatingNew}
+            onChange={(e) =>
+              setNewRole((prev) => ({
+                ...prev,
+                permissions: new Set(
+                  Array.from(e.target.options)
+                    .filter((o) => o.selected)
+                    .map((o) => o.value)
+                ),
+              }))
+            }
+          >
+            {PERMISSIONS_CATALOG.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={() => setNewRole(null)}
+            className="px-4 py-2 rounded-xl border border-slate-200 text-sm hover:text-slate-900"
+            disabled={creatingNew}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => onCreateNewRole()}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 text-sm font-bold"
+            disabled={creatingNew || !newRole?.name?.trim()}
+          >
+            {creatingNew ? "Creating…" : "Create Role"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 
   const locked = useMemo(() => {
