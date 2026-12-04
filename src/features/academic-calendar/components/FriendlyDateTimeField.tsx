@@ -34,23 +34,10 @@ export function FriendlyDateTimeField({
 
   return (
     <div className="space-y-1.5">
-      <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+      <label htmlFor={id} className="block text-xs font-bold uppercase tracking-wider text-slate-500">
         {label}
-      </span>
+      </label>
       <div className="relative">
-        <div
-          className={`w-full flex items-center gap-2 px-3 py-2.5 rounded-xl border bg-white text-left transition-colors ${
-            error
-              ? "border-rose-300 ring-2 ring-rose-100"
-              : "border-slate-200 hover:border-indigo-300"
-          }`}
-          aria-hidden="true"
-        >
-          <CalendarClock className={`w-4 h-4 shrink-0 ${error ? "text-rose-400" : "text-indigo-500"}`} />
-          <span className={`text-sm font-bold truncate ${normalized ? "text-slate-900" : "text-slate-400"}`}>
-            {display}
-          </span>
-        </div>
         <input
           id={id}
           type="datetime-local"
@@ -60,8 +47,21 @@ export function FriendlyDateTimeField({
           onChange={(e) => onChange(e.target.value)}
           aria-label={label}
           aria-invalid={Boolean(error)}
-          className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 [color-scheme:light]"
+          className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 [color-scheme:light]"
         />
+        <div
+          className={`w-full flex items-center gap-2 px-3 py-2.5 rounded-xl border bg-white text-left transition-colors ${
+            error
+              ? "border-rose-300 ring-2 ring-rose-100"
+              : "border-slate-200 hover:border-indigo-300 peer-focus:border-indigo-300 peer-focus:ring-2 peer-focus:ring-indigo-500/20"
+          }`}
+          aria-hidden="true"
+        >
+          <CalendarClock className={`w-4 h-4 shrink-0 ${error ? "text-rose-400" : "text-indigo-500"}`} />
+          <span className={`text-sm font-bold truncate ${normalized ? "text-slate-900" : "text-slate-400"}`}>
+            {display}
+          </span>
+        </div>
       </div>
       {error ? (
         <p className="text-xs font-semibold text-rose-600 leading-snug">{error}</p>

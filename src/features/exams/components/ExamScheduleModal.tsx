@@ -252,12 +252,10 @@ export function ExamScheduleModal({
     setProctorLoading(true);
     try {
       const rows = await examsApi.listScheduleProctors(row.id);
-      const teacherIds = new Set(
-        staff.filter((m) => String(m.role || "").toUpperCase() === "TEACHER").map((m) => m.id)
-      );
+      const teacherIdSet = new Set(teacherStaff.map((m) => m.id));
       setProctorDraft(
         (Array.isArray(rows) ? rows : [])
-          .filter((p) => teacherIds.size === 0 || teacherIds.has(p.userId))
+          .filter((p) => teacherIdSet.has(p.userId))
           .map((p) => ({
             userId: p.userId,
             role: p.role,
