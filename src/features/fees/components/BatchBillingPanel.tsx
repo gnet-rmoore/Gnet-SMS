@@ -39,6 +39,10 @@ export function BatchBillingPanel({
 }: BatchBillingPanelProps) {
   const { t } = useTranslation(["pages", "common"]);
   const mode = batchForm.mode || "CLASSROOM";
+  const selectedTemplate = templates.find((template) => template.id === batchForm.templateId);
+  const requiresInstallmentPlan = Boolean(selectedTemplate?.examClearanceRequired);
+  const useInstallmentPlan =
+    requiresInstallmentPlan || Boolean(batchForm.useInstallmentPlan);
   const perStudent =
     parseFloat(batchForm.amount || "0") *
     (1 - parseFloat(batchForm.discountPercent || "0") / 100);
@@ -142,6 +146,53 @@ export function BatchBillingPanel({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
+                <label className={fieldLabel}>
+                  {t("fees.batch.schoolYearOptional")}
+                  {!useInstallmentPlan && (
+                    <span className="normal-case font-medium"> ({t("fees.batch.optional")})</span>
+                  )}
+                </label>
+                <input
+                  type="text"
+                  value={batchForm.schoolYearKey || ""}
+                  onChange={(e) =>
+                    setBatchForm({ ...batchForm, schoolYearKey: e.target.value })
+                  }
+                  placeholder="2025-2026"
+                  className={fieldInput}
+                  required={useInstallmentPlan}
+                />
+              </div>
+            </div>
+            <label className="flex items-start gap-3 rounded-xl border border-indigo-100 bg-indigo-50/70 p-4 text-sm text-indigo-950">
+              <input
+                type="checkbox"
+                checked={useInstallmentPlan}
+                disabled={requiresInstallmentPlan}
+                onChange={(e) =>
+                  setBatchForm({ ...batchForm, useInstallmentPlan: e.target.checked })
+                }
+                className="mt-0.5 h-4 w-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <span>
+                <span className="block font-bold">
+                  {t("fees.installments.usePlan", {
+                    defaultValue: "Split this template across Academic Calendar periods",
+                  })}
+                </span>
+                <span className="mt-1 block text-indigo-800">
+                  {requiresInstallmentPlan
+                    ? t("fees.installments.requiredForTemplate", {
+                        defaultValue: "Required for this template because it gates exam admission.",
+                      })
+                    : t("fees.installments.batchHint", {
+                        defaultValue: "Each period will receive its own invoice using the saved installment percentages and due date.",
+                      })}
+                </span>
+              </span>
+            </label>
+            {!useInstallmentPlan && (
+              <div className="space-y-1.5">
                 <label className={fieldLabel}>{t("fees.batch.dueDate")}</label>
                 <input
                   type="date"
@@ -153,22 +204,7 @@ export function BatchBillingPanel({
                   required
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className={fieldLabel}>
-                  {t("fees.batch.schoolYearOptional")}{" "}
-                  <span className="normal-case font-medium">{t("fees.batch.optional")}</span>
-                </label>
-                <input
-                  type="text"
-                  value={batchForm.schoolYearKey || ""}
-                  onChange={(e) =>
-                    setBatchForm({ ...batchForm, schoolYearKey: e.target.value })
-                  }
-                  placeholder="2025-2026"
-                  className={fieldInput}
-                />
-              </div>
-            </div>
+            )}
           </>
         ) : (
           <>

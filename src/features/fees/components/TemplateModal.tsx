@@ -48,6 +48,7 @@ export function TemplateModal({
       description: "",
       customType: "",
       classroomId: "",
+      examClearanceRequired: false,
     };
     setTemplateForm({ ...defaultForm, ...templateForm });
   }, []);
@@ -91,6 +92,33 @@ export function TemplateModal({
         onSubmit={handleCreateTemplate}
         className="p-6 sm:p-8 space-y-4"
       >
+        <label className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
+          <input
+            type="checkbox"
+            checked={Boolean(templateForm.examClearanceRequired)}
+            onChange={(e) =>
+              setTemplateForm({
+                ...templateForm,
+                examClearanceRequired: e.target.checked,
+              })
+            }
+            className="mt-0.5 h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500"
+          />
+          <span>
+            <span className="block font-bold text-amber-950">
+              {t("pages:fees.examClearanceRequired", {
+                defaultValue: "Require full payment for exam admission",
+              })}
+            </span>
+            <span className="mt-1 block text-amber-800">
+              {t("pages:fees.examClearanceRequiredHint", {
+                defaultValue:
+                  "Invoices from this template will be checked against the configured school-year installment plan before an admit card can be issued.",
+              })}
+            </span>
+          </span>
+        </label>
+
         <div className="space-y-1.5">
           <label className={fieldLabel}>{t("common:name")}</label>
           <input

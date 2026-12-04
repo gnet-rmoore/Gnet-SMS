@@ -36,6 +36,7 @@
     "test:deferred-entitlements": "tsx tests/deferred-entitlements.test.ts",
     "test:audit-logs": "tsx tests/audit-system-logs.test.ts",
     "test:fee-scope": "tsx tests/fee-scope.test.ts",
+    "test:fee-installments": "tsx tests/fee-installments.test.ts",
     "test:fee-partial": "tsx tests/fee-partial-payments.test.ts",
     "test:fee-invoice-amounts": "tsx tests/fee-invoice-amounts.test.ts",
     "test:admission-funnel": "tsx tests/admission-funnel.test.ts",

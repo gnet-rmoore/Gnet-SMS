@@ -12,6 +12,17 @@ import {
   gradeLevelIdsForDivision,
   listGradeLevels,
 } from "../lib/academicClient";
+import {
+  getAcademicCalendarPeriods,
+  getAcademicPeriodInternal,
+} from "../lib/academicClient";
+import { listClassroomStudentIds } from "../lib/classroomClient";
+import {
+  splitAmountIntoInstallments,
+  summarizeInstallmentClearance,
+  validateInstallmentDrafts,
+} from "../lib/feeInstallments";
+import { examClearanceOutstanding } from "../lib/examClearance";
 import { getPayrolls } from "../lib/staffClient";
 import {
   assertFeeScopeEligible,
@@ -21,6 +32,7 @@ import {
   pickEntranceFeeTemplate,
   scopeSnapshotJson,
   staleScopeMismatchMessage,
+  feeScopeMismatchMessage,
   type FeeTemplateScope,
   type StudentFeeProfile,
 } from "../lib/feeScope";
@@ -294,7 +306,7 @@ export const financeService = {
   async createFee(
     schoolId: string,
     data: any,
-    opts?: { role?: string; skipEligibility?: boolean }
+    opts?: { role?: string; skipEligibility?: boolean; installmentPeriodId?: string }
   ) {
     const role = opts?.role || "SCHOOL_ADMIN";
     let template: Awaited<ReturnType<typeof prisma.feeTemplate.findFirst>> = null;
@@ -315,6 +327,12 @@ export const financeService = {
         ...template,
         schoolYearKey: data.schoolYearKey || template.schoolYearKey,
       });
+      if (template.examClearanceRequired && !opts?.installmentPeriodId) {
+        throw Object.assign(
+          new Error("This fee template must be billed using the configured installment plan"),
+          { status: 409, code: "INSTALLMENT_PLAN_REQUIRED" }
+        );
+      }
     } else if (role === "ACCOUNTANT" && !opts?.skipEligibility) {
       throw Object.assign(
         new Error("Accountants must create invoices from a fee template"),
@@ -335,7 +353,16 @@ export const financeService = {
     const studentId = String(data.studentId);
     if (!opts?.skipEligibility && !String(studentId).startsWith("application:")) {
       const profile = await buildStudentFeeProfile(schoolId, studentId);
-      assertFeeScopeEligible(scope, profile);
+      const scopedProfile =
+        normalizeScopeMode(scope.scopeMode) === "CLASS" && scope.classroomId
+          ? {
+              ...profile,
+              classroomId: (await listClassroomStudentIds(scope.classroomId)).includes(studentId)
+                ? scope.classroomId
+                : null,
+            }
+          : profile;
+      assertFeeScopeEligible(scope, scopedProfile);
     }
 
     const schoolYearKey =
@@ -350,6 +377,7 @@ export const financeService = {
           studentId,
           templateId: template.id,
           schoolYearKey,
+          installmentPeriodId: opts?.installmentPeriodId || null,
           status: { in: ["PENDING", "PARTIAL", "PAID"] },
         },
       });
@@ -393,6 +421,7 @@ export const financeService = {
         templateNameSnapshot: template?.name || null,
         scopeSnapshot: scopeSnapshotJson(scope),
         schoolYearKey,
+        installmentPeriodId: opts?.installmentPeriodId || null,
       },
     });
 
@@ -1383,6 +1412,514 @@ export const financeService = {
     });
   },
 
+  async getInstallmentPlan(schoolId: string, schoolYearKey: string) {
+    return prisma.feeInstallmentPlan.findUnique({
+      where: { schoolId_schoolYearKey: { schoolId, schoolYearKey } },
+      include: { periods: { orderBy: { periodOrder: "asc" } } },
+    });
+  },
+
+  async getInstallmentPlanSetup(schoolId: string, schoolYearKey: string) {
+    const academicPeriods = await getAcademicCalendarPeriods(schoolId, schoolYearKey);
+    if (!academicPeriods.length) {
+      throw Object.assign(new Error("The academic calendar has no periods"), {
+        status: 409,
+        code: "ACADEMIC_CALENDAR_EMPTY",
+      });
+    }
+    const plan = await this.getInstallmentPlan(schoolId, schoolYearKey);
+    if (
+      plan &&
+      (plan.calendarPatternId !== academicPeriods[0].calendarPatternId ||
+        plan.periods.length !== academicPeriods.length ||
+        plan.periods.some(
+          (period) => !academicPeriods.some((item) => item.id === period.academicPeriodId)
+        ))
+    ) {
+      throw Object.assign(
+        new Error("The saved installment plan no longer matches the Academic Calendar"),
+        { status: 409, code: "INSTALLMENT_CALENDAR_CHANGED" }
+      );
+    }
+    const planPeriods = new Map(
+      (plan?.periods || []).map((period) => [period.academicPeriodId, period])
+    );
+    return {
+      schoolYearKey,
+      isActive: Boolean(plan?.isActive),
+      periods: academicPeriods.map((period) => {
+        const saved = planPeriods.get(period.id);
+        return {
+          academicPeriodId: period.id,
+          periodLabel: period.label,
+          periodOrder: period.orderIndex,
+          percentage: saved?.percentage ?? 0,
+          dueDate: saved?.dueDate.toISOString().slice(0, 10) || "",
+        };
+      }),
+    };
+  },
+
+  async saveInstallmentPlan(
+    schoolId: string,
+    schoolYearKey: string,
+    drafts: Array<{
+      academicPeriodId: string;
+      percentage: number;
+      dueDate: string | Date;
+    }>
+  ) {
+    const calendar = await getAcademicCalendarPeriods(schoolId, schoolYearKey);
+    if (!calendar.length) {
+      throw Object.assign(new Error("The academic calendar has no periods"), {
+        status: 409,
+        code: "ACADEMIC_CALENDAR_EMPTY",
+      });
+    }
+    const expectedPeriodIds = new Set(calendar.map((period) => period.id));
+    if (
+      drafts.length !== expectedPeriodIds.size ||
+      drafts.some((draft) => !expectedPeriodIds.has(draft.academicPeriodId)) ||
+      new Set(drafts.map((draft) => draft.academicPeriodId)).size !== drafts.length
+    ) {
+      throw Object.assign(new Error("Installment periods must match the academic calendar exactly"), {
+        status: 400,
+        code: "INSTALLMENT_PERIODS_INCOMPLETE",
+      });
+    }
+    const draftMap = new Map(drafts.map((draft) => [draft.academicPeriodId, draft]));
+    const normalized = calendar.map((period) => {
+      const draft = draftMap.get(period.id);
+      if (!draft) {
+        throw Object.assign(new Error("Every academic period must have an installment"), {
+          status: 400,
+          code: "INSTALLMENT_PERIODS_INCOMPLETE",
+        });
+      }
+      return {
+        academicPeriodId: period.id,
+        periodLabel: period.label,
+        periodOrder: period.orderIndex,
+        percentage: Number(draft.percentage),
+        dueDate: draft.dueDate,
+      };
+    });
+    validateInstallmentDrafts(
+      normalized,
+      calendar.map((period) => period.id)
+    );
+
+    await prisma.$transaction(
+      async (tx) => {
+        const existing = await tx.feeInstallmentPlan.findUnique({
+          where: { schoolId_schoolYearKey: { schoolId, schoolYearKey } },
+          include: { periods: { select: { id: true } } },
+        });
+        if (existing?.periods.length) {
+          const invoices = await tx.feePayment.count({
+            where: {
+              schoolId,
+              installmentPeriodId: { in: existing.periods.map((period) => period.id) },
+            },
+          });
+          if (invoices > 0) {
+            throw Object.assign(
+              new Error("This installment plan is locked because invoices already use it"),
+              { status: 409, code: "INSTALLMENT_PLAN_LOCKED" }
+            );
+          }
+        }
+
+        const plan = existing
+          ? await tx.feeInstallmentPlan.update({
+              where: { id: existing.id },
+              data: { calendarPatternId: calendar[0].calendarPatternId, isActive: true },
+            })
+          : await tx.feeInstallmentPlan.create({
+              data: {
+                schoolId,
+                schoolYearKey,
+                calendarPatternId: calendar[0].calendarPatternId,
+                isActive: true,
+              },
+            });
+
+        await tx.feeInstallmentPeriod.deleteMany({ where: { planId: plan.id } });
+        await tx.feeInstallmentPeriod.createMany({
+          data: normalized.map((period) => ({
+            planId: plan.id,
+            academicPeriodId: period.academicPeriodId,
+            periodLabel: period.periodLabel,
+            periodOrder: period.periodOrder,
+            percentage: period.percentage,
+            dueDate: new Date(period.dueDate),
+          })),
+        });
+      },
+      { isolationLevel: "Serializable" }
+    );
+
+    return this.getInstallmentPlan(schoolId, schoolYearKey);
+  },
+
+  async getExamInstallmentClearance(
+    schoolId: string,
+    academicPeriodId: string,
+    studentIds: string[]
+  ) {
+    const uniqueStudentIds = [...new Set(studentIds)];
+    if (!uniqueStudentIds.length || uniqueStudentIds.length > 500) {
+      throw Object.assign(new Error("Provide between 1 and 500 students"), {
+        status: 400,
+        code: "INVALID_STUDENT_IDS",
+      });
+    }
+
+    const academicPeriod = await getAcademicPeriodInternal(schoolId, academicPeriodId);
+    if (!academicPeriod.schoolYearKey) {
+      throw Object.assign(new Error("Academic period is not linked to a school year"), {
+        status: 409,
+        code: "ACADEMIC_YEAR_UNAVAILABLE",
+      });
+    }
+    const plan = await this.getInstallmentPlan(schoolId, academicPeriod.schoolYearKey);
+    if (
+      !plan?.isActive ||
+      plan.calendarPatternId !== academicPeriod.calendarPatternId
+    ) {
+      throw Object.assign(
+        new Error("No active Finance installment plan is configured for this exam period"),
+        { status: 409, code: "INSTALLMENT_PLAN_NOT_CONFIGURED" }
+      );
+    }
+
+    const examPeriod = plan.periods.find(
+      (period) => period.academicPeriodId === academicPeriod.id
+    );
+    if (!examPeriod) {
+      throw Object.assign(
+        new Error("Exam period is not included in the active Finance installment plan"),
+        { status: 409, code: "EXAM_PERIOD_NOT_IN_INSTALLMENT_PLAN" }
+      );
+    }
+    const requiredPeriodIds = plan.periods
+      .filter((period) => period.periodOrder <= examPeriod.periodOrder)
+      .map((period) => period.id);
+
+    const requiredTemplates = await prisma.feeTemplate.findMany({
+      where: {
+        schoolId,
+        examClearanceRequired: true,
+        OR: [{ schoolYearKey: null }, { schoolYearKey: plan.schoolYearKey }],
+      },
+    });
+    if (!requiredTemplates.length) {
+      throw Object.assign(
+        new Error("No fee templates are marked as required for exam clearance"),
+        { status: 409, code: "NO_CLEARANCE_REQUIRED_FEE_TEMPLATES" }
+      );
+    }
+    for (const template of requiredTemplates) {
+      const mode = normalizeScopeMode(template.scopeMode);
+      if (
+        (mode === "GRADE" && !template.gradeLevelId) ||
+        (mode === "CLASS" && !template.classroomId) ||
+        (mode === "DIVISION" && !template.divisionId)
+      ) {
+        throw Object.assign(
+          new Error(`Clearance-required fee template "${template.name}" has an invalid scope`),
+          { status: 409, code: "CLEARANCE_TEMPLATE_SCOPE_INVALID" }
+        );
+      }
+    }
+
+    const classIds = [
+      ...new Set(
+        requiredTemplates
+          .filter((template) => normalizeScopeMode(template.scopeMode) === "CLASS")
+          .map((template) => template.classroomId)
+          .filter((id): id is string => Boolean(id))
+      ),
+    ];
+    const classMemberships = new Map<string, Set<string>>();
+    await Promise.all(
+      classIds.map(async (classroomId) => {
+        const members = await listClassroomStudentIds(classroomId);
+        classMemberships.set(classroomId, new Set(members));
+      })
+    );
+
+    const profiles = new Map<string, StudentFeeProfile>();
+    await Promise.all(
+      uniqueStudentIds.map(async (studentId) => {
+        const profile = await buildStudentFeeProfile(schoolId, studentId);
+        const identity = await getIdentityUser(studentId);
+        if (identity?.role !== "STUDENT") {
+          throw Object.assign(new Error("Exam clearance can only be checked for students"), {
+            status: 403,
+            code: "INVALID_CLEARANCE_STUDENT",
+          });
+        }
+        if (identity.isActive !== true) {
+          throw Object.assign(
+            new Error("Exam clearance requires an active student account"),
+            { status: 409, code: "STUDENT_ACCOUNT_INACTIVE_OR_UNVERIFIED" }
+          );
+        }
+        profiles.set(studentId, profile);
+      })
+    );
+
+    const templateIdsByStudent = new Map<string, string[]>();
+    for (const studentId of uniqueStudentIds) {
+      const profile = profiles.get(studentId)!;
+      const applicableTemplateIds = requiredTemplates
+        .filter((template) => {
+          const mode = normalizeScopeMode(template.scopeMode);
+          const scope = templateToScope(template);
+          const scopedProfile =
+            mode === "CLASS" && template.classroomId
+              ? {
+                  ...profile,
+                  classroomId: classMemberships.get(template.classroomId)?.has(studentId)
+                    ? template.classroomId
+                    : null,
+                }
+              : profile;
+          if (feeScopeMismatchMessage(scope, scopedProfile) !== null) return false;
+          const requiredCohort = normalizeCohort(scope.cohort);
+          return (
+            requiredCohort === "ALL" ||
+            normalizeCohort(profile.feeCohort) === requiredCohort
+          );
+        })
+        .map((template) => template.id);
+      templateIdsByStudent.set(studentId, applicableTemplateIds);
+    }
+
+    const invoices = await prisma.feePayment.findMany({
+      where: {
+        schoolId,
+        studentId: { in: uniqueStudentIds },
+        templateId: { in: requiredTemplates.map((template) => template.id) },
+        installmentPeriodId: { in: requiredPeriodIds },
+      },
+      select: {
+        studentId: true,
+        templateId: true,
+        installmentPeriodId: true,
+        amount: true,
+        amountPaid: true,
+        status: true,
+      },
+    });
+    const invoicesByKey = new Map<string, typeof invoices>();
+    for (const invoice of invoices) {
+      if (!invoice.templateId || !invoice.installmentPeriodId) continue;
+      const key = `${invoice.studentId}:${invoice.templateId}:${invoice.installmentPeriodId}`;
+      const rows = invoicesByKey.get(key) || [];
+      rows.push(invoice);
+      invoicesByKey.set(key, rows);
+    }
+    return {
+      checkedAt: new Date().toISOString(),
+      policyVersion: "calendar-period-installments-v1",
+      schoolYearKey: plan.schoolYearKey,
+      academicPeriodId: academicPeriod.id,
+      students: uniqueStudentIds.map((studentId) => {
+        const applicableTemplateIds = new Set(templateIdsByStudent.get(studentId) || []);
+        const studentInvoices: Array<{
+          amount: number;
+          amountPaid: number;
+          status: string;
+        }> = [];
+        let missingInstallment = false;
+        for (const template of requiredTemplates) {
+          const appliesNow = applicableTemplateIds.has(template.id);
+          const hasExistingInvoice = requiredPeriodIds.some(
+            (periodId) =>
+              (invoicesByKey.get(`${studentId}:${template.id}:${periodId}`) || []).length > 0
+          );
+          if (!appliesNow && !hasExistingInvoice) continue;
+          for (const periodId of requiredPeriodIds) {
+            const rows = invoicesByKey.get(
+              `${studentId}:${template.id}:${periodId}`
+            ) || [];
+            const chargeableInvoices = rows.filter(
+              (invoice) => invoice.status !== "VOIDED" && invoice.status !== "WRITTEN_OFF"
+            );
+            if (template.active && appliesNow && !chargeableInvoices.length) {
+              missingInstallment = true;
+            }
+            studentInvoices.push(...chargeableInvoices);
+          }
+        }
+        const summary = summarizeInstallmentClearance(studentInvoices);
+        return {
+          studentId,
+          eligible: summary.eligible && !missingInstallment,
+          outstanding: summary.outstanding,
+          reasonCodes: [
+            ...(missingInstallment ? ["REQUIRED_INSTALLMENT_NOT_BILLED"] : []),
+            ...(!summary.eligible ? ["OUTSTANDING_REQUIRED_INSTALLMENTS"] : []),
+          ],
+        };
+      }),
+    };
+  },
+
+  async getExamDueDateClearance(
+    schoolId: string,
+    sittingStartAt: Date,
+    studentIds: string[]
+  ) {
+    const uniqueStudentIds = [...new Set(studentIds)];
+    if (!uniqueStudentIds.length || uniqueStudentIds.length > 500) {
+      throw Object.assign(new Error("Provide between 1 and 500 students"), {
+        status: 400,
+        code: "INVALID_STUDENT_IDS",
+      });
+    }
+    if (!(sittingStartAt instanceof Date) || !Number.isFinite(sittingStartAt.getTime())) {
+      throw Object.assign(new Error("A valid sitting start time is required"), {
+        status: 400,
+        code: "INVALID_SITTING_START",
+      });
+    }
+
+    const requiredTemplates = await prisma.feeTemplate.findMany({
+      where: { schoolId, examClearanceRequired: true },
+    });
+    if (!requiredTemplates.length) {
+      throw Object.assign(
+        new Error("No fee templates are marked as required for exam clearance"),
+        { status: 409, code: "NO_CLEARANCE_REQUIRED_FEE_TEMPLATES" }
+      );
+    }
+    for (const template of requiredTemplates) {
+      const mode = normalizeScopeMode(template.scopeMode);
+      if (
+        (mode === "GRADE" && !template.gradeLevelId) ||
+        (mode === "CLASS" && !template.classroomId) ||
+        (mode === "DIVISION" && !template.divisionId)
+      ) {
+        throw Object.assign(
+          new Error(`Clearance-required fee template "${template.name}" has an invalid scope`),
+          { status: 409, code: "CLEARANCE_TEMPLATE_SCOPE_INVALID" }
+        );
+      }
+    }
+
+    const classIds = [
+      ...new Set(
+        requiredTemplates
+          .filter((template) => normalizeScopeMode(template.scopeMode) === "CLASS")
+          .map((template) => template.classroomId)
+          .filter((id): id is string => Boolean(id))
+      ),
+    ];
+    const classMemberships = new Map<string, Set<string>>();
+    await Promise.all(
+      classIds.map(async (classroomId) => {
+        classMemberships.set(classroomId, new Set(await listClassroomStudentIds(classroomId)));
+      })
+    );
+
+    const profiles = new Map<string, StudentFeeProfile>();
+    const inactiveStudentIds = new Set<string>();
+    await Promise.all(
+      uniqueStudentIds.map(async (studentId) => {
+        const [profile, identity] = await Promise.all([
+          buildStudentFeeProfile(schoolId, studentId),
+          getIdentityUser(studentId),
+        ]);
+        if (identity?.role !== "STUDENT") {
+          throw Object.assign(new Error("Exam clearance can only be checked for students"), {
+            status: 403,
+            code: "INVALID_CLEARANCE_STUDENT",
+          });
+        }
+        if (identity.isActive !== true) {
+          inactiveStudentIds.add(studentId);
+        }
+        profiles.set(studentId, profile);
+      })
+    );
+
+    const applicableTemplateIdsByStudent = new Map<string, Set<string>>();
+    for (const studentId of uniqueStudentIds) {
+      const profile = profiles.get(studentId)!;
+      const applicable = requiredTemplates
+        .filter((template) => {
+          const mode = normalizeScopeMode(template.scopeMode);
+          const scope = templateToScope(template);
+          const scopedProfile =
+            mode === "CLASS" && template.classroomId
+              ? {
+                  ...profile,
+                  classroomId: classMemberships.get(template.classroomId)?.has(studentId)
+                    ? template.classroomId
+                    : null,
+                }
+              : profile;
+          if (feeScopeMismatchMessage(scope, scopedProfile) !== null) return false;
+          const cohort = normalizeCohort(scope.cohort);
+          return cohort === "ALL" || normalizeCohort(profile.feeCohort) === cohort;
+        })
+        .map((template) => template.id);
+      applicableTemplateIdsByStudent.set(studentId, new Set(applicable));
+    }
+
+    const invoices = await prisma.feePayment.findMany({
+      where: {
+        schoolId,
+        studentId: { in: uniqueStudentIds },
+        templateId: { in: requiredTemplates.map((template) => template.id) },
+        dueDate: { lte: sittingStartAt },
+        status: { notIn: ["VOIDED", "WRITTEN_OFF"] },
+      },
+      select: {
+        studentId: true,
+        templateId: true,
+        amount: true,
+        amountPaid: true,
+        status: true,
+      },
+    });
+    const invoicesByStudent = new Map<string, typeof invoices>();
+    for (const invoice of invoices) {
+      if (!invoice.templateId) continue;
+      const rows = invoicesByStudent.get(invoice.studentId) || [];
+      rows.push(invoice);
+      invoicesByStudent.set(invoice.studentId, rows);
+    }
+
+    return {
+      checkedAt: new Date().toISOString(),
+      policyVersion: "required-fees-due-by-sitting-v1",
+      sittingStartAt: sittingStartAt.toISOString(),
+      students: uniqueStudentIds.map((studentId) => {
+        const applicable = applicableTemplateIdsByStudent.get(studentId)!;
+        const outstanding = examClearanceOutstanding(
+          studentId,
+          applicable,
+          sittingStartAt,
+          invoicesByStudent.get(studentId) || []
+        );
+        const inactive = inactiveStudentIds.has(studentId);
+        return {
+          studentId,
+          eligible: outstanding <= 0 && !inactive,
+          outstanding,
+          reasonCodes: [
+            ...(outstanding > 0 ? ["OUTSTANDING_CLEARANCE_FEES"] : []),
+            ...(inactive ? ["STUDENT_ACCOUNT_INACTIVE_OR_UNVERIFIED"] : []),
+          ],
+        };
+      }),
+    };
+  },
+
   async createTemplate(schoolId: string, data: any) {
     const scopeMode = normalizeScopeMode(data.scopeMode);
     const cohort = normalizeCohort(data.cohort);
@@ -1433,6 +1970,7 @@ export const financeService = {
         subcategory: data.subcategory
           ? String(data.subcategory).trim()
           : null,
+        examClearanceRequired: data.examClearanceRequired === true,
       },
     });
   },
@@ -1535,6 +2073,10 @@ export const financeService = {
             : existing.subcategory,
         active:
           data.active !== undefined ? Boolean(data.active) : existing.active,
+        examClearanceRequired:
+          data.examClearanceRequired !== undefined
+            ? Boolean(data.examClearanceRequired)
+            : existing.examClearanceRequired,
       },
     });
   },
@@ -1543,7 +2085,8 @@ export const financeService = {
     schoolId: string,
     data: {
       templateId: string;
-      dueDate: string | Date;
+      dueDate?: string | Date;
+      useInstallmentPlan?: boolean;
       schoolYearKey?: string | null;
       notes?: string | null;
     },
@@ -1555,6 +2098,9 @@ export const financeService = {
     if (!template) {
       throw Object.assign(new Error("Fee template not found"), { status: 404 });
     }
+    if (!template.active) {
+      throw Object.assign(new Error("Archived fee templates cannot be billed"), { status: 409 });
+    }
 
     const scope = templateToScope({
       ...template,
@@ -1562,6 +2108,44 @@ export const financeService = {
     });
     const schoolYearKey = scope.schoolYearKey || null;
     const cohort = normalizeCohort(scope.cohort);
+    if (template.examClearanceRequired && !data.useInstallmentPlan) {
+      throw Object.assign(
+        new Error("This fee template must be billed using the configured installment plan"),
+        { status: 409, code: "INSTALLMENT_PLAN_REQUIRED" }
+      );
+    }
+    let installmentPlan: Awaited<ReturnType<typeof this.getInstallmentPlan>> = null;
+    if (data.useInstallmentPlan) {
+      if (!schoolYearKey) {
+        throw Object.assign(new Error("Choose a school year for installment billing"), {
+          status: 400,
+          code: "SCHOOL_YEAR_REQUIRED",
+        });
+      }
+      installmentPlan = await this.getInstallmentPlan(schoolId, schoolYearKey);
+      if (!installmentPlan?.isActive || !installmentPlan.periods.length) {
+        throw Object.assign(new Error("No active installment plan is configured for this year"), {
+          status: 409,
+          code: "INSTALLMENT_PLAN_NOT_CONFIGURED",
+        });
+      }
+      const currentCalendar = await getAcademicCalendarPeriods(schoolId, schoolYearKey);
+      if (
+        !currentCalendar.length ||
+        currentCalendar[0].calendarPatternId !== installmentPlan.calendarPatternId ||
+        installmentPlan.periods.length !== currentCalendar.length ||
+        installmentPlan.periods.some(
+          (period) => !currentCalendar.some((academicPeriod) => academicPeriod.id === period.academicPeriodId)
+        )
+      ) {
+        throw Object.assign(
+          new Error("The installment plan no longer matches the Academic Calendar"),
+          { status: 409, code: "INSTALLMENT_CALENDAR_CHANGED" }
+        );
+      }
+    } else if (!data.dueDate) {
+      throw Object.assign(new Error("An invoice due date is required"), { status: 400 });
+    }
 
     let candidates: Awaited<ReturnType<typeof listIdentityStudents>> = [];
     if (normalizeScopeMode(scope.scopeMode) === "GRADE") {
@@ -1589,6 +2173,19 @@ export const financeService = {
         feeCohort: cohort === "ALL" ? undefined : cohort,
       });
       candidates = all.filter((s) => s.gradeLevelId && gradeIds.includes(s.gradeLevelId));
+    } else if (normalizeScopeMode(scope.scopeMode) === "CLASS") {
+      const classroomId = scope.classroomId;
+      if (!classroomId) {
+        throw Object.assign(new Error("Class-scoped template is missing its classroom"), {
+          status: 409,
+          code: "FEE_TEMPLATE_SCOPE_INVALID",
+        });
+      }
+      const memberIds = new Set(await listClassroomStudentIds(classroomId));
+      const students = await listIdentityStudents(schoolId, {
+        feeCohort: cohort === "ALL" ? undefined : cohort,
+      });
+      candidates = students.filter((student) => memberIds.has(student.id));
     } else {
       candidates = await listIdentityStudents(schoolId, {
         feeCohort: cohort === "ALL" ? undefined : cohort,
@@ -1616,6 +2213,8 @@ export const financeService = {
         name: stud.name,
         schoolId: stud.schoolId || schoolId,
         gradeLevelId: stud.gradeLevelId || null,
+        classroomId:
+          normalizeScopeMode(scope.scopeMode) === "CLASS" ? scope.classroomId || null : null,
         feeCohort: stud.feeCohort || null,
         divisionId: grade?.divisionId || null,
         gradeLevelName: grade?.name || null,
@@ -1636,16 +2235,26 @@ export const financeService = {
       }
 
       if (schoolYearKey) {
-        const existing = await prisma.feePayment.findFirst({
+        const existing = await prisma.feePayment.findMany({
           where: {
             schoolId,
             studentId: stud.id,
             templateId: template.id,
             schoolYearKey,
+            installmentPeriodId: installmentPlan
+              ? { in: installmentPlan.periods.map((period) => period.id) }
+              : null,
             status: { in: ["PENDING", "PARTIAL", "PAID"] },
           },
+          select: { id: true, installmentPeriodId: true },
         });
-        if (existing) {
+        const existingPeriodIds = new Set(
+          existing.map((invoice) => invoice.installmentPeriodId).filter(Boolean)
+        );
+        const periodsToCreate = installmentPlan
+          ? installmentPlan.periods.filter((period) => !existingPeriodIds.has(period.id))
+          : [];
+        if (!installmentPlan && existing.length > 0) {
           skipped++;
           results.push({
             studentId: stud.id,
@@ -1653,6 +2262,66 @@ export const financeService = {
             status: "skipped",
             reason: "Already billed for this template and school year",
           });
+          continue;
+        }
+        if (installmentPlan && periodsToCreate.length === 0) {
+          skipped++;
+          results.push({
+            studentId: stud.id,
+            studentName: stud.name,
+            status: "skipped",
+            reason: "Already billed for every installment in this school year",
+          });
+          continue;
+        }
+
+        if (installmentPlan) {
+          try {
+            const amounts = splitAmountIntoInstallments(
+              template.amount,
+              installmentPlan.periods.map((period) => period.percentage)
+            );
+            const periodAmounts = new Map(
+              installmentPlan.periods.map((period, index) => [period.id, amounts[index]])
+            );
+            const createdInvoices = [];
+            for (const period of periodsToCreate) {
+              const fee = await this.createFee(
+                schoolId,
+                {
+                  studentId: stud.id,
+                  templateId: template.id,
+                  amount: periodAmounts.get(period.id),
+                  type: template.type,
+                  dueDate: period.dueDate,
+                  status: "PENDING",
+                  notes: data.notes || null,
+                  schoolYearKey,
+                },
+                {
+                  role: opts?.role || "ACCOUNTANT",
+                  skipEligibility: false,
+                  installmentPeriodId: period.id,
+                }
+              );
+              createdInvoices.push(fee);
+            }
+            created++;
+            results.push({
+              studentId: stud.id,
+              studentName: stud.name,
+              status: "created",
+              feeId: createdInvoices[0]?.id,
+            });
+          } catch (err: any) {
+            failed++;
+            results.push({
+              studentId: stud.id,
+              studentName: stud.name,
+              status: "failed",
+              reason: err.message || "Failed to create installment invoices",
+            });
+          }
           continue;
         }
       }

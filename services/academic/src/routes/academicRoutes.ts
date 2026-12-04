@@ -26,6 +26,17 @@ const YEAR_START = [...YEAR_START_ROLES];
 
 router.get("/api/schools/:schoolId/calendar", authenticate, requireTenant, academicController.getCalendar);
 
+router.get(
+  "/api/internal/schools/:schoolId/academic-years/:yearKey/calendar-periods",
+  authenticateInternal,
+  academicController.listCalendarPeriodsForYearInternal
+);
+router.get(
+  "/api/internal/schools/:schoolId/periods/:periodId",
+  authenticateInternal,
+  academicController.getCalendarPeriodInternal
+);
+
 router.post(
   "/api/schools/:schoolId/calendar",
   authenticate,

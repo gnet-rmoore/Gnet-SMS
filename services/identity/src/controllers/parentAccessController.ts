@@ -127,7 +127,11 @@ export const parentAccessController = {
       return res.json(
         await parentAccessService.listRequests(
           String(req.params.schoolId || ""),
-          req.query.status ? String(req.query.status) : undefined
+          req.query.status ? String(req.query.status) : undefined,
+          {
+            page: Number(req.query.page),
+            pageSize: Number(req.query.pageSize),
+          }
         )
       );
     } catch (err: any) {

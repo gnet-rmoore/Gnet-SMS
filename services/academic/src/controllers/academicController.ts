@@ -20,6 +20,36 @@ export const academicController = {
     }
   },
 
+  async listCalendarPeriodsForYearInternal(req: any, res: Response) {
+    try {
+      const result = await academicService.listCalendarPeriodsForYear(
+        req.params.schoolId,
+        req.params.yearKey
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to fetch academic calendar periods",
+        code: err.code,
+      });
+    }
+  },
+
+  async getCalendarPeriodInternal(req: any, res: Response) {
+    try {
+      const period = await academicService.getCalendarPeriodInternal(
+        req.params.schoolId,
+        req.params.periodId
+      );
+      res.json(period);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to fetch academic period",
+        code: err.code,
+      });
+    }
+  },
+
   async createCalendar(req: any, res: Response) {
     const { schoolId } = req.params;
     try {

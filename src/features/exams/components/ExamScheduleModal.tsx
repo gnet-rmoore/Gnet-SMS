@@ -678,7 +678,7 @@ export function ExamScheduleModal({
 
         <section className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 sm:p-5 space-y-4">
           <div className="flex items-start gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-white text-indigo-600 shadow-sm">
+            <div className="grid h-10 w-10 place-items-center rounded-xl border border-indigo-100 bg-white text-indigo-600">
               <CalendarDays className="h-5 w-5" />
             </div>
             <div>

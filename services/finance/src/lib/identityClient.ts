@@ -21,6 +21,7 @@ export type IdentityUserRef = {
   gradeLevelId?: string | null;
   feeCohort?: string | null;
   role?: string;
+  isActive?: boolean;
   signatureUrl?: string | null;
 };
 

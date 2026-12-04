@@ -43,14 +43,50 @@ export const feeTemplateSchema = z.object({
   cohort: z.enum(["ALL", "NEW", "RETURNING"]).optional(),
   schoolYearKey: z.string().max(32).optional().nullable(),
   subcategory: z.string().max(60).optional().nullable(),
+  examClearanceRequired: z.boolean().optional(),
   active: z.boolean().optional(),
 });
 
-export const feeBatchApplySchema = z.object({
-  templateId: z.string().min(1),
-  dueDate: z.union([z.string().min(1), z.coerce.date()]),
-  schoolYearKey: z.string().max(32).optional().nullable(),
-  notes: z.string().max(2000).optional().nullable(),
+export const feeBatchApplySchema = z
+  .object({
+    templateId: z.string().min(1),
+    dueDate: z.union([z.string().min(1), z.coerce.date()]).optional(),
+    useInstallmentPlan: z.boolean().optional(),
+    schoolYearKey: z.string().max(32).optional().nullable(),
+    notes: z.string().max(2000).optional().nullable(),
+  })
+  .refine(
+    (data) =>
+      data.useInstallmentPlan
+        ? Boolean(data.schoolYearKey)
+        : Boolean(data.dueDate),
+    {
+      message: "Choose an installment plan and school year, or provide an invoice due date",
+      path: ["dueDate"],
+    }
+  );
+
+export const installmentPlanSchema = z.object({
+  schoolYearKey: z.string().min(1).max(32),
+  periods: z
+    .array(
+      z.object({
+        academicPeriodId: z.string().min(1),
+        percentage: z.coerce.number(),
+        dueDate: z.union([z.string().min(1), z.coerce.date()]),
+      })
+    )
+    .min(1),
+});
+
+export const examInstallmentClearanceSchema = z.object({
+  academicPeriodId: z.string().min(1),
+  studentIds: z.array(z.string().min(1)).min(1).max(500),
+});
+
+export const examDueDateClearanceSchema = z.object({
+  sittingStartAt: z.coerce.date(),
+  studentIds: z.array(z.string().min(1)).min(1).max(500),
 });
 
 export const feeCollectSchema = z.object({

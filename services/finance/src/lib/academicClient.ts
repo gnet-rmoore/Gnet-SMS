@@ -26,6 +26,60 @@ export type AcademicDivision = {
   sortOrder?: number;
 };
 
+export type AcademicCalendarPeriod = {
+  id: string;
+  label: string;
+  periodNumber: number;
+  orderIndex: number;
+  calendarPatternId: string;
+  schoolYearKey: string;
+};
+
+export type AcademicPeriodRef = Omit<AcademicCalendarPeriod, "schoolYearKey"> & {
+  schoolId: string;
+  schoolYearKey: string | null;
+};
+
+export async function getAcademicCalendarPeriods(
+  schoolId: string,
+  schoolYearKey: string
+): Promise<AcademicCalendarPeriod[]> {
+  const res = await fetch(
+    `${ACADEMIC_URL}/api/internal/schools/${encodeURIComponent(schoolId)}/academic-years/${encodeURIComponent(schoolYearKey)}/calendar-periods`,
+    { headers: internalHeaders() }
+  );
+  if (!res.ok) {
+    throw new Error(`Academic calendar-period lookup failed: ${res.status} ${await res.text()}`);
+  }
+  const payload: unknown = await res.json();
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    !Array.isArray((payload as { periods?: unknown }).periods)
+  ) {
+    throw new Error("Academic calendar-period response was invalid");
+  }
+  const data = payload as { periods: AcademicCalendarPeriod[] };
+  return data.periods;
+}
+
+export async function getAcademicPeriodInternal(
+  schoolId: string,
+  periodId: string
+): Promise<AcademicPeriodRef> {
+  const res = await fetch(
+    `${ACADEMIC_URL}/api/internal/schools/${encodeURIComponent(schoolId)}/periods/${encodeURIComponent(periodId)}`,
+    { headers: internalHeaders() }
+  );
+  if (!res.ok) {
+    throw Object.assign(
+      new Error(`Academic period lookup failed: ${res.status} ${await res.text()}`),
+      { status: res.status === 404 ? 404 : 502, code: "ACADEMIC_PERIOD_LOOKUP_FAILED" }
+    );
+  }
+  return res.json();
+}
+
 export async function getGradeLevel(
   schoolId: string,
   gradeLevelId: string

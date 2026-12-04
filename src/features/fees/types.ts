@@ -80,6 +80,7 @@ export interface FeeTemplate {
   classroomId?: string | null;
   cohort?: "ALL" | "NEW" | "RETURNING" | string;
   schoolYearKey?: string | null;
+  examClearanceRequired?: boolean;
 }
 
 export interface FeeTemplatePayload {
@@ -93,6 +94,7 @@ export interface FeeTemplatePayload {
   classroomId?: string | null;
   cohort?: "ALL" | "NEW" | "RETURNING" | string;
   schoolYearKey?: string | null;
+  examClearanceRequired?: boolean;
 }
 
 export interface FeeBillingSettings {

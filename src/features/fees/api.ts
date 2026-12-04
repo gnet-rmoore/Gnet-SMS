@@ -71,6 +71,21 @@ export const feesApi = {
   ) => api.post(`/api/fees/${feeId}/checkout`, data),
   fetchTemplates: (schoolId: string): Promise<FeeTemplate[]> =>
     api.get(`/api/schools/${schoolId}/fee-templates`),
+  fetchInstallmentPlanSetup: (schoolId: string, schoolYearKey: string) =>
+    api.get(
+      `/api/schools/${schoolId}/installment-plan/setup?schoolYearKey=${encodeURIComponent(schoolYearKey)}`
+    ),
+  saveInstallmentPlan: (
+    schoolId: string,
+    data: {
+      schoolYearKey: string;
+      periods: Array<{
+        academicPeriodId: string;
+        percentage: number;
+        dueDate: string;
+      }>;
+    }
+  ) => api.put(`/api/schools/${schoolId}/installment-plan`, data),
   createTemplate: (schoolId: string, data: FeeTemplatePayload) =>
     api.post(`/api/schools/${schoolId}/fee-templates`, data),
   updateTemplate: (schoolId: string, templateId: string, data: FeeTemplatePayload) =>

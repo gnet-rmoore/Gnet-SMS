@@ -82,6 +82,19 @@ assert(isKnownCapability("action.schedules.manage"), "schedules.manage is known"
 assert(isKnownCapability("nav.student-records"), "student-records is known");
 assert(isKnownCapability("action.parent_access.manage"), "parent_access.manage is known");
 assert(isKnownCapability("nav.parent-access"), "nav.parent-access is known");
+assert(isKnownCapability("action.exam_admission.manage"), "exam admission management is known");
+assert(isKnownCapability("action.exam_venues.manage"), "exam venue management is known");
+for (const role of ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"]) {
+  const defaults = DEFAULT_ROLE_CAPABILITIES[role] || [];
+  assert(
+    defaults.includes("action.exam_admission.manage"),
+    `${role} can manage exam admission`
+  );
+  assert(
+    defaults.includes("action.exam_venues.manage"),
+    `${role} can manage exam venues`
+  );
+}
 for (const role of ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL", "IT_ADMIN"]) {
   const defaults = DEFAULT_ROLE_CAPABILITIES[role] || [];
   assert(

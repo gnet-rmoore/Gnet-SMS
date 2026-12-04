@@ -245,6 +245,9 @@ assert.match(
 );
 assert.match(parentAccessPage, /<ListPagination/);
 assert.match(parentAccessPage, /pageSize: parentPageSize/);
+assert.match(parentAccessPage, /pageSize: requestPageSize/);
+assert.match(parentAccessPage, /setRequests\(Array\.isArray\(requestRows\?\.items\)/);
+assert.match(parentAccessPage, /total=\{requestTotal\}/);
 assert.match(parentAccessPage, /phoneEnableRequiresVerified/);
 
 const clientPasswordPolicy = readFileSync(
@@ -272,6 +275,17 @@ const parentAccessService = readFileSync(
 );
 assert.match(parentAccessService, /skip: \(page - 1\) \* pageSize/);
 assert.match(parentAccessService, /take: pageSize/);
+const listRequestService = parentAccessService.slice(
+  parentAccessService.indexOf("async listRequests("),
+  parentAccessService.indexOf("async approvePhoneRequest(")
+);
+assert.match(listRequestService, /parentPhoneLoginRequest\.count\(\{ where \}\)/);
+assert.match(listRequestService, /take: pageSize/);
+assert.match(listRequestService, /Math\.min\(requestedPageSize, 100\)/);
+assert.match(listRequestService, /orderBy: \[\{ requestedAt: "desc" \}, \{ id: "desc" \}\]/);
+assert.match(listRequestService, /items:/);
+assert.match(listRequestService, /total,/);
+assert.match(listRequestService, /pageSize,/);
 assert.match(parentAccessService, /encryptCredentialSecret\(code\)/);
 assert.match(parentAccessService, /revealParentAccessCode\(/);
 assert.match(parentAccessService, /decryptCredentialSecret\(row\.codeEncrypted\)/);

@@ -612,17 +612,41 @@ export const parentAccessService = {
     return rows.map((row) => requestMetadata(row));
   },
 
-  async listRequests(schoolId: string, status?: string) {
+  async listRequests(
+    schoolId: string,
+    status?: string,
+    pagination: { page?: number; pageSize?: number } = {}
+  ) {
+    const requestedPage = Number(pagination.page);
+    const requestedPageSize = Number(pagination.pageSize);
+    const pageSize =
+      Number.isSafeInteger(requestedPageSize) && requestedPageSize > 0
+        ? Math.min(requestedPageSize, 100)
+        : 25;
+    const where = { schoolId, ...(status ? { status } : {}) };
+    const total = await prisma.parentPhoneLoginRequest.count({ where });
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    const page =
+      Number.isSafeInteger(requestedPage) && requestedPage > 0
+        ? Math.min(requestedPage, pageCount)
+        : 1;
     const rows = await prisma.parentPhoneLoginRequest.findMany({
-      where: { schoolId, ...(status ? { status } : {}) },
-      orderBy: { requestedAt: "desc" },
+      where,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
       include: { parent: { select: { name: true, email: true } } },
     });
-    return rows.map((row) => ({
-      ...requestMetadata(row),
-      parentName: row.parent.name,
-      parentEmail: row.parent.email,
-    }));
+    return {
+      items: rows.map((row) => ({
+        ...requestMetadata(row),
+        parentName: row.parent.name,
+        parentEmail: row.parent.email,
+      })),
+      total,
+      page,
+      pageSize,
+    };
   },
 
   async approvePhoneRequest(requestId: string, reviewerId: string, reviewNote?: string) {

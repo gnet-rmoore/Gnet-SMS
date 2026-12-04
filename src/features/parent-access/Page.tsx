@@ -53,6 +53,10 @@ export function ParentAccessPage() {
   const setAuth = useAuthStore((state) => state.setAuth);
 
   const [requests, setRequests] = React.useState<Row[]>([]);
+  const [requestPage, setRequestPage] = React.useState(1);
+  const [requestPageSize, setRequestPageSize] = React.useState(25);
+  const [requestTotal, setRequestTotal] = React.useState(0);
+  const [requestsLoading, setRequestsLoading] = React.useState(false);
   const [parents, setParents] = React.useState<Row[]>([]);
   const [search, setSearch] = React.useState("");
   const [searchInput, setSearchInput] = React.useState("");
@@ -88,9 +92,15 @@ export function ParentAccessPage() {
     const sequence = ++loadSequence.current;
     if (options?.clearError !== false) setError(null);
     setParentLoading(true);
+    setRequestsLoading(true);
     try {
       const [requestRows, parentRows] = await Promise.all([
-        api.get(`/api/schools/${school.id}/parent-phone-login-requests`),
+        api.get(`/api/schools/${school.id}/parent-phone-login-requests`, {
+          params: {
+            page: requestPage,
+            pageSize: requestPageSize,
+          },
+        }),
         api.get(`/api/schools/${school.id}/parent-access`, {
           params: {
             search: search || undefined,
@@ -100,7 +110,16 @@ export function ParentAccessPage() {
         }),
       ]);
       if (sequence !== loadSequence.current) return;
-      setRequests(Array.isArray(requestRows) ? requestRows : []);
+      setRequests(Array.isArray(requestRows?.items) ? requestRows.items : []);
+      setRequestTotal(Number(requestRows?.total) || 0);
+      const requestResponsePage = Number(requestRows?.page);
+      if (
+        Number.isInteger(requestResponsePage) &&
+        requestResponsePage > 0 &&
+        requestResponsePage !== requestPage
+      ) {
+        setRequestPage(requestResponsePage);
+      }
       setParents(Array.isArray(parentRows?.items) ? parentRows.items : []);
       setParentTotal(Number(parentRows?.total) || 0);
       const responsePage = Number(parentRows?.page);
@@ -112,9 +131,12 @@ export function ParentAccessPage() {
         setError(err?.message || t("common:errorGeneric"));
       }
     } finally {
-      if (sequence === loadSequence.current) setParentLoading(false);
+      if (sequence === loadSequence.current) {
+        setParentLoading(false);
+        setRequestsLoading(false);
+      }
     }
-  }, [school?.id, search, parentPage, parentPageSize, t]);
+  }, [school?.id, search, parentPage, parentPageSize, requestPage, requestPageSize, t]);
 
   React.useEffect(() => {
     void load();
@@ -365,7 +387,9 @@ export function ParentAccessPage() {
         </div>
 
         {requests.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-500">{p("noRequests")}</p>
+          <p className="mt-4 text-sm text-slate-500">
+            {requestsLoading ? t("common:loading") : p("noRequests")}
+          </p>
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[46rem] text-start text-sm">
@@ -431,6 +455,17 @@ export function ParentAccessPage() {
             </table>
           </div>
         )}
+        <ListPagination
+          total={requestTotal}
+          page={requestPage}
+          pageSize={requestPageSize}
+          onPageChange={setRequestPage}
+          onPageSizeChange={(size) => {
+            setRequestPage(1);
+            setRequestPageSize(size);
+          }}
+          className="mt-4"
+        />
       </section>
 
       <section

@@ -195,6 +195,86 @@ export const financeController = {
     }
   },
 
+  async getInstallmentPlan(req: Request, res: Response) {
+    try {
+      const schoolYearKey = String(req.query.schoolYearKey || "");
+      if (!schoolYearKey) {
+        return res.status(400).json({ error: "schoolYearKey is required" });
+      }
+      const plan = await financeService.getInstallmentPlan(req.params.schoolId, schoolYearKey);
+      res.json(plan);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to fetch installment plan" });
+    }
+  },
+
+  async getInstallmentPlanSetup(req: Request, res: Response) {
+    try {
+      const schoolYearKey = String(req.query.schoolYearKey || "");
+      if (!schoolYearKey) {
+        return res.status(400).json({ error: "schoolYearKey is required" });
+      }
+      const setup = await financeService.getInstallmentPlanSetup(
+        req.params.schoolId,
+        schoolYearKey
+      );
+      res.json(setup);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to fetch installment plan setup",
+        code: err.code,
+      });
+    }
+  },
+
+  async saveInstallmentPlan(req: Request, res: Response) {
+    try {
+      const result = await financeService.saveInstallmentPlan(
+        req.params.schoolId,
+        req.body.schoolYearKey,
+        req.body.periods
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to save installment plan",
+        code: err.code,
+      });
+    }
+  },
+
+  async getExamInstallmentClearance(req: Request, res: Response) {
+    try {
+      const result = await financeService.getExamInstallmentClearance(
+        req.params.schoolId,
+        req.body.academicPeriodId,
+        req.body.studentIds
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to check exam installment clearance",
+        code: err.code,
+      });
+    }
+  },
+
+  async getExamDueDateClearance(req: Request, res: Response) {
+    try {
+      const result = await financeService.getExamDueDateClearance(
+        req.params.schoolId,
+        req.body.sittingStartAt,
+        req.body.studentIds
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to check exam due-date clearance",
+        code: err.code,
+      });
+    }
+  },
+
   async updateFee(req: Request, res: Response) {
     const user = (req as any).user;
     if (!["SCHOOL_ADMIN", "ACCOUNTANT"].includes(user.role)) {

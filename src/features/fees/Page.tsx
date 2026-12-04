@@ -9,6 +9,7 @@ import { InvoiceModal } from "./components/InvoiceModal";
 import { TemplateModal } from "./components/TemplateModal";
 import { FeeDetailDrawer } from "./components/FeeDetailDrawer";
 import { BatchBillingPanel } from "./components/BatchBillingPanel";
+import { InstallmentPlanPanel } from "./components/InstallmentPlanPanel";
 import { OverviewTab } from "./components/OverviewTab";
 import { LedgerTab } from "./components/LedgerTab";
 import { TemplatesTab } from "./components/TemplatesTab";
@@ -102,6 +103,7 @@ export const Fees = () => {
     classroomId: "",
     cohort: "ALL",
     schoolYearKey: "",
+    examClearanceRequired: false,
   });
 
   const [batchForm, setBatchForm] = useState({
@@ -113,6 +115,7 @@ export const Fees = () => {
     dueDate: "",
     discountPercent: "0",
     schoolYearKey: searchParams.get("schoolYearKey") || "",
+    useInstallmentPlan: false,
   });
 
   const [submitting, setSubmitting] = useState(false);
@@ -413,6 +416,7 @@ export const Fees = () => {
                 classroomId: "",
                 cohort: "ALL",
                 schoolYearKey: "",
+                examClearanceRequired: false,
               });
             }
             setShowTemplateModal(open);
@@ -423,18 +427,23 @@ export const Fees = () => {
       )}
 
       {!isPortalViewer && activeTab === "batch" && (
-        <BatchBillingPanel
-          batchForm={batchForm}
-          batchProgress={batchProgress}
-          classrooms={classrooms}
-          handleApplyTemplateToBatch={handleApplyTemplateToBatch}
-          handleRunBatchBilling={handleRunBatchBilling}
-          setBatchForm={setBatchForm}
-          students={students}
-          submitting={submitting}
-          templates={templates}
-          batchResultSummary={batchResultSummary}
-        />
+        <div className="space-y-6">
+          <BatchBillingPanel
+            batchForm={batchForm}
+            batchProgress={batchProgress}
+            classrooms={classrooms}
+            handleApplyTemplateToBatch={handleApplyTemplateToBatch}
+            handleRunBatchBilling={handleRunBatchBilling}
+            setBatchForm={setBatchForm}
+            students={students}
+            submitting={submitting}
+            templates={templates}
+            batchResultSummary={batchResultSummary}
+          />
+          {school?.id && isAdminOrAccountant && (
+            <InstallmentPlanPanel schoolId={school.id} showToast={showToast} />
+          )}
+        </div>
       )}
 
       {showInvoiceModal && (

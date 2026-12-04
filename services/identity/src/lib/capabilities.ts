@@ -20,8 +20,20 @@ export const CAPABILITY_CATALOG: CapabilityDef[] = [
     "lockedForSchoolAdmin": false
   },
   {
+    "key": "action.exam_admission.manage",
+    "label": "Issue, revoke, and check in exam admit cards",
+    "category": "Actions \u00b7 Academics",
+    "lockedForSchoolAdmin": false
+  },
+  {
     "key": "action.exam_paper.approve",
     "label": "Approve exam paper packages",
+    "category": "Actions \u00b7 Academics",
+    "lockedForSchoolAdmin": false
+  },
+  {
+    "key": "action.exam_venues.manage",
+    "label": "Manage exam venues",
     "category": "Actions \u00b7 Academics",
     "lockedForSchoolAdmin": false
   },
@@ -451,7 +463,9 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
   "SCHOOL_ADMIN": [
     "action.admissions.manage",
     "action.bulk_import.roster",
+    "action.exam_admission.manage",
     "action.exam_paper.approve",
+    "action.exam_venues.manage",
     "action.fees.manage",
     "action.grade_review.decide",
     "action.leave.approve",
@@ -525,7 +539,9 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
   "PRINCIPAL": [
     "action.admissions.manage",
     "action.bulk_import.roster",
+    "action.exam_admission.manage",
     "action.exam_paper.approve",
+    "action.exam_venues.manage",
     "action.grade_review.decide",
     "action.leave.approve",
     "action.lesson_plans.approve",
@@ -608,7 +624,9 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "nav.year-transition"
   ],
   "VPI": [
+    "action.exam_admission.manage",
     "action.exam_paper.approve",
+    "action.exam_venues.manage",
     "action.grade_review.decide",
     "action.lesson_plans.approve",
     "action.schedules.manage",
@@ -638,6 +656,8 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
   ],
   "VPA": [
     "action.bulk_import.roster",
+    "action.exam_admission.manage",
+    "action.exam_venues.manage",
     "action.leave.approve",
     "action.transcripts.approve",
     "nav.attendance",

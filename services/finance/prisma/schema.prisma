@@ -43,6 +43,8 @@ model FeePayment {
   scopeSnapshot String?
   /// e.g. 2025-2026 — used with templateId for idempotent batch apply
   schoolYearKey String?
+  installmentPeriodId String?
+  installmentPeriod   FeeInstallmentPeriod? @relation(fields: [installmentPeriodId], references: [id], onDelete: Restrict)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   txns          FeePaymentTxn[]
@@ -51,6 +53,7 @@ model FeePayment {
   @@index([studentId])
   @@index([applicationId])
   @@index([schoolId, templateId, schoolYearKey])
+  @@index([schoolId, installmentPeriodId])
   @@schema("finance")
 }
 
@@ -123,10 +126,45 @@ model FeeTemplate {
   subcategory   String?
   /// Archived templates stay for audit; pickers hide them, lookups by id still resolve (G3)
   active        Boolean  @default(true)
+  /// Required installments from this template gate exam admission.
+  examClearanceRequired Boolean @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
   @@index([schoolId])
+  @@schema("finance")
+}
+
+model FeeInstallmentPlan {
+  id                String   @id @default(uuid())
+  schoolId          String
+  schoolYearKey     String
+  calendarPatternId String
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  periods           FeeInstallmentPeriod[]
+
+  @@unique([schoolId, schoolYearKey])
+  @@index([schoolId, isActive])
+  @@schema("finance")
+}
+
+model FeeInstallmentPeriod {
+  id                String             @id @default(uuid())
+  planId            String
+  plan              FeeInstallmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  academicPeriodId  String
+  periodLabel       String
+  periodOrder       Int
+  percentage        Float
+  dueDate           DateTime
+  feePayments       FeePayment[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@unique([planId, academicPeriodId])
+  @@index([planId, periodOrder])
   @@schema("finance")
 }
 

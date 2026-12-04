@@ -405,7 +405,7 @@ export function FamilyLinks({
   return (
     <section
       id="family-links-section"
-      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+      className="rounded-2xl border border-slate-200 bg-white p-5"
     >
       <PageToast toast={toast} />
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -782,7 +782,7 @@ export function FamilyLinks({
                     : "family-links-confirm-body"
                 }
                 tabIndex={-1}
-                className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-xl"
+                className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
               >
                 <h3
                   id="family-links-confirm-title"

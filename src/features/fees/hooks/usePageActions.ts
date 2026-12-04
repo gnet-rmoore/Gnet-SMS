@@ -589,6 +589,7 @@ export function usePageActions(deps: PageActionsDeps) {
       classroomId: scopeMode === "CLASS" ? templateForm.classroomId : null,
       cohort: templateForm.cohort || "ALL",
       schoolYearKey: templateForm.schoolYearKey || null,
+      examClearanceRequired: Boolean(templateForm.examClearanceRequired),
     };
     try {
       if (templateForm.id) {
@@ -611,6 +612,7 @@ export function usePageActions(deps: PageActionsDeps) {
         classroomId: "",
         cohort: "ALL",
         schoolYearKey: "",
+        examClearanceRequired: false,
       });
       await loadTemplates();
     } catch (err: any) {
@@ -633,6 +635,7 @@ export function usePageActions(deps: PageActionsDeps) {
       classroomId: templ.classroomId || "",
       cohort: templ.cohort || "ALL",
       schoolYearKey: templ.schoolYearKey || "",
+      examClearanceRequired: Boolean(templ.examClearanceRequired),
     });
     setShowTemplateModal(true);
   };
@@ -660,13 +663,27 @@ export function usePageActions(deps: PageActionsDeps) {
   const handleRunBatchBilling = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!school?.id) return showToast(t("fees.toast.sessionMissing"), "error");
-    // School admins and accountants can only view, not run batch billing
-    if (isAdminOrAccountant) return showToast(t("fees.toast.viewOnly"), "error");
+    if (!["SCHOOL_ADMIN", "ACCOUNTANT"].includes(user?.role || "")) {
+      return showToast(t("fees.toast.viewOnly"), "error");
+    }
     setBatchResultSummary(null);
 
     if ((batchForm.mode || "CLASSROOM") === "TEMPLATE") {
       if (!batchForm.templateId) return showToast(t("fees.toast.selectTemplate"), "error");
-      if (!batchForm.dueDate) return showToast(t("fees.toast.selectDueDate"), "error");
+      const selectedTemplate = templates.find((item) => item.id === batchForm.templateId);
+      const useInstallmentPlan =
+        Boolean(selectedTemplate?.examClearanceRequired) || Boolean(batchForm.useInstallmentPlan);
+      if (useInstallmentPlan && !batchForm.schoolYearKey) {
+        return showToast(
+          t("fees.installments.yearRequired", {
+            defaultValue: "Enter a school-year key for installment billing.",
+          }),
+          "error"
+        );
+      }
+      if (!useInstallmentPlan && !batchForm.dueDate) {
+        return showToast(t("fees.toast.selectDueDate"), "error");
+      }
       const ok = await confirmAction({
         title: t("fees.confirm.applyTemplateTitle"),
         text: t("fees.confirm.applyTemplateText"),
@@ -678,7 +695,9 @@ export function usePageActions(deps: PageActionsDeps) {
       try {
         const result: any = await feesApi.batchApply(school.id, {
           templateId: batchForm.templateId,
-          dueDate: new Date(batchForm.dueDate).toISOString(),
+          ...(useInstallmentPlan
+            ? { useInstallmentPlan: true }
+            : { dueDate: new Date(batchForm.dueDate).toISOString() }),
           schoolYearKey: batchForm.schoolYearKey || undefined,
         });
         setBatchResultSummary(
@@ -776,6 +795,7 @@ export function usePageActions(deps: PageActionsDeps) {
       dueDate: "",
       discountPercent: "0",
       schoolYearKey: "",
+      useInstallmentPlan: false,
     });
     await refetchFees();
     const batchToast =
@@ -804,9 +824,14 @@ export function usePageActions(deps: PageActionsDeps) {
         type: templ.type,
         amount: String(templ.amount),
         schoolYearKey: templ.schoolYearKey || prev.schoolYearKey || "",
+        useInstallmentPlan: Boolean(templ.examClearanceRequired),
       }));
     } else {
-      setBatchForm((prev: any) => ({ ...prev, templateId: tid }));
+      setBatchForm((prev: any) => ({
+        ...prev,
+        templateId: tid,
+        useInstallmentPlan: false,
+      }));
     }
   };
 

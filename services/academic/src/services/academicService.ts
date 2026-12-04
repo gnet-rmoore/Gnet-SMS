@@ -32,6 +32,75 @@ export const academicService = {
     return resolveActiveCalendarPattern(schoolId);
   },
 
+  async listCalendarPeriodsForYear(schoolId: string, yearKey: string) {
+    const year = await prisma.academicYear.findFirst({
+      where: { schoolId, yearKey },
+      select: { yearKey: true, calendarPatternId: true },
+    });
+    if (!year) {
+      throw Object.assign(new Error("Academic year not found"), { status: 404 });
+    }
+    if (!year.calendarPatternId) {
+      throw Object.assign(new Error("Academic year has no linked calendar"), {
+        status: 409,
+        code: "ACADEMIC_CALENDAR_NOT_LINKED",
+      });
+    }
+    const pattern = await prisma.academicCalendarPattern.findFirst({
+      where: { id: year.calendarPatternId, schoolId },
+      include: { periods: { orderBy: { orderIndex: "asc" } } },
+    });
+    if (!pattern) {
+      throw Object.assign(new Error("Academic calendar was not found"), {
+        status: 409,
+        code: "ACADEMIC_CALENDAR_NOT_FOUND",
+      });
+    }
+    return {
+      schoolYearKey: year.yearKey,
+      calendarPatternId: pattern.id,
+      periods: pattern.periods.map((period) => ({
+        id: period.id,
+        label: period.label,
+        periodNumber: period.periodNumber,
+        orderIndex: period.orderIndex,
+        calendarPatternId: pattern.id,
+        schoolYearKey: year.yearKey,
+      })),
+    };
+  },
+
+  async getCalendarPeriodInternal(schoolId: string, periodId: string) {
+    const period = await prisma.academicPeriod.findFirst({
+      where: { id: periodId, schoolId },
+      include: { calendarPattern: true },
+    });
+    if (!period) {
+      throw Object.assign(new Error("Academic period not found"), { status: 404 });
+    }
+    const years = await prisma.academicYear.findMany({
+      where: { schoolId, calendarPatternId: period.calendarPatternId },
+      orderBy: { createdAt: "desc" },
+      select: { yearKey: true },
+      take: 2,
+    });
+    if (years.length > 1) {
+      throw Object.assign(
+        new Error("Academic calendar is linked to multiple school years"),
+        { status: 409, code: "ACADEMIC_YEAR_AMBIGUOUS" }
+      );
+    }
+    return {
+      id: period.id,
+      schoolId: period.schoolId,
+      label: period.label,
+      periodNumber: period.periodNumber,
+      orderIndex: period.orderIndex,
+      calendarPatternId: period.calendarPatternId,
+      schoolYearKey: years[0]?.yearKey || null,
+    };
+  },
+
   async createCalendar(schoolId: string, authorId: string, data: any) {
     const { name, patternType, periods } = data;
     if (!name?.trim() || !patternType) {

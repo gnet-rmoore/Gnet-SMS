@@ -5,7 +5,18 @@ import { resourceLoaders } from "../middleware/resourceLoaders";
 import { financeController } from "../controllers/financeController";
 import { receiptController } from "../controllers/receiptController";
 import { auditController } from "../controllers/auditController";
-import { feeCreateSchema, feeUpdateSchema, feeTemplateSchema, feeBatchApplySchema, feeCollectSchema, billingSettingsSchema, entranceFeeResolveSchema } from "../validation/schemas";
+import {
+  feeCreateSchema,
+  feeUpdateSchema,
+  feeTemplateSchema,
+  feeBatchApplySchema,
+  feeCollectSchema,
+  billingSettingsSchema,
+  entranceFeeResolveSchema,
+  installmentPlanSchema,
+  examInstallmentClearanceSchema,
+  examDueDateClearanceSchema,
+} from "../validation/schemas";
 
 const router = express.Router();
 
@@ -47,6 +58,31 @@ router.post(
   requireRoles(["SCHOOL_ADMIN", "ACCOUNTANT"]),
   validateBody(feeBatchApplySchema),
   financeController.batchApply
+);
+
+router.get(
+  "/api/schools/:schoolId/installment-plan/setup",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "ACCOUNTANT"]),
+  financeController.getInstallmentPlanSetup
+);
+
+router.get(
+  "/api/schools/:schoolId/installment-plan",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "ACCOUNTANT"]),
+  financeController.getInstallmentPlan
+);
+
+router.put(
+  "/api/schools/:schoolId/installment-plan",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "ACCOUNTANT"]),
+  validateBody(installmentPlanSchema),
+  financeController.saveInstallmentPlan
 );
 
 router.patch(
@@ -244,6 +280,20 @@ router.post(
   authenticateInternal,
   validateBody(entranceFeeResolveSchema),
   financeController.resolveEntranceFee
+);
+
+router.post(
+  "/api/internal/schools/:schoolId/exam-installment-clearance",
+  authenticateInternal,
+  validateBody(examInstallmentClearanceSchema),
+  financeController.getExamInstallmentClearance
+);
+
+router.post(
+  "/api/internal/schools/:schoolId/exam-due-date-clearance",
+  authenticateInternal,
+  validateBody(examDueDateClearanceSchema),
+  financeController.getExamDueDateClearance
 );
 
 router.post("/api/internal/fees", authenticateInternal, financeController.createFeeInternal);

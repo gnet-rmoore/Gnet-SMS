@@ -132,6 +132,13 @@ export function TemplatesTab({
                       })}
                     </p>
                   )}
+                  {templ.examClearanceRequired && (
+                    <p className="text-xs font-bold text-amber-700 mt-1">
+                      {t("fees.examClearanceRequired", {
+                        defaultValue: "Required for exam admission",
+                      })}
+                    </p>
+                  )}
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mt-2">
                     {scopeDisplay(templ)}
                   </p>
@@ -157,6 +164,7 @@ export function TemplatesTab({
                       type: templ.type,
                       amount: String(templ.amount),
                       schoolYearKey: templ.schoolYearKey || "",
+                      useInstallmentPlan: Boolean(templ.examClearanceRequired),
                     }));
                     setActiveTab("batch");
                   }}
