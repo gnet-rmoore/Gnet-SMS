@@ -78,7 +78,6 @@ export function FriendlyDateTimeField({
           min={min}
           max={max}
           tabIndex={-1}
-          onClick={openPicker}
           onChange={(e) => onChange(e.target.value)}
           aria-label={label}
           className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"

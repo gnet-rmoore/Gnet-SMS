@@ -87,6 +87,10 @@ export function ExamScheduleModal({
   const [rows, setRows] = React.useState<ScheduleRow[]>([]);
   const [classrooms, setClassrooms] = React.useState<Classroom[]>([]);
   const [staff, setStaff] = React.useState<StaffMember[]>([]);
+  const teacherStaff = React.useMemo(
+    () => staff.filter((member) => String(member.role || "").toUpperCase() === "TEACHER"),
+    [staff]
+  );
   const [venues, setVenues] = React.useState<Venue[]>([]);
   const [selectedVenueIds, setSelectedVenueIds] = React.useState<string[]>([]);
   const [venueName, setVenueName] = React.useState("");
@@ -106,7 +110,6 @@ export function ExamScheduleModal({
   const [autoDuration, setAutoDuration] = React.useState(
     examDuration && examDuration >= 1 && examDuration <= 600 ? String(examDuration) : ""
   );
-  const [autoProctors, setAutoProctors] = React.useState<Proctor[]>([]);
   const [autoProposals, setAutoProposals] = React.useState<AutoProposal[]>([]);
   const [selectedAutoProposals, setSelectedAutoProposals] = React.useState<number[]>([]);
   const [autoSkipped, setAutoSkipped] = React.useState<Array<{ classId: string; reason: string }>>([]);
@@ -285,14 +288,7 @@ export function ExamScheduleModal({
     setAutoProposals([]);
   };
 
-  const toggleAutoProctor = (userId: string) => {
-    setAutoProctors((prev) =>
-      prev.some((proctor) => proctor.userId === userId)
-        ? prev.filter((proctor) => proctor.userId !== userId)
-        : [...prev, { userId, role: "INVIGILATOR" }]
-    );
-    setAutoProposals([]);
-  };
+
 
   const createVenue = async () => {
     if (!school?.id) return;
@@ -334,7 +330,6 @@ export function ExamScheduleModal({
         rangeEnd: new Date(autoRangeEnd).toISOString(),
         durationMinutes: Number(autoDuration),
         venueIds: selectedVenueIds,
-        proctors: autoProctors.map(({ userId, role }) => ({ userId, role })),
       });
       const proposals = Array.isArray(result?.proposals) ? result.proposals : [];
       setAutoProposals(proposals);
@@ -493,9 +488,11 @@ export function ExamScheduleModal({
                       <button
                         type="button"
                         onClick={() => onManageSeating(row.id)}
-                        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50"
+                        disabled={!row.classId}
+                        title={!row.classId ? t("examDetails.seating.classRequiredHint", { defaultValue: "Select a class-specific sitting to manage seating and admit cards." }) : undefined}
+                        className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                        aria-label={t("examDetails.seating.manage", { defaultValue: "Seating & cards" })}
                       >
-                        <Ticket className="h-4 w-4" />
                         {t("examDetails.seating.manage", { defaultValue: "Seating & cards" })}
                       </button>
                     ) : null}
@@ -526,13 +523,15 @@ export function ExamScheduleModal({
                         <Loader2 className="w-4 h-4 animate-spin" />
                         {t("common:loading")}
                       </div>
-                    ) : staff.length === 0 ? (
+                    ) : teacherStaff.length === 0 ? (
                       <p className="text-sm text-slate-500">
-                        {t("exams.schedule.proctors.noStaff")}
+                        {t("exams.schedule.proctors.noTeachers", {
+                          defaultValue: "No teachers available for this school.",
+                        })}
                       </p>
                     ) : (
                       <div className="grid sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-                        {staff.map((member) => {
+                        {teacherStaff.map((member) => {
                           const selected = proctorDraft.find(
                             (p) => p.userId === member.id
                           );
@@ -722,26 +721,7 @@ export function ExamScheduleModal({
               />
             </div>
           </div>
-          {staff.length > 0 ? (
-            <details className="rounded-xl border border-slate-200 bg-white p-3">
-              <summary className="cursor-pointer text-xs font-bold text-slate-700">
-                {t("exams.schedule.auto.proctors", { defaultValue: "Proctors (optional)" })}
-              </summary>
-              <div className="mt-3 grid sm:grid-cols-2 gap-2">
-                {staff.map((member) => (
-                  <label key={member.id} className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={autoProctors.some((proctor) => proctor.userId === member.id)}
-                      onChange={() => toggleAutoProctor(member.id)}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                    />
-                    <span className="truncate">{member.name || member.email || member.id}</span>
-                  </label>
-                ))}
-              </div>
-            </details>
-          ) : null}
+
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
