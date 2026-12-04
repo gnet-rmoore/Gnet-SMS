@@ -560,6 +560,63 @@ export const examController = {
     }
   },
 
+  async previewExamScheduleConflicts(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.previewConflicts(req.params.id, user.schoolId, req.body || {})
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to preview schedule conflicts",
+        code: err.code,
+        conflicts: err.conflicts,
+      });
+    }
+  },
+
+  async proposeAutoExamSchedule(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.proposeAutoSchedule(
+          req.params.id,
+          user.schoolId,
+          req.body
+        )
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to propose an exam schedule",
+        code: err.code,
+        conflicts: err.conflicts,
+      });
+    }
+  },
+
+  async applyAutoExamSchedule(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.applyAutoSchedule(
+          req.params.id,
+          user.schoolId,
+          user.id,
+          req.body.proposals || []
+        )
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to apply exam schedule",
+        code: err.code,
+        conflicts: err.conflicts,
+      });
+    }
+  },
+
   async updateExamSchedule(req: Request, res: Response) {
     try {
       const user = (req as any).user;
@@ -616,6 +673,162 @@ export const examController = {
       res
         .status(err.status || 500)
         .json({ error: err.message || "Failed to save proctors", code: err.code });
+    }
+  },
+
+  async listExamVenues(req: Request, res: Response) {
+    try {
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(await examScheduleService.listVenues(req.params.schoolId));
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to list exam venues" });
+    }
+  },
+
+  async createExamVenue(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      const venue = await examScheduleService.createVenue(req.params.schoolId, req.body, user.id);
+      res.status(201).json(venue);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to create exam venue",
+        code: err.code,
+      });
+    }
+  },
+
+  async updateExamVenue(req: Request, res: Response) {
+    try {
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.updateVenue(
+          req.params.schoolId,
+          req.params.venueId,
+          req.body
+        )
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to update exam venue",
+        code: err.code,
+      });
+    }
+  },
+
+  async listExamScheduleSeats(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(await examScheduleService.listSeats(req.params.scheduleId, user.schoolId));
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to list exam seats" });
+    }
+  },
+
+  async previewExamScheduleSeats(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(await examScheduleService.previewSeats(req.params.scheduleId, user.schoolId));
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to preview exam seating",
+        code: err.code,
+      });
+    }
+  },
+
+  async generateExamScheduleSeats(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.generateSeats(
+          req.params.scheduleId,
+          user.schoolId,
+          user.id
+        )
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to generate exam seating",
+        code: err.code,
+      });
+    }
+  },
+
+  async issueExamAdmitCards(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.issueCards(
+          req.params.scheduleId,
+          user.schoolId,
+          user.id
+        )
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to issue admit cards",
+        code: err.code,
+      });
+    }
+  },
+
+  async revokeExamAdmitCards(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.revokeCards(
+          req.params.scheduleId,
+          user.schoolId,
+          user.id,
+          req.body
+        )
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to revoke admit cards",
+        code: err.code,
+      });
+    }
+  },
+
+  async verifyExamAdmitCard(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.verifyCard(req.params.code, user.schoolId)
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to verify admit card",
+        code: err.code,
+      });
+    }
+  },
+
+  async checkInExamAdmitCard(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.checkInCard(
+          req.params.code,
+          user.schoolId,
+          user.id
+        )
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to check in admit card",
+        code: err.code,
+      });
     }
   },
 };

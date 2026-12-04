@@ -30,10 +30,12 @@ import { useExamDetailsQuery } from "./hooks/useExamDetailsQuery";
 import { ResultsModal } from "./components/ResultsModal";
 import { HistoryModal } from "./components/HistoryModal";
 import { ExamScheduleModal } from "../exams/components/ExamScheduleModal";
+import { ExamSeatingModal } from "./components/ExamSeatingModal";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { cardShell } from "../academics-shared/FeatureModalShell";
 import { alertError, confirmAction } from "../../lib/swal";
 import { downloadPdf } from "../../lib/pdf-download";
+import { hasCapabilityOrRole } from "../../lib/capabilities";
 import { DataTable, dataTableClass } from "../../components/ui";
 import { ExamGradeEntryPanel } from "../gradebook/components/ExamGradeEntryPanel";
 import {
@@ -124,7 +126,7 @@ interface StudentResult {
 export const ExamDetails = () => {
   const { t } = useTranslation(["pages", "common"]);
   const { examId } = useParams();
-  const { accessToken, user, school } = useAuthStore();
+  const { accessToken, user, school, capabilities } = useAuthStore();
   const { toast, showToast } = usePageToast();
   const {
     exam: examFromQuery,
@@ -148,12 +150,19 @@ export const ExamDetails = () => {
   const [historyModal, setHistoryModal] = React.useState<GradeEntry | null>(null);
   const [resultsModal, setResultsModal] = React.useState<StudentResult[] | null>(null);
   const [showSchedule, setShowSchedule] = React.useState(false);
+  const [seatingScheduleId, setSeatingScheduleId] = React.useState<string | null>(null);
 
   const isAdmin = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "");
   const isTeacher = user?.role === "TEACHER";
   const isStaff = isAdmin || isTeacher;
   const canManageSchedules = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(
     user?.role || ""
+  );
+  const canManageAdmissions = hasCapabilityOrRole(
+    capabilities,
+    "action.exam_admission.manage",
+    ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"],
+    user?.role
   );
   const loading = queryLoading || gradesLoading;
 
@@ -613,55 +622,6 @@ export const ExamDetails = () => {
                     : canonicalSubjectName(submissionsSummary.find(s => s.classroom.id === selectedClassroom)?.classroom.subject.name))
                 : `${format(new Date(exam.startDate), "MMM d, yyyy · p")} – ${format(new Date(exam.endDate), "MMM d, yyyy · p")}`}
             </p>
-            {!selectedClassroom && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span
-                  className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider ${examStatusClass(
-                    displayStatus
-                  )}`}
-                >
-                  {examStatusLabel(displayStatus)}
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider border ${deliveryClass}`}
-                >
-                  <MonitorPlay className="w-3.5 h-3.5" />
-                  {deliveryLabel}
-                </span>
-                {periodLabel ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-100">
-                    <CalendarDays className="w-3.5 h-3.5" />
-                    {periodLabel}
-                  </span>
-                ) : (
-                  <span className="text-xs font-medium text-slate-400">
-                    {t("examDetails.notLinkedCalendar")}
-                  </span>
-                )}
-                {typeof exam.duration === "number" && (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 font-mono">
-                    <Clock className="w-3.5 h-3.5" />
-                    {exam.duration} min
-                  </span>
-                )}
-              </div>
-            )}
-            {!selectedClassroom && (
-              <div className="flex flex-wrap gap-3 pt-1">
-                <Link
-                  to={`/${school?.slug}/settings/academic-calendar`}
-                  className="text-sm font-bold text-indigo-600 hover:text-indigo-700"
-                >
-                  {t("nav:items.academicCalendar")}
-                </Link>
-                <Link
-                  to={`/${school?.slug}/calendar`}
-                  className="text-sm font-bold text-slate-500 hover:text-indigo-600"
-                >
-                  {t("examDetails.schoolCalendar")}
-                </Link>
-              </div>
-            )}
           </div>
         </div>
         <div className="flex flex-wrap gap-3 shrink-0">
@@ -675,40 +635,6 @@ export const ExamDetails = () => {
               {t("pages:exams.manageSchedule")}
             </button>
           )}
-          {(isAdmin || isTeacher) && !selectedClassroom && (
-            <Link
-              to={`/${school?.slug}/exams/${examId}/paper`}
-              className="flex items-center gap-2 px-4 py-2.5 bg-slate-900 text-white rounded-xl text-sm font-bold hover:bg-slate-800 transition-colors"
-            >
-              <Monitor className="w-4 h-4" />
-              {t("examDetails.examPaper")}
-            </Link>
-          )}
-          {isAdmin && !selectedClassroom && (
-            <>
-              <button 
-                type="button"
-                onClick={handleProcessResults}
-                disabled={processing}
-                className="flex items-center gap-2 px-4 py-2.5 bg-indigo-50 text-indigo-600 rounded-xl text-sm font-bold hover:bg-indigo-100 transition-colors disabled:opacity-50"
-              >
-                <BarChart3 className="w-4 h-4" />
-                {processing ? t("examDetails.processing") : t("examDetails.processResults")}
-              </button>
-              <button 
-                type="button"
-                onClick={handleToggleRelease}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors ${
-                  exam.isGradesReleased 
-                    ? "bg-emerald-50 text-emerald-600 hover:bg-emerald-100" 
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
-              >
-                {exam.isGradesReleased ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-                {exam.isGradesReleased ? t("examDetails.gradesReleased") : t("examDetails.releaseGrades")}
-              </button>
-            </>
-          )}
           {selectedClassroom && isTeacher && school?.id && exam && (
             <Link
               to={`/${school.slug}/gradebook?examId=${examId}&classId=${selectedClassroom}`}
@@ -720,54 +646,101 @@ export const ExamDetails = () => {
         </div>
       </motion.div>
 
-      {!selectedClassroom && isOnlineExam && isStaff && (
-        <div
-          className={`${cardShell} p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4`}
-        >
-          <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-              <MonitorPlay className="w-5 h-5" />
+      {!selectedClassroom && (
+        <section aria-label={t("examDetails.overview", { defaultValue: "Overview" })} className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">{t("examDetails.sections.overview", { defaultValue: "Overview" })}</h2>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="text-[11px] font-black uppercase tracking-[0.14em] text-slate-400">{t("examDetails.overviewStatus", { defaultValue: "Exam status" })}</p>
+              <span className={`mt-2 inline-flex rounded-full px-3 py-1.5 text-xs font-extrabold uppercase tracking-wide ${examStatusClass(displayStatus)}`}>{examStatusLabel(displayStatus)}</span>
             </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="text-[11px] font-black uppercase tracking-[0.14em] text-slate-400">{t("examDetails.overviewDelivery", { defaultValue: "Delivery mode" })}</p>
+              <span className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-extrabold uppercase tracking-wide ${deliveryClass}`}><MonitorPlay className="h-3.5 w-3.5" />{deliveryLabel}</span>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="text-[11px] font-black uppercase tracking-[0.14em] text-slate-400">{t("examDetails.overviewPeriod", { defaultValue: "Academic period" })}</p>
+              <p className="mt-2 flex items-center gap-2 text-sm font-bold text-slate-800"><CalendarDays className="h-4 w-4 text-indigo-600" />{periodLabel || t("examDetails.notLinkedCalendar")}</p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="text-[11px] font-black uppercase tracking-[0.14em] text-slate-400">{t("examDetails.overviewDuration", { defaultValue: "Paper duration" })}</p>
+              <p className="mt-2 flex items-center gap-2 text-sm font-bold text-slate-800"><Clock className="h-4 w-4 text-indigo-600" />{typeof exam.duration === "number" ? `${exam.duration} min` : t("common:notAvailable", { defaultValue: "Not set" })}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 px-1">
+            <Link to={`/${school?.slug}/settings/academic-calendar`} className="text-xs font-bold text-indigo-700 hover:text-indigo-900">{t("nav:items.academicCalendar")}</Link>
+            <Link to={`/${school?.slug}/calendar`} className="text-xs font-bold text-slate-500 hover:text-indigo-700">{t("examDetails.schoolCalendar")}</Link>
+          </div>
+        </section>
+      )}
+
+      {!selectedClassroom && canManageSchedules && (
+        <section className={`${cardShell} p-5 sm:p-6`} aria-label={t("examDetails.sections.scheduleAdmission", { defaultValue: "Schedule & admission" })}>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div>
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                {t("examDetails.onlinePanelTitle", {
-                  defaultValue: "Online & proctoring",
-                })}
-              </h2>
-              <p className="text-sm text-slate-500 font-medium mt-1">
-                {t("examDetails.onlinePanelHint", {
-                  defaultValue:
-                    "Author the online paper, run a dry run, or monitor live attempts.",
-                })}
-              </p>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{t("examDetails.sections.scheduleAdmission", { defaultValue: "Schedule & admission" })}</p>
+              <h2 className="mt-1 text-lg font-extrabold tracking-tight text-slate-900">{t("examDetails.scheduleAdmission.title", { defaultValue: "Sittings, venues, proctors, and admissions" })}</h2>
+              <p className="mt-1 text-sm font-medium text-slate-500">{t("examDetails.scheduleAdmission.hint", { defaultValue: "Manage sittings in the schedule drawer. Conflict checks, auto-scheduling, seating, and admit cards run from the selected sitting." })}</p>
+            </div>
+            <button type="button" onClick={() => setShowSchedule(true)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700">
+              <CalendarDays className="w-4 h-4" />{t("pages:exams.manageSchedule")}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {!selectedClassroom && (isAdmin || isTeacher) && (
+        <section className={`${cardShell} p-5 sm:p-6`} aria-label={t("examDetails.sections.paperDelivery", { defaultValue: "Paper & delivery" })}>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{t("examDetails.sections.paperDelivery", { defaultValue: "Paper & delivery" })}</p>
+              <h2 className="mt-1 text-lg font-extrabold tracking-tight text-slate-900">{t("examDetails.paperDelivery.title", { defaultValue: "Paper workflow and delivery controls" })}</h2>
+              <p className="mt-1 text-sm font-medium text-slate-500">{t("examDetails.paperDelivery.hint", { defaultValue: "Manage the exam paper and online delivery tools from one place." })}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link to={`/${school?.slug}/exams/${examId}/paper`} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-slate-800">
+                <Monitor className="w-4 h-4" />{t("examDetails.examPaper")}
+              </Link>
+              {isOnlineExam && isStaff && isAdmin && (
+                <Link to={`/${school?.slug}/exams/${examId}/online`} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-sm font-bold text-indigo-700 hover:bg-indigo-100">
+                  <MonitorPlay className="w-4 h-4" />{t("onlineExams.author.title")}
+                </Link>
+              )}
+              {isOnlineExam && isStaff && (
+                <>
+                  <Link to={`/${school?.slug}/online-exams/${examId}/preview`} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50">
+                    <Eye className="w-4 h-4" />{t("onlineExams.preview.testThisExam")}
+                  </Link>
+                  <Link to={`/${school?.slug}/online-exams/${examId}/proctor`} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50">
+                    <ShieldCheck className="w-4 h-4" />{t("onlineExams.proctor.title")}
+                  </Link>
+                </>
+              )}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {isAdmin && (
-              <Link
-                to={`/${school?.slug}/exams/${examId}/online`}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700"
-              >
-                <MonitorPlay className="w-4 h-4" />
-                {t("onlineExams.author.title")}
-              </Link>
-            )}
-            <Link
-              to={`/${school?.slug}/online-exams/${examId}/preview`}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50"
-            >
-              <Eye className="w-4 h-4" />
-              {t("onlineExams.preview.testThisExam")}
-            </Link>
-            <Link
-              to={`/${school?.slug}/online-exams/${examId}/proctor`}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              {t("onlineExams.proctor.title")}
-            </Link>
+        </section>
+      )}
+
+      {!selectedClassroom && isAdmin && (
+        <section className={`${cardShell} p-5 sm:p-6`} aria-label={t("examDetails.sections.gradesResults", { defaultValue: "Grades & results" })}>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{t("examDetails.sections.gradesResults", { defaultValue: "Grades & results" })}</p>
+              <h2 className="mt-1 text-lg font-extrabold tracking-tight text-slate-900">{t("examDetails.gradesResults.title", { defaultValue: "Grade review and result release" })}</h2>
+              <p className="mt-1 text-sm font-medium text-slate-500">{t("examDetails.gradesResults.hint", { defaultValue: "Process results and control when grades are visible to students and parents." })}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={handleProcessResults} disabled={processing} className="flex items-center gap-2 px-4 py-2.5 bg-indigo-50 text-indigo-600 rounded-xl text-sm font-bold hover:bg-indigo-100 transition-colors disabled:opacity-50">
+                <BarChart3 className="w-4 h-4" />{processing ? t("examDetails.processing") : t("examDetails.processResults")}
+              </button>
+              <button type="button" onClick={handleToggleRelease} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors ${exam.isGradesReleased ? "bg-emerald-50 text-emerald-600 hover:bg-emerald-100" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>
+                {exam.isGradesReleased ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}{exam.isGradesReleased ? t("examDetails.gradesReleased") : t("examDetails.releaseGrades")}
+              </button>
+            </div>
           </div>
-        </div>
+        </section>
       )}
 
       {!selectedClassroom ? (
@@ -936,11 +909,22 @@ export const ExamDetails = () => {
           <ExamScheduleModal
             examId={exam.id}
             examTitle={exam.title}
+            examDuration={exam.duration}
+            examDeliveryMode={deliveryMode}
             onClose={() => setShowSchedule(false)}
             onChanged={fetchData}
+            onManageSeating={canManageAdmissions ? setSeatingScheduleId : undefined}
           />
         )}
       </AnimatePresence>
+      {seatingScheduleId && exam ? (
+        <ExamSeatingModal
+          scheduleId={seatingScheduleId}
+          examTitle={exam.title}
+          schoolName={school?.name}
+          onClose={() => setSeatingScheduleId(null)}
+        />
+      ) : null}
     </div>
   );
 };

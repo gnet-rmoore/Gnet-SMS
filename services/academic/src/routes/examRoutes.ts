@@ -3,6 +3,7 @@ import { authenticate, requireTenant, requireRoles, requireResourceTenant } from
 import { validateBody } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { examController } from "../controllers/examController";
+import { requireExamCapability } from "../middleware/examAccess";
 import { SCHOOL_EXAM_CREATE_ROLES } from "../lib/examAuthorScope";
 import { GRADE_IMPORT_ROLES as DOMAIN_GRADE_IMPORT_ROLES } from "../domain/gradeImport";
 import {
@@ -12,7 +13,13 @@ import {
   gradeImportRowsSchema,
   examScheduleCreateSchema,
   examScheduleUpdateSchema,
+  examScheduleConflictPreviewSchema,
   examScheduleProctorsSchema,
+  examVenueCreateSchema,
+  examVenueUpdateSchema,
+  examAdmitCardRevokeSchema,
+  examAutoScheduleProposalSchema,
+  examAutoScheduleApplySchema,
 } from "../validation/schemas";
 
 /** Same paths as monolith src/server/routes/examRoutes.ts. */
@@ -24,6 +31,10 @@ const EXAM_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
 /** Exam sitting schedules are managed by school leadership only — not teachers. */
 const SCHEDULE_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
 const SCHEDULE_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "TEACHER"];
+const ADMISSION_MANAGE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
+const ADMISSION_MANAGE_CAPABILITY = "action.exam_admission.manage";
+const EXAM_VENUE_MANAGE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
+const EXAM_VENUE_MANAGE_CAPABILITY = "action.exam_venues.manage";
 const GRADE_IMPORT_ROLES = [...DOMAIN_GRADE_IMPORT_ROLES];
 
 router.get(
@@ -98,6 +109,34 @@ router.get(
 );
 
 router.get(
+  "/api/schools/:schoolId/exam-venues",
+  authenticate,
+  requireTenant,
+  requireRoles(SCHEDULE_READ_ROLES),
+  examController.listExamVenues
+);
+
+router.post(
+  "/api/schools/:schoolId/exam-venues",
+  authenticate,
+  requireTenant,
+  requireRoles(EXAM_VENUE_MANAGE_ROLES),
+  requireExamCapability(EXAM_VENUE_MANAGE_CAPABILITY, EXAM_VENUE_MANAGE_ROLES),
+  validateBody(examVenueCreateSchema),
+  examController.createExamVenue
+);
+
+router.patch(
+  "/api/schools/:schoolId/exam-venues/:venueId",
+  authenticate,
+  requireTenant,
+  requireRoles(EXAM_VENUE_MANAGE_ROLES),
+  requireExamCapability(EXAM_VENUE_MANAGE_CAPABILITY, EXAM_VENUE_MANAGE_ROLES),
+  validateBody(examVenueUpdateSchema),
+  examController.updateExamVenue
+);
+
+router.get(
   "/api/exams/:id/schedule",
   authenticate,
   requireRoles(EXAM_READ_ROLES),
@@ -112,6 +151,33 @@ router.post(
   requireResourceTenant(resourceLoaders.exam),
   validateBody(examScheduleCreateSchema),
   examController.createExamSchedule
+);
+
+router.post(
+  "/api/exams/:id/schedule/conflicts",
+  authenticate,
+  requireRoles(SCHEDULE_WRITE_ROLES),
+  requireResourceTenant(resourceLoaders.exam),
+  validateBody(examScheduleConflictPreviewSchema),
+  examController.previewExamScheduleConflicts
+);
+
+router.post(
+  "/api/exams/:id/schedule/auto-proposal",
+  authenticate,
+  requireRoles(SCHEDULE_WRITE_ROLES),
+  requireResourceTenant(resourceLoaders.exam),
+  validateBody(examAutoScheduleProposalSchema),
+  examController.proposeAutoExamSchedule
+);
+
+router.post(
+  "/api/exams/:id/schedule/auto-apply",
+  authenticate,
+  requireRoles(SCHEDULE_WRITE_ROLES),
+  requireResourceTenant(resourceLoaders.exam),
+  validateBody(examAutoScheduleApplySchema),
+  examController.applyAutoExamSchedule
 );
 
 router.patch(
@@ -146,6 +212,66 @@ router.put(
   requireResourceTenant(resourceLoaders.examSchedule),
   validateBody(examScheduleProctorsSchema),
   examController.setExamScheduleProctors
+);
+
+router.get(
+  "/api/exam-schedules/:scheduleId/seats",
+  authenticate,
+  requireRoles(SCHEDULE_READ_ROLES),
+  requireResourceTenant(resourceLoaders.examSchedule),
+  examController.listExamScheduleSeats
+);
+
+router.post(
+  "/api/exam-schedules/:scheduleId/seats/preview",
+  authenticate,
+  requireRoles(ADMISSION_MANAGE_ROLES),
+  requireResourceTenant(resourceLoaders.examSchedule),
+  requireExamCapability(ADMISSION_MANAGE_CAPABILITY, ADMISSION_MANAGE_ROLES),
+  examController.previewExamScheduleSeats
+);
+
+router.post(
+  "/api/exam-schedules/:scheduleId/seats/generate",
+  authenticate,
+  requireRoles(ADMISSION_MANAGE_ROLES),
+  requireResourceTenant(resourceLoaders.examSchedule),
+  requireExamCapability(ADMISSION_MANAGE_CAPABILITY, ADMISSION_MANAGE_ROLES),
+  examController.generateExamScheduleSeats
+);
+
+router.post(
+  "/api/exam-schedules/:scheduleId/admit-cards/issue",
+  authenticate,
+  requireRoles(ADMISSION_MANAGE_ROLES),
+  requireResourceTenant(resourceLoaders.examSchedule),
+  requireExamCapability(ADMISSION_MANAGE_CAPABILITY, ADMISSION_MANAGE_ROLES),
+  examController.issueExamAdmitCards
+);
+
+router.post(
+  "/api/exam-schedules/:scheduleId/admit-cards/revoke",
+  authenticate,
+  requireRoles(ADMISSION_MANAGE_ROLES),
+  requireResourceTenant(resourceLoaders.examSchedule),
+  requireExamCapability(ADMISSION_MANAGE_CAPABILITY, ADMISSION_MANAGE_ROLES),
+  validateBody(examAdmitCardRevokeSchema),
+  examController.revokeExamAdmitCards
+);
+
+router.get(
+  "/api/exam-admit-cards/:code/verify",
+  authenticate,
+  requireRoles(SCHEDULE_READ_ROLES),
+  examController.verifyExamAdmitCard
+);
+
+router.post(
+  "/api/exam-admit-cards/:code/check-in",
+  authenticate,
+  requireRoles(ADMISSION_MANAGE_ROLES),
+  requireExamCapability(ADMISSION_MANAGE_CAPABILITY, ADMISSION_MANAGE_ROLES),
+  examController.checkInExamAdmitCard
 );
 
 router.get(

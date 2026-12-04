@@ -135,6 +135,35 @@ export function EditExamModal({ examId, initial, onClose, onSave }: Props) {
           />
         </div>
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="edit-schedulingWindowStartAt" className={fieldLabel}>
+              {t("exams.scheduleModal.windowStart", { defaultValue: "Scheduling window start (optional)" })}
+            </label>
+            <input
+              id="edit-schedulingWindowStartAt"
+              name="schedulingWindowStartAt"
+              type="datetime-local"
+              className={fieldInput}
+              value={form.schedulingWindowStartAt ? String(form.schedulingWindowStartAt).slice(0, 16) : ""}
+              onChange={handleInput}
+            />
+          </div>
+          <div>
+            <label htmlFor="edit-schedulingWindowEndAt" className={fieldLabel}>
+              {t("exams.scheduleModal.windowEnd", { defaultValue: "Scheduling window end (optional)" })}
+            </label>
+            <input
+              id="edit-schedulingWindowEndAt"
+              name="schedulingWindowEndAt"
+              type="datetime-local"
+              className={fieldInput}
+              value={form.schedulingWindowEndAt ? String(form.schedulingWindowEndAt).slice(0, 16) : ""}
+              onChange={handleInput}
+            />
+          </div>
+        </div>
+
         <footer className="flex justify-end gap-3 pt-4">
           <button
             type="button"

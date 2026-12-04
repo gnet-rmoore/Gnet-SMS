@@ -138,24 +138,44 @@ export const onlineQuestionSchema = z.object({
     .optional(),
 });
 
-export const examScheduleCreateSchema = z.object({
+const examScheduleBaseSchema = z.object({
   classId: z.string().nullable().optional(),
   room: z.string().max(120).nullable().optional(),
   session: z.string().max(120).nullable().optional(),
   invigilatorId: z.string().nullable().optional(),
+  venueIds: z.array(z.string().min(1)).max(20).optional(),
   startAt: z.coerce.date(),
   endAt: z.coerce.date(),
   note: z.string().max(1000).nullable().optional(),
 });
 
-export const examScheduleUpdateSchema = z.object({
-  classId: z.string().nullable().optional(),
-  room: z.string().max(120).nullable().optional(),
-  session: z.string().max(120).nullable().optional(),
-  invigilatorId: z.string().nullable().optional(),
-  startAt: z.coerce.date().optional(),
-  endAt: z.coerce.date().optional(),
-  note: z.string().max(1000).nullable().optional(),
+export const examScheduleCreateSchema = examScheduleBaseSchema;
+
+export const examScheduleUpdateSchema = examScheduleBaseSchema.partial();
+
+export const examScheduleConflictPreviewSchema = examScheduleBaseSchema.extend({
+  ignoreScheduleId: z.string().uuid().optional(),
+});
+
+export const examVenueCreateSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  capacity: z.coerce.number().int().min(1).max(10000),
+});
+
+export const examVenueUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  capacity: z.coerce.number().int().min(1).max(10000).optional(),
+  isActive: z.boolean().optional(),
+}).refine((data) => Object.keys(data).length > 0, {
+  message: "At least one venue field is required",
+});
+
+export const examAdmitCardRevokeSchema = z.object({
+  allocationIds: z.array(z.string().min(1)).max(500).optional(),
+  all: z.boolean().optional(),
+  reason: z.string().trim().min(3).max(500),
+}).refine((data) => data.all === true || Boolean(data.allocationIds?.length), {
+  message: "Select card allocations or choose all cards",
 });
 
 export const examProctorRoles = ["INVIGILATOR", "LEAD", "IT_SUPPORT"] as const;
@@ -168,6 +188,38 @@ export const examScheduleProctorsSchema = z.object({
         role: z.enum(examProctorRoles).default("INVIGILATOR"),
       })
     )
+    .max(50),
+});
+
+const autoScheduleResourcesSchema = z.object({
+  classId: z.string().min(1),
+  venueIds: z.array(z.string().min(1)).max(20).default([]),
+  proctors: z
+    .array(
+      z.object({
+        userId: z.string().uuid(),
+        role: z.enum(examProctorRoles).default("INVIGILATOR"),
+      })
+    )
+    .max(50)
+    .default([]),
+});
+
+export const examAutoScheduleProposalSchema = autoScheduleResourcesSchema.extend({
+  rangeStart: z.coerce.date(),
+  rangeEnd: z.coerce.date(),
+  durationMinutes: z.coerce.number().int().min(1).max(600),
+});
+
+export const examAutoScheduleApplySchema = z.object({
+  proposals: z
+    .array(
+      autoScheduleResourcesSchema.extend({
+        startAt: z.coerce.date(),
+        endAt: z.coerce.date(),
+      })
+    )
+    .min(1)
     .max(50),
 });
 

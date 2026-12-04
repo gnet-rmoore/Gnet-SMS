@@ -5,6 +5,147 @@
 
 export type ScheduleWindow = { startAt: Date; endAt: Date };
 
+export type ScheduleConflictReason =
+  | "CLASS_OVERLAP"
+  | "SCHOOL_WIDE_OVERLAP"
+  | "STUDENT_OVERLAP"
+  | "VENUE_OVERLAP"
+  | "PROCTOR_OVERLAP"
+  | "CAPACITY_EXCEEDED"
+  | "OUTSIDE_AVAILABILITY_WINDOW";
+
+export function getScheduleConflictReasons(
+  requested: {
+    classId: string | null;
+    room?: string | null;
+    startAt: Date;
+    endAt: Date;
+    venueIds?: string[];
+    proctorIds?: string[];
+  },
+  existing: {
+    classId: string | null;
+    room?: string | null;
+    startAt: Date;
+    endAt: Date;
+    venueIds?: string[];
+    proctorIds?: string[];
+  }
+): ScheduleConflictReason[] {
+  if (!windowsOverlap(requested.startAt, requested.endAt, existing.startAt, existing.endAt)) {
+    return [];
+  }
+  const reasons: ScheduleConflictReason[] = [];
+  const requestedRoom = requested.room?.trim().toLocaleLowerCase();
+  const existingRoom = existing.room?.trim().toLocaleLowerCase();
+  const requestedVenues = new Set(requested.venueIds || []);
+  const existingProctors = new Set(existing.proctorIds || []);
+
+  if (!requested.classId || !existing.classId) {
+    reasons.push("SCHOOL_WIDE_OVERLAP");
+  }
+  if (requested.classId && existing.classId && requested.classId === existing.classId) {
+    reasons.push("CLASS_OVERLAP");
+  }
+  if (requestedRoom && existingRoom && requestedRoom === existingRoom) {
+    reasons.push("VENUE_OVERLAP");
+  }
+  if ((existing.venueIds || []).some((id) => requestedVenues.has(id))) {
+    reasons.push("VENUE_OVERLAP");
+  }
+  if ((requested.proctorIds || []).some((id) => existingProctors.has(id))) {
+    reasons.push("PROCTOR_OVERLAP");
+  }
+  return [...new Set(reasons)];
+}
+
+export type ExamSeatVenue = {
+  id: string;
+  name: string;
+  capacity: number;
+};
+
+export type ExamSeat = {
+  studentId: string;
+  scheduleVenueId: string;
+  seatNumber: string;
+};
+
+export function allocateExamSeats(
+  venues: ExamSeatVenue[],
+  existingSeats: ExamSeat[],
+  eligibleStudentIds: string[]
+): { seats: ExamSeat[]; newlyAllocated: ExamSeat[]; unseatedStudentIds: string[] } {
+  const orderedVenues = [...venues].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+  );
+  if (
+    !orderedVenues.length ||
+    orderedVenues.some(
+      (venue) => !venue.id || !Number.isInteger(venue.capacity) || venue.capacity < 1
+    ) ||
+    new Set(orderedVenues.map((venue) => venue.id)).size !== orderedVenues.length
+  ) {
+    throw new Error("A valid set of venues and capacities is required");
+  }
+
+  const venueIds = new Set(orderedVenues.map((venue) => venue.id));
+  const byVenue = new Map<string, Set<string>>();
+  const existingStudentIds = new Set<string>();
+  const seats = existingSeats.map((seat) => {
+    if (!venueIds.has(seat.scheduleVenueId) || !seat.studentId || !seat.seatNumber) {
+      throw new Error("Existing seat allocations do not match the sitting venues");
+    }
+    if (existingStudentIds.has(seat.studentId)) {
+      throw new Error("A student already has multiple seats in this sitting");
+    }
+    existingStudentIds.add(seat.studentId);
+    const assigned = byVenue.get(seat.scheduleVenueId) || new Set<string>();
+    if (assigned.has(seat.seatNumber)) {
+      throw new Error("Existing seat numbers are duplicated");
+    }
+    assigned.add(seat.seatNumber);
+    byVenue.set(seat.scheduleVenueId, assigned);
+    return { ...seat };
+  });
+
+  for (const venue of orderedVenues) {
+    if ((byVenue.get(venue.id)?.size || 0) > venue.capacity) {
+      throw new Error(`Existing seats exceed capacity in ${venue.name}`);
+    }
+  }
+
+  const newlyAllocated: ExamSeat[] = [];
+  const unseatedStudentIds: string[] = [];
+  const candidates = [...new Set(eligibleStudentIds)]
+    .filter((studentId) => studentId && !existingStudentIds.has(studentId))
+    .sort((a, b) => a.localeCompare(b));
+
+  for (const studentId of candidates) {
+    const venue = orderedVenues.find(
+      (candidate) => (byVenue.get(candidate.id)?.size || 0) < candidate.capacity
+    );
+    if (!venue) {
+      unseatedStudentIds.push(studentId);
+      continue;
+    }
+    const assigned = byVenue.get(venue.id) || new Set<string>();
+    let seatIndex = 1;
+    while (assigned.has(String(seatIndex).padStart(3, "0"))) seatIndex++;
+    const seat = {
+      studentId,
+      scheduleVenueId: venue.id,
+      seatNumber: String(seatIndex).padStart(3, "0"),
+    };
+    assigned.add(seat.seatNumber);
+    byVenue.set(venue.id, assigned);
+    newlyAllocated.push(seat);
+    seats.push(seat);
+  }
+
+  return { seats, newlyAllocated, unseatedStudentIds };
+}
+
 export type ScheduleWindowResult =
   | { ok: true; startAt: Date; endAt: Date; error?: undefined }
   | { ok: false; startAt?: undefined; endAt?: undefined; error: string };
@@ -22,6 +163,22 @@ export function validateScheduleWindow(
     return { ok: false, error: "Schedule end must be after start" };
   }
   return { ok: true, startAt: start, endAt: end };
+}
+
+export function isOutsideAvailabilityWindow(
+  startAt: Date,
+  endAt: Date,
+  windowStartAt?: Date | string | number | null,
+  windowEndAt?: Date | string | number | null
+): boolean {
+  if (windowStartAt === null || windowStartAt === undefined || windowStartAt === "") return false;
+  if (windowEndAt === null || windowEndAt === undefined || windowEndAt === "") return false;
+  const windowStart = new Date(windowStartAt);
+  const windowEnd = new Date(windowEndAt);
+  if (Number.isNaN(windowStart.getTime()) || Number.isNaN(windowEnd.getTime()) || windowEnd <= windowStart) {
+    return false;
+  }
+  return startAt < windowStart || endAt > windowEnd;
 }
 
 /**

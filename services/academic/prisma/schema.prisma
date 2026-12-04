@@ -92,6 +92,9 @@ model Exam {
   startDate               DateTime
   endDate                 DateTime
   gradeSubmissionDeadline DateTime
+  /// Optional explicit scheduling window; when set, sittings must fall within it.
+  schedulingWindowStartAt DateTime?
+  schedulingWindowEndAt   DateTime?
   /// Set when the paper is approved; the default is a placeholder only.
   duration                Int          @default(60)
   status                  String       @default("SCHEDULED")
@@ -133,6 +136,7 @@ model Exam {
   schedules               ExamSchedule[]
   seatAllocations         ExamSeatAllocation[]
   paperRevisions          ExamPaperRevision[]
+  admissionAudits         ExamAdmissionAudit[]
 
   @@index([schoolId])
   @@index([examComponentId])
@@ -161,12 +165,48 @@ model ExamSchedule {
   updatedAt     DateTime @updatedAt
   exam          Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
   proctorAssignments ExamProctorAssignment[]
+  venues        ExamScheduleVenue[]
+  seatAllocations ExamSeatAllocation[]
+  admissionAudits ExamAdmissionAudit[]
 
   @@index([examId])
   @@index([schoolId, startAt])
   @@index([schoolId, room, startAt])
   @@index([schoolId, invigilatorId, startAt])
   @@index([classId])
+  @@schema("academic")
+}
+
+/// School-owned canonical exam venue. Facility directories are not authoritative for exam seating.
+model ExamVenue {
+  id        String               @id @default(uuid())
+  schoolId  String
+  name      String
+  capacity  Int
+  isActive  Boolean              @default(true)
+  createdById String?
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  schedules ExamScheduleVenue[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId, isActive])
+  @@schema("academic")
+}
+
+/// Venue reservation and seat capacity within one scheduled sitting.
+model ExamScheduleVenue {
+  id             String                @id @default(uuid())
+  schoolId       String
+  examScheduleId String
+  venueId        String
+  capacity       Int
+  schedule       ExamSchedule          @relation(fields: [examScheduleId], references: [id], onDelete: Cascade)
+  venue          ExamVenue             @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  seatAllocations ExamSeatAllocation[]
+
+  @@unique([examScheduleId, venueId])
+  @@index([schoolId, venueId])
   @@schema("academic")
 }
 
@@ -188,21 +228,63 @@ model ExamProctorAssignment {
   @@schema("academic")
 }
 
-/// Per-student exam seating. Only financially cleared students are allocated seats.
+/// Per-student seating and admit-card lifecycle for one scheduled sitting.
 model ExamSeatAllocation {
-  id          String   @id @default(uuid())
-  schoolId    String
-  examId      String
-  studentId   String
-  seatNumber  String
-  room        String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  exam        Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  id                       String             @id @default(uuid())
+  schoolId                 String
+  examId                   String
+  examScheduleId           String?
+  scheduleVenueId          String?
+  studentId                String
+  seatNumber               String
+  room                     String?
+  admitCardCode            String?            @unique
+  status                   String             @default("ALLOCATED")
+  issuedAt                 DateTime?
+  issuedById               String?
+  checkedInAt              DateTime?
+  checkedInById            String?
+  revokedAt                DateTime?
+  revokedById              String?
+  revokeReason             String?
+  clearanceCheckedAt       DateTime?
+  clearancePolicyVersion   String?
+  clearanceOutstanding     Float?
+  createdAt                DateTime            @default(now())
+  updatedAt                DateTime            @updatedAt
+  exam                     Exam                @relation(fields: [examId], references: [id], onDelete: Cascade)
+  schedule                 ExamSchedule?       @relation(fields: [examScheduleId], references: [id], onDelete: Cascade)
+  scheduleVenue            ExamScheduleVenue?  @relation(fields: [scheduleVenueId], references: [id], onDelete: Restrict)
+  admissionAudits          ExamAdmissionAudit[]
 
-  @@unique([examId, studentId])
+  @@unique([examScheduleId, studentId])
+  @@unique([scheduleVenueId, seatNumber])
   @@index([schoolId, examId])
-  @@index([examId, seatNumber])
+  @@index([examScheduleId, status])
+  @@schema("academic")
+}
+
+/// Append-only history for card issuance, revocation, and check-in decisions.
+model ExamAdmissionAudit {
+  id                  String              @id @default(uuid())
+  schoolId            String
+  examId              String
+  examScheduleId      String
+  allocationId        String?
+  studentId           String?
+  actorId             String
+  action              String
+  reason              String?
+  clearanceCheckedAt  DateTime?
+  clearancePolicyVersion String?
+  metadata            String?
+  createdAt           DateTime            @default(now())
+  exam                Exam                @relation(fields: [examId], references: [id], onDelete: Cascade)
+  schedule            ExamSchedule        @relation(fields: [examScheduleId], references: [id], onDelete: Cascade)
+  allocation          ExamSeatAllocation? @relation(fields: [allocationId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, examScheduleId, createdAt])
+  @@index([allocationId, createdAt])
   @@schema("academic")
 }
 

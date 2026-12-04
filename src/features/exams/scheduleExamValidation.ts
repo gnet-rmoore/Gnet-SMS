@@ -8,7 +8,9 @@ export type ScheduleExamField =
   | "startDate"
   | "endDate"
   | "gradeSubmissionDeadline"
-  | "paperDueAt";
+  | "paperDueAt"
+  | "schedulingWindowStartAt"
+  | "schedulingWindowEndAt";
 
 export type ScheduleExamErrors = Partial<Record<ScheduleExamField, string>>;
 
@@ -96,6 +98,29 @@ export function validateScheduleExamForm(
     } else if (paperDueAt && startDate && paperDueAt > startDate) {
       errors.paperDueAt = "The paper deadline must be on or before the exam start.";
     }
+  }
+
+  const windowStart = parseDate(form.schedulingWindowStartAt);
+  const windowEnd = parseDate(form.schedulingWindowEndAt);
+  if (form.schedulingWindowStartAt && !windowStart) {
+    errors.schedulingWindowStartAt = "Enter a valid scheduling window start.";
+  }
+  if (form.schedulingWindowEndAt && !windowEnd) {
+    errors.schedulingWindowEndAt = "Enter a valid scheduling window end.";
+  }
+  if ((form.schedulingWindowStartAt && !form.schedulingWindowEndAt) || (!form.schedulingWindowStartAt && form.schedulingWindowEndAt)) {
+    const msg = "Set both availability window start and end, or leave both empty.";
+    if (!errors.schedulingWindowStartAt) errors.schedulingWindowStartAt = msg;
+    if (!errors.schedulingWindowEndAt) errors.schedulingWindowEndAt = msg;
+  }
+  if (windowStart && windowEnd && windowEnd < windowStart) {
+    errors.schedulingWindowEndAt = "Availability window end must be on or after start.";
+  }
+  if (windowStart && startDate && startDate < windowStart) {
+    errors.schedulingWindowStartAt = "Exam start must fall within the scheduling availability window.";
+  }
+  if (windowEnd && endDate && endDate > windowEnd) {
+    errors.schedulingWindowEndAt = "Exam end must fall within the scheduling availability window.";
   }
 
   return errors;

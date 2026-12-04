@@ -101,6 +101,8 @@ export const Exams = () => {
       endDate: exam.endDate,
       deliveryMode: exam.deliveryMode,
       paperDueAt: exam.paperDueAt,
+      schedulingWindowStartAt: exam.schedulingWindowStartAt || "",
+      schedulingWindowEndAt: exam.schedulingWindowEndAt || "",
     });
     setShowEditModal(true);
   };
@@ -202,6 +204,8 @@ export const Exams = () => {
         examComponentId: formData.examComponentId,
         deliveryMode: formData.deliveryMode,
         paperDueAt: formData.paperDueAt || null,
+        schedulingWindowStartAt: formData.schedulingWindowStartAt || null,
+        schedulingWindowEndAt: formData.schedulingWindowEndAt || null,
       });
       setShowModal(false);
       setFormData(emptyScheduleForm());

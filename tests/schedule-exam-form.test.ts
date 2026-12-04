@@ -1,4 +1,4 @@
-import {
+﻿import {
   getDefaultGradeSubmissionDeadline,
   validateScheduleExamForm,
 } from "../src/features/exams/scheduleExamValidation.ts";
@@ -158,4 +158,48 @@ assert(
   "does not allow a grade deadline before the exam ends"
 );
 
+assert(
+  Object.keys(
+    validateScheduleExamForm(
+      { ...validForm, schedulingWindowStartAt: "2026-02-01T08:00", schedulingWindowEndAt: "2026-02-28T17:00" },
+      period,
+      component
+    )
+  ).length === 0,
+  "accepts exam inside explicit scheduling availability window"
+);
+assert(
+  Boolean(
+    validateScheduleExamForm(
+      { ...validForm, schedulingWindowStartAt: "2026-02-11T08:00", schedulingWindowEndAt: "2026-02-28T17:00" },
+      period,
+      component
+    ).schedulingWindowStartAt
+  ),
+  "rejects exam start before scheduling availability window"
+);
+assert(
+  Boolean(
+    validateScheduleExamForm(
+      { ...validForm, schedulingWindowStartAt: "2026-02-01T08:00", schedulingWindowEndAt: "2026-02-10T10:00" },
+      period,
+      component
+    ).schedulingWindowEndAt
+  ),
+  "rejects exam end after scheduling availability window"
+);
+assert(
+  Boolean(
+    validateScheduleExamForm(
+      { ...validForm, schedulingWindowStartAt: "2026-02-01T08:00", schedulingWindowEndAt: "" },
+      period,
+      component
+    ).schedulingWindowEndAt
+  ),
+  "requires both scheduling window bounds when one is provided"
+);
+
 if (failures > 0) process.exit(1);
+
+if (failures > 0) process.exit(1);
+

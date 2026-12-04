@@ -31,6 +31,8 @@ export type Exam = {
   deliveryMode?: string;
   isOnline?: boolean;
   paperDueAt?: string | null;
+  schedulingWindowStartAt?: string | null;
+  schedulingWindowEndAt?: string | null;
 };
 
 export type ScheduleExamFormData = {
@@ -42,6 +44,8 @@ export type ScheduleExamFormData = {
   periodId: string;
   deliveryMode: string;
   paperDueAt: string;
+  schedulingWindowStartAt: string;
+  schedulingWindowEndAt: string;
   classId?: string | null;
   subjectId?: string | null;
 };
@@ -55,6 +59,8 @@ export const emptyScheduleForm = (): ScheduleExamFormData => ({
   periodId: "",
   deliveryMode: "ONLINE",
   paperDueAt: "",
+  schedulingWindowStartAt: "",
+  schedulingWindowEndAt: "",
   classId: null,
   subjectId: null,
 });

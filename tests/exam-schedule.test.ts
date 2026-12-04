@@ -1,10 +1,14 @@
 #!/usr/bin/env tsx
 
 import {
+  allocateExamSeats,
   computeExamEnvelope,
+  getScheduleConflictReasons,
+  isOutsideAvailabilityWindow,
   synthesizeScheduleFromExam,
   validateScheduleWindow,
 } from "../services/academic/src/lib/examSchedule";
+
 
 let failures = 0;
 const assert = (cond: boolean, msg: string) => {
@@ -58,8 +62,125 @@ const assert = (cond: boolean, msg: string) => {
   assert(s.classId === "c-1", "classId propagated");
 }
 
+// allocateExamSeats
+{
+  const result = allocateExamSeats(
+    [
+      { id: "venue-b", name: "B Hall", capacity: 1 },
+      { id: "venue-a", name: "A Hall", capacity: 2 },
+    ],
+    [{ studentId: "student-2", scheduleVenueId: "venue-a", seatNumber: "002" }],
+    ["student-3", "student-1"]
+  );
+  assert(result.newlyAllocated[0]?.studentId === "student-1", "new seat allocation order is stable");
+  assert(result.newlyAllocated[0]?.seatNumber === "001", "allocator fills the next available seat");
+  assert(result.unseatedStudentIds.length === 0, "allocator respects available venue capacity");
+
+  const full = allocateExamSeats(
+    [{ id: "venue-a", name: "A Hall", capacity: 1 }],
+    [],
+    ["student-1", "student-2"]
+  );
+  assert(full.unseatedStudentIds.length === 1, "allocator reports students beyond capacity");
+
+  let duplicateRejected = false;
+  try {
+    allocateExamSeats(
+      [{ id: "venue-a", name: "A Hall", capacity: 2 }],
+      [
+        { studentId: "student-1", scheduleVenueId: "venue-a", seatNumber: "001" },
+        { studentId: "student-1", scheduleVenueId: "venue-a", seatNumber: "002" },
+      ],
+      []
+    );
+  } catch {
+    duplicateRejected = true;
+  }
+  assert(duplicateRejected, "allocator rejects multiple existing seats for one student");
+}
+
+// schedule conflict policy
+{
+  const startAt = new Date("2026-03-01T09:00:00Z");
+  const endAt = new Date("2026-03-01T10:00:00Z");
+  const base = {
+    classId: "class-a",
+    startAt,
+    endAt,
+    room: null,
+    venueIds: ["venue-a"],
+    proctorIds: ["proctor-a"],
+  };
+  const sameVenue = getScheduleConflictReasons(base, {
+    ...base,
+    classId: "class-b",
+    venueIds: ["venue-a"],
+    proctorIds: ["proctor-b"],
+  });
+  assert(sameVenue.includes("VENUE_OVERLAP"), "same venue cannot be booked by overlapping sittings");
+
+  const sameProctor = getScheduleConflictReasons(
+    { ...base, venueIds: ["venue-a"] },
+    { ...base, classId: "class-b", venueIds: ["venue-b"] }
+  );
+  assert(sameProctor.includes("PROCTOR_OVERLAP"), "same proctor cannot be assigned to simultaneous sittings");
+
+  const schoolWide = getScheduleConflictReasons(
+    { ...base, classId: null, venueIds: ["venue-c"], proctorIds: [] },
+    { ...base, classId: "class-b", venueIds: ["venue-b"], proctorIds: [] }
+  );
+  assert(schoolWide.includes("SCHOOL_WIDE_OVERLAP"), "school-wide sittings conflict with class sittings");
+
+  const adjacent = getScheduleConflictReasons(
+    base,
+    { ...base, startAt: endAt, endAt: new Date("2026-03-01T11:00:00Z") }
+  );
+  assert(adjacent.length === 0, "back-to-back sittings are allowed");
+}
+
+{
+  const windowStart = "2026-03-01T08:00:00Z";
+  const windowEnd = "2026-03-01T12:00:00Z";
+  assert(
+    !isOutsideAvailabilityWindow(new Date("2026-03-01T09:00:00Z"), new Date("2026-03-01T10:00:00Z"), windowStart, windowEnd),
+    "sittings inside an explicit availability window are accepted"
+  );
+  assert(
+    !isOutsideAvailabilityWindow(new Date("2026-03-01T08:00:00Z"), new Date("2026-03-01T12:00:00Z"), windowStart, windowEnd),
+    "availability window boundaries are inclusive"
+  );
+  assert(
+    isOutsideAvailabilityWindow(new Date("2026-03-01T07:59:00Z"), new Date("2026-03-01T10:00:00Z"), windowStart, windowEnd),
+    "sittings before an availability window are rejected"
+  );
+  assert(
+    isOutsideAvailabilityWindow(new Date("2026-03-01T09:00:00Z"), new Date("2026-03-01T12:01:00Z"), windowStart, windowEnd),
+    "sittings after an availability window are rejected"
+  );
+  assert(
+    !isOutsideAvailabilityWindow(new Date("2026-03-01T09:00:00Z"), new Date("2026-03-01T10:00:00Z"), null, null),
+    "no explicit availability window means no availability restriction"
+  );
+}
+
+{
+  const startAt = new Date("2026-03-01T09:00:00Z");
+  const endAt = new Date("2026-03-01T10:00:00Z");
+  const reasons = getScheduleConflictReasons(
+    { classId: "class-a", startAt, endAt, venueIds: ["v1"], proctorIds: ["p1"], room: "Hall A" },
+    { classId: "class-a", startAt, endAt, venueIds: ["v1"], proctorIds: ["p1"], room: "hall a" }
+  );
+  assert(reasons.includes("CLASS_OVERLAP"), "same class overlap reported");
+  assert(reasons.includes("VENUE_OVERLAP"), "same venue overlap reported");
+  assert(reasons.includes("PROCTOR_OVERLAP"), "same proctor overlap reported");
+  const deduped = reasons.filter((reason) => reason === "VENUE_OVERLAP");
+  assert(deduped.length === 1, "duplicate venue reasons are deduped");
+  assert(!reasons.includes("OUTSIDE_AVAILABILITY_WINDOW"), "outside-window not emitted by pure overlap checker");
+}
+
 if (failures) {
   console.error(`FAILED: ${failures} test(s)`);
   process.exit(1);
 }
 console.log("All exam-schedule pure tests passed");
+

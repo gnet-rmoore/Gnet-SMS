@@ -623,6 +623,26 @@ export const examService = {
     const classId = data.classId ? String(data.classId) : null;
     const subjectId = data.subjectId ? String(data.subjectId) : null;
 
+    const schedulingWindowStartAt = data.schedulingWindowStartAt
+      ? new Date(data.schedulingWindowStartAt)
+      : null;
+    const schedulingWindowEndAt = data.schedulingWindowEndAt
+      ? new Date(data.schedulingWindowEndAt)
+      : null;
+    if (
+      (data.schedulingWindowStartAt && Number.isNaN((schedulingWindowStartAt as Date).getTime())) ||
+      (data.schedulingWindowEndAt && Number.isNaN((schedulingWindowEndAt as Date).getTime()))
+    ) {
+      throw Object.assign(new Error("Invalid scheduling availability window"), { status: 400 });
+    }
+    if (
+      schedulingWindowStartAt &&
+      schedulingWindowEndAt &&
+      schedulingWindowEndAt < schedulingWindowStartAt
+    ) {
+      throw Object.assign(new Error("Availability window end must be on or after start"), { status: 400 });
+    }
+
     const exam = await prisma.exam.create({
       data: {
         schoolId,
@@ -631,6 +651,8 @@ export const examService = {
         endDate,
         gradeSubmissionDeadline,
         ...(duration === undefined ? {} : { duration: Math.round(duration) }),
+        ...(schedulingWindowStartAt ? { schedulingWindowStartAt } : {}),
+        ...(schedulingWindowEndAt ? { schedulingWindowEndAt } : {}),
         examComponentId,
         deliveryMode,
         paperDueAt,
@@ -643,7 +665,7 @@ export const examService = {
           startDate,
           endDate,
         }),
-      },
+      } as any,
     });
 
     // Seed a default schedule row so the exam has a first-class sitting record.
@@ -756,6 +778,32 @@ export const examService = {
     const subjectId =
       data.subjectId === undefined ? existing.subjectId : data.subjectId ? String(data.subjectId) : null;
 
+    const schedulingWindowStartAt =
+      data.schedulingWindowStartAt === undefined
+        ? (existing as any).schedulingWindowStartAt
+        : data.schedulingWindowStartAt
+          ? new Date(data.schedulingWindowStartAt)
+          : null;
+    const schedulingWindowEndAt =
+      data.schedulingWindowEndAt === undefined
+        ? (existing as any).schedulingWindowEndAt
+        : data.schedulingWindowEndAt
+          ? new Date(data.schedulingWindowEndAt)
+          : null;
+    if (
+      (data.schedulingWindowStartAt && Number.isNaN((schedulingWindowStartAt as Date).getTime())) ||
+      (data.schedulingWindowEndAt && Number.isNaN((schedulingWindowEndAt as Date).getTime()))
+    ) {
+      throw Object.assign(new Error("Invalid scheduling availability window"), { status: 400 });
+    }
+    if (
+      schedulingWindowStartAt &&
+      schedulingWindowEndAt &&
+      new Date(schedulingWindowEndAt).getTime() < new Date(schedulingWindowStartAt).getTime()
+    ) {
+      throw Object.assign(new Error("Availability window end must be on or after start"), { status: 400 });
+    }
+
     const exam = await prisma.exam.update({
       where: { id },
       data: {
@@ -770,12 +818,14 @@ export const examService = {
         paperDueAt,
         classId,
         subjectId,
+        schedulingWindowStartAt,
+        schedulingWindowEndAt,
         status: deriveExamDisplayStatus({
           status: existing.status,
           startDate,
           endDate,
         }),
-      },
+      } as any,
     });
 
     // Keep the single default schedule in step with a direct date edit.

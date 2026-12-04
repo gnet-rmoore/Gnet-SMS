@@ -384,6 +384,27 @@ export function ScheduleExamModal({
           error={errorMessage("gradeSubmissionDeadline")}
         />
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <FriendlyDateTimeField
+            id="exam-window-start"
+            label={t("exams.scheduleModal.windowStart", { defaultValue: "Scheduling window start (optional)" })}
+            value={formData.schedulingWindowStartAt}
+            onChange={(value) => updateField("schedulingWindowStartAt", value)}
+            max={formData.schedulingWindowEndAt || periodMax}
+            error={errorMessage("schedulingWindowStartAt")}
+            hint={t("exams.scheduleModal.windowHint", { defaultValue: "If set, sittings must fall within this availability window." })}
+          />
+          <FriendlyDateTimeField
+            id="exam-window-end"
+            label={t("exams.scheduleModal.windowEnd", { defaultValue: "Scheduling window end (optional)" })}
+            value={formData.schedulingWindowEndAt}
+            onChange={(value) => updateField("schedulingWindowEndAt", value)}
+            min={formData.schedulingWindowStartAt || periodMin}
+            max={periodMax}
+            error={errorMessage("schedulingWindowEndAt")}
+          />
+        </div>
+
         <div className="space-y-1.5">
           <label htmlFor="exam-delivery-mode" className={fieldLabel}>
             {t("exams.scheduleModal.deliveryMode")}
