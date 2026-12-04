@@ -153,14 +153,6 @@ export function EnrollmentPage() {
     return map;
   }, [allClassrooms, classGroups]);
 
-  const selectedStudent = useMemo(
-    () => students.find((s) => s.id === selectedStudentId) || null,
-    [students, selectedStudentId]
-  );
-  const selectedStudentGradeLabel = selectedStudent?.gradeLevel?.name || "";
-  const activeClassroomGradeLabel = activeClassroom?.gradeLevel?.name || "";
-  const activeClassroomGradeDisplay = canonicalGradeName(activeClassroomGradeLabel);
-
   /** studentId → classroom ids they belong to */
   const classroomsByStudent = useMemo(() => {
     const map: Record<string, string[]> = {};
@@ -172,6 +164,23 @@ export function EnrollmentPage() {
     }
     return map;
   }, [rosterByClass]);
+
+  const selectedStudent = useMemo(
+    () => students.find((s) => s.id === selectedStudentId) || null,
+    [students, selectedStudentId]
+  );
+  const selectedUnplacedStudent = useMemo(
+    () =>
+      selectedStudent && !(classroomsByStudent[selectedStudent.id]?.length > 0)
+        ? selectedStudent
+        : null,
+    [selectedStudent, classroomsByStudent]
+  );
+  const selectedStudentGradeLabel = selectedStudent?.gradeLevel?.name || "";
+  const activeClassroomGradeLabel = activeClassroom?.gradeLevel?.name || "";
+  const activeClassroomGradeDisplay = canonicalGradeName(activeClassroomGradeLabel);
+
+
 
   const studentCountByClass = useMemo(() => {
     const map: Record<string, number> = {};
@@ -540,7 +549,7 @@ export function EnrollmentPage() {
               {t("enrollment.stats.studentsPage")}
             </p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono">
-              {totalStudents === 0 ? 0 : filteredStudents.length}
+              {totalStudents === 0 ? 0 : students.length}
             </p>
           </div>
         </div>
@@ -923,17 +932,17 @@ export function EnrollmentPage() {
                       <p className="text-sm text-slate-400 font-medium">
                         {t("enrollment.classGroups.rosterEmpty")}
                       </p>
-                      {selectedStudent && (
+                      {selectedUnplacedStudent && (
                         <button
                           type="button"
-                          onClick={() => handleAssign(activeClassroom.id, [selectedStudent.id])}
+                          onClick={() => handleAssign(activeClassroom.id, [selectedUnplacedStudent.id])}
                           disabled={
                             assigning || (seatsLeftFor(activeClassroom) ?? Infinity) <= 0
                           }
                           className="text-sm font-bold text-indigo-600 hover:underline disabled:opacity-50"
                         >
                           {t("enrollment.placeStudent", {
-                            name: selectedStudent.name || t("enrollment.unnamedStudent"),
+                            name: selectedUnplacedStudent.name || t("enrollment.unnamedStudent"),
                           })}
                         </button>
                       )}
