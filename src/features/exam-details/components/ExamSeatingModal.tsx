@@ -59,9 +59,11 @@ export function ExamSeatingModal({ scheduleId, examTitle, schoolName, onClose }:
   const [revokeReason, setRevokeReason] = React.useState("");
   const [checkInCode, setCheckInCode] = React.useState("");
   const [checkInResult, setCheckInResult] = React.useState<string | null>(null);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const current = await api.get(`/api/exam-schedules/${scheduleId}/seats`);
       setSeats(Array.isArray(current) ? current : []);
@@ -69,7 +71,9 @@ export function ExamSeatingModal({ scheduleId, examTitle, schoolName, onClose }:
       setPreview(result as SeatingPreview);
       setSeats(Array.isArray(result?.seats) ? result.seats : []);
     } catch (error: any) {
-      showToast(error?.message || t("examDetails.seating.loadFailed", { defaultValue: "Unable to load seating and clearance details." }), "error");
+      const message = error?.message || t("examDetails.seating.loadFailed", { defaultValue: "Unable to load seating and clearance details." });
+      setLoadError(message);
+      showToast(message, "error");
     } finally {
       setLoading(false);
     }
@@ -246,6 +250,12 @@ export function ExamSeatingModal({ scheduleId, examTitle, schoolName, onClose }:
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-14 text-sm font-semibold text-slate-500">
             <Loader2 className="h-4 w-4 animate-spin" /> {t("common:loading")}
+          </div>
+        ) : loadError ? (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900 space-y-3">
+            <p className="font-bold">{t("examDetails.seating.unavailableTitle", { defaultValue: "Seating is not available for this sitting" })}</p>
+            <p>{loadError}</p>
+            <p className="text-xs text-amber-800">{t("examDetails.seating.classRequiredHint", { defaultValue: "Select a class-specific sitting to manage seating and admit cards." })}</p>
           </div>
         ) : (
           <>

@@ -252,13 +252,18 @@ export function ExamScheduleModal({
     setProctorLoading(true);
     try {
       const rows = await examsApi.listScheduleProctors(row.id);
+      const teacherIds = new Set(
+        staff.filter((m) => String(m.role || "").toUpperCase() === "TEACHER").map((m) => m.id)
+      );
       setProctorDraft(
-        (Array.isArray(rows) ? rows : []).map((p) => ({
-          userId: p.userId,
-          role: p.role,
-          name: p.name,
-          email: p.email,
-        }))
+        (Array.isArray(rows) ? rows : [])
+          .filter((p) => teacherIds.size === 0 || teacherIds.has(p.userId))
+          .map((p) => ({
+            userId: p.userId,
+            role: p.role,
+            name: p.name,
+            email: p.email,
+          }))
       );
     } catch (err: any) {
       showToast(err?.message || t("exams.schedule.proctors.loadFailed"), "error");
