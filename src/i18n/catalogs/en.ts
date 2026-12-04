@@ -4538,7 +4538,10 @@ export const enPages = {
       subjectsLinked_other: "{{count}} subjects linked",
       studentCount_one: "{{count}} student",
       studentCount_other: "{{count}} students",
-      rosterTitle: "Class roster · {{classroom}}",
+      seatsLeft: "{{count}} seats left",
+      seatsLeft_one: "{{count}} seat left",
+      seatsLeft_other: "{{count}} seats left",
+      rosterTitle: "Class roster � {{classroom}}",
       rosterEmpty: "No students in this class group yet.",
     },
     gradeMismatch:

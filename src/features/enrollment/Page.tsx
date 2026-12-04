@@ -306,7 +306,13 @@ export function EnrollmentPage() {
 
   const assignedCount =
     pendingAssignmentCount === null ? null : students.length - pendingAssignmentCount;
-  const filteredStudents = students;
+  const filteredStudents = useMemo(
+    () =>
+      membershipErrors.length > 0
+        ? students
+        : students.filter((s) => !(classroomsByStudent[s.id]?.length > 0)),
+    [students, classroomsByStudent, membershipErrors]
+  );
 
   useEffect(() => {
     setBulkIds(new Set());
@@ -316,6 +322,14 @@ export function EnrollmentPage() {
     studentFilters.page,
     studentFilters.pageSize,
   ]);
+
+  useEffect(() => {
+    setBulkIds((prev) => {
+      const visible = new Set(filteredStudents.map((s) => s.id));
+      const next = new Set(Array.from(prev).filter((id) => visible.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [filteredStudents]);
 
   const handleAssign = async (
     classroomId: string,
@@ -526,7 +540,7 @@ export function EnrollmentPage() {
               {t("enrollment.stats.studentsPage")}
             </p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono">
-              {totalStudents === 0 ? 0 : students.length}
+              {totalStudents === 0 ? 0 : filteredStudents.length}
             </p>
           </div>
         </div>
@@ -655,12 +669,14 @@ export function EnrollmentPage() {
               <p className="text-center text-sm text-slate-400 py-12">
                 {t("enrollment.loadingStudents")}
               </p>
-            ) : filteredStudents.length === 0 ? (
-              <div className="text-center py-12 space-y-2">
-                <p className="text-sm text-slate-400 font-medium">
-                  {t("enrollment.noStudentsMatch")}
-                </p>
-                {students.length === 0 && (
+              ) : filteredStudents.length === 0 ? (
+                <div className="text-center py-12 space-y-2">
+                  <p className="text-sm text-slate-400 font-medium">
+                    {students.length > 0 && membershipErrors.length === 0
+                      ? t("enrollment.allStudentsPlaced", { defaultValue: "All students on this page are already placed in a class group." })
+                      : t("enrollment.noStudentsMatch")}
+                  </p>
+                  {students.length === 0 && (
                   <Link
                     to={`/${slug}/admissions?tab=new_admission`}
                     className="text-sm font-bold text-indigo-600 hover:underline inline-block"
