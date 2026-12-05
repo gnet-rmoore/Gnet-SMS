@@ -106,6 +106,7 @@ model School {
   inviteTokens   InviteToken[]
   destructiveRequests DestructiveActionRequest[]
   mailDeliveryLogs MailDeliveryLog[]
+  customRoles      CustomRole[]
   apiKeys        SchoolApiKey[]
   studentIdCounters StudentIdCounter[]
   identityNumberCounters IdentityNumberCounter[]
@@ -592,45 +593,24 @@ model MailDeliveryLog {
   @@index([schoolId, createdAt])
   @@index([ok, createdAt])
   @@schema("identity")
+}
 
-model Tenant {
-  id          String    @id @default(uuid())
-  name        String    @unique
-  slug        String    @unique
-  isActive    Boolean   @default(true)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+/// Tenant-scoped custom role definition for Roles & Access.
+model CustomRole {
+  id          String   @id @default(uuid())
+  schoolId    String
+  name        String
+  description String?
+  permissions Json     @default("[]")
+  isActive    Boolean  @default(true)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  @@index([isActive])
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, name])
+  @@index([schoolId, isActive])
   @@schema("identity")
-}
-
-model Role {
-  id                String    @id @default(uuid())
-  name              String    @unique
-  description       String?
-  isCustom          Boolean   @default(false)
-  isActive          Boolean   @default(true)
-  tenant            Tenant    @relation(fields: [tenantId], references: [id])
-  tenantId          String?
-  permissions       JSONB     DEFAULT '[]'
-  inheritFrom       String?   @map("inherit_from") @referenceRole("Role")
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-  createdBy         String?
-  updatedBy         String?
-
-  @@unique([name, tenantId])
-  @@index([isCustom])
-  @@index([isActive])
-  @@schema("identity")
-}
-
-/// Reference role relation (self-referential for inheritance)
-@map("inherit_from")
-model RoleRelation {
-  role  String   @referenceRoleName("Role.name")
-  roles String[] @default([])
-}
-
 }

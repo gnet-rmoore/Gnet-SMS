@@ -2,7 +2,6 @@ import type { Request, Response } from "express";
 import { superAdminService } from "../services/superAdminService";
 import { platformOpsService } from "../services/platformOpsService";
 import { emailSettingsService } from "../services/emailSettingsService";
-import prisma from "../lib/prisma";
 import type { DirectoryListKind } from "../domain/superAdminDirectory";
 
 function actorFromReq(req: Request) {
@@ -391,37 +390,11 @@ export const superAdminController = {
   },
 
   async createCustomRole(req: Request, res: Response) {
-    const { schoolId } = req.params;
-    const { name, description, permissions } = req.body ?? {};
-    if (!name || typeof name !== "string") {
-      return res.status(400).json({ error: "Role name is required" });
-    }
-    if (permissions && !Array.isArray(permissions)) {
-      return res.status(400).json({ error: "Permissions must be an array" });
-    }
     try {
-      const role = await prisma.role.create({
-        data: {
-          name: name.trim(),
-          description: description?.trim() ?? "",
-          isCustom: true,
-          isActive: true,
-          permissions: permissions ?? [],
-          tenant: {
-            connect: { id: schoolId },
-          },
-        },
-      });
+      const role = await superAdminService.createCustomRole(req.params.schoolId, req.body ?? {});
       res.status(201).json({ role });
     } catch (err: any) {
-      if (err?.code === "P2003") {
-        return res.status(400).json({ error: "Invalid tenant ID" });
-      }
-      if (err?.code === "P2002") {
-        return res.status(409).json({ error: "A role with this name already exists in this school" });
-      }
-      console.error("Error creating custom role:", err);
-      res.status(500).json({ error: "Failed to create role" });
+      sendErr(res, err, "Failed to create role");
     }
   },
 

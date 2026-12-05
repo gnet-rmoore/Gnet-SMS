@@ -674,29 +674,28 @@ export const superAdminService = {
   },
 
   async createCustomRole(schoolId: string, data: { name: string; description?: string; permissions?: string[] }) {
-    const name = String(data.name).trim();
+    const name = String(data.name ?? "").trim();
     const description = String(data.description ?? "").trim();
-    const permissions = Array.isArray(data.permissions) ? data.permissions : [];
+    const permissions = Array.isArray(data.permissions)
+      ? data.permissions.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+      : [];
     if (!name) {
       throw Object.assign(new Error("Role name is required"), { status: 400, code: "ROLE_NAME_REQUIRED" });
     }
     try {
-      const role = await prisma.role.create({
+      const role = await prisma.customRole.create({
         data: {
+          schoolId,
           name,
-          description,
-          isCustom: true,
-          isActive: true,
+          description: description || null,
           permissions,
-          tenant: {
-            connect: { id: schoolId },
-          },
+          isActive: true,
         },
       });
       return role;
     } catch (err: any) {
       if (err?.code === "P2003") {
-        throw Object.assign(new Error("Invalid tenant ID"), { status: 400, code: "INVALID_TENANT" });
+        throw Object.assign(new Error("Invalid school ID"), { status: 400, code: "INVALID_SCHOOL" });
       }
       if (err?.code === "P2002") {
         throw Object.assign(new Error("A role with this name already exists in this school"), {
