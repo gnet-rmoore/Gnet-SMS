@@ -64,6 +64,7 @@ const SCHOOL_SUFFIX_TO_SERVICE: Record<string, ServiceKey> = {
   users: "identity",
   "role-audit": "identity",
   "role-capabilities": "identity",
+  roles: "identity",
   "parent-phone-login-requests": "identity",
   "parent-access": "identity",
   "parent-student-links": "identity",
