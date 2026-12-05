@@ -71,20 +71,19 @@ export function CustomizeRolesPanel({ showToast }: Props) {
 
   // --- New role creation state ---
   const onCreateNewRole = async () => {
-    if (!newRole || !newRole.name?.trim()) return;
+    if (!school?.id || !newRole || !newRole.name?.trim()) return;
     setCreatingNew(true);
     try {
-      const m = await roleAccessApi.createCustomRole(school!.id, {
+      await roleAccessApi.createCustomRole(school.id, {
         name: newRole.name.trim(),
         description: newRole.description.trim(),
         permissions: Array.from(newRole.permissions),
       });
-      setMatrix(m);
-      showToast(t("roleAccess.toast.customRoleCreated", { role: newRole.name }));
+      showToast(`Custom role "${newRole.name.trim()}" created.`);
       setNewRole(null);
-      setCreatingNew(false);
     } catch (e: any) {
-      showToast(e?.message || t("roleAccess.toast.createRoleFailed"), "error");
+      showToast(e?.message || "Failed to create custom role.", "error");
+    } finally {
       setCreatingNew(false);
     }
   };
@@ -96,10 +95,8 @@ export function CustomizeRolesPanel({ showToast }: Props) {
 
   // --- New role creation form ---
   const newRoleForm = (
-    <div className="rounded-2xl border border-indigo-300 bg-indigo-50 p-4 mb-4">
-      <h3 className="font-bold text-sm text-indigo-700 mb-3">
-        {t("roleAccess.createCustomRole")}
-      </h3>
+    <div className="rounded-2xl border border-indigo-300 bg-indigo-50 p-4">
+      <h3 className="font-bold text-sm text-indigo-700 mb-3">Create custom role</h3>
       <div className="space-y-3">
         <div>
           <label className={fieldLabel}>Role name</label>
@@ -107,10 +104,10 @@ export function CustomizeRolesPanel({ showToast }: Props) {
             className={`${fieldInput} mt-1.5`}
             value={newRole?.name || ""}
             onChange={(e) =>
-              setNewRole((prev) => ({ ...prev, name: e.target.value.trim() }))
+              setNewRole((prev) => ({ ...(prev ?? { name: "", description: "", permissions: new Set<string>() }), name: e.target.value }))
             }
             disabled={creatingNew}
-            placeholder="e.g. ExamInvigilator"
+            placeholder="e.g. Exam Invigilator"
           />
         </div>
         <div>
@@ -119,7 +116,7 @@ export function CustomizeRolesPanel({ showToast }: Props) {
             className={`${fieldInput} mt-1.5`}
             value={newRole?.description || ""}
             onChange={(e) =>
-              setNewRole((prev) => ({ ...prev, description: e.target.value.trim() }))
+              setNewRole((prev) => ({ ...(prev ?? { name: "", description: "", permissions: new Set<string>() }), description: e.target.value }))
             }
             disabled={creatingNew}
             placeholder="Optional description"
@@ -127,57 +124,41 @@ export function CustomizeRolesPanel({ showToast }: Props) {
         </div>
         <div>
           <label className={fieldLabel}>Permissions</label>
-          <p className="text-xs text-slate-500">
-            {t("roleAccess.selectedPermissions", { count: newRole?.permissions.size || 0 })}{
-              newRole?.permissions.size > 0 && (
-                <span className="ml-2">
-                  {Array.from(newRole.permissions)
-                    .slice(0, 3)
-                    .map((k) => `<span className="inline-block px-1 py-0.5 text-xs rounded bg-slate-200 mr-1">${k}</span>`)
-                    .join("")}
-                  {newRole.permissions.size > 3 && `+${newRole.permissions.size - 3} more`}
-                </span>
-              )
-            }
-          </p>
-          <select
-            multiple
-            className={`${fieldInput} mt-1.5 w-full h-24`}
-            disabled={creatingNew}
-            onChange={(e) =>
-              setNewRole((prev) => ({
-                ...prev,
-                permissions: new Set(
-                  Array.from(e.target.options)
-                    .filter((o) => o.selected)
-                    .map((o) => o.value)
-                ),
-              }))
-            }
-          >
-            {PERMISSIONS_CATALOG.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+          <p className="text-xs text-slate-500 mb-2">Select at least one permission.</p>
+          <div className="max-h-48 overflow-y-auto pr-1 space-y-1.5">
+            {PERMISSIONS_CATALOG.map((p) => {
+              const checked = newRole?.permissions.has(p.key) ?? false;
+              return (
+                <label key={p.key} className="flex items-start gap-3 p-2 rounded-xl border border-slate-100 bg-white cursor-pointer hover:border-indigo-200">
+                  <input
+                    type="checkbox"
+                    className="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    checked={checked}
+                    disabled={creatingNew}
+                    onChange={(e) => {
+                      setNewRole((prev) => {
+                        const base = prev ?? { name: "", description: "", permissions: new Set<string>() };
+                        const next = new Set(base.permissions);
+                        if (e.target.checked) next.add(p.key); else next.delete(p.key);
+                        return { ...base, permissions: next };
+                      });
+                    }}
+                  />
+                  <div className="min-w-0">
+                    <span className="text-sm font-bold text-slate-900">{p.label}</span>
+                    <p className="text-xs text-slate-500">{p.key}</p>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex gap-3">
-          <button
-            type="button"
-            onClick={() => setNewRole(null)}
-            className="px-4 py-2 rounded-xl border border-slate-200 text-sm hover:text-slate-900"
-            disabled={creatingNew}
-          >
+        <div className="flex gap-3 justify-end">
+          <button type="button" onClick={() => setNewRole(null)} className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-700" disabled={creatingNew}>
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={() => onCreateNewRole()}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 text-sm font-bold"
-            disabled={creatingNew || !newRole?.name?.trim()}
-          >
-            {creatingNew ? "Creating…" : "Create Role"}
+          <button type="button" onClick={() => void onCreateNewRole()} className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 text-sm font-bold" disabled={creatingNew || !newRole?.name?.trim() || !(newRole?.permissions?.size > 0)}>
+            {creatingNew ? "Creating..." : "Create role"}
           </button>
         </div>
       </div>
@@ -291,21 +272,32 @@ export function CustomizeRolesPanel({ showToast }: Props) {
         </div>
       </div>
 
-      <div className="max-w-sm">
-        <label className={fieldLabel}>Role to edit</label>
-        <select
-          className={`${fieldInput} mt-1.5`}
-          value={role}
-          disabled={loading || saving}
-          onChange={(e) => setRole(e.target.value)}
+      <div className="flex flex-col sm:flex-row gap-3 sm:items-end justify-between">
+        <div className="max-w-sm w-full">
+          <label className={fieldLabel}>Role to edit</label>
+          <select
+            className={`${fieldInput} mt-1.5`}
+            value={role}
+            disabled={loading || saving}
+            onChange={(e) => setRole(e.target.value)}
+          >
+            {ASSIGNABLE_SCHOOL_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {schoolRoleLabel(r)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="button"
+          onClick={() => setNewRole((prev) => prev ?? { name: "", description: "", permissions: new Set<string>() })}
+          className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-sm font-bold text-indigo-700 hover:bg-indigo-100"
         >
-          {ASSIGNABLE_SCHOOL_ROLES.map((r) => (
-            <option key={r} value={r}>
-              {schoolRoleLabel(r)}
-            </option>
-          ))}
-        </select>
+          New custom role
+        </button>
       </div>
+
+      {newRole ? newRoleForm : null}
 
       {loading || !matrix ? (
         <div className="space-y-3">
