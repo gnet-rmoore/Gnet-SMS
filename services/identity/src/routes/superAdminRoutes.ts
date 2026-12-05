@@ -64,7 +64,6 @@ router.post(
 router.get("/api/super-admin/plans", sa, superAdminController.listPlans);
 router.patch("/api/super-admin/plans/:code", sa, superAdminController.updatePlan);
 router.post("/api/super-admin/plans", sa, superAdminController.createPlan);
-router.post("/api/schools/:schoolId/roles", sa, superAdminController.createCustomRole);
 router.get("/api/super-admin/stats", sa, superAdminController.getStats);
 router.get("/api/super-admin/reports/breakdown", sa, superAdminController.reportsBreakdown);
 router.post(

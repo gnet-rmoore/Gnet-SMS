@@ -11,6 +11,7 @@ import {
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { userController } from "../controllers/userController";
 import { capabilityController } from "../controllers/capabilityController";
+import { superAdminController } from "../controllers/superAdminController";
 import { mailController } from "../controllers/mailController";
 import { validateBody } from "../middleware/validate";
 import { teacherImportRequestSchema } from "../validation/schemas";
@@ -119,6 +120,22 @@ router.put(
   requireTenant,
   requireRoles(["SCHOOL_ADMIN"]),
   capabilityController.putRoleOverrides
+);
+
+router.get(
+  "/api/schools/:schoolId/roles",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "IT_ADMIN"]),
+  superAdminController.listCustomRoles
+);
+
+router.post(
+  "/api/schools/:schoolId/roles",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN"]),
+  superAdminController.createCustomRole
 );
 
 router.post(

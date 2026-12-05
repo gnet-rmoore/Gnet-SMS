@@ -1,93 +1,102 @@
-# Custom Role Creation Feature - Implementation Summary
+# Custom Role Creation — Implementation Summary
 
-## Overview
-Full-stack implementation of custom role creation for the GNET-2026 Roles & Access feature, enabling administrators to create custom roles beyond the built-in roles (Teacher, Student, Parent, Admin).
+See `ROLES-CUSTOM-ROLE-IMPLEMENTATION-PLAN.md` for the authoritative design and the
+known gap. This summary describes what actually shipped.
 
-## Files Modified (6)
+## Scope
+School Admins can create **custom role definitions** for their own school. A custom
+role is a school-scoped record with a name, optional description, and a curated set
+of permissions. **It does not yet change what a user can access** (see Gap below).
 
-### 1. Database Schema (`services/identity/prisma/schema.prisma`)
-- Added `Tenant` model (schools/organizations)
-- Added `Role` model with:
-  - `name`, `description`, `isCustom`, `isActive`
-  - `permissions` (JSONB)
-  - `tenant` relation (many-to-one)
-  - `inheritFrom` (self-referential for role inheritance)
-  - `createdBy`, `updatedBy` audit fields
-- Unique constraint: `@@unique([name, tenantId])` - prevents duplicate custom role names within a school
+> Note: an older version of this summary described `Tenant`/`Role`/`RoleRelation`
+> models, `JSONB`, role inheritance, and super-admin-only routing. Those were never
+> part of the shipped code and have been removed from the design. `School` is the
+> tenant; `CustomRole` is the only new table.
 
-### 2. Backend Routes (`services/identity/src/routes/superAdminRoutes.ts`)
-- Added: `router.post("/api/schools/:schoolId/roles", sa, superAdminController.createCustomRole)`
-- Protected with `authenticateSuperAdmin` middleware
+## Files
 
-### 3. Backend Controller (`services/identity/src/controllers/superAdminController.ts`)
-- Added `prisma` import
-- Implemented `createCustomRole(req, res)` endpoint:
-  - Validates role name is provided
-  - Creates role with `isCustom: true`
-  - Associates with school tenant
-  - Returns 400 for invalid tenant, 409 for duplicate name, 500 for other errors
-  - Returns created role on success (201)
+### Database — `services/identity/prisma/schema.prisma`
+- Added `model CustomRole`:
+  - `id`, `schoolId`, `name`, `description?`
+  - `permissions Json @default("[]")`
+  - `isActive`, `createdBy?`, `updatedBy?`, `createdAt`, `updatedAt`
+  - `school School @relation(...)`
+  - `@@unique([schoolId, name])`, `@@index([schoolId, isActive])`, `@@schema("identity")`
+- Added `customRoles CustomRole[]` to `model School`.
 
-### 4. Backend Service (`services/identity/src/services/superAdminService.ts`)
-- Implemented `createCustomRole(schoolId, data)` method:
-  - Validates input parameters
-  - Calls Prisma `role.create` with proper tenant association
-  - Handles P2003 (invalid reference) and P2002 (duplicate) errors
-  - Returns created role or throws with appropriate status codes
+### Backend routes — `services/identity/src/routes/userRoutes.ts`
+- `GET  /api/schools/:schoolId/roles` → `listCustomRoles`
+  (`authenticate`, `requireTenant`, `SCHOOL_ADMIN` | `IT_ADMIN`)
+- `POST /api/schools/:schoolId/roles` → `createCustomRole`
+  (`authenticate`, `requireTenant`, `SCHOOL_ADMIN`)
+- Removed the duplicate `roles` route from `superAdminRoutes.ts` (it required
+  `authenticateSuperAdmin`, which locked out School Admins).
 
-### 5. Permission Catalog (`src/i18n/catalogs/permissions.ts`) [NEW]
-- Created centralized `PERMISSIONS_CATALOG` with 8 permission keys:
-  - `exams.schedule.view`, `exams.schedule.manage`
-  - `students.roster.read`, `students.roster.manage`
-  - `reports.generate`, `finance.installments`
-  - `users.role.manage`, `tenants.manage`
-- Exported `isPermissionKey` type guard and `PermissionKey` type
+### Backend controller — `services/identity/src/controllers/superAdminController.ts`
+- `createCustomRole` delegates to `superAdminService.createCustomRole`.
+- `listCustomRoles` delegates to `superAdminService.listCustomRoles`.
+- Both use the shared `sendErr` helper. No direct Prisma access in the controller.
 
-### 6. Frontend API Layer (`src/features/role-access/api.ts`)
-- Added `createCustomRole` method to `roleAccessApi`:
-  ```ts
-  createCustomRole: (schoolId: string, role: { name: string; description: string; permissions: string[] }) =>
-    api.post(`/api/schools/${schoolId}/roles`, role) as Promise<RoleCapabilityMatrix>
-  ```
+### Backend service — `services/identity/src/services/superAdminService.ts`
+- `createCustomRole(schoolId, body)`:
+  - trims name/description; name required, `<= 80`; description `<= 255`
+  - permissions must be a non-empty subset of the curated allowlist
+  - dedupes and filters unknown keys
+  - `prisma.customRole.create`, maps P2002 → `ROLE_NAME_EXISTS`,
+    P2003 → `INVALID_SCHOOL`
+- `listCustomRoles(schoolId)` returns roles for the school, newest first.
 
-### 7. Customize Roles Panel (`src/features/role-access/CustomizeRolesPanel.tsx`) [ENHANCED]
-- Added new role creation form with:
-  - Role name input (with trim validation)
-  - Description textarea
-  - Multi-select permission checklist from catalog
-  - Cancel/Create Role buttons
-  - Toast notifications for success/failure
-- Integrated `PERMISSIONS_CATALOG` for consistent permission definitions
-- State management: `newRole`, `creatingNew`, `onCreateNewRole`
+### Permission catalog — `src/i18n/catalogs/permissions.ts`
+- `PERMISSIONS_CATALOG` (8 keys) + `isPermissionKey` + `PermissionKey`.
+- The service allowlist mirrors these keys; `tests/custom-role.test.ts` asserts
+  alignment so the two cannot silently drift.
+- These keys are **not** the same as runtime `CAPABILITY_CATALOG` keys. They are a
+  product-facing selection set, not enforcement keys (see Gap).
 
-### 8. Role Access Page (`src/features/role-access/Page.tsx`) [Existing]
-- Enhanced to work with custom role creation
-- Tab switching between "Users" and "Customize" roles
-- Customize panel now supports creating new custom roles alongside editing existing school roles
+### Frontend API — `src/features/role-access/api.ts`
+- `CustomRole` type.
+- `listCustomRoles(schoolId) => Promise<{ roles: CustomRole[] }>`
+- `createCustomRole(schoolId, body) => Promise<{ role: CustomRole }>`
+
+### Frontend panel — `src/features/role-access/CustomizeRolesPanel.tsx`
+- “New custom role” button toggles an inline form (name, description, permission
+  checkboxes).
+- Existing custom roles are loaded on mount and listed with their permissions and
+  active state; the list refreshes after creation.
+- Copy states custom roles are definitions only until authorization integration lands.
+
+### Tests
+- `tests/custom-role.test.ts` — schema, auth scoping, service validation, API/UI
+  contract, and catalog alignment (18 assertions).
+- `tests/gateway-suffix.test.ts` — `roles` suffix resolves to identity.
+
+## Gap
+Custom roles are **not** assignable and **not** enforced. They are not referenced by
+login, JWT, nav, or route guards. Closing this requires assignment storage plus
+capability resolution for custom roles across identity and the SPA — tracked in
+Section 4 of the plan. The UI is explicit that creating a role does not yet grant
+access.
 
 ## Verification
-- ✅ `tsc --noEmit` passes with exit code 0
-- ✅ All 6 modified files exist and are properly structured
-- ✅ All 2 new files exist (permissions.ts + docs folder)
-- ✅ TypeScript type safety across all layers
-- ✅ Route-controller-service layering is consistent
-- ✅ Frontend API matches backend endpoint
-- ✅ Permission catalog used by both frontend and would-be backend
+- `tsc --noEmit` (root) passes.
+- `tsc --noEmit -p services/identity/tsconfig.json` has no errors in the touched
+  files (remaining errors are pre-existing: `@aws-sdk/client-ses`, `stripe`,
+  `quotaEnforcement` circular types, `capabilityService` `CapabilityOverride`).
+- `tests/custom-role.test.ts`, `tests/gateway-suffix.test.ts` pass.
+- `inventory:api --check` reports 678 endpoints.
 
-## Deployment Notes
-1. Run Prisma migration to apply schema changes:
-   ```bash
-   cd services/identity
-   prisma migrate make
-   prisma migrate deploy
-   ```
-2. The feature is feature-flagged via the existing "Customize roles" tab in the Roles & Access page
-3. All existing functionality remains unchanged - new endpoints are additive
+## Deployment
+1. Create and apply the identity Prisma migration for `CustomRole`
+   (`prisma migrate dev` locally / `prisma migrate deploy` in CI). Docker only runs
+   `prisma generate`, which does not create the table.
+2. No other services require changes.
 
-## Acceptance Criteria Met
-- ✅ Admin can create custom roles per school
-- ✅ Role name is unique within tenant (enforced by DB constraint)
-- ✅ Permission selection from centralized catalog
-- ✅ Success/error toast notifications
-- ✅ Created roles appear in role management interface
-- ✅ TypeScript types consistent across all layers
+## Acceptance Criteria (MVP)
+- [x] School Admin can create a custom role with name/description/permissions.
+- [x] Name unique per school (DB constraint).
+- [x] Permissions validated against the allowlist.
+- [x] Custom roles listed in the Customize Roles panel.
+- [x] Endpoint tenant-scoped and school-admin guarded.
+- [x] TypeScript + source-contract tests pass.
+- [ ] Migration applied in a DB-connected environment.
+- [ ] Authorization integration (Gap) — future work.

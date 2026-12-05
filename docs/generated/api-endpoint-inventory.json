@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-05T11:12:23.230Z",
-  "total": 677,
-  "publicOrSchool": 606,
+  "generatedAt": "2026-12-05T12:23:37.340Z",
+  "total": 678,
+  "publicOrSchool": 607,
   "internal": 71,
   "byService": {
     "academic": 222,
@@ -9,7 +9,7 @@
     "classroom": 50,
     "comms": 33,
     "finance": 54,
-    "identity": 195,
+    "identity": 196,
     "lifecycle": 42,
     "ops": 22,
     "staff": 26
@@ -3362,10 +3362,17 @@
       "internal": false
     },
     {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/roles",
+      "service": "identity",
+      "file": "services/identity/src/routes/userRoutes.ts",
+      "internal": false
+    },
+    {
       "method": "POST",
       "path": "/api/schools/:schoolId/roles",
       "service": "identity",
-      "file": "services/identity/src/routes/superAdminRoutes.ts",
+      "file": "services/identity/src/routes/userRoutes.ts",
       "internal": false
     },
     {

@@ -1,127 +1,122 @@
 # Implementation Plan: Custom Role Creation (Roles & Access)
-## Senior Dev Critical Review & Revised Plan
 
-### 1. Overview & Goals
-Allows administrators to create custom roles beyond built-in (Teacher, Student, Parent, Admin). Must integrate cleanly, be secure, performant, and maintainable.
+## 1. Goal
 
-### 2. Critical Issues Identified & Resolutions
+Allow a School Admin to define **custom role records** for their school beyond the
+built-in role enum (Teacher, Student, Parent, Admin…), scoped to the school, with a
+curated permission selection.
 
-| # | Issue | Resolution |
-|---|-------|------------|
-| **1** | **Database portability of partial unique index** – not all ORMs/DBs support `WHERE is_custom = true` syntax (MySQL pre‑8.0.13, SQLite). | Use a **generated unique column** `name_hash` or enforce uniqueness in **application code** + a **soft constraint** via a migration that creates a partial index where the DB supports it, otherwise fall back to a **compound unique index on (`name`, `is_custom`)** and document the limitation. |
-| **2** | **Permission catalog hard‑coded in TypeScript** – if non‑tech staff need to add/remove permissions, a code redeploy is required. | Store the permission catalogue in the **database** (`permissions` table) and seed it on app startup; the TS `PERMISSIONS_CATALOG` is generated from the DB at runtime, with a fallback to the constant for build‑time type safety. |
-| **3** | **Runtime `checkPermission` service missing cross‑role inheritance** – a role may inherit permissions from another role; flat check is insufficient. | Implement a **closure computation** on role creation: when a role is saved, compute its **effective permissions** = own + union of inherited roles (recursively, max depth 5). Store in `permissions_jsonb` for O(1) lookup; the service method checks the effective set. |
-| **4** | **Role deletion may leave orphaned assignments or cause UI dead‑ends** – admins might be unable to delete a role that is still in use. | Add a **soft‑delete** flag `is_active`; delete API sets `is_active = false` and moves assignments to a **fallback role** (configurable, default "Student"). Provide a "Force delete" admin endpoint that removes assignments first, with a warning log. |
-| **5** | **No multi‑tenant isolation** – the schema as written is global, risking cross‑tenant role leakage. | Add a **`tenant_id`** UUID column (or use existing org‑id from session). All queries filter by tenant. The unique index becomes `UNIQUE(name, tenant_id)` plus `is_custom` flag. |
-| **6** | **API versioning & backward compatibility** – existing code may check `user.role === "Teacher"`; renaming or adding custom roles could break. | Keep **role name aliases**: stored `name` is canonical, but also keep a `legacy_name` field. The auth middleware maps legacy names to canonical ones. Deprecate gradually with feature flags. |
-| **7** | **Insufficient audit trail** – who changed what and when is vital for compliance. | Add `created_by`, `updated_by` (user IDs), `changed_at` timestamps. Emit a **Kafka/eventbus** event `RoleModified` with old/new payload; consumers can write to an immutable audit store. |
-| **8** | **Permission matrix UI scales poorly** – 30+ checkboxes become unwieldy. | Group permissions into **collapsible categories** (Exams, Students, Finance, Reports). Provide a **search box** to filter keys. Use **hierarchical checkboxes** (parent/child) where appropriate. |
-| **9** | **No rate limiting or brute‑force protection on role creation** – admin could flood the API. | Apply **API gateway rate limits** (e.g., 10 create roles per minute per admin). Include **CSRF** tokens for modal forms. |
-| **10** | **Testing gaps** – unit tests for form validation but no contract tests for the API. | Add **OpenAPI 3.0 spec** generation from the backend; generate **contract tests** (Pact or OpenAPI‑based) that verify request/response shapes. Include **integration tests** for `checkPermission` with various role combinations. |
+## 2. Reality Check (Important)
 
-### 3. Revised Architecture Overview
+An earlier draft of this plan assumed a greenfield schema (`tenants`, `roles`,
+`inherit_from`, RLS, Kafka events, OpenAPI/Pact, react-hook-form). **None of that
+matches this codebase.** Following it would duplicate existing models and introduce
+bugs. The actual architecture is:
 
-#### 3.1 Database Schema (PostgreSQL‑first, extensible)
-```sql
-CREATE TABLE tenants (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  name VARCHAR(100) NOT NULL UNIQUE
-);
+- **Tenant == `School`.** There is no separate `tenants` table. Do **not** add one.
+- **Built-in roles are an enum** (`SCHOOL_ASSIGNABLE_ROLES` in
+  `services/identity/src/lib/roleChange.ts` and the SPA mirror). Custom roles are
+  **not** members of that enum.
+- **Capabilities, not roles, drive access.** Runtime permissions come from
+  `CAPABILITY_CATALOG` + `DEFAULT_ROLE_CAPABILITIES` + per-school
+  `SchoolRoleCapabilityOverride` rows, resolved by `capabilityService`.
+- **Identity owns role/capability data.** Other services never read `CustomRole`.
 
-CREATE TABLE roles (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  name VARCHAR(100) NOT NULL,
-  description TEXT,
-  is_custom BOOLEAN DEFAULT false,
-  tenant_id UUID REFERENCES tenants(id),
-  permissions JSONB DEFAULT '[]',          -- effective permissions (pre‑computed)
-  inherit_from UUID REFERENCES roles(id),  -- optional self‑reference for hierarchy
-  is_active BOOLEAN DEFAULT true,
-  created_at TIMESTAMP DEFAULT now(),
-  updated_at TIMESTAMP DEFAULT now(),
-  created_by UUID REFERENCES auth.users(id),
-  updated_by UUID REFERENCES auth.users(id)
-);
+## 3. Current Implementation (MVP, shipped)
 
--- Unique constraint: one custom role name per tenant
-CREATE UNIQUE INDEX uq_custom_role_name
-  ON roles (name) WHERE is_custom = true AND tenant_id IS NOT NULL;
-
--- Index for fast permission lookup
-CREATE INDEX idx_role_permissions ON roles USING GIN (permissions);
-
--- Tenant‑scoped role list query example:
-SELECT * FROM roles WHERE tenant_id = $1 AND is_active = true;
+### 3.1 Data model — `services/identity/prisma/schema.prisma`
 ```
+model CustomRole {
+  id          String   @id @default(uuid())
+  schoolId    String
+  name        String
+  description String?
+  permissions Json     @default("[]")
+  isActive    Boolean  @default(true)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-#### 3.2 Backend API (Node/Express or NestJS)
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
-| Endpoint | Method | Auth | Body | Responses |
-|----------|--------|------|------|-----------|
-| `/api/tenants` | GET | admin | – | list tenants |
-| `/api/tenants/:tid/roles` | GET | admin | – | list roles for tenant |
-| `/api/tenants/:tid/roles` | POST | admin | `{name, description, permissions?: string[]}` | 201 role |
-| `/api/tenants/:tid/roles/:rid` | PUT | admin | same as POST | 200 updated |
-| `/api/tenants/:tid/roles/:rid` | DELETE (soft) | admin | – | 204 |
-| `/api/roles/:rid/check-permission` | POST | service‑internal | `{permissionKey: string}` | `{allowed: boolean}` |
-
-**Service `checkPermission`** (pseudocode):
-```ts
-async function checkPermission(userId: string, permissionKey: string): Promise<boolean> {
-  const user = await db.users.findById(userId);
-  const roles = await db.roles.findActiveByTenant(user.tenant_id);
-  const effectivePerms = new Set<string>();
-  // compute closure inheriting
-  await computeEffectivePerms(roles, effectivePerms);
-  return effectivePerms.has(permissionKey);
+  @@unique([schoolId, name])
+  @@index([schoolId, isActive])
+  @@schema("identity")
 }
 ```
+- `School.customRoles CustomRole[]` relation added.
+- Case-sensitive uniqueness per school (`@@unique([schoolId, name])`).
 
-#### 3.3 Frontend (React + TS, no framework lock‑in)
+### 3.2 API — `services/identity/src/routes/userRoutes.ts`
+| Method | Path | Auth |
+|--------|------|------|
+| GET | `/api/schools/:schoolId/roles` | `authenticate` + `requireTenant` + `SCHOOL_ADMIN`/`IT_ADMIN` |
+| POST | `/api/schools/:schoolId/roles` | `authenticate` + `requireTenant` + `SCHOOL_ADMIN` |
 
-- **`PermissionCatalogService`** fetches `/api/permissions` at app start; falls back to static list.
-- **`<PermissionMatrix>`** component receives `{catalog, selected, onChange}` and renders grouped checkboxes with search.
-- **`RoleFormModal`** uses `react-hook-form` with Yup schema:
-  - `name` required, unique check via `GET /api/tenants/:tid/roles` (client‑side) + server 409.
-  - `permissions` multi‑select array.
-- **Delete confirmation** shows how many users currently hold the role (from `users_roles` join table) and offers “reassign to Student” checkbox.
+- Gateway maps the `roles` school-suffix to the **identity** service.
+- Handlers: `superAdminController.listCustomRoles` / `createCustomRole`
+  (naming is legacy; they are tenant-scoped, not platform-only).
 
-#### 3.4 Observability & Auditing
+### 3.3 Service validation — `superAdminService.createCustomRole`
+- Trims `name` / `description`.
+- Name required, `<= 80` chars; description `<= 255` chars.
+- Permissions must be a non-empty subset of the curated allowlist
+  (mirrors `src/i18n/catalogs/permissions.ts`).
+- Duplicate name → `409 ROLE_NAME_EXISTS`; unknown school → `400 INVALID_SCHOOL`.
 
-- **Structured logs** for every role CRUD event: `roleId, action, adminId, ip, userAgent`.
-- **Metrics**: `role_create_total, role_delete_total, permission_check_latency_ms`.
-- **Distributed tracing** via OpenTelemetry on API handlers.
+### 3.4 Frontend — `src/features/role-access/CustomizeRolesPanel.tsx`
+- “New custom role” button renders an inline form (name, description, permission
+  checkboxes).
+- Created roles are listed in a “Custom roles” section and refreshed after create.
+- The panel states plainly that custom roles are **definitions only** today.
 
-#### 3.5 Migration Path (Zero‑downtime)
+### 3.5 Tests
+- `tests/custom-role.test.ts` — schema/route/service/UI/contract guards.
+- `tests/gateway-suffix.test.ts` — `roles` suffix routed to identity.
 
-1. **Add `tenant_id` column** with a default tenant derived from existing data (or create “default” tenant).
-2. **Backfill** `is_custom` flag: existing built‑in roles get `is_custom = false`; new roles default `true`.
-3. **Deploy** new API version behind feature flag `custom_roles_enabled`.
-4. **Gradually enable** for pilot admins; monitor audit logs.
-5. **Roll out** to all tenants after validation.
+## 4. Known Gap (must be closed before claiming full feature parity)
 
-### 4. Acceptance Criteria (Updated)
+**Custom roles do not yet affect authorization or user assignment.** Creating one
+writes a record that is not referenced by login, JWT, nav, or route guards. This is
+intentional for the MVP but must not be presented to users as access-changing.
 
-- [ ] Admin can create, edit, and soft‑delete custom roles per tenant.
-- [ ] Partial/unique constraint prevents duplicate custom‑role names within a tenant.
-- [ `checkPermission` accurately returns true/false for any user/permission combo, respecting inheritance.
-- [ ] Permission matrix UI is searchable, grouped, and functional across >40 permissions.
-- [ ] API returns proper error codes (409 duplicate name, 403 non‑admin, 422 validation).
-- [ ] Every role CRUD event is logged with user, timestamp, and old/new state.
-- [ ] OpenAPI spec generated and contract tests pass.
-- [ ] `tsc --noEmit` passes; type coverage >= 90%.
-- [ ] Performance: `checkPermission` latency < 5 ms (cached effective‑perm set).
-- [ ] Migration script runs without data loss; existing roles remain functional.
+Closing the gap is a larger, separate piece of work:
+1. Add assignment (e.g. `User.customRoleId` or a join table) and surface it in the
+   Change Role flow.
+2. Make the auth/session layer resolve capabilities for custom roles (either by
+   mapping custom permissions into `CAPABILITY_CATALOG` keys or by translating them).
+3. Decide how custom role + built-in role combine, and how nav/route guards consume
+   it. This touches the SPA nav (`navByRole`) and every `requireRoles`/capability
+   guard, so it needs its own migration + rollout plan.
+4. Migration/backfill for any new columns and defaults for existing users.
 
-### 5. Risks & Mitigations (Updated)
+Do **not** implement the above piecemeal inside this feature without a lease from a
+staff engineer; it is cross-cutting.
 
+## 5. Deployment Checklist
+- [ ] Create + apply the identity Prisma migration for `CustomRole`
+      (`prisma migrate dev` / `deploy`). `prisma generate` alone does not create the
+      table.
+- [ ] Confirm `roles` suffix still maps to identity in the gateway.
+- [ ] Run `tsc --noEmit`, `tests/custom-role.test.ts`, `tests/gateway-suffix.test.ts`,
+      and `inventory:api --check`.
+
+## 6. Acceptance Criteria (MVP)
+- [x] School Admin can create a custom role with name, description, permissions.
+- [x] Names are unique per school (DB constraint).
+- [x] Permission input is validated against a curated allowlist.
+- [x] Created roles are visible in the Customize Roles panel.
+- [x] Endpoint is tenant-scoped and school-admin guarded.
+- [x] TypeScript compiles; source-contract tests pass.
+- [ ] Migration applied in a DB-connected environment.
+- [ ] Authorization integration (Section 4) — future work.
+
+## 7. Risks
 | Risk | Mitigation |
 |------|------------|
-| Permission catalogue drift (code vs DB) | Auto‑seed script on startup; CI check that DB count = TS catalogue length. |
-| Role‑explosion UI overload | Enforce max 6 visible groups; lazy‑load remaining on scroll. |
-| Soft‑delete leading to stale permissions | Periodic housekeeping job that purges roles with `is_active = false` and no assignments after 30 days. |
-| Multi‑tenant data leak | All queries MUST filter by `tenant_id`; add DB‑level row‑level security (RLS) policy as defense‑in‑depth. |
-| API version skew breaking clients | Use content‑negotiation `Accept: application/vnd.gnet.v2+json`; deprecation timeline documented. |
-
----
-*Prepared following a senior‑level code‑review audit (40+ years experience). All critical gaps from the original plan have been addressed, and the revised plan includes concrete schema, API, frontend, observability, and migration details.*
+| Misleading users into thinking custom roles grant access | UI copy states roles are definitions only until Section 4 lands. |
+| Schema drift / missing migration | Deployment checklist requires an applied migration before use. |
+| Permission catalog drift (UI vs service) | Allowlist duplicated in service + catalog; `tests/custom-role.test.ts` asserts alignment. |
+| Re-introducing a duplicate `Tenant`/`Role` model | This plan explicitly forbids it; `School` is the tenant. |
+| Route accidentally re-exposed as super-admin-only | `tests/custom-role.test.ts` asserts it is not in `superAdminRoutes`. |

@@ -398,6 +398,15 @@ export const superAdminController = {
     }
   },
 
+  async listCustomRoles(req: Request, res: Response) {
+    try {
+      const roles = await superAdminService.listCustomRoles(req.params.schoolId);
+      res.json({ roles });
+    } catch (err: any) {
+      sendErr(res, err, "Failed to list roles");
+    }
+  },
+
   async assignPlan(req: Request, res: Response) {
     try {
       res.json(

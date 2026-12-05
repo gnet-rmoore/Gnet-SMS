@@ -676,11 +676,30 @@ export const superAdminService = {
   async createCustomRole(schoolId: string, data: { name: string; description?: string; permissions?: string[] }) {
     const name = String(data.name ?? "").trim();
     const description = String(data.description ?? "").trim();
+    const allowed = new Set([
+      "exams.schedule.view",
+      "exams.schedule.manage",
+      "students.roster.read",
+      "students.roster.manage",
+      "reports.generate",
+      "finance.installments",
+      "users.role.manage",
+      "tenants.manage",
+    ]);
     const permissions = Array.isArray(data.permissions)
-      ? data.permissions.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+      ? [...new Set(data.permissions.filter((p): p is string => typeof p === "string").map((p) => p.trim()).filter((p) => allowed.has(p)))]
       : [];
     if (!name) {
       throw Object.assign(new Error("Role name is required"), { status: 400, code: "ROLE_NAME_REQUIRED" });
+    }
+    if (name.length > 80) {
+      throw Object.assign(new Error("Role name is too long"), { status: 400, code: "ROLE_NAME_TOO_LONG" });
+    }
+    if (description.length > 255) {
+      throw Object.assign(new Error("Description is too long"), { status: 400, code: "ROLE_DESCRIPTION_TOO_LONG" });
+    }
+    if (permissions.length === 0) {
+      throw Object.assign(new Error("Select at least one valid permission"), { status: 400, code: "ROLE_PERMISSIONS_REQUIRED" });
     }
     try {
       const role = await prisma.customRole.create({
@@ -706,6 +725,13 @@ export const superAdminService = {
       console.error("Error creating custom role:", err);
       throw err;
     }
+  },
+
+  async listCustomRoles(schoolId: string) {
+    return prisma.customRole.findMany({
+      where: { schoolId },
+      orderBy: { createdAt: "desc" },
+    });
   },
 
   async deleteCredential(id: string, req?: any) {

@@ -56,6 +56,19 @@ export type RoleCapabilityMatrix = {
   >;
 };
 
+export type CustomRole = {
+  id: string;
+  schoolId: string;
+  name: string;
+  description: string | null;
+  permissions: string[];
+  isActive: boolean;
+  createdBy?: string | null;
+  updatedBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type AuthSessionPayload = {
   accessToken: string;
   user: SchoolUserRow & { mustChangePassword?: boolean; authMethod?: string | null };
@@ -92,6 +105,9 @@ export const roleAccessApi = {
 
   refreshSession: () => api.get(`/api/auth/me`) as Promise<AuthSessionPayload>,
 
+  listCustomRoles: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/roles`) as Promise<{ roles: CustomRole[] }>,
+
   createCustomRole: (schoolId: string, role: { name: string; description: string; permissions: string[] }) =>
-    api.post(`/api/schools/${schoolId}/roles`, role) as Promise<RoleCapabilityMatrix>,
+    api.post(`/api/schools/${schoolId}/roles`, role) as Promise<{ role: CustomRole }>,
 };
