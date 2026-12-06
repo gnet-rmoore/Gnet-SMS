@@ -1075,7 +1075,8 @@ export const StaffManagement = () => {
                               className="hover:bg-amber-50 hover:text-amber-600"
                             >
                               <KeyRound className="w-4 h-4" />
-                            </Button                          )}                          
+                            </Button>
+                          )}                          
                           <Button
                             type="button"
                             variant="ghost"
