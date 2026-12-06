@@ -64,6 +64,7 @@ export const StaffManagement = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showTemporaryPasswordModal, setShowTemporaryPasswordModal] = useState(false);
   const [temporaryPasswordTarget, setTemporaryPasswordTarget] = useState<any | null>(null);
+  const [showViewDetailsDrawer, setShowViewDetailsDrawer] = useState(false);
   const [editFormData, setEditFormData] = useState({
     id: "",
     name: "",
