@@ -113,8 +113,11 @@ export function CustomizeRolesPanel({ showToast }: Props) {
   const openNewRole = () =>
     setRoleForm({ id: null, name: "", description: "", permissions: new Set<string>(), isActive: true });
 
-  const openEditRole = (r: CustomRole) =>
+  const openEditRole = (r: CustomRole) => {
+    const customRoleValue = `${CUSTOM_ROLE_VALUE}${r.id}`;
+    setRole(customRoleValue);
     setDrawer({ open: true, onClose: () => setDrawer({ open: false, onClose: () => {} }) });
+  };
 
   const closeRoleForm = () => {
     if (savingRole) return;
