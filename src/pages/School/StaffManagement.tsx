@@ -65,6 +65,7 @@ export const StaffManagement = () => {
   const [showTemporaryPasswordModal, setShowTemporaryPasswordModal] = useState(false);
   const [temporaryPasswordTarget, setTemporaryPasswordTarget] = useState<any | null>(null);
   const [showViewDetailsDrawer, setShowViewDetailsDrawer] = useState(false);
+  const [selectedViewStaff, setSelectedViewStaff] = useState<any>(null);
   const [editFormData, setEditFormData] = useState({
     id: "",
     name: "",
@@ -1074,8 +1075,17 @@ export const StaffManagement = () => {
                               className="hover:bg-amber-50 hover:text-amber-600"
                             >
                               <KeyRound className="w-4 h-4" />
-                            </Button>
-                          )}
+                            </Button                          )}                          
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="compact"
+                            onClick={() => setShowViewDetailsDrawer(true)}
+                            title="View details"
+                            className="hover:bg-slate-50 hover:text-slate-800"
+                          >
+                            <Info className="w-4 h-4" />
+                          </Button>
                           <Button
                             type="button"
                             variant="ghost"
@@ -1329,6 +1339,141 @@ export const StaffManagement = () => {
         target={temporaryPasswordTarget}
         onClose={() => setShowTemporaryPasswordModal(false)}
       />
-    </div>
+      <DetailDrawerShell
+        open={showViewDetailsDrawer}
+        onClose={() => setShowViewDetailsDrawer(false)}
+        eyebrow={t("pages:staff.directory.colStaff")}
+        title={selectedViewStaff ? `Staff Details: ${selectedViewStaff.name}` : t("pages:staff.directory.viewDetails")}
+        subtitle={selectedViewStaff ? `${selectedViewStaff.email || ""}` : t("pages:staff.directory.selectStaffToView")}
+        badge={
+          selectedViewStaff ? (
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-bold text-slate-200">
+              {resolveRoleLabel(selectedViewStaff.role, customRoles)}
+            </span>
+          ) : undefined
+        }
+        footer={
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setShowViewDetailsDrawer(false)}
+              className="px-5 py-2.5 text-sm font-bold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors"
+            >
+              {t("common:cancel")}
+            </button>
+            {selectedViewStaff ? (
+              <button
+                type="button"
+                onClick={() => setShowViewDetailsDrawer(false)}
+                className="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors"
+              >
+                {t("common:close")}
+              </button>
+            ) : null}
+          </div>
+        }
+      >
+        {selectedViewStaff ? (
+          <div className="p-5 sm:p-7">
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-500">
+                    <Users className="h-4 w-4 text-indigo-500" />
+                    {t("pages:staff.directory.roleInClass")}
+                  </div>
+                  <span className="px-3 py-1 rounded-lg text-xs font-black uppercase tracking-widest ${
+                    selectedViewStaff.isActive !== false
+                      ? "bg-emerald-50 text-emerald-600"
+                      : "bg-slate-100 text-slate-500"
+                  }">
+                    {selectedViewStaff.isActive !== false ? t("common:active") : t("common:inactive")}
+                  </span>
+                </div>
+                <div className="mt-3 space-y-2">
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-white p-4 text-sm font-medium text-slate-500">
+                    <p className="font-bold text-slate-900">{t("pages:staff.directory.defaultPassword")}</p>
+                    <p className="mt-1 text-slate-500 break-all">{selectedViewStaff.defaultPassword || t("pages:staff.directory.noDefaultPassword")}</p>
+                  </div>
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-white p-4 text-sm font-medium text-slate-500">
+                    <p className="font-bold text-slate-900">{t("pages:staff.directory.joined")}</p>
+                    <p className="mt-1 text-slate-500">{selectedViewStaff.joiningDate || t("pages:staff.directory.noJoiningDate")}</p>
+                  </div>
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-white p-4 text-sm font-medium text-slate-500">
+                    <p className="font-bold text-slate-900">{t("pages:staff.directory.role")}</p>
+                    <p className="mt-1 text-slate-500">{resolveRoleLabel(selectedViewStaff.role, customRoles)}</p>
+                  </div>
+                </div>
+              </div>
+              {canResetPasswords && (
+                <div className="mt-4 rounded-2xl border border-indigo-200 bg-indigo-50 p-4 space-y-3">
+                  <p className="text-sm font-extrabold tracking-tight text-slate-900">
+                    {t("pages:staff.resetPassword")}
+                  </p>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    {t("pages:staff.resetPasswordHint")}
+                  </p>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                      {t("pages:staff.newPassword")}
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      value=""
+                      onChange={(e) => {}}
+                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-mono text-sm placeholder-••••••••"
+                      defaultValue=""
+                    />
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                        {t("pages:staff.confirmPassword")}
+                      </label>
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        value=""
+                        onChange={(e) => {}}
+                        className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-mono text-sm placeholder-••••••••"
+                        defaultValue=""
+                      />
+                      <label className="flex items-center gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={true}
+                          onChange={() => {}}
+                          className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span className="text-sm font-semibold text-slate-800">
+                          {t("pages:staff.requirePasswordChange")}
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="p-5 sm:p-7 text-center">
+            <p className="text-slate-500">{t("pages:staff.directory.selectStaffToView")}</p>
+            <div className="mt-4">
+              {filteredStaff.map((staff) => (
+                <Button
+                  key={staff.id}
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => setSelectedViewStaff(staff)}
+                  className="hover:bg-slate-50 hover:text-slate-800"
+                >
+                  <Info className="w-4 h-4" />
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+      </DetailDrawerShell>
+      </div>
   );
 };
