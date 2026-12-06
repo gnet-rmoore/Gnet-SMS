@@ -7,7 +7,11 @@ import {
   mergeCapabilities,
   type CapabilityOverride,
 } from "../lib/capabilities";
-import { SCHOOL_ASSIGNABLE_ROLES, isSchoolAssignableRole } from "../lib/roleChange";
+import {
+  SCHOOL_ASSIGNABLE_ROLES,
+  customRoleIdFromValue,
+  isSchoolAssignableRole,
+} from "../lib/roleChange";
 
 const CAPABILITY_LABELS = new Map(CAPABILITY_CATALOG.map((c) => [c.key, c.label]));
 
@@ -37,6 +41,21 @@ export const capabilityService = {
   async resolveEffective(schoolId: string | null | undefined, role: string): Promise<string[]> {
     if (!role || role === "SUPER_ADMIN") {
       return CAPABILITY_CATALOG.map((c) => c.key);
+    }
+    const customRoleId = customRoleIdFromValue(role);
+    if (customRoleId) {
+      if (!schoolId) return ["nav.dashboard"];
+      const customRole = await prisma.customRole.findFirst({
+        where: { id: customRoleId, schoolId },
+        select: { permissions: true, isActive: true },
+      });
+      // Always keep the dashboard usable; an inactive/deleted role loses everything else.
+      if (!customRole || !customRole.isActive) return ["nav.dashboard"];
+      const raw = Array.isArray(customRole.permissions) ? customRole.permissions : [];
+      const keys = raw
+        .filter((key): key is string => typeof key === "string")
+        .filter((key) => isKnownCapability(key));
+      return [...new Set(["nav.dashboard", ...keys])].sort();
     }
     if (!schoolId) {
       return mergeCapabilities(role, []);

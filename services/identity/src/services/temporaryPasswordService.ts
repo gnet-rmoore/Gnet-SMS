@@ -3,7 +3,7 @@ import {
   clearTemporaryPasswordFields,
   decryptCredentialSecret,
 } from "../lib/credentialCrypto";
-import { isSchoolAssignableRole } from "../lib/roleChange";
+import { isCustomRoleValue, isSchoolAssignableRole } from "../lib/roleChange";
 
 export const TEMPORARY_PASSWORD_REVEAL_ROLES = [
   "SCHOOL_ADMIN",
@@ -17,7 +17,12 @@ export const TEMPORARY_PASSWORD_REVEAL_CAPABILITY = "action.users.reveal_tempora
 const TEMPORARY_PASSWORD_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function isTemporaryPasswordRevealableRole(role: string): boolean {
-  return role === "STUDENT" || role === "PARENT" || isSchoolAssignableRole(role);
+  return (
+    role === "STUDENT" ||
+    role === "PARENT" ||
+    isCustomRoleValue(role) ||
+    isSchoolAssignableRole(role)
+  );
 }
 
 export function isTemporaryPasswordExpired(issuedAt: Date | null, now = Date.now()): boolean {

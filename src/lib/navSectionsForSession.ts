@@ -1,6 +1,10 @@
 import { Bell } from "lucide-react";
-import { getNavSections, type NavSection } from "../constants/navByRole";
-import { hasCapability, navCapabilityKey } from "./capabilities";
+import {
+  getNavSections,
+  getNavSectionsForCapabilities,
+  type NavSection,
+} from "../constants/navByRole";
+import { hasCapability, isCustomRoleValue, navCapabilityKey } from "./capabilities";
 import { entitlementForPath } from "./routeEntitlements";
 import { hasPlanAccess } from "./entitlements";
 
@@ -14,7 +18,11 @@ export function getNavSectionsForSession(
   capabilities: string[] | null | undefined,
   entitlements: string[] | null | undefined = null
 ): NavSection[] {
-  const sections = getNavSections(role, slug).map((s) => ({
+  const sections = (
+    isCustomRoleValue(role)
+      ? getNavSectionsForCapabilities(capabilities, slug)
+      : getNavSections(role, slug)
+  ).map((s) => ({
     ...s,
     items: [...s.items],
   }));

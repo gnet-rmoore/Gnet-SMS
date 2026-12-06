@@ -14,7 +14,8 @@ import {
   cardShell,
 } from "../academics-shared/FeatureModalShell";
 import { Button, DataTable, dataTableClass } from "../../components/ui";
-import { staffRoleLabel } from "../../constants/roles";
+import { useCustomRoles } from "../../hooks/useCustomRoles";
+import { resolveRoleLabel } from "../../lib/roleAccess";
 
 type TaskRow = {
   id: string;
@@ -43,6 +44,7 @@ export function StaffTasksPage() {
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [staff, setStaff] = useState<StaffRef[]>([]);
   const [loading, setLoading] = useState(true);
+  const { customRoles } = useCustomRoles();
   const [submitting, setSubmitting] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [search, setSearch] = useState("");
@@ -268,7 +270,7 @@ export function StaffTasksPage() {
                   <option value="">{t("staffTasks.selectAssignee")}</option>
                   {staff.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name} ({staffRoleLabel(s.role)})
+                      {s.name} ({resolveRoleLabel(s.role, customRoles)})
                     </option>
                   ))}
                 </select>

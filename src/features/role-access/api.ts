@@ -110,4 +110,19 @@ export const roleAccessApi = {
 
   createCustomRole: (schoolId: string, role: { name: string; description: string; permissions: string[] }) =>
     api.post(`/api/schools/${schoolId}/roles`, role) as Promise<{ role: CustomRole }>,
+
+  updateCustomRole: (
+    schoolId: string,
+    roleId: string,
+    role: { name: string; description: string; permissions: string[]; isActive?: boolean }
+  ) =>
+    api.patch(`/api/schools/${schoolId}/roles/${encodeURIComponent(roleId)}`, role) as Promise<{
+      role: CustomRole;
+    }>,
+
+  deleteCustomRole: (schoolId: string, roleId: string) =>
+    api.delete(`/api/schools/${schoolId}/roles/${encodeURIComponent(roleId)}`) as Promise<{
+      role: CustomRole;
+      deleted: boolean;
+    }>,
 };

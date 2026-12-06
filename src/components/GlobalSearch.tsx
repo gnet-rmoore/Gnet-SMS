@@ -26,7 +26,8 @@ import {
   canSearchStaff,
   canSearchClassrooms,
 } from "../constants/navByRole";
-import { staffRoleLabel } from "../constants/roles";
+import { useCustomRoles } from "../hooks/useCustomRoles";
+import { resolveRoleLabel } from "../lib/roleAccess";
 import { getNavSectionsForSession } from "../lib/navSectionsForSession";
 import { navSectionsToSearchPages } from "../lib/globalSearchPages";
 import {
@@ -143,6 +144,7 @@ export const GlobalSearch = () => {
   const [classrooms, setClassrooms] = useState<any[]>([]);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const { customRoles } = useCustomRoles();
 
   const modalRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -471,7 +473,7 @@ export const GlobalSearch = () => {
         const name = String(st.name || "").trim();
         const email = String(st.email || "").trim();
         const stRole = String(st.role || "");
-        const roleLabel = staffRoleLabel(stRole);
+        const roleLabel = resolveRoleLabel(stRole, customRoles);
         const score = Math.max(
           scoreFields(
             [
@@ -551,6 +553,7 @@ export const GlobalSearch = () => {
     allowStaff,
     slug,
     profilePath,
+    customRoles,
     t,
   ]);
 

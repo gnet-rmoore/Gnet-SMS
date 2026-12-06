@@ -1,7 +1,7 @@
 import React from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuthStore } from "../store/authStore";
-import { hasCapability, isKnownCapability, navCapabilityKey } from "../lib/capabilities";
+import { hasCapability, isCustomRoleValue, isKnownCapability, navCapabilityKey } from "../lib/capabilities";
 import { entitlementForPath } from "../lib/routeEntitlements";
 import { hasPlanAccess } from "../lib/entitlements";
 import { requiresPasswordChange } from "../lib/postLoginPath";
@@ -97,20 +97,41 @@ export const ProtectedRoute = ({
   }
 
   if (allowedRoles && user && !allowedRoles.includes(user.role)) {
-    return (
-      <Navigate
-        to="/forbidden?reason=role"
-        replace
-        state={{ from: location.pathname }}
-      />
-    );
+    // Custom roles are validated by their granted capabilities below, not the
+    // static built-in role allowlists baked into route definitions.
+    if (!isCustomRoleValue(user.role)) {
+      return (
+        <Navigate
+          to="/forbidden?reason=role"
+          replace
+          state={{ from: location.pathname }}
+        />
+      );
+    }
   }
 
   // When session has capabilities, enforce nav/action caps (legacy sessions without caps skip).
   if (user?.role !== "SUPER_ADMIN" && Array.isArray(capabilities)) {
+    const customRole = isCustomRoleValue(user.role);
     const cap =
       requiredCapability ||
       pathCapabilityFromLocation(location.pathname, school?.slug || undefined);
+    if (
+      customRole &&
+      !cap &&
+      school?.slug &&
+      location.pathname.startsWith(`/${school.slug}/`) &&
+      !location.pathname.startsWith(`/${school.slug}/profile`)
+    ) {
+      // A custom role has no access to a school page that is not in the catalog.
+      return (
+        <Navigate
+          to="/forbidden?reason=capability"
+          replace
+          state={{ from: location.pathname }}
+        />
+      );
+    }
     if (cap && cap.startsWith("nav.") && !hasCapability(capabilities, cap)) {
       // settings/* may map to nav.settings when only parent is granted
       if (cap.startsWith("nav.settings/") && hasCapability(capabilities, "nav.settings")) {

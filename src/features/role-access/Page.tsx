@@ -8,11 +8,16 @@ import { fieldInput, fieldLabel } from "../academics-shared/FeatureModalShell";
 import { confirmAction } from "../../lib/swal";
 import {
   ASSIGNABLE_SCHOOL_ROLES,
+  CUSTOM_ROLE_VALUE_PREFIX,
   buildRoleCatalog,
   getFeaturesForRole,
+  resolveRoleLabel,
   schoolRoleLabel,
+  type RoleCatalogEntry,
 } from "../../lib/roleAccess";
-import { roleAccessApi, type RoleAuditRow, type SchoolUserRow } from "./api";
+import { CAPABILITY_CATALOG } from "../../lib/capabilities";
+import { PERMISSIONS_CATALOG } from "../../i18n/catalogs/permissions";
+import { roleAccessApi, type CustomRole, type RoleAuditRow, type SchoolUserRow } from "./api";
 import { CustomizeRolesPanel } from "./CustomizeRolesPanel";
 import { ChangeRoleModal } from "./ChangeRoleModal";
 import { useTranslation } from "react-i18next";
@@ -35,6 +40,7 @@ export function RoleAccessPage() {
   const [saving, setSaving] = useState(false);
   const [audit, setAudit] = useState<RoleAuditRow[]>([]);
   const [catalogRole, setCatalogRole] = useState("TEACHER");
+  const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
 
   const filterFields: FilterFieldDef[] = useMemo(
     () => [
@@ -44,13 +50,19 @@ export function RoleAccessPage() {
         type: "enum",
         primary: true,
         allLabel: t("common:all"),
-        options: ASSIGNABLE_SCHOOL_ROLES.map((r) => ({
-          value: r,
-          label: schoolRoleLabel(r),
-        })),
+        options: [
+          ...ASSIGNABLE_SCHOOL_ROLES.map((r) => ({
+            value: r,
+            label: schoolRoleLabel(r),
+          })),
+          ...customRoles.map((r) => ({
+            value: `${CUSTOM_ROLE_VALUE_PREFIX}${r.id}`,
+            label: r.isActive ? `${r.name} (custom)` : `${r.name} (custom, inactive)`,
+          })),
+        ],
       },
     ],
-    [t]
+    [t, customRoles]
   );
 
   const filters = useListFilters({
@@ -59,8 +71,45 @@ export function RoleAccessPage() {
     defaultPageSize: 10,
   });
 
-  const catalog = useMemo(() => buildRoleCatalog(), []);
-  const catalogFeatures = useMemo(() => getFeaturesForRole(catalogRole), [catalogRole]);
+  const permissionLabel = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of CAPABILITY_CATALOG) map.set(c.key, c.label);
+    for (const p of PERMISSIONS_CATALOG) if (!map.has(p.key)) map.set(p.key, p.label);
+    return map;
+  }, []);
+
+  const customRoleCatalog = useMemo<RoleCatalogEntry[]>(
+    () =>
+      customRoles.map((r) => {
+        const permissions = Array.isArray(r.permissions) ? r.permissions : [];
+        return {
+          role: `${CUSTOM_ROLE_VALUE_PREFIX}${r.id}`,
+          label: r.name,
+          featureCount: permissions.length,
+          features: permissions.map((key) => ({
+            key,
+            labelKey: key,
+            sectionKey: "",
+            label: permissionLabel.get(key) || key,
+          })),
+        };
+      }),
+    [customRoles, permissionLabel]
+  );
+
+  const catalog = useMemo(
+    () =>
+      [...buildRoleCatalog(), ...customRoleCatalog].sort((a, b) =>
+        a.label.localeCompare(b.label)
+      ),
+    [customRoleCatalog]
+  );
+
+  const catalogFeatures = useMemo(() => {
+    const custom = customRoleCatalog.find((entry) => entry.role === catalogRole);
+    if (custom) return custom.features;
+    return getFeaturesForRole(catalogRole);
+  }, [catalogRole, customRoleCatalog]);
 
   const translateNavKey = useCallback(
     (key: string, fallbackSegment?: string) => translateNavLabelKey(key, t, fallbackSegment),
@@ -73,16 +122,16 @@ export function RoleAccessPage() {
       map.set(u.role, (map.get(u.role) || 0) + 1);
     }
     return [...map.entries()]
-      .map(([role, count]) => ({ role, count, label: schoolRoleLabel(role) }))
+      .map(([role, count]) => ({ role, count, label: resolveRoleLabel(role, customRoles) }))
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-  }, [users]);
+  }, [users, customRoles]);
 
   const load = async () => {
     if (!school?.id) return;
     setLoading(true);
     try {
       const { limit, offset } = toLimitOffset(filters.page, filters.pageSize);
-      const [list, auditRows] = await Promise.all([
+      const [list, auditRows, rolesRes] = await Promise.all([
         roleAccessApi.listUsers(school.id, {
           q: filters.committedQ || undefined,
           role: filters.values.role || undefined,
@@ -90,10 +139,12 @@ export function RoleAccessPage() {
           offset,
         }),
         roleAccessApi.listAudit(school.id, 30).catch(() => []),
+        roleAccessApi.listCustomRoles(school.id).catch(() => null),
       ]);
       setUsers(Array.isArray(list?.users) ? list.users : []);
       setTotal(list?.total ?? 0);
       setAudit(Array.isArray(auditRows) ? auditRows : []);
+      setCustomRoles(rolesRes && Array.isArray(rolesRes.roles) ? rolesRes.roles : []);
     } catch (e: any) {
       showToast(e?.message || "Could not load users", "error");
       setUsers([]);
@@ -130,8 +181,8 @@ export function RoleAccessPage() {
       title: t("roleAccess.confirm.changeRoleTitle"),
       text: t("roleAccess.confirm.changeRoleText", {
         name: selected.name,
-        fromRole: schoolRoleLabel(selected.role),
-        toRole: schoolRoleLabel(draftRole),
+        fromRole: resolveRoleLabel(selected.role, customRoles),
+        toRole: resolveRoleLabel(draftRole, customRoles),
       }),
       confirmText: t("roleAccess.confirm.changeRoleConfirm"),
     });
@@ -141,7 +192,7 @@ export function RoleAccessPage() {
     try {
       const targetId = selected.id;
       const updated = await roleAccessApi.changeRole(targetId, draftRole);
-      showToast(t("roleAccess.toast.roleUpdated", { role: schoolRoleLabel(updated.role) }));
+      showToast(t("roleAccess.toast.roleUpdated", { role: resolveRoleLabel(updated.role, customRoles) }));
       if (user?.id === targetId) {
         updateUser({ role: updated.role });
       }
@@ -248,7 +299,9 @@ export function RoleAccessPage() {
             ) : (
               <ul className="space-y-3">
                 {users.map((row) => {
-                  const features = getFeaturesForRole(row.role);
+                  const features =
+                    customRoleCatalog.find((entry) => entry.role === row.role)?.features ??
+                    getFeaturesForRole(row.role);
                   const preview = features.slice(0, 4);
                   const extra = features.length - preview.length;
                   return (
@@ -270,7 +323,7 @@ export function RoleAccessPage() {
                           <p className="text-xs text-slate-500 font-medium truncate">{row.email}</p>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <span className="inline-flex items-center rounded-full bg-indigo-50 text-indigo-700 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider">
-                              {schoolRoleLabel(row.role)}
+                              {resolveRoleLabel(row.role, customRoles)}
                             </span>
                             {!row.isActive ? (
                               <span className="inline-flex items-center rounded-full bg-rose-50 text-rose-700 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider">
@@ -379,11 +432,15 @@ export function RoleAccessPage() {
                   catalogFeatures.map((f) => (
                     <div key={f.key} className="flex justify-between gap-2 text-xs">
                       <span className="font-medium text-slate-700">
-                        {translateNavKey(f.labelKey, f.key)}
+                        {f.label ?? translateNavKey(f.labelKey, f.key)}
                       </span>
-                      <span className="text-slate-400 shrink-0">
-                        {translateNavKey(f.sectionKey)}
-                      </span>
+                      {f.sectionLabel ? (
+                        <span className="text-slate-400 shrink-0">{f.sectionLabel}</span>
+                      ) : f.sectionKey ? (
+                        <span className="text-slate-400 shrink-0">
+                          {translateNavKey(f.sectionKey)}
+                        </span>
+                      ) : null}
                     </div>
                   ))
                 )}
@@ -408,7 +465,8 @@ export function RoleAccessPage() {
                         {a.targetName || "User"}
                       </p>
                       <p className="mt-0.5 font-medium">
-                        {schoolRoleLabel(a.fromRole)} → {schoolRoleLabel(a.toRole)}
+                        {resolveRoleLabel(a.fromRole, customRoles)} →{" "}
+                        {resolveRoleLabel(a.toRole, customRoles)}
                       </p>
                       {a.actorName ? (
                         <p className="text-slate-400 mt-0.5">by {a.actorName}</p>
@@ -427,6 +485,7 @@ export function RoleAccessPage() {
           user={selected}
           draftRole={draftRole}
           saving={saving}
+          customRoles={customRoles}
           onDraftRole={setDraftRole}
           onClose={() => setSelected(null)}
           onSave={() => void saveRole()}

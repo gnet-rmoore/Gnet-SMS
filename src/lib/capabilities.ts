@@ -885,6 +885,13 @@ export function isKnownCapability(key: string): boolean {
   return CAPABILITY_CATALOG.some((c) => c.key === key);
 }
 
+/** Prefix stored in `User.role` for a school-defined custom role. */
+export const CUSTOM_ROLE_VALUE_PREFIX = "custom:";
+
+export function isCustomRoleValue(role: string | null | undefined): boolean {
+  return typeof role === "string" && role.startsWith(CUSTOM_ROLE_VALUE_PREFIX);
+}
+
 /** Map a school route path (relative to /:slug/) to a nav.* capability key. */
 export function navCapabilityKey(routeKey: string): string {
   const cleaned = routeKey.replace(/^\/+|\/+$/g, "");

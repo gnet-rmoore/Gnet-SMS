@@ -7,6 +7,7 @@ import {
 } from "../lib/securityPolicy";
 import {
   assertSchoolAdminRoleChange,
+  customRoleIdFromValue,
   isSchoolAssignableRole,
   isStaffIdentityRole,
 } from "../lib/roleChange";
@@ -451,11 +452,21 @@ export const userService = {
     }
 
     const schoolAdminCount = await this.countSchoolAdmins(target.schoolId);
+    const customRoleId = customRoleIdFromValue(nextRole);
+    let isCustomRoleAllowed = false;
+    if (customRoleId) {
+      const customRole = await prisma.customRole.findFirst({
+        where: { id: customRoleId, schoolId: target.schoolId, isActive: true },
+        select: { id: true },
+      });
+      isCustomRoleAllowed = Boolean(customRole);
+    }
     const decision = assertSchoolAdminRoleChange({
       actor,
       target,
       nextRole,
       schoolAdminCount,
+      isCustomRoleAllowed,
     });
     if (decision.ok === false) {
       throw Object.assign(new Error(decision.error), { status: decision.status });
@@ -662,8 +673,21 @@ export const userService = {
     }
 
     const staffRole = role || "TEACHER";
-    if (!isSchoolAssignableRole(staffRole) || staffRole === "STUDENT" || staffRole === "PARENT") {
-      throw Object.assign(new Error("Invalid staff role"), { status: 400 });
+    const customRoleId = customRoleIdFromValue(staffRole);
+    if (customRoleId) {
+      const customRole = await prisma.customRole.findFirst({
+        where: { id: customRoleId, schoolId, isActive: true },
+        select: { id: true },
+      });
+      if (!customRole) {
+        throw Object.assign(new Error("Invalid staff role"), { status: 400, code: "INVALID_ROLE" });
+      }
+    } else if (
+      !isSchoolAssignableRole(staffRole) ||
+      staffRole === "STUDENT" ||
+      staffRole === "PARENT"
+    ) {
+      throw Object.assign(new Error("Invalid staff role"), { status: 400, code: "INVALID_ROLE" });
     }
 
     const existingUser = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });

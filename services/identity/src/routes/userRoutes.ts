@@ -126,7 +126,7 @@ router.get(
   "/api/schools/:schoolId/roles",
   authenticate,
   requireTenant,
-  requireRoles(["SCHOOL_ADMIN", "IT_ADMIN"]),
+  requireRoles(["SCHOOL_ADMIN", "IT_ADMIN", "PRINCIPAL", "VPA"]),
   superAdminController.listCustomRoles
 );
 
@@ -136,6 +136,22 @@ router.post(
   requireTenant,
   requireRoles(["SCHOOL_ADMIN"]),
   superAdminController.createCustomRole
+);
+
+router.patch(
+  "/api/schools/:schoolId/roles/:roleId",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN"]),
+  superAdminController.updateCustomRole
+);
+
+router.delete(
+  "/api/schools/:schoolId/roles/:roleId",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN"]),
+  superAdminController.deleteCustomRole
 );
 
 router.post(

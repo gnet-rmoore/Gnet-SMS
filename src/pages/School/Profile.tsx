@@ -47,6 +47,7 @@ const fieldClass =
 
 function formatRole(r: string) {
   if (!r) return "";
+  if (r.startsWith("custom:")) return "Custom role";
   return r.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 }
 

@@ -55,6 +55,7 @@ export const STAFF_ROLE_LABELS: Record<string, string> = {
 };
 
 export function staffRoleLabel(role: string): string {
+  if (role.startsWith("custom:")) return "Custom role";
   const fallback = STAFF_ROLE_LABELS[role] || role.replace(/_/g, " ");
   if (!i18n.isInitialized) return fallback;
   return i18n.t(role, { ns: "roles", defaultValue: fallback });

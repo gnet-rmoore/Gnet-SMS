@@ -37,6 +37,8 @@ import {
 } from "./components/LeavePoliciesSettingsCard";
 import { staffService } from "../../services/staffService";
 import { SecuritySettingsTab, type SecurityPolicyForm } from "./components/SecuritySettingsTab";
+import { useCustomRoles } from "../../hooks/useCustomRoles";
+import { CUSTOM_ROLE_VALUE_PREFIX } from "../../lib/roleAccess";
 import { IdentityNumberGenerationTab } from "./components/IdentityNumberGenerationTab";
 import {
   DEFAULT_IDENTITY_NUMBER_RULES,
@@ -149,6 +151,7 @@ export const Settings = () => {
   const { slug } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const { school, setSchool, user, accessToken, entitlements } = useAuthStore();
+  const { activeCustomRoles } = useCustomRoles();
   const {
     schoolData,
     gradeLegends,
@@ -1105,6 +1108,10 @@ export const Settings = () => {
                 setPolicy={setSecurityPolicy}
                 saving={saving}
                 onSave={() => void handleSaveSecurity()}
+                extraRoles={activeCustomRoles.map((role) => ({
+                  value: `${CUSTOM_ROLE_VALUE_PREFIX}${role.id}`,
+                  label: role.name,
+                }))}
               />
             </>
           )}

@@ -1,5 +1,6 @@
 import { getNavSections, flattenNavSections } from "../constants/navByRole";
 import { SCHOOL_ROLES, STAFF_ROLE_LABELS, type Role } from "../constants/roles";
+import { CUSTOM_ROLE_VALUE_PREFIX } from "./capabilities";
 
 export type RoleFeature = {
   /** Stable path key under /:slug/ (e.g. gradebook, staff-portal). */
@@ -8,6 +9,10 @@ export type RoleFeature = {
   labelKey: string;
   /** i18n key under nav namespace (e.g. sections.overview). */
   sectionKey: string;
+  /** Direct label for custom-role capabilities (not a nav i18n key). */
+  label?: string;
+  /** Direct section label for custom-role capabilities. */
+  sectionLabel?: string;
 };
 
 const SLUG_PLACEHOLDER = "_school_";
@@ -20,7 +25,32 @@ export const ALL_SCHOOL_ROLE_LABELS: Record<string, string> = {
 };
 
 export function schoolRoleLabel(role: string): string {
+  if (role.startsWith(CUSTOM_ROLE_VALUE_PREFIX)) return "Custom role";
   return ALL_SCHOOL_ROLE_LABELS[role] || role.replace(/_/g, " ");
+}
+
+/** Prefix used by Roles & Access selectors for custom role ids. */
+export { CUSTOM_ROLE_VALUE_PREFIX };
+
+export type CustomRoleLike = {
+  id: string;
+  name: string;
+  isActive?: boolean;
+};
+
+/** Resolve a stored role value (`custom:<id>` or a built-in role) to a display label. */
+export function resolveRoleLabel(
+  role: string | null | undefined,
+  customRoles: readonly CustomRoleLike[] = []
+): string {
+  if (!role) return "";
+  if (role.startsWith(CUSTOM_ROLE_VALUE_PREFIX)) {
+    const id = role.slice(CUSTOM_ROLE_VALUE_PREFIX.length);
+    const custom = customRoles.find((r) => r.id === id);
+    if (custom) return custom.isActive === false ? `${custom.name} (inactive)` : custom.name;
+    return "Custom role";
+  }
+  return schoolRoleLabel(role);
 }
 
 /**

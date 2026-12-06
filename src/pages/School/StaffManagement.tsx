@@ -23,6 +23,8 @@ import { StaffPhotoField } from "../../features/staff-management/components/Staf
 import { ImportRosterModal } from "../../features/bulk-import/ImportRosterModal";
 import { bulkImportApi } from "../../features/bulk-import/api";
 import { STAFF_CREATE_ROLES, staffRoleLabel } from "../../constants/roles";
+import { CUSTOM_ROLE_VALUE_PREFIX, resolveRoleLabel } from "../../lib/roleAccess";
+import { roleAccessApi, type CustomRole } from "../../features/role-access/api";
 import { confirmAction } from "../../lib/swal";
 import { UserAvatar } from "../../components/UserAvatar";
 import { TemporaryPasswordRevealModal } from "../../components/TemporaryPasswordRevealModal";
@@ -41,6 +43,7 @@ export const StaffManagement = () => {
   const { school, accessToken, user, capabilities } = useAuthStore();
   const [staffList, setStaffList] = useState<any[]>([]);
   const [staffTotal, setStaffTotal] = useState(0);
+  const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
   const [classrooms, setClassrooms] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -86,7 +89,15 @@ export const StaffManagement = () => {
         type: "enum",
         primary: true,
         allLabel: t("common:all"),
-        options: STAFF_CREATE_ROLES.map((r) => ({ value: r, label: staffRoleLabel(r) })),
+        options: [
+          ...STAFF_CREATE_ROLES.map((r) => ({ value: r, label: staffRoleLabel(r) })),
+          ...customRoles
+            .filter((r) => r.isActive)
+            .map((r) => ({
+              value: `${CUSTOM_ROLE_VALUE_PREFIX}${r.id}`,
+              label: `${r.name} (custom)`,
+            })),
+        ],
       },
       {
         key: "isActive",
@@ -100,7 +111,7 @@ export const StaffManagement = () => {
         ],
       },
     ],
-    [t]
+    [t, customRoles]
   );
 
   const filters = useListFilters({ fields: filterFields, syncUrl: true });
@@ -341,13 +352,16 @@ export const StaffManagement = () => {
       staffParams.set("pageSize", String(filters.pageSize));
       const staffQuery = staffParams.toString();
 
-      const [staffRes, classRes] = await Promise.all([
+      const [staffRes, classRes, rolesRes] = await Promise.all([
         fetch(`/api/schools/${school?.id}/staff${staffQuery ? `?${staffQuery}` : ""}`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         }),
         fetch(`/api/schools/${school?.id}/classrooms`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         }),
+        school?.id
+          ? roleAccessApi.listCustomRoles(school.id).catch(() => ({ roles: [] }))
+          : Promise.resolve({ roles: [] }),
       ]);
 
       if (staffRes.ok) {
@@ -357,6 +371,7 @@ export const StaffManagement = () => {
         setStaffTotal(Array.isArray(data) ? data.length : Number(data?.total) || items.length);
       }
       if (classRes.ok) setClassrooms(await classRes.json());
+      setCustomRoles(Array.isArray(rolesRes?.roles) ? rolesRes.roles : []);
     } catch (error) {
       console.error("Failed to fetch data:", error);
       showToast(t("pages:staff.toast.loadFailed"), "error");
@@ -602,6 +617,7 @@ export const StaffManagement = () => {
           <AddStaffModal
             open={showModal}
             submitting={submitting}
+            customRoles={customRoles}
             onClose={() => setShowModal(false)}
             onSubmit={handleAddStaff}
           />
@@ -632,7 +648,7 @@ export const StaffManagement = () => {
         badge={
           selectedStaff ? (
             <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-bold text-slate-200">
-              {staffRoleLabel(selectedStaff.role)}
+              {resolveRoleLabel(selectedStaff.role, customRoles)}
             </span>
           ) : undefined
         }
@@ -968,7 +984,7 @@ export const StaffManagement = () => {
                     </td>
                     <td className={dataTableClass.td}>
                       <span className="px-3 py-1 bg-slate-100 text-slate-600 rounded-lg text-xs font-black uppercase tracking-widest">
-                        {staffRoleLabel(staff.role)}
+                        {resolveRoleLabel(staff.role, customRoles)}
                       </span>
                     </td>
                     <td className={`${dataTableClass.td} text-sm text-slate-600 font-medium`}>
@@ -1096,7 +1112,7 @@ export const StaffManagement = () => {
         subtitle={t("pages:staff.directory.editSubtitle")}
         badge={
           <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-bold text-slate-200">
-            {staffRoleLabel(editFormData.role)}
+            {resolveRoleLabel(editFormData.role, customRoles)}
           </span>
         }
         footer={
@@ -1163,6 +1179,16 @@ export const StaffManagement = () => {
                         {staffRoleLabel(r)}
                       </option>
                     ))}
+                    {customRoles.length > 0 ? (
+                      <optgroup label="Custom roles">
+                        {customRoles.map((r) => (
+                          <option key={r.id} value={`${CUSTOM_ROLE_VALUE_PREFIX}${r.id}`}>
+                            {r.name}
+                            {r.isActive ? "" : " (inactive)"}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
                   </select>
                   {!canChangeRoles ? (
                     <p className="text-xs text-slate-500 mt-1">

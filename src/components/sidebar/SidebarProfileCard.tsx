@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { UserAvatar } from "../UserAvatar";
 import { staffRoleLabel } from "../../constants/roles";
+import { isCustomRoleValue } from "../../lib/capabilities";
 
 type SidebarProfileCardProps = {
   collapsed: boolean;
@@ -26,7 +27,9 @@ export function SidebarProfileCard({
 }: SidebarProfileCardProps) {
   const { t } = useTranslation(["common", "roles"]);
   const roleLabel = role
-    ? t(role, { ns: "roles", defaultValue: staffRoleLabel(role) })
+    ? isCustomRoleValue(role)
+      ? "Custom role"
+      : t(role, { ns: "roles", defaultValue: staffRoleLabel(role) })
     : "";
 
   if (collapsed) {

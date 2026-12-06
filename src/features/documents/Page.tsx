@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import {
   FileText,
@@ -30,11 +30,12 @@ import {
   categoryAccent,
   fileTypeAccent,
   formatCategory,
-  formatRole,
 } from "./constants";
 import { useTranslation } from "react-i18next";
 import { ListFilterBar, Button } from "../../components/ui";
 import { useListFilters, type FilterFieldDef } from "../list-filters";
+import { useCustomRoles } from "../../hooks/useCustomRoles";
+import { CUSTOM_ROLE_VALUE_PREFIX, resolveRoleLabel } from "../../lib/roleAccess";
 
 type DocumentForm = {
   title: string;
@@ -71,6 +72,18 @@ export function DocumentsPage() {
   const [uploading, setUploading] = useState(false);
   const [form, setForm] = useState<DocumentForm>(emptyForm);
   const [pickedFileSize, setPickedFileSize] = useState<number | null>(null);
+  const { activeCustomRoles } = useCustomRoles();
+  const roleLabel = useCallback(
+    (role: string) => resolveRoleLabel(role, activeCustomRoles),
+    [activeCustomRoles]
+  );
+  const roleOptions = useMemo(
+    () => [
+      ...DOCUMENT_ROLE_OPTIONS,
+      ...activeCustomRoles.map((role) => `${CUSTOM_ROLE_VALUE_PREFIX}${role.id}`),
+    ],
+    [activeCustomRoles]
+  );
 
   const canManage = DOCUMENT_MANAGE_ROLES.has(user?.role || "");
 
@@ -246,7 +259,7 @@ export function DocumentsPage() {
         doc.title?.toLowerCase().includes(q) ||
         (doc.description || "").toLowerCase().includes(q) ||
         uploader.toLowerCase().includes(q) ||
-        roles.some((r: string) => formatRole(r).toLowerCase().includes(q));
+        roles.some((r: string) => roleLabel(r).toLowerCase().includes(q));
       const matchesCategory = !filters.values.category || doc.category === filters.values.category;
       return matchesSearch && matchesCategory;
     });
@@ -413,7 +426,7 @@ export function DocumentsPage() {
                         key={role}
                         className="px-2 py-0.5 bg-slate-50 border border-slate-100 text-slate-600 rounded-lg text-xs font-bold"
                       >
-                        {formatRole(role)}
+                        {roleLabel(role)}
                       </span>
                     ))}
                     {roles.length > 4 && (
@@ -618,7 +631,7 @@ export function DocumentsPage() {
             <div className="space-y-2">
               <label className={fieldLabel}>Access roles</label>
               <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-3 gap-2">
-                {DOCUMENT_ROLE_OPTIONS.map((role) => (
+                {roleOptions.map((role) => (
                   <label
                     key={role}
                     className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-100 cursor-pointer hover:bg-slate-100 transition-colors"
@@ -642,7 +655,7 @@ export function DocumentsPage() {
                       className="rounded text-indigo-600 focus:ring-indigo-500"
                     />
                     <span className="text-xs font-bold text-slate-600">
-                      {formatRole(role)}
+                      {roleLabel(role)}
                     </span>
                   </label>
                 ))}

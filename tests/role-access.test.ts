@@ -4,7 +4,10 @@
  */
 import {
   assertSchoolAdminRoleChange,
+  customRoleIdFromValue,
+  isCustomRoleValue,
   isSchoolAssignableRole,
+  isStaffIdentityRole,
   SCHOOL_ASSIGNABLE_ROLES,
 } from "../services/identity/src/lib/roleChange.ts";
 
@@ -92,6 +95,37 @@ r = assertSchoolAdminRoleChange({
   schoolAdminCount: 1,
 });
 assert(r.ok === true && r.ok && r.fromRole === "TEACHER", "no-op same role ok");
+
+// --- Custom roles ---
+assert(isCustomRoleValue("custom:role-1") === true, "custom: prefix recognized");
+assert(isCustomRoleValue("TEACHER") === false, "built-in role is not custom");
+assert(customRoleIdFromValue("custom:role-1") === "role-1", "custom role id extracted");
+assert(customRoleIdFromValue("custom:") === null, "empty custom role id rejected");
+assert(isStaffIdentityRole("custom:role-1") === true, "custom role is a staff identity role");
+
+r = assertSchoolAdminRoleChange({
+  actor: admin,
+  target: teacher,
+  nextRole: "custom:role-1",
+  schoolAdminCount: 2,
+  isCustomRoleAllowed: true,
+});
+assert(
+  r.ok === true && r.ok && r.toRole === "custom:role-1",
+  "admin can assign a valid active custom role"
+);
+
+r = assertSchoolAdminRoleChange({
+  actor: admin,
+  target: teacher,
+  nextRole: "custom:unknown",
+  schoolAdminCount: 2,
+  isCustomRoleAllowed: false,
+});
+assert(
+  r.ok === false && !r.ok && r.status === 400,
+  "unknown or cross-school custom role denied"
+);
 
 // --- Capability merge / defaults ---
 import {

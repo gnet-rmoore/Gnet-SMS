@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import {
   Megaphone,
@@ -23,6 +23,8 @@ import { announcementsApi } from "./api";
 import { useTranslation } from "react-i18next";
 import { ListFilterBar, DataTable, dataTableClass, Button } from "../../components/ui";
 import { useListFilters, type FilterFieldDef } from "../list-filters";
+import { useCustomRoles } from "../../hooks/useCustomRoles";
+import { CUSTOM_ROLE_VALUE_PREFIX, resolveRoleLabel } from "../../lib/roleAccess";
 
 const ROLE_OPTIONS = [
   "TEACHER",
@@ -53,10 +55,6 @@ const emptyForm: AnnouncementForm = {
   expiresAt: "",
 };
 
-function formatRole(role: string) {
-  return role.replace(/_/g, " ");
-}
-
 export function AnnouncementsPage() {
   const { t } = useTranslation(["pages", "common"]);
   const { school, user } = useAuthStore();
@@ -67,6 +65,18 @@ export function AnnouncementsPage() {
   const [editing, setEditing] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState<AnnouncementForm>(emptyForm);
+  const { activeCustomRoles } = useCustomRoles();
+  const roleLabel = useCallback(
+    (role: string) => resolveRoleLabel(role, activeCustomRoles),
+    [activeCustomRoles]
+  );
+  const roleOptions = useMemo(
+    () => [
+      ...ROLE_OPTIONS,
+      ...activeCustomRoles.map((role) => `${CUSTOM_ROLE_VALUE_PREFIX}${role.id}`),
+    ],
+    [activeCustomRoles]
+  );
 
   const canManage = ["SCHOOL_ADMIN", "PRINCIPAL", "TEACHER", "VPI", "VPA"].includes(
     user?.role || ""
@@ -83,11 +93,11 @@ export function AnnouncementsPage() {
               type: "enum",
               primary: true,
               allLabel: t("announcements.allTargetRoles"),
-              options: ROLE_OPTIONS.map((r) => ({ value: r, label: formatRole(r) })),
+              options: roleOptions.map((r) => ({ value: r, label: roleLabel(r) })),
             },
           ]
         : [],
-    [canManage, t]
+    [canManage, t, roleOptions, roleLabel]
   );
 
   const filters = useListFilters({ fields: filterFields, syncUrl: true });
@@ -342,7 +352,7 @@ export function AnnouncementsPage() {
                               key={role}
                               className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold"
                             >
-                              {formatRole(role)}
+                              {roleLabel(role)}
                             </span>
                           ))}
                           {roles.length > 3 && (
@@ -459,7 +469,7 @@ export function AnnouncementsPage() {
             <div className="space-y-2">
               <label className={fieldLabel}>Target roles</label>
               <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-3 gap-2">
-                {ROLE_OPTIONS.map((role) => (
+                {roleOptions.map((role) => (
                   <label
                     key={role}
                     className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-100 cursor-pointer hover:bg-slate-100 transition-colors"
@@ -483,7 +493,7 @@ export function AnnouncementsPage() {
                       className="rounded text-indigo-600 focus:ring-indigo-500"
                     />
                     <span className="text-xs font-bold text-slate-600">
-                      {formatRole(role)}
+                      {roleLabel(role)}
                     </span>
                   </label>
                 ))}

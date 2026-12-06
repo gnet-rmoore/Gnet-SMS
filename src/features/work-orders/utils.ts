@@ -90,6 +90,7 @@ export function priorityWeight(priority: string): number {
 
 export function formatRole(role?: string | null): string {
   if (!role) return "Staff";
+  if (role.startsWith("custom:")) return "Custom role";
   return role.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 }
 

@@ -14,6 +14,8 @@ import {
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { STAFF_CREATE_ROLES, staffRoleLabel } from "../../../constants/roles";
+import { CUSTOM_ROLE_VALUE_PREFIX } from "../../../lib/roleAccess";
+import type { CustomRole } from "../../role-access/api";
 import { StaffPhotoField } from "./StaffPhotoField";
 
 export type AddStaffFormValues = {
@@ -55,13 +57,14 @@ const labelClass = "block text-xs font-bold uppercase tracking-wider text-slate-
 type Props = {
   open: boolean;
   submitting: boolean;
+  customRoles?: CustomRole[];
   onClose: () => void;
   onSubmit: (
     payload: Record<string, unknown>
   ) => Promise<{ temporaryPassword?: string; employeeId?: string } | void>;
 };
 
-export function AddStaffModal({ open, submitting, onClose, onSubmit }: Props) {
+export function AddStaffModal({ open, submitting, customRoles = [], onClose, onSubmit }: Props) {
   const { t } = useTranslation(["pages", "common"]);
   const [form, setForm] = useState<AddStaffFormValues>(emptyForm);
   const [error, setError] = useState("");
@@ -342,6 +345,17 @@ export function AddStaffModal({ open, submitting, onClose, onSubmit }: Props) {
                             ))}
                         </optgroup>
                       ))}
+                      {customRoles.filter((r) => r.isActive).length > 0 ? (
+                        <optgroup label="Custom roles">
+                          {customRoles
+                            .filter((r) => r.isActive)
+                            .map((r) => (
+                              <option key={r.id} value={`${CUSTOM_ROLE_VALUE_PREFIX}${r.id}`}>
+                                {r.name}
+                              </option>
+                            ))}
+                        </optgroup>
+                      ) : null}
                     </select>
                   </div>
                 </div>

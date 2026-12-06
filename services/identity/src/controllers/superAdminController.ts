@@ -407,6 +407,28 @@ export const superAdminController = {
     }
   },
 
+  async updateCustomRole(req: Request, res: Response) {
+    try {
+      const role = await superAdminService.updateCustomRole(
+        req.params.schoolId,
+        req.params.roleId,
+        req.body ?? {}
+      );
+      res.json({ role });
+    } catch (err: any) {
+      sendErr(res, err, "Failed to update role");
+    }
+  },
+
+  async deleteCustomRole(req: Request, res: Response) {
+    try {
+      const role = await superAdminService.deleteCustomRole(req.params.schoolId, req.params.roleId);
+      res.json({ role, deleted: true });
+    } catch (err: any) {
+      sendErr(res, err, "Failed to delete role");
+    }
+  },
+
   async assignPlan(req: Request, res: Response) {
     try {
       res.json(

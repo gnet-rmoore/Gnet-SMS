@@ -29,6 +29,69 @@ import {
 } from "./schoolProvisioning";
 import { schoolRegistrationService } from "./schoolRegistrationService";
 import { inferAuditCategory } from "../domain/auditCategories";
+import { CAPABILITY_CATALOG } from "../lib/capabilities";
+import { CUSTOM_ROLE_PREFIX } from "../lib/roleChange";
+
+/** Legacy product permissions kept so roles created before the capability catalog still load. */
+const LEGACY_CUSTOM_ROLE_PERMISSION_KEYS = [
+  "exams.schedule.view",
+  "exams.schedule.manage",
+  "students.roster.read",
+  "students.roster.manage",
+  "reports.generate",
+  "finance.installments",
+  "users.role.manage",
+  "tenants.manage",
+] as const;
+
+/**
+ * A custom role may include any runtime capability (actions + sidebar features)
+ * plus the legacy permission keys. Must stay aligned with the SPA selectors.
+ */
+function customRolePermissionAllowlist(): Set<string> {
+  return new Set<string>([
+    ...LEGACY_CUSTOM_ROLE_PERMISSION_KEYS,
+    ...CAPABILITY_CATALOG.map((entry) => entry.key),
+  ]);
+}
+
+function normalizeCustomRolePayload(data: {
+  name?: unknown;
+  description?: unknown;
+  permissions?: unknown;
+  isActive?: unknown;
+}) {
+  const name = String(data.name ?? "").trim();
+  const description = String(data.description ?? "").trim();
+  if (!name) {
+    throw Object.assign(new Error("Role name is required"), { status: 400, code: "ROLE_NAME_REQUIRED" });
+  }
+  if (name.length > 80) {
+    throw Object.assign(new Error("Role name is too long"), { status: 400, code: "ROLE_NAME_TOO_LONG" });
+  }
+  if (description.length > 255) {
+    throw Object.assign(new Error("Description is too long"), { status: 400, code: "ROLE_DESCRIPTION_TOO_LONG" });
+  }
+  const allowed = customRolePermissionAllowlist();
+  const permissions = Array.isArray(data.permissions)
+    ? [
+        ...new Set(
+          data.permissions
+            .filter((p): p is string => typeof p === "string")
+            .map((p) => p.trim())
+            .filter((p) => allowed.has(p))
+        ),
+      ]
+    : [];
+  if (permissions.length === 0) {
+    throw Object.assign(new Error("Select at least one valid permission"), {
+      status: 400,
+      code: "ROLE_PERMISSIONS_REQUIRED",
+    });
+  }
+  const isActive = typeof data.isActive === "boolean" ? data.isActive : undefined;
+  return { name, description, permissions, isActive };
+}
 
 function inferCategorySafe(module: string, action: string) {
   try {
@@ -673,34 +736,11 @@ export const superAdminService = {
     }
   },
 
-  async createCustomRole(schoolId: string, data: { name: string; description?: string; permissions?: string[] }) {
-    const name = String(data.name ?? "").trim();
-    const description = String(data.description ?? "").trim();
-    const allowed = new Set([
-      "exams.schedule.view",
-      "exams.schedule.manage",
-      "students.roster.read",
-      "students.roster.manage",
-      "reports.generate",
-      "finance.installments",
-      "users.role.manage",
-      "tenants.manage",
-    ]);
-    const permissions = Array.isArray(data.permissions)
-      ? [...new Set(data.permissions.filter((p): p is string => typeof p === "string").map((p) => p.trim()).filter((p) => allowed.has(p)))]
-      : [];
-    if (!name) {
-      throw Object.assign(new Error("Role name is required"), { status: 400, code: "ROLE_NAME_REQUIRED" });
-    }
-    if (name.length > 80) {
-      throw Object.assign(new Error("Role name is too long"), { status: 400, code: "ROLE_NAME_TOO_LONG" });
-    }
-    if (description.length > 255) {
-      throw Object.assign(new Error("Description is too long"), { status: 400, code: "ROLE_DESCRIPTION_TOO_LONG" });
-    }
-    if (permissions.length === 0) {
-      throw Object.assign(new Error("Select at least one valid permission"), { status: 400, code: "ROLE_PERMISSIONS_REQUIRED" });
-    }
+  async createCustomRole(
+    schoolId: string,
+    data: { name: string; description?: string; permissions?: string[]; isActive?: boolean }
+  ) {
+    const { name, description, permissions, isActive } = normalizeCustomRolePayload(data);
     try {
       const role = await prisma.customRole.create({
         data: {
@@ -708,7 +748,7 @@ export const superAdminService = {
           name,
           description: description || null,
           permissions,
-          isActive: true,
+          isActive: isActive ?? true,
         },
       });
       return role;
@@ -725,6 +765,57 @@ export const superAdminService = {
       console.error("Error creating custom role:", err);
       throw err;
     }
+  },
+
+  async updateCustomRole(
+    schoolId: string,
+    roleId: string,
+    data: { name: string; description?: string; permissions?: string[]; isActive?: boolean }
+  ) {
+    const existing = await prisma.customRole.findFirst({ where: { id: roleId, schoolId } });
+    if (!existing) {
+      throw Object.assign(new Error("Custom role not found"), { status: 404, code: "ROLE_NOT_FOUND" });
+    }
+    const { name, description, permissions, isActive } = normalizeCustomRolePayload(data);
+    try {
+      return await prisma.customRole.update({
+        where: { id: roleId },
+        data: {
+          name,
+          description: description || null,
+          permissions,
+          ...(isActive === undefined ? {} : { isActive }),
+        },
+      });
+    } catch (err: any) {
+      if (err?.code === "P2002") {
+        throw Object.assign(new Error("A role with this name already exists in this school"), {
+          status: 409,
+          code: "ROLE_NAME_EXISTS",
+        });
+      }
+      console.error("Error updating custom role:", err);
+      throw err;
+    }
+  },
+
+  async deleteCustomRole(schoolId: string, roleId: string) {
+    const existing = await prisma.customRole.findFirst({ where: { id: roleId, schoolId } });
+    if (!existing) {
+      throw Object.assign(new Error("Custom role not found"), { status: 404, code: "ROLE_NOT_FOUND" });
+    }
+    const assigned = await prisma.user.count({
+      where: { schoolId, role: `${CUSTOM_ROLE_PREFIX}${roleId}` },
+    });
+    if (assigned > 0) {
+      throw Object.assign(
+        new Error(
+          `This role is assigned to ${assigned} user${assigned === 1 ? "" : "s"}. Reassign them before deleting it.`
+        ),
+        { status: 409, code: "ROLE_IN_USE" }
+      );
+    }
+    return prisma.customRole.delete({ where: { id: roleId } });
   },
 
   async listCustomRoles(schoolId: string) {

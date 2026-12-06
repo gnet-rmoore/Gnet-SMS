@@ -5,6 +5,19 @@
 
 export const PLATFORM_ROLE = "SUPER_ADMIN";
 
+/** Prefix stored in `User.role` for a school-defined custom role. */
+export const CUSTOM_ROLE_PREFIX = "custom:";
+
+export function customRoleIdFromValue(role: string | null | undefined): string | null {
+  if (typeof role !== "string" || !role.startsWith(CUSTOM_ROLE_PREFIX)) return null;
+  const id = role.slice(CUSTOM_ROLE_PREFIX.length).trim();
+  return id || null;
+}
+
+export function isCustomRoleValue(role: string | null | undefined): boolean {
+  return customRoleIdFromValue(role) !== null;
+}
+
 /** Roles a school admin may assign within their tenant (not platform). */
 export const SCHOOL_ASSIGNABLE_ROLES = [
   "SCHOOL_ADMIN",
@@ -36,6 +49,7 @@ export function isSchoolAssignableRole(role: string): role is SchoolAssignableRo
 }
 
 export function isStaffIdentityRole(role: string): boolean {
+  if (isCustomRoleValue(role)) return true;
   return isSchoolAssignableRole(role) && role !== "STUDENT" && role !== "PARENT";
 }
 
@@ -61,6 +75,8 @@ export type RoleChangeContext = {
   nextRole: string;
   /** Count of SCHOOL_ADMIN users in the school *before* this change (including target). */
   schoolAdminCount: number;
+  /** Caller has verified this custom role exists, is active, and belongs to the school. */
+  isCustomRoleAllowed?: boolean;
 };
 
 export type RoleChangeDenial = {
@@ -72,7 +88,7 @@ export type RoleChangeDenial = {
 export type RoleChangeAllowed = {
   ok: true;
   fromRole: string;
-  toRole: SchoolAssignableRole;
+  toRole: string;
 };
 
 export type RoleChangeResult = RoleChangeAllowed | RoleChangeDenial;
@@ -82,7 +98,7 @@ export type RoleChangeResult = RoleChangeAllowed | RoleChangeDenial;
  * schoolAdminCount for the target's school.
  */
 export function assertSchoolAdminRoleChange(ctx: RoleChangeContext): RoleChangeResult {
-  const { actor, target, nextRole, schoolAdminCount } = ctx;
+  const { actor, target, nextRole, schoolAdminCount, isCustomRoleAllowed } = ctx;
 
   if (actor.role !== "SCHOOL_ADMIN" && actor.role !== PLATFORM_ROLE) {
     return { ok: false, status: 403, error: "Only School Admins can change user roles" };
@@ -98,7 +114,14 @@ export function assertSchoolAdminRoleChange(ctx: RoleChangeContext): RoleChangeR
     return { ok: false, status: 403, error: "Cannot change a platform Super Admin account" };
   }
 
-  if (nextRole === PLATFORM_ROLE || !isSchoolAssignableRole(nextRole)) {
+  if (nextRole === PLATFORM_ROLE) {
+    return { ok: false, status: 400, error: `Invalid role: ${nextRole}` };
+  }
+  if (isCustomRoleValue(nextRole)) {
+    if (!isCustomRoleAllowed) {
+      return { ok: false, status: 400, error: `Invalid role: ${nextRole}` };
+    }
+  } else if (!isSchoolAssignableRole(nextRole)) {
     return { ok: false, status: 400, error: `Invalid role: ${nextRole}` };
   }
 

@@ -32,11 +32,17 @@ type Props = {
   setPolicy: (p: SecurityPolicyForm) => void;
   saving: boolean;
   onSave: () => void;
+  /** School-defined custom roles, appended to the built-in MFA role list. */
+  extraRoles?: Array<{ value: string; label: string }>;
 };
 
-export function SecuritySettingsTab({ policy, setPolicy, saving, onSave }: Props) {
+export function SecuritySettingsTab({ policy, setPolicy, saving, onSave, extraRoles = [] }: Props) {
   const { t } = useTranslation(["pages", "common"]);
   const s = (key: string) => t(`settings.securityTab.${key}`);
+  const roleOptions = [
+    ...STAFF_ROLES.map((role) => ({ value: role, label: role.replace(/_/g, " ") })),
+    ...extraRoles.filter((role) => !(STAFF_ROLES as readonly string[]).includes(role.value)),
+  ];
 
   const patch = (partial: Partial<SecurityPolicyForm>) =>
     setPolicy({ ...policy, ...partial });
@@ -164,18 +170,18 @@ export function SecuritySettingsTab({ policy, setPolicy, saving, onSave }: Props
               Required roles (empty = all staff)
             </p>
             <div className="flex flex-wrap gap-2">
-              {STAFF_ROLES.map((role) => (
+              {roleOptions.map((role) => (
                 <label
-                  key={role}
+                  key={role.value}
                   className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
                 >
                   <input
                     type="checkbox"
-                    checked={policy.mfaRequiredRoles.includes(role)}
-                    onChange={() => toggleRole(role)}
+                    checked={policy.mfaRequiredRoles.includes(role.value)}
+                    onChange={() => toggleRole(role.value)}
                     className="rounded border-slate-300 text-indigo-600"
                   />
-                  {role.replace(/_/g, " ")}
+                  {role.label}
                 </label>
               ))}
             </div>

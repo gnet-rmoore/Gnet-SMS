@@ -22,7 +22,9 @@ import {
   Users,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
+import { useCustomRoles } from "../../hooks/useCustomRoles";
 import { canManageClassroomMembership } from "../../constants/roles";
+import { CUSTOM_ROLE_VALUE_PREFIX, resolveRoleLabel } from "../../lib/roleAccess";
 import { UserAvatar } from "../../components/UserAvatar";
 import { RichTextEditor } from "../../components/RichTextEditor";
 import { confirmAction } from "../../lib/swal";
@@ -206,6 +208,21 @@ export function ClassroomRoomPage() {
   );
   const [selectedUserId, setSelectedUserId] = useState("");
   const [memberRole, setMemberRole] = useState("STUDENT");
+  const { activeCustomRoles } = useCustomRoles();
+
+  const roleOptions = useMemo(
+    () => [
+      ...["STUDENT", "CO_TEACHER", "ASSISTANT"].map((r) => ({
+        value: r,
+        label: t(`classroomWorkspace.addMember.${r.toLowerCase()}`),
+      })),
+      ...activeCustomRoles.filter((r) => r.isActive).map((r) => ({
+        value: `${CUSTOM_ROLE_VALUE_PREFIX}${r.id}`,
+        label: resolveRoleLabel(`${CUSTOM_ROLE_VALUE_PREFIX}${r.id}`, activeCustomRoles),
+      })),
+    ],
+    [activeCustomRoles]
+  );
 
   const isParent = user?.role === "PARENT";
   const readOnly = isParent;
@@ -1845,9 +1862,11 @@ export function ClassroomRoomPage() {
                 value={memberRole}
                 onChange={(e) => setMemberRole(e.target.value)}
               >
-                <option value="STUDENT">{t("classroomWorkspace.addMember.student")}</option>
-                <option value="CO_TEACHER">{t("classroomWorkspace.addMember.coTeacher")}</option>
-                <option value="ASSISTANT">{t("classroomWorkspace.addMember.assistant")}</option>
+                {roleOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
             <div>

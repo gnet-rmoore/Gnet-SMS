@@ -1,4 +1,6 @@
 import type { LucideIcon } from "lucide-react";
+import { hasCapability, navCapabilityKey } from "../lib/capabilities";
+import { SCHOOL_ROLES } from "./roles";
 import {
   LayoutDashboard,
   School,
@@ -591,6 +593,85 @@ export function getNavSections(role: string | undefined, slug: string | undefine
     default:
       return [];
   }
+}
+
+/**
+ * Capability-driven navigation for custom roles, which have no built-in nav
+ * definition. Uses the union of every built-in role's nav items as the
+ * path → icon/label catalog, then keeps only the granted nav capabilities.
+ */
+const CAPABILITY_NAV_SLUG = "_school_";
+
+type CapabilityNavEntry = {
+  item: NavItem;
+  sectionId: string;
+  sectionKey: string;
+  pathKey: string;
+};
+
+const SECTION_ORDER = [
+  "overview",
+  "academics",
+  "people",
+  "family",
+  "finance",
+  "operations",
+  "campus",
+  "communication",
+  "security",
+  "account",
+];
+
+let capabilityNavIndex: Map<string, CapabilityNavEntry> | null = null;
+
+function getCapabilityNavIndex(): Map<string, CapabilityNavEntry> {
+  if (capabilityNavIndex) return capabilityNavIndex;
+  const index = new Map<string, CapabilityNavEntry>();
+  for (const role of SCHOOL_ROLES) {
+    for (const section of getNavSections(role, CAPABILITY_NAV_SLUG)) {
+      for (const item of section.items) {
+        const parts = item.to.split("/").filter(Boolean);
+        const key = parts[0] === CAPABILITY_NAV_SLUG ? parts.slice(1).join("/") : parts.join("/");
+        const pathKey = key.split("?")[0];
+        if (!pathKey || index.has(pathKey)) continue;
+        index.set(pathKey, {
+          item,
+          sectionId: section.id,
+          sectionKey: section.labelKey,
+          pathKey,
+        });
+      }
+    }
+  }
+  capabilityNavIndex = index;
+  return index;
+}
+
+export function getNavSectionsForCapabilities(
+  capabilities: string[] | null | undefined,
+  slug: string | undefined
+): NavSection[] {
+  if (!slug || !Array.isArray(capabilities) || capabilities.length === 0) return [];
+  const bySection = new Map<string, NavSection>();
+  for (const entry of getCapabilityNavIndex().values()) {
+    const cap = navCapabilityKey(entry.pathKey);
+    const granted =
+      hasCapability(capabilities, cap) ||
+      (entry.pathKey.startsWith("settings/") && hasCapability(capabilities, "nav.settings"));
+    if (!granted) continue;
+    let section = bySection.get(entry.sectionId);
+    if (!section) {
+      section = { id: entry.sectionId, labelKey: entry.sectionKey, items: [] };
+      bySection.set(entry.sectionId, section);
+    }
+    section.items.push({
+      ...entry.item,
+      to: entry.item.to.replace(CAPABILITY_NAV_SLUG, slug),
+    });
+  }
+  return [...bySection.values()].sort(
+    (a, b) => SECTION_ORDER.indexOf(a.id) - SECTION_ORDER.indexOf(b.id)
+  );
 }
 
 /** Flat leaf links (search, access checks). Prefer `getNavSections` for the sidebar. */

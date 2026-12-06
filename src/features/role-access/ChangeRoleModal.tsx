@@ -5,17 +5,21 @@ import { UserAvatar } from "../../components/UserAvatar";
 import { FeatureModalShell } from "../academics-shared/FeatureModalShell";
 import {
   ASSIGNABLE_SCHOOL_ROLES,
+  CUSTOM_ROLE_VALUE_PREFIX,
   getFeaturesForRole,
+  resolveRoleLabel,
   schoolRoleLabel,
   type RoleFeature,
 } from "../../lib/roleAccess";
+import { CAPABILITY_CATALOG } from "../../lib/capabilities";
 import { translateNavLabelKey } from "../../lib/navLabels";
-import type { SchoolUserRow } from "./api";
+import type { CustomRole, SchoolUserRow } from "./api";
 
 type Props = {
   user: SchoolUserRow;
   draftRole: string;
   saving: boolean;
+  customRoles?: CustomRole[];
   onDraftRole: (role: string) => void;
   onClose: () => void;
   onSave: () => void;
@@ -35,6 +39,7 @@ export function ChangeRoleModal({
   user,
   draftRole,
   saving,
+  customRoles = [],
   onDraftRole,
   onClose,
   onSave,
@@ -45,23 +50,50 @@ export function ChangeRoleModal({
     [t]
   );
   const [roleQuery, setRoleQuery] = useState("");
-  const features = useMemo(
-    () => (draftRole ? getFeaturesForRole(draftRole) : []),
-    [draftRole]
+  const selectedCustomRole = useMemo(
+    () => customRoles.find((r) => `${CUSTOM_ROLE_VALUE_PREFIX}${r.id}` === draftRole) || null,
+    [customRoles, draftRole]
   );
+  const features = useMemo<RoleFeature[]>(() => {
+    if (selectedCustomRole) {
+      const permissions = Array.isArray(selectedCustomRole.permissions)
+        ? selectedCustomRole.permissions
+        : [];
+      const labels = new Map(CAPABILITY_CATALOG.map((c) => [c.key, c.label]));
+      return permissions.map((key) => ({
+        key,
+        labelKey: key,
+        sectionKey: "custom",
+        label: labels.get(key) || key,
+      }));
+    }
+    return draftRole ? getFeaturesForRole(draftRole) : [];
+  }, [draftRole, selectedCustomRole]);
   const grouped = useMemo(() => groupFeatures(features), [features]);
   const changed = draftRole !== user.role;
+  const draftLabel = resolveRoleLabel(draftRole, customRoles);
+  const currentLabel = resolveRoleLabel(user.role, customRoles);
 
   const roles = useMemo(() => {
     const q = roleQuery.trim().toLowerCase();
-    return ASSIGNABLE_SCHOOL_ROLES.map((role) => ({
+    const builtIn = ASSIGNABLE_SCHOOL_ROLES.map((role) => ({
       role,
       label: schoolRoleLabel(role),
       featureCount: getFeaturesForRole(role).length,
-    }))
+      custom: false,
+    }));
+    const custom = customRoles
+      .filter((r) => r.isActive)
+      .map((r) => ({
+        role: `${CUSTOM_ROLE_VALUE_PREFIX}${r.id}`,
+        label: r.name,
+        featureCount: Array.isArray(r.permissions) ? r.permissions.length : 0,
+        custom: true,
+      }));
+    return [...builtIn, ...custom]
       .filter((r) => !q || r.label.toLowerCase().includes(q) || r.role.toLowerCase().includes(q))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [roleQuery]);
+  }, [roleQuery, customRoles]);
 
   return (
     <FeatureModalShell
@@ -76,8 +108,8 @@ export function ChangeRoleModal({
             {changed ? (
               <>
                 Will change from{" "}
-                <span className="font-bold text-slate-700">{schoolRoleLabel(user.role)}</span> to{" "}
-                <span className="font-bold text-indigo-700">{schoolRoleLabel(draftRole)}</span>
+                <span className="font-bold text-slate-700">{currentLabel}</span> to{" "}
+                <span className="font-bold text-indigo-700">{draftLabel}</span>
               </>
             ) : (
               "Select a different role to enable Save."
@@ -98,7 +130,7 @@ export function ChangeRoleModal({
               onClick={onSave}
               className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-bold"
             >
-              {saving ? "Saving…" : changed ? `Change to ${schoolRoleLabel(draftRole)}` : "Save role"}
+              {saving ? "Saving…" : changed ? `Change to ${draftLabel}` : "Save role"}
             </button>
           </div>
         </div>
@@ -120,7 +152,7 @@ export function ChangeRoleModal({
             <p className="text-sm text-slate-500 font-medium truncate">{user.email}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center rounded-full bg-white border border-slate-200 text-slate-700 px-2.5 py-0.5 text-xs font-bold">
-                Current · {schoolRoleLabel(user.role)}
+                Current · {currentLabel}
               </span>
               {!user.isActive ? (
                 <span className="inline-flex items-center rounded-full bg-rose-50 text-rose-700 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider">
@@ -138,7 +170,7 @@ export function ChangeRoleModal({
               From
             </p>
             <p className="font-extrabold tracking-tight text-slate-900">
-              {schoolRoleLabel(user.role)}
+              {currentLabel}
             </p>
             <p className="text-xs text-slate-500 font-mono mt-1">{user.role}</p>
           </div>
@@ -162,7 +194,7 @@ export function ChangeRoleModal({
                 changed ? "text-indigo-900" : "text-slate-900"
               }`}
             >
-              {schoolRoleLabel(draftRole)}
+              {draftLabel}
             </p>
             <p className="text-xs text-slate-500 font-mono mt-1">{draftRole}</p>
           </div>
@@ -210,7 +242,7 @@ export function ChangeRoleModal({
                       active
                         ? "bg-indigo-50/80"
                         : "hover:bg-slate-50"
-                    } disabled:opacity-50`}
+                    } disabled:opacity-60 disabled:cursor-not-allowed`}
                   >
                     <span
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
@@ -227,6 +259,11 @@ export function ChangeRoleModal({
                         {isCurrent ? (
                           <span className="text-xs font-bold uppercase tracking-wider text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-full">
                             Current
+                          </span>
+                        ) : null}
+                        {r.custom ? (
+                          <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded-full">
+                            Custom
                           </span>
                         ) : null}
                       </span>
@@ -251,10 +288,12 @@ export function ChangeRoleModal({
               <KeyRound className="w-4 h-4 text-indigo-600 shrink-0" />
               <div>
                 <p className="text-sm font-extrabold tracking-tight text-slate-900">
-                  Features for {schoolRoleLabel(draftRole)}
+                  Features for {draftLabel}
                 </p>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  Default sidebar access for this role (school customizations apply after assign).
+                  {selectedCustomRole
+                    ? "Capabilities saved for this custom role."
+                    : "Default sidebar access for this role (school customizations apply after assign)."}
                 </p>
               </div>
             </div>
@@ -272,7 +311,9 @@ export function ChangeRoleModal({
               {grouped.map(([sectionKey, items]) => (
                 <div key={sectionKey}>
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                    {translateNavKey(sectionKey)}
+                    {sectionKey === "custom"
+                      ? "Custom role capabilities"
+                      : translateNavKey(sectionKey)}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {items.map((f) => (
@@ -280,7 +321,7 @@ export function ChangeRoleModal({
                         key={f.key}
                         className="inline-flex rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
                       >
-                        {translateNavKey(f.labelKey, f.key)}
+                        {f.label ?? translateNavKey(f.labelKey, f.key)}
                       </span>
                     ))}
                   </div>
@@ -294,8 +335,8 @@ export function ChangeRoleModal({
           <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
           <p className="text-xs text-slate-500 leading-relaxed font-medium">
             You cannot assign Super Admin, change platform accounts, or demote the last School Admin.
-            Changes are audited. Fine-tune what a role can do under{" "}
-            <span className="font-bold text-slate-700">Customize roles</span>.
+            Custom roles grant exactly the actions and features saved under{" "}
+            <span className="font-bold text-slate-700">Customize roles</span>. Changes are audited.
           </p>
         </div>
       </div>
