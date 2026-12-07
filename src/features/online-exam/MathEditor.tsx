@@ -164,13 +164,14 @@ export function MathEditor({
   // shows the rendered formula instead of the source code.
   const previewContent = React.useMemo(() => {
     const trimmed = value.trim();
-    if (!trimmed) return { content: value, bare: false };
-    if (looksLikeBareLatex(value)) {
-      const display = trimmed.includes("\n") || trimmed.startsWith("\\begin{");
-      const delim = display ? "$$" : "$";
-      return { content: `${delim}${trimmed}${delim}`, bare: true };
-    }
-    return { content: value, bare: false };
+    if (!trimmed) return { content: value, hint: false };
+    if (!looksLikeBareLatex(value)) return { content: value, hint: false };
+    // Dollar signs already present but unparsed: show the honest output and
+    // just hint at the fix instead of guessing a wrap around broken input.
+    if (trimmed.includes("$")) return { content: value, hint: true };
+    const display = trimmed.includes("\n") || trimmed.startsWith("\\begin{");
+    const delim = display ? "$$" : "$";
+    return { content: `${delim}${trimmed}${delim}`, hint: true };
   }, [value]);
 
   const openEquation = () => {
@@ -438,8 +439,8 @@ export function MathEditor({
           {value.trim() ? (
             <>
               <RichContent content={previewContent.content} className="text-sm text-slate-800" />
-              {previewContent.bare && (
-                <p className="mt-2 text-xs text-amber-700">{m("bareLatexHint")}</p>
+              {previewContent.hint && (
+                <p className="mt-2 text-xs text-amber-700">{m("rawLatexHint")}</p>
               )}
             </>
           ) : (
