@@ -555,6 +555,15 @@ export const bulkImportService = {
     const prepared = validated.prepared as PreparedStudentRow[];
     const validIndices = validated.rows.filter((row) => row.ok).map((row) => row.index);
 
+    // Build a set of parent emails that already exist in the system
+    const allParentEmails = new Set<string>();
+    for (const r of rows) {
+      const { row: normalized } = normalizeRowKeys(r, "student");
+      if (String(normalized.parentEmail || "").trim()) allParentEmails.add(String(normalized.parentEmail || "").trim().toLowerCase());
+      if (String(normalized.parent2Email || "").trim()) allParentEmails.add(String(normalized.parent2Email || "").trim().toLowerCase());
+    }
+    const existingParentEmails = await existingEmailSet(Array.from(allParentEmails));
+
     const accepted: PreparedStudentRow[] = [];
     const acceptedIndices: number[] = [];
     prepared.forEach((row, position) => {
@@ -722,71 +731,184 @@ export const bulkImportService = {
         verificationTargets.push({ id: user.id, email: user.email });
       }
 
-      if (row.parentEmail) {
-        try {
-          const parentPassword = generateTemporaryPassword("Pa");
-          const parentUser = await userService.findOrCreateUser({
-            email: row.parentEmail,
-            name: row.parentName?.trim() || row.parentEmail,
-            role: "PARENT",
-            schoolId,
-            password: parentPassword,
-            phone: row.parentPhone,
-            sendWelcomeEmail: false,
-          });
-          if (parentUser.role !== "PARENT") {
-            warnings.push(`${row.email}: parent email belongs to a non-parent account`);
-          } else {
-            record.parentEmail = parentUser.email;
-            record.parentCreated = parentUser.created === true;
-            record.parentTemporaryPassword = parentUser.created ? parentPassword : undefined;
-            await userService.createParentLink(parentUser.id, user.id);
-            const accessCode = await parentAccessService.regenerateParentAccessCode(
-              parentUser.id,
-              schoolId
-            );
-            record.parentAccessCode = accessCode.accessCode;
-            if (verifyEmails) {
-              verificationTargets.push({ id: parentUser.id, email: parentUser.email });
-            }
-          }
-        } catch (err: any) {
-          record.parentLinkFailed = true;
-          warnings.push(`${row.email}: parent account/link failed — student still created`);
+      // Determine which parent email to use based on priority logic:
+      // - If only parentEmail is provided, use it
+      // - If only parent2Email is provided, use it
+      // - If both are provided, prioritize the one already associated with existing students/parents
+      const rowParentEmail = String(row.parentEmail || "").trim().toLowerCase();
+      const rowParent2Email = String(row.parent2Email || "").trim().toLowerCase();
+      let selectedParentEmail: string | null = null;
+      let selectedParent2Email: string | null = null;
+      let useParent1First = true;
+
+      if (rowParentEmail && rowParent2Email) {
+        // Both provided - check which one exists in the system
+        const parent1Exists = existingParentEmails.has(rowParentEmail);
+        const parent2Exists = existingParentEmails.has(rowParent2Email);
+
+        if (parent1Exists && !parent2Exists) {
+          selectedParentEmail = rowParentEmail;
+          useParent1First = true;
+        } else if (!parent1Exists && parent2Exists) {
+          selectedParent2Email = rowParent2Email;
+          useParent1First = false;
+        } else if (parent1Exists && parent2Exists) {
+          // Both exist - prioritize parent1email
+          selectedParentEmail = rowParentEmail;
+          useParent1First = true;
+        } else {
+          // Neither exists - use parentEmail as consistent default
+          selectedParentEmail = rowParentEmail;
+          useParent1First = true;
         }
+      } else if (rowParentEmail) {
+        selectedParentEmail = rowParentEmail;
+        useParent1First = true;
+      } else if (rowParent2Email) {
+        selectedParent2Email = rowParent2Email;
+        useParent1First = false;
       }
 
-      if (row.parent2Email) {
-        try {
-          const parent2Password = generateTemporaryPassword("Pa");
-          const parent2User = await userService.findOrCreateUser({
-            email: row.parent2Email,
-            name: row.parent2Name?.trim() || row.parent2Email,
-            role: "PARENT",
-            schoolId,
-            password: parent2Password,
-            phone: row.parent2Phone,
-            sendWelcomeEmail: false,
-          });
-          if (parent2User.role !== "PARENT") {
-            warnings.push(`${row.email}: parent2 email belongs to a non-parent account`);
-          } else {
-            record.parent2Email = parent2User.email;
-            record.parent2Created = parent2User.created === true;
-            record.parent2TemporaryPassword = parent2User.created ? parent2Password : undefined;
-            await userService.createParentLink(parent2User.id, user.id);
-            const accessCode = await parentAccessService.regenerateParentAccessCode(
-              parent2User.id,
-              schoolId
-            );
-            record.parent2AccessCode = accessCode.accessCode;
-            if (verifyEmails) {
-              verificationTargets.push({ id: parent2User.id, email: parent2User.email });
+      // Process parent1Email (parentEmail) first if useParent1First, otherwise process parent2Email
+      if (useParent1First) {
+        // Process parentEmail
+        if (rowParentEmail) {
+          try {
+            const parentPassword = generateTemporaryPassword("Pa");
+            const parentUser = await userService.findOrCreateUser({
+              email: rowParentEmail,
+              name: row.parentName?.trim() || row.parentEmail,
+              role: "PARENT",
+              schoolId,
+              password: parentPassword,
+              phone: row.parentPhone,
+              sendWelcomeEmail: false,
+            });
+            if (parentUser.role !== "PARENT") {
+              warnings.push(`${row.email}: parent email belongs to a non-parent account`);
+            } else {
+              record.parentEmail = parentUser.email;
+              record.parentCreated = parentUser.created === true;
+              record.parentTemporaryPassword = parentUser.created ? parentPassword : undefined;
+              await userService.createParentLink(parentUser.id, user.id);
+              const accessCode = await parentAccessService.regenerateParentAccessCode(
+                parentUser.id,
+                schoolId
+              );
+              record.parentAccessCode = accessCode.accessCode;
+              if (verifyEmails) {
+                verificationTargets.push({ id: parentUser.id, email: parentUser.email });
+              }
             }
+          } catch (err: any) {
+            record.parentLinkFailed = true;
+            warnings.push(`${row.email}: parent account/link failed — student still created`);
           }
-        } catch (err: any) {
-          record.parent2LinkFailed = true;
-          warnings.push(`${row.email}: parent2 account/link failed — student still created`);
+        }
+
+        // Process parent2Email only if provided and not already selected as primary
+        if (rowParent2Email && selectedParent2Email === null) {
+          try {
+            const parent2Password = generateTemporaryPassword("Pa");
+            const parent2User = await userService.findOrCreateUser({
+              email: rowParent2Email,
+              name: row.parent2Name?.trim() || row.parent2Email,
+              role: "PARENT",
+              schoolId,
+              password: parent2Password,
+              phone: row.parent2Phone,
+              sendWelcomeEmail: false,
+            });
+            if (parent2User.role !== "PARENT") {
+              warnings.push(`${row.email}: parent2 email belongs to a non-parent account`);
+            } else {
+              record.parent2Email = parent2User.email;
+              record.parent2Created = parent2User.created === true;
+              record.parent2TemporaryPassword = parent2User.created ? parent2Password : undefined;
+              await userService.createParentLink(parent2User.id, user.id);
+              const accessCode = await parentAccessService.regenerateParentAccessCode(
+                parent2User.id,
+                schoolId
+              );
+              record.parent2AccessCode = accessCode.accessCode;
+              if (verifyEmails) {
+                verificationTargets.push({ id: parent2User.id, email: parent2User.email });
+              }
+            }
+          } catch (err2: any) {
+            record.parent2LinkFailed = true;
+            warnings.push(`${row.email}: parent2 account/link failed — student still created`);
+          }
+        }
+      } else {
+        // parent2Email was selected as primary - process it first
+        if (rowParent2Email) {
+          try {
+            const parent2Password = generateTemporaryPassword("Pa");
+            const parent2User = await userService.findOrCreateUser({
+              email: rowParent2Email,
+              name: row.parent2Name?.trim() || row.parent2Email,
+              role: "PARENT",
+              schoolId,
+              password: parent2Password,
+              phone: row.parent2Phone,
+              sendWelcomeEmail: false,
+            });
+            if (parent2User.role !== "PARENT") {
+              warnings.push(`${row.email}: parent2 email belongs to a non-parent account`);
+            } else {
+              record.parent2Email = parent2User.email;
+              record.parent2Created = parent2User.created === true;
+              record.parent2TemporaryPassword = parent2User.created ? parent2Password : undefined;
+              await userService.createParentLink(parent2User.id, user.id);
+              const accessCode = await parentAccessService.regenerateParentAccessCode(
+                parent2User.id,
+                schoolId
+              );
+              record.parent2AccessCode = accessCode.accessCode;
+              if (verifyEmails) {
+                verificationTargets.push({ id: parent2User.id, email: parent2User.email });
+              }
+            }
+          } catch (err: any) {
+            record.parent2LinkFailed = true;
+            warnings.push(`${row.email}: parent2 account/link failed — student still created`);
+          }
+        }
+
+        // Process parentEmail if provided but not selected as primary
+        if (rowParentEmail && selectedParentEmail === null) {
+          try {
+            const parentPassword = generateTemporaryPassword("Pa");
+            const parentUser = await userService.findOrCreateUser({
+              email: rowParentEmail,
+              name: row.parentName?.trim() || row.parentEmail,
+              role: "PARENT",
+              schoolId,
+              password: parentPassword,
+              phone: row.parentPhone,
+              sendWelcomeEmail: false,
+            });
+            if (parentUser.role !== "PARENT") {
+              warnings.push(`${row.email}: parent email belongs to a non-parent account`);
+            } else {
+              record.parentEmail = parentUser.email;
+              record.parentCreated = parentUser.created === true;
+              record.parentTemporaryPassword = parentUser.created ? parentPassword : undefined;
+              await userService.createParentLink(parentUser.id, user.id);
+              const accessCode = await parentAccessService.regenerateParentAccessCode(
+                parentUser.id,
+                schoolId
+              );
+              record.parentAccessCode = accessCode.accessCode;
+              if (verifyEmails) {
+                verificationTargets.push({ id: parentUser.id, email: parentUser.email });
+              }
+            }
+          } catch (err: any) {
+            record.parentLinkFailed = true;
+            warnings.push(`${row.email}: parent account/link failed — student still created`);
+          }
         }
       }
 
