@@ -70,7 +70,10 @@ export const Gradebook = () => {
 
   const [hubMode, setHubMode] = useState<HubMode>(() => {
     const m = searchParams.get("mode");
-    if (m === "exam" || searchParams.get("examId")) return "exams";
+    const hasExam = Boolean(searchParams.get("examId"));
+    // Teachers have no exam hub of their own: only enter exam mode when a
+    // specific exam is linked (e.g. from the Exams details page).
+    if (hasExam || (m === "exam" && user?.role !== "TEACHER")) return "exams";
     return "assessment";
   });
   const [loading, setLoading] = useState(true);

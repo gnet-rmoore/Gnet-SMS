@@ -310,7 +310,7 @@ export const Attendance = () => {
             );
             if (!cancelled && details?.records?.length) {
               for (const rec of details.records) {
-                if (rec.studentId && initial[rec.studentId] !== undefined) {
+                if (rec?.studentId && initial[rec.studentId] !== undefined) {
                   const st = String(rec.status || "PRESENT").toUpperCase();
                   if (
                     st === "PRESENT" ||
