@@ -3746,7 +3746,7 @@ export const zhHansResources = {
       "period": "学期",
       "allPeriods": "All terms",
       "allAssessments": "All assessments",
-      "assessmentFilterHint": "No selection includes every assessment; choose specific ones to narrow the template.",
+      "assessmentFilterHint": "The downloaded template includes only the selected assessment.",
       "students": "学生",
       "maxRows": "Max rows",
       "rows": "rows",

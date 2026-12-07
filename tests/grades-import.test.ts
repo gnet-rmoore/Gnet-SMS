@@ -21,6 +21,7 @@ import {
   gradeImportAssessmentLabel,
   gradeImportPeriodLabel,
   gradeImportSubjectLabel,
+  getSimpleGradeHeaderIssues,
   parseSimpleGradeRecords,
   resolveClassGroupName,
   resolveSimpleGradeRows,
@@ -248,15 +249,14 @@ const template: GradeImportTemplatePayload = {
 {
   const headers = buildSimpleGradeHeaders(template, "assessment-1");
   assert(
-    headers.join("|") === "Class Group|Subject|Student|Assessment|Midterm score",
+    headers.join("|") === "Class Group|Subject|Student|Student ID|Assessment|Midterm score",
     "simple template uses only recognition and Gradebook structure headers"
   );
   assert(
-    SIMPLE_SCHOOL_GRADE_HEADERS.length === 4,
-    "simple template has exactly four recognition headers"
+    SIMPLE_SCHOOL_GRADE_HEADERS.length === 5,
+    "simple template has exactly five recognition headers"
   );
   const omitted = [
-    "Student ID",
     "Subject ID",
     "Grading Class ID",
     "Assessment ID",
@@ -274,9 +274,26 @@ const template: GradeImportTemplatePayload = {
 }
 
 {
+  const conflicting: GradeImportTemplatePayload = {
+    ...template,
+    columns: [{ ...template.columns[0], label: "Student" }],
+  };
+  const issues = getSimpleGradeHeaderIssues(conflicting, "assessment-1");
+  assert(
+    issues.some((message) => message.includes("conflicts with a built-in template column")),
+    "gradebook structure names that collide with recognition columns are rejected"
+  );
+  assert(
+    getSimpleGradeHeaderIssues(template, "assessment-1").length === 0,
+    "valid gradebook structure names pass header validation"
+  );
+}
+
+{
   const simpleRows = buildSimpleGradeRows(template, "assessment-1");
   assert(simpleRows.length === 1, "simple template has one row per student");
   assert(simpleRows[0].student === "Ada", "simple template uses the student name");
+  assert(simpleRows[0].studentIdNumber === "001", "simple template uses the student ID number");
   assert(simpleRows[0].scores["Midterm score"] === 18, "simple template carries existing grade under structure header");
 }
 
@@ -337,6 +354,60 @@ const template: GradeImportTemplatePayload = {
   assert(
     parsed.parseErrors.some((message) => message.includes("Duplicate header")),
     "duplicate structure headers are rejected"
+  );
+}
+
+{
+  const parsed = parseSimpleGradeRecords([
+    ["Class Group", "Subject", "Student", "Student ID", "Assessment", "Midterm score"],
+    ["Grade 10A", "Math", "Ada", "001", "Midterm", 20],
+  ]);
+  const resolved = resolveSimpleGradeRows(parsed, template, "assessment-1");
+  assert(
+    resolved.errors.length === 0 && resolved.rows.length === 1,
+    "Student ID resolves a roster row"
+  );
+  assert(
+    resolved.rows[0].studentId === "student-1",
+    "Student ID maps to the canonical student ID"
+  );
+}
+
+{
+  const parsed = parseSimpleGradeRecords([
+    ["Class Group", "Subject", "Student", "Student ID", "Assessment", "Midterm score"],
+    ["Grade 10A", "Math", "Ada", "999", "Midterm", 20],
+  ]);
+  const resolved = resolveSimpleGradeRows(parsed, template, "assessment-1");
+  assert(resolved.rows.length === 0, "unknown Student ID produces no importable rows");
+  assert(
+    resolved.errors.some((message) => message.includes("Student ID was not found")),
+    "unknown Student ID is reported"
+  );
+}
+
+{
+  const parsed = parseSimpleGradeRecords([
+    ["Class Group", "Subject", "Student", "Student ID", "Assessment", "Midterm score"],
+    ["Grade 10A", "Math", "Grace", "001", "Midterm", 20],
+  ]);
+  const resolved = resolveSimpleGradeRows(parsed, template, "assessment-1");
+  assert(resolved.rows.length === 0, "mismatched Student ID and name produces no importable rows");
+  assert(
+    resolved.errors.some((message) => message.includes("do not match")),
+    "mismatched Student ID and name is reported"
+  );
+}
+
+{
+  const parsed = parseSimpleGradeRecords([
+    ["Class Group", "Subject", "Student", "Assessment", "Midterm score"],
+    ["Grade 10A", "Math", "Ada", "Midterm", 19],
+  ]);
+  const resolved = resolveSimpleGradeRows(parsed, template, "assessment-1");
+  assert(
+    resolved.errors.length === 0 && resolved.rows.length === 1,
+    "templates without a Student ID still resolve by name"
   );
 }
 

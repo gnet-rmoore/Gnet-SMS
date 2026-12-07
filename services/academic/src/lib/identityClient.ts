@@ -29,6 +29,7 @@ export type IdentityUserRef = {
   email: string;
   role?: string;
   schoolId?: string | null;
+  studentIdNumber?: string | null;
   gradeLevelId?: string | null;
   photoUrl?: string | null;
   signatureUrl?: string | null;

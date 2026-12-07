@@ -14,6 +14,8 @@ import {
   validateStudentRows,
 } from "../services/identity/src/domain/bulkImport";
 import { buildGradeImportValidationSpec } from "../src/features/grade-import/gradeImportTemplate";
+import { buildSimpleSchoolGradeImportWorkbook } from "../src/features/grade-import/simpleSchoolGradeImport";
+import type { GradeImportTemplatePayload } from "../src/features/grade-import/types";
 import { lessonPlanTemplateValidationSpec } from "../src/features/lesson-plans/parseLessonPlanSheet";
 import { questionTemplateValidationSpec } from "../src/features/online-exam/parseQuestionSheet";
 
@@ -92,7 +94,7 @@ async function main() {
     studentOptionsXml.includes("<v>Class Group</v>") &&
       studentOptionsXml.includes("<v>Grade 7-A</v>") &&
       studentOptionsXml.includes("<v>Grade 8-B</v>"),
-    "student class-group dropdown is populated from school options"
+    "student class-group dropdown includes every tenant class group"
   );
   check(
     studentOptionsXml.includes("<v>Fee Cohort</v>") &&
@@ -130,8 +132,12 @@ async function main() {
   const templateRows = XLSX.utils.sheet_to_json(reopened.Sheets.Students, {
     defval: "",
   }) as Record<string, unknown>[];
+  check(
+    String(templateRows[0]?.classGroup ?? "").trim() === "",
+    "student template leaves the default class group blank"
+  );
   const validatedExample = validateStudentRows({
-    rows: templateRows,
+    rows: [{ ...templateRows[0], classGroup: "Grade 7-A" }],
     gradeLevels: [{ id: "grade-7", name: "Grade 7" }],
     classGroups: [
       { id: "class-7a", name: "Grade 7-A", classCode: "7A", gradeLevelId: "grade-7" },
@@ -292,6 +298,84 @@ async function main() {
       '<pane xSplit="4" ySplit="1" topLeftCell="E2" activePane="bottomRight" state="frozen"/>'
     ),
     "freeze pane pins the recognition columns and header row together"
+  );
+
+  const compactGradePayload: GradeImportTemplatePayload = {
+    class: { id: "class-1", name: "Grade 10A", schoolYearId: null },
+    subject: { id: "subject-1", name: "Math" },
+    gradingClassroom: {
+      id: "room-1",
+      name: "Math 10A",
+      subjectId: "subject-1",
+      parentClassroomId: "class-1",
+    },
+    availableSubjects: [],
+    scope: {
+      academicYearId: "year-1",
+      periodId: null,
+      assessments: [
+        {
+          id: "assessment-1",
+          label: "Midterm",
+          shortCode: "M1",
+          periodId: "term-1",
+          periodLabel: "Term 1",
+          structureSource: "school",
+          gradeSubmissionDeadline: null,
+        },
+      ],
+    },
+    columns: [
+      {
+        key: "assessment-1::col-1",
+        assessmentId: "assessment-1",
+        assessmentLabel: "Midterm",
+        structureColumnId: "col-1",
+        code: "MID",
+        label: "Midterm score",
+        componentType: "EXAM",
+        legendCategory: "CLASS",
+        weightPct: 100,
+        maxScore: 20,
+        isActive: true,
+        structureSource: "school",
+      },
+    ],
+    students: [{ studentId: "student-1", name: "Ada", studentNumber: "001" }],
+    cells: {},
+    legend: [],
+    limits: { maxRows: 2000, maxFileBytes: 5 * 1024 * 1024, estimatedRows: 2 },
+  };
+  const compactGradeBytes = await buildSimpleSchoolGradeImportWorkbook(
+    compactGradePayload,
+    "assessment-1"
+  );
+  const compactGradeBook = XLSX.read(compactGradeBytes, { type: "array" });
+  const compactGradeMatrix = XLSX.utils.sheet_to_json(compactGradeBook.Sheets.Grades, {
+    header: 1,
+    defval: "",
+  }) as unknown[][];
+  check(
+    (compactGradeMatrix[0] || []).join("|") ===
+      "Class Group|Subject|Student|Student ID|Assessment|Midterm score",
+    "compact grade template uses only recognition and Gradebook structure headers"
+  );
+  const compactGradeRow = compactGradeMatrix[1] || [];
+  check(
+    String(compactGradeRow[0]) === "Grade 10A" &&
+      String(compactGradeRow[1]) === "Math" &&
+      String(compactGradeRow[2]) === "Ada" &&
+      String(compactGradeRow[3]) === "001" &&
+      String(compactGradeRow[4]) === "Midterm",
+    "compact grade template pre-fills student name and ID number"
+  );
+  const compactGradeFiles = unzipSync(compactGradeBytes);
+  const compactGradeSheetXml = strFromU8(compactGradeFiles["xl/worksheets/sheet1.xml"]);
+  check(
+    compactGradeSheetXml.includes(
+      '<pane xSplit="5" ySplit="1" topLeftCell="F2" activePane="bottomRight" state="frozen"/>'
+    ),
+    "compact grade template freezes Student, Student ID, and header row"
   );
 
   await assert.rejects(

@@ -20,6 +20,7 @@ import { confirmAction } from "../../lib/swal";
 import { classroomsApi } from "../classrooms/api";
 import { gradeImportApi } from "./api";
 import {
+  SIMPLE_SCHOOL_GRADE_HEADERS,
   buildSimpleGradeHeaders,
   buildSimpleGradeImportRequest,
   downloadSimpleSchoolGradeImportWorkbook,
@@ -122,7 +123,9 @@ export function SchoolGradeImportPage() {
   const gradeHeaders = React.useMemo(
     () =>
       scopedPayload && selectedAssessment
-        ? buildSimpleGradeHeaders(scopedPayload, selectedAssessment.id).slice(4)
+        ? buildSimpleGradeHeaders(scopedPayload, selectedAssessment.id).slice(
+            SIMPLE_SCHOOL_GRADE_HEADERS.length
+          )
         : [],
     [scopedPayload, selectedAssessment]
   );
@@ -610,8 +613,8 @@ export function SchoolGradeImportPage() {
                   <div className="min-w-0">
                     <p className="font-bold text-slate-900">Step 1 — Download the template</p>
                     <p className="mt-1 text-sm text-slate-500">
-                      Only Class Group, Subject, Student, Assessment and the Gradebook structure
-                      columns are included.
+                      Only Class Group, Subject, Student, Student ID, Assessment and the Gradebook
+                      structure columns are included.
                     </p>
                   </div>
                 </div>

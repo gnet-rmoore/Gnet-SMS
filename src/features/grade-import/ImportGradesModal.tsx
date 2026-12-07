@@ -6,13 +6,16 @@ import { FeatureModalShell } from "../academics-shared/FeatureModalShell";
 import { confirmAction } from "../../lib/swal";
 import { translateApiError } from "../../i18n/apiErrors";
 import { gradeImportApi } from "./api";
-import { downloadGradeImportWorkbook } from "./gradeImportTemplate";
 import {
+  buildSimpleGradeImportRequest,
+  downloadSimpleSchoolGradeImportWorkbook,
+  getSimpleGradeHeaderIssues,
   gradeImportAssessmentLabel,
   gradeImportPeriodLabel,
   gradeImportSubjectLabel,
+  parseSimpleGradeTemplateFile,
+  resolveSimpleGradeRows,
 } from "./simpleSchoolGradeImport";
-import { parseGradeTemplateFile } from "./parseGradeTemplate";
 import type {
   GradeImportPreview,
   GradeImportRequest,
@@ -48,7 +51,7 @@ export function ImportGradesModal({
   const [subjectKey, setSubjectKey] = React.useState("");
   const [academicYearId, setAcademicYearId] = React.useState("");
   const [periodId, setPeriodId] = React.useState("");
-  const [assessmentIds, setAssessmentIds] = React.useState("");
+  const [assessmentId, setAssessmentId] = React.useState("");
   const [rows, setRows] = React.useState<GradeImportRow[]>([]);
   const [sourceFileName, setSourceFileName] = React.useState("");
   const [preview, setPreview] = React.useState<GradeImportPreview | null>(null);
@@ -72,7 +75,6 @@ export function ImportGradesModal({
         ...(!subjectId && initialSubjectId ? { subjectId: initialSubjectId } : {}),
         ...(academicYearId ? { academicYearId } : {}),
         ...(periodId ? { periodId } : {}),
-        ...(assessmentIds ? { assessmentIds } : {}),
       });
       if (requestId !== templateRequestRef.current) return;
       setTemplate(payload);
@@ -82,6 +84,11 @@ export function ImportGradesModal({
       if (!academicYearId && payload.scope.academicYearId) {
         setAcademicYearId(payload.scope.academicYearId);
       }
+      setAssessmentId((current) =>
+        current && payload.scope.assessments.some((assessment) => assessment.id === current)
+          ? current
+          : payload.scope.assessments[0]?.id || ""
+      );
     } catch (err: any) {
       if (requestId !== templateRequestRef.current) return;
       setTemplate(null);
@@ -91,7 +98,7 @@ export function ImportGradesModal({
     } finally {
       if (requestId === templateRequestRef.current) setBusy(false);
     }
-  }, [academicYearId, assessmentIds, classId, initialSubjectId, periodId, schoolId, subjectKey, t]);
+  }, [academicYearId, classId, initialSubjectId, periodId, schoolId, subjectKey, t]);
 
   React.useEffect(() => {
     if (!open) {
@@ -101,7 +108,7 @@ export function ImportGradesModal({
       setSubjectKey("");
       setAcademicYearId("");
       setPeriodId("");
-      setAssessmentIds("");
+      setAssessmentId("");
       setRows([]);
       setSourceFileName("");
       setPreview(null);
@@ -123,15 +130,10 @@ export function ImportGradesModal({
 
   if (!open) return null;
 
-  const selectedAssessmentIds = new Set(assessmentIds.split(",").filter(Boolean));
-  const toggleAssessment = (id: string) => {
-    const next = new Set(selectedAssessmentIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setAssessmentIds([...next].join(","));
-    setRows([]);
-    setPreview(null);
-  };
+  const selectedAssessment =
+    template?.scope.assessments.find((assessment) => assessment.id === assessmentId) || null;
+  const selectedColumns =
+    template?.columns.filter((column) => column.assessmentId === assessmentId) || [];
 
   const clearUpload = () => {
     setRows([]);
@@ -142,26 +144,35 @@ export function ImportGradesModal({
     if (inputRef.current) inputRef.current.value = "";
   };
 
-  const buildRequest = (nextRows: GradeImportRow[]): GradeImportRequest | null => {
+  const buildRequest = (
+    nextRows: GradeImportRow[],
+    nextSourceFileName: string
+  ): GradeImportRequest | null => {
     if (!template?.gradingClassroom || !template.subject.id) return null;
-    return {
-      classId,
-      gradingClassroomId: template.gradingClassroom.id,
-      subjectId: template.subject.id,
-      sourceFileName: sourceFileName || "grades-import.xlsx",
-      ...(template.scope.academicYearId ? { academicYearId: template.scope.academicYearId } : {}),
-      ...(template.scope.periodId ? { periodId: template.scope.periodId } : {}),
-      rows: nextRows,
-    };
+    const request = buildSimpleGradeImportRequest(
+      template,
+      nextRows,
+      nextSourceFileName || "grades-import.xlsx"
+    );
+    return { ...request, classId };
   };
 
   const handleDownload = async () => {
-    if (!template) return;
+    if (!template || !selectedAssessment || busy) return;
+    const headerIssues = getSimpleGradeHeaderIssues(template, selectedAssessment.id);
+    if (headerIssues.length) {
+      setError(headerIssues.join(" "));
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const safeClass = className.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "class";
-      await downloadGradeImportWorkbook(template, `grades-${safeClass}-${Date.now()}.xlsx`);
+      await downloadSimpleSchoolGradeImportWorkbook(
+        template,
+        selectedAssessment.id,
+        `grades-${safeClass}-${Date.now()}.xlsx`
+      );
     } catch (err: any) {
       setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
     } finally {
@@ -170,8 +181,8 @@ export function ImportGradesModal({
   };
 
   const handleFile = async (file: File | null) => {
-    if (!file || busy) return;
-    const maxBytes = template?.limits.maxFileBytes;
+    if (!file || busy || !template || !selectedAssessment) return;
+    const maxBytes = template.limits.maxFileBytes;
     if (maxBytes && file.size > maxBytes) {
       setError(t("pages:gradesImport.fileTooLarge", { size: Math.round(maxBytes / 1024 / 1024) }));
       return;
@@ -182,25 +193,30 @@ export function ImportGradesModal({
     setPreview(null);
     setResult(null);
     try {
-      const parsed = await parseGradeTemplateFile(file);
-      const maxRows = template?.limits.maxRows;
-      if (maxRows && parsed.rows.length > maxRows) {
+      const parsed = await parseSimpleGradeTemplateFile(file);
+      const resolved = resolveSimpleGradeRows(parsed, template, selectedAssessment.id);
+      const maxRows = template.limits.maxRows;
+      setSourceFileName(parsed.sourceFileName);
+      setParseErrors(resolved.errors);
+      if (maxRows && resolved.rows.length > maxRows) {
         setError(
-          t("pages:gradesImport.tooManyRows", { count: parsed.rows.length, max: maxRows })
+          t("pages:gradesImport.tooManyRows", { count: resolved.rows.length, max: maxRows })
         );
         return;
       }
-      setRows(parsed.rows);
-      setSourceFileName(parsed.sourceFileName);
-      setParseErrors(parsed.parseErrors);
-      const request = buildRequest(parsed.rows);
+      if (!resolved.rows.length) {
+        setError(t("pages:gradesImport.noChanges"));
+        return;
+      }
+      setRows(resolved.rows);
+      const request = buildRequest(resolved.rows, parsed.sourceFileName);
       if (!request) {
         setError(t("pages:gradesImport.subjectRequired"));
         return;
       }
       const nextPreview = await gradeImportApi.preview(schoolId, request);
       setPreview(nextPreview);
-      if (parsed.rows.length) setStep("preview");
+      setStep("preview");
     } catch (err: any) {
       setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
     } finally {
@@ -209,7 +225,7 @@ export function ImportGradesModal({
   };
 
   const handleImport = async () => {
-    const request = buildRequest(rows);
+    const request = buildRequest(rows, sourceFileName);
     if (!request || !preview?.canImport) return;
     const confirmed = await confirmAction({
       title: t("pages:gradesImport.confirmTitle", { count: preview.validCount }),
@@ -312,8 +328,8 @@ export function ImportGradesModal({
                 type="button"
                 onClick={handleDownload}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-50 disabled:opacity-50"
-                  disabled={!template || template.needsSubject || busy}
-                >
+                disabled={!template || template.needsSubject || !selectedAssessment || busy}
+              >
                   <Download size={16} />
                 {t("pages:gradesImport.downloadTemplate")}
               </button>
@@ -441,7 +457,7 @@ export function ImportGradesModal({
                         onChange={(event) => {
                           setAcademicYearId(event.target.value);
                           setPeriodId("");
-                          setAssessmentIds("");
+                          setAssessmentId("");
                           clearUpload();
                         }}
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
@@ -463,7 +479,7 @@ export function ImportGradesModal({
                         value={periodId}
                         onChange={(event) => {
                           setPeriodId(event.target.value);
-                          setAssessmentIds("");
+                          setAssessmentId("");
                           clearUpload();
                         }}
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
@@ -480,42 +496,29 @@ export function ImportGradesModal({
                 </div>
               ) : null}
 
-              {template && !template.needsSubject && template.scope.assessments.length > 1 ? (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <div className="mb-2 flex items-center justify-between gap-3">
-                    <span className="text-sm font-bold text-slate-700">
-                      {t("pages:gradesImport.assessments")}
-                    </span>
-                    {assessmentIds ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAssessmentIds("");
-                          clearUpload();
-                        }}
-                        className="text-xs font-bold text-indigo-700 hover:text-indigo-800"
-                      >
-                        {t("pages:gradesImport.allAssessments")}
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="mb-3 text-xs text-slate-500">
+              {template && !template.needsSubject && template.scope.assessments.length ? (
+                <label className="block">
+                  <span className="mb-1 block text-sm font-bold text-slate-700">
+                    {t("pages:gradesImport.assessment")}
+                  </span>
+                  <select
+                    value={assessmentId}
+                    onChange={(event) => {
+                      setAssessmentId(event.target.value);
+                      clearUpload();
+                    }}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                  >
+                    {template.scope.assessments.map((assessment) => (
+                      <option key={assessment.id} value={assessment.id}>
+                        {gradeImportAssessmentLabel(assessment)}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-2 text-xs text-slate-500">
                     {t("pages:gradesImport.assessmentFilterHint")}
                   </p>
-                  <div className="grid max-h-40 gap-2 overflow-auto sm:grid-cols-2">
-                    {template.scope.assessments.map((assessment) => (
-                      <label key={assessment.id} className="flex items-center gap-2 text-sm text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={selectedAssessmentIds.has(assessment.id)}
-                          onChange={() => toggleAssessment(assessment.id)}
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                        />
-                        <span className="truncate">{gradeImportAssessmentLabel(assessment)}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
+                </label>
               ) : null}
 
               {template && !template.needsSubject ? (
@@ -559,13 +562,13 @@ export function ImportGradesModal({
                 </div>
               ) : null}
 
-              {template && !template.needsSubject && template.columns.length ? (
+              {template && !template.needsSubject && selectedColumns.length ? (
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <p className="mb-2 text-sm font-bold text-slate-700">
                     {t("pages:gradesImport.templateColumns")}
                   </p>
                   <div className="grid max-h-32 gap-1 overflow-auto text-xs sm:grid-cols-2">
-                    {template.columns.map((column) => (
+                    {selectedColumns.map((column) => (
                       <div key={column.key} className="flex justify-between gap-2">
                         <span className="truncate text-slate-700">{column.label}</span>
                         <span className="shrink-0 text-slate-500">
@@ -579,10 +582,11 @@ export function ImportGradesModal({
 
               <div
                 onClick={() => {
-                  if (template && !template.needsSubject && !busy) inputRef.current?.click();
+                  if (template && !template.needsSubject && selectedAssessment && !busy)
+                    inputRef.current?.click();
                 }}
                 className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition ${
-                  !template || template.needsSubject || busy
+                  !template || template.needsSubject || !selectedAssessment || busy
                     ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"
                     : "cursor-pointer border-indigo-200 bg-indigo-50/40 hover:bg-indigo-50"
                 }`}
@@ -593,7 +597,7 @@ export function ImportGradesModal({
                 <div className="mt-3 flex flex-wrap justify-center gap-2">
                   <button
                     type="button"
-                    disabled={!template || busy || Boolean(template.needsSubject)}
+                    disabled={!template || !selectedAssessment || busy || Boolean(template.needsSubject)}
                     onClick={(event) => {
                       event.stopPropagation();
                       inputRef.current?.click();
@@ -621,7 +625,7 @@ export function ImportGradesModal({
                   type="file"
                   accept=".csv,.xlsx,.xls"
                   className="hidden"
-                  disabled={busy || Boolean(template?.needsSubject)}
+                  disabled={busy || Boolean(template?.needsSubject) || !selectedAssessment}
                   onChange={(event) => void handleFile(event.target.files?.[0] || null)}
                 />
               </div>

@@ -270,7 +270,7 @@ async function resolveSubjectScope(
       return {
         studentId: member.userId,
         name: user?.name || "Unknown student",
-        studentNumber: null,
+        studentNumber: user?.studentIdNumber || null,
         email: user?.email || undefined,
       };
     })

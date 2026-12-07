@@ -780,6 +780,7 @@ export const userService = {
         joiningDate: true,
         isActive: true,
         schoolId: true,
+        studentIdNumber: true,
         gradeLevelId: true,
         feeCohort: true,
         preferredLocale: true,
@@ -793,7 +794,14 @@ export const userService = {
     if (unique.length === 0) return [];
     return prisma.user.findMany({
       where: { id: { in: unique } },
-      select: { id: true, name: true, email: true, role: true, photoUrl: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        photoUrl: true,
+        studentIdNumber: true,
+      },
     });
   },
 
