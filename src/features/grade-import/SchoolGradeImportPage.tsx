@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -6,19 +6,27 @@ import {
   Download,
   FileSpreadsheet,
   Layers,
-  RefreshCw,
   Table2,
   Upload,
   Users,
+  X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../store/authStore";
-import { Button, PageHeader, PageShell, StatTile, Surface } from "../../components/ui";
+import {
+  Button,
+  PageShell,
+  StatTile,
+  Surface,
+  fieldControlClass,
+  badgeClass,
+} from "../../components/ui";
 import { unwrapItems } from "../../lib/apiEnvelope";
 import { translateApiError } from "../../i18n/apiErrors";
 import { confirmAction } from "../../lib/swal";
 import { classroomsApi } from "../classrooms/api";
 import { gradeImportApi } from "./api";
+import { GradeImportMetric, GradeImportStepper } from "./gradeImportChrome";
 import {
   SIMPLE_SCHOOL_GRADE_HEADERS,
   buildSimpleGradeHeaders,
@@ -53,22 +61,7 @@ type SchoolSource = {
 
 type Step = "setup" | "review" | "done";
 
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const index = cursor++;
-      results[index] = await worker(items[index]);
-    }
-  });
-  await Promise.all(runners);
-  return results;
-}
+const fieldLabel = "mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500";
 
 export function SchoolGradeImportPage() {
   const { t } = useTranslation(["pages", "common"]);
@@ -80,37 +73,37 @@ export function SchoolGradeImportPage() {
   const [roomId, setRoomId] = React.useState("");
   const [periodId, setPeriodId] = React.useState("");
   const [assessmentId, setAssessmentId] = React.useState("");
-  const [scopedPayload, setScopedPayload] = React.useState<GradeImportTemplatePayload | null>(null);
-  const [step, setStep] = React.useState<Step>("setup");
-  const [simpleRows, setSimpleRows] = React.useState(0);
-  const [canonicalRows, setCanonicalRows] = React.useState<GradeImportRow[]>([]);
-  const [sourceFileName, setSourceFileName] = React.useState("");
-  const [parseErrors, setParseErrors] = React.useState<string[]>([]);
-  const [preview, setPreview] = React.useState<GradeImportPreview | null>(null);
-  const [result, setResult] = React.useState<GradeImportResult | null>(null);
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState("");
+  const [scopedPayload, setScopedPayload] = useState<GradeImportTemplatePayload | null>(null);
+  const [step, setStep] = useState<Step>("setup");
+  const [simpleRows, setSimpleRows] = useState(0);
+  const [canonicalRows, setCanonicalRows] = useState<GradeImportRow[]>([]);
+  const [sourceFileName, setSourceFileName] = useState("");
+  const [parseErrors, setParseErrors] = useState<string[]>([]);
+  const [preview, setPreview] = useState<GradeImportPreview | null>(null);
+  const [result, setResult] = useState<GradeImportResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const inputRef = React.useRef<HTMLInputElement>(null);
 
-  const classGroupOptions = React.useMemo(
+  const classGroupOptions = useMemo(
     () =>
-      Array.from(new Set(sources.map((source) => source.payload.class.name).filter(Boolean))).sort(
-        (left, right) => left.localeCompare(right)
-      ),
-    [sources]
+      Array.from(
+        new Set(sources.map((source) => source.payload.class.name).filter(Boolean)),
+      ).sort((left, right) => left.localeCompare(right)),
+    [sources],
   );
-  const roomOptions = React.useMemo(
+  const roomOptions = useMemo(
     () => sources.filter((source) => source.payload.class.name === classGroupName),
-    [sources, classGroupName]
+    [sources, classGroupName],
   );
   const selectedSource = roomOptions.find((source) => source.room.id === roomId) || null;
   const periodOptions = selectedSource?.payload.availablePeriods || [];
-  const assessmentOptions = React.useMemo(
+  const assessmentOptions = useMemo(
     () =>
       (selectedSource?.payload.scope.assessments || []).filter(
-        (assessment) => !periodId || assessment.periodId === periodId
+        (assessment) => !periodId || assessment.periodId === periodId,
       ),
-    [selectedSource, periodId]
+    [selectedSource, periodId],
   );
   const selectedAssessment = assessmentOptions.find((item) => item.id === assessmentId) || null;
   const selectedAssessmentLabel = selectedAssessment
@@ -120,14 +113,14 @@ export function SchoolGradeImportPage() {
   const activeYearLabel =
     sources[0]?.payload.availableAcademicYears?.find((year) => year.id === activeYearId)?.label ||
     "";
-  const gradeHeaders = React.useMemo(
+  const gradeHeaders = useMemo(
     () =>
       scopedPayload && selectedAssessment
         ? buildSimpleGradeHeaders(scopedPayload, selectedAssessment.id).slice(
-            SIMPLE_SCHOOL_GRADE_HEADERS.length
+            SIMPLE_SCHOOL_GRADE_HEADERS.length,
           )
         : [],
-    [scopedPayload, selectedAssessment]
+    [scopedPayload, selectedAssessment],
   );
 
   const clearUpload = () => {
@@ -175,7 +168,7 @@ export function SchoolGradeImportPage() {
         const subjectName = gradeImportSubjectLabel(
           subject?.name || room.subjectName,
           subject?.code,
-          subjectId
+          subjectId,
         );
         if (!subjectName) return [];
 
@@ -183,7 +176,7 @@ export function SchoolGradeImportPage() {
         const classGroupName = resolveClassGroupName(
           name,
           parentClassroomId ? roomNameById.get(parentClassroomId) : "",
-          subjectName
+          subjectName,
         );
         if (!classGroupName || classGroupName === id || classGroupName === parentClassroomId) {
           return [];
@@ -200,35 +193,38 @@ export function SchoolGradeImportPage() {
         ];
       });
 
-      const fetched = await mapWithConcurrency(rooms, 4, async (room) => {
-        try {
-          const payload = await gradeImportApi.fetchTemplate(schoolId, {
-            classId: room.id,
-            subjectId: room.subjectId,
-            gradingClassroomId: room.id,
-          });
-          return {
-            room,
-            payload: {
-              ...payload,
-              class: { ...payload.class, name: room.classGroupName },
-            },
-          } as SchoolSource;
-        } catch {
-          return null;
-        }
-      });
+      const fetched = await useMemo(
+        async () => mapWithConcurrency(rooms, 4, async (room) => {
+          try {
+            const payload = await gradeImportApi.fetchTemplate(schoolId, {
+              classId: room.id,
+              subjectId: room.subjectId,
+              gradingClassroomId: room.id,
+            });
+            return {
+              room,
+              payload: {
+                ...payload,
+                class: { ...payload.class, name: room.classGroupName },
+              },
+            } as SchoolSource;
+          } catch {
+            return null;
+          }
+        }),
+        [rooms],
+      );
       const nextSources = fetched.filter((source): source is SchoolSource => Boolean(source));
       setSources(nextSources);
       setClassGroupName((current) =>
         current && nextSources.some((source) => source.payload.class.name === current)
           ? current
-          : nextSources[0]?.payload.class.name || ""
+          : nextSources[0]?.payload.class.name || "",
       );
       setRoomId((current) =>
         current && nextSources.some((source) => source.room.id === current)
           ? current
-          : nextSources[0]?.room.id || ""
+          : nextSources[0]?.room.id || "",
       );
       setPeriodId("");
       setAssessmentId("");
@@ -320,7 +316,7 @@ export function SchoolGradeImportPage() {
       await downloadSimpleSchoolGradeImportWorkbook(
         scopedPayload,
         selectedAssessment.id,
-        `grade-import-${Date.now()}.xlsx`
+        `grade-import-${Date.now()}.xlsx`,
       );
     } catch (err: any) {
       setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
@@ -342,7 +338,7 @@ export function SchoolGradeImportPage() {
         setError(
           t("pages:gradesImport.fileTooLarge", {
             size: Math.round(scopedPayload.limits.maxFileBytes / 1024 / 1024),
-          })
+          }),
         );
         return;
       }
@@ -358,7 +354,7 @@ export function SchoolGradeImportPage() {
           t("pages:gradesImport.tooManyRows", {
             count: resolved.rows.length,
             max: scopedPayload.limits.maxRows,
-          })
+          }),
         );
         return;
       }
@@ -369,7 +365,7 @@ export function SchoolGradeImportPage() {
 
       const response = await gradeImportApi.preview(
         schoolId,
-        buildSimpleGradeImportRequest(scopedPayload, resolved.rows, parsed.sourceFileName)
+        buildSimpleGradeImportRequest(scopedPayload, resolved.rows, parsed.sourceFileName),
       );
       setCanonicalRows(resolved.rows);
       setPreview(response);
@@ -395,7 +391,7 @@ export function SchoolGradeImportPage() {
     try {
       const response = await gradeImportApi.import(
         schoolId,
-        buildSimpleGradeImportRequest(scopedPayload, canonicalRows, sourceFileName)
+        buildSimpleGradeImportRequest(scopedPayload, canonicalRows, sourceFileName),
       );
       setResult(response);
       setStep("done");
@@ -406,7 +402,7 @@ export function SchoolGradeImportPage() {
     }
   };
 
-  const previewRows = React.useMemo(() => {
+  const previewRows = useMemo(() => {
     const rows = preview?.rows || [];
     return [...rows.filter((row) => !row.ok), ...rows.filter((row) => row.ok).slice(0, 8)];
   }, [preview]);
@@ -418,49 +414,64 @@ export function SchoolGradeImportPage() {
   ];
   const activeStepIndex = steps.findIndex((item) => item.value === step);
   const ready = Boolean(scopedPayload && selectedAssessment && !busy);
+  const stepHeading =
+    step === "setup"
+      ? "Prepare the template"
+      : step === "review"
+        ? "Review before importing"
+        : "Import summary";
+  const scopeLabel =
+    ready && selectedSource
+      ? `${selectedSource.payload.class.name} · ${selectedSource.room.subjectName}`
+      : "No scope selected";
 
   return (
     <PageShell width="wide" className="space-y-6 pb-16">
-      <div className="relative overflow-hidden rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 via-white to-sky-50 p-6 sm:p-8">
-        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-indigo-200/30 blur-3xl" />
-        <div className="relative">
-          <PageHeader
-            title="School-wide Grade Import"
-            subtitle="Download and upload one class, one subject and one assessment at a time."
-            actions={
-              <Button variant="secondary" loading={busy} onClick={() => void loadSources()}>
-                <RefreshCw size={16} />
-                Refresh classes
-              </Button>
-            }
-          />
-          <div className="mt-6 flex flex-wrap gap-2">
-            {steps.map((item, index) => {
-              const active = step === item.value;
-              const complete = index < activeStepIndex;
-              return (
-                <span
-                  key={item.key}
-                  className={`rounded-full px-3 py-1 text-xs font-bold ${
-                    active
-                      ? "bg-indigo-600 text-white"
-                      : complete
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-white text-slate-500 ring-1 ring-slate-200"
-                  }`}
-                >
-                  {item.label}
-                </span>
-              );
-            })}
+      <section className="relative overflow-hidden rounded-[32px] border border-slate-800/70 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 p-6 text-white shadow-[0_1px_2px_rgb(15,23,42,0.08),0_24px_64px_rgb(15,23,42,0.18)] sm:p-8">
+        <div className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full bg-indigo-500/25 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-36 left-1/4 h-80 w-80 rounded-full bg-sky-400/10 blur-3xl" />
+        <div className="pointer-events-none absolute inset-0 opacity-[0.05] [background-image:linear-gradient(to_right,white_1px,transparent_1px),linear-gradient(to_bottom,white_1px,transparent_1px)] [background-size:36px_36px]" />
+        <div className="relative space-y-6">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0 space-y-2.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
+                <ClipboardList size={13} />
+                Gradebook operations
+              </span>
+              <h1 className="font-heading text-2xl font-extrabold tracking-tight sm:text-3xl">
+                School-wide Grade Import
+              </h1>
+              <p className="max-w-2xl text-sm font-medium leading-relaxed text-slate-300">
+                Download a pre-filled template, enter scores, and import one class group, subject,
+                and assessment at a time.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              loading={busy}
+              onClick={() => void loadSources()}
+              className="border-white/15 bg-white/10 text-white hover:bg-white/15"
+            >
+              <RefreshCw size={16} />
+              Refresh classes
+            </Button>
           </div>
+          <GradeImportStepper steps={steps} activeIndex={activeStepIndex} tone="dark" />
         </div>
-      </div>
+      </section>
 
       {error ? (
-        <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
-          <AlertCircle size={16} className="mt-0.5 shrink-0" />
-          <span>{error}</span>
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm text-rose-800 shadow-sm"
+        >
+          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600">
+            <AlertCircle size={16} />
+          </span>
+          <div className="min-w-0">
+            <p className="font-bold">Import could not continue</p>
+            <p className="mt-0.5 text-rose-700">{error}</p>
+          </div>
         </div>
       ) : null}
 
@@ -491,263 +502,416 @@ export function SchoolGradeImportPage() {
         />
       </div>
 
-      <Surface className="space-y-6 p-6 sm:p-8">
-        {step === "setup" ? (
-          <div className="space-y-6">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block">
-                <span className="mb-1 block text-sm font-bold text-slate-700">Academic year</span>
-                <input
-                  value={activeYearLabel || "Current school year"}
-                  readOnly
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-600"
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1 block text-sm font-bold text-slate-700">Class group</span>
-                <select
-                  value={classGroupName}
-                  disabled={busy}
-                  onChange={(event) => {
-                    clearUpload();
-                    setClassGroupName(event.target.value);
-                    setRoomId("");
-                    setPeriodId("");
-                    setAssessmentId("");
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-                >
-                  <option value="">Choose a class group</option>
-                  {classGroupOptions.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="mb-1 block text-sm font-bold text-slate-700">Subject</span>
-                <select
-                  value={roomId}
-                  disabled={busy || !roomOptions.length}
-                  onChange={(event) => {
-                    clearUpload();
-                    setRoomId(event.target.value);
-                    setPeriodId("");
-                    setAssessmentId("");
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-                >
-                  <option value="">Choose a subject</option>
-                  {roomOptions.map((source) => (
-                    <option key={source.room.id} value={source.room.id}>
-                      {source.room.subjectName}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="mb-1 block text-sm font-bold text-slate-700">Assessment period</span>
-                <select
-                  value={periodId}
-                  disabled={busy || !selectedSource}
-                  onChange={(event) => {
-                    clearUpload();
-                    setPeriodId(event.target.value);
-                    setAssessmentId("");
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-                >
-                  <option value="">Choose a period</option>
-                  {periodOptions.map((period, index) => (
-                    <option key={period.id} value={period.id}>
-                      {gradeImportPeriodLabel(period, index)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block sm:col-span-2">
-                <span className="mb-1 block text-sm font-bold text-slate-700">Assessment</span>
-                <select
-                  value={assessmentId}
-                  disabled={busy || !periodId || !assessmentOptions.length}
-                  onChange={(event) => {
-                    clearUpload();
-                    setAssessmentId(event.target.value);
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
-                >
-                  <option value="">Choose an assessment</option>
-                  {assessmentOptions.map((assessment) => (
-                    <option key={assessment.id} value={assessment.id}>
-                      {gradeImportAssessmentLabel(assessment)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+      <Surface className="overflow-hidden p-0">
+        <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/70 px-6 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+          <div className="space-y-1">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500">
+              Import workspace
+            </p>
+            <h2 className="font-heading text-lg font-extrabold tracking-tight text-slate-900">
+              {stepHeading}
+            </h2>
+          </div>
+          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 shadow-sm">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            <span className="max-w-[22rem] truncate">{scopeLabel}</span>
+          </div>
+        </div>
 
-            {!ready ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-                Choose a class group, subject, assessment period and assessment to prepare the
-                template.
-              </div>
-            ) : (
-              <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 text-sm text-indigo-900">
-                <p className="font-bold">
-                  {selectedSource?.payload.class.name} · {selectedSource?.room.subjectName} ·{" "}
-                  {selectedAssessmentLabel}
-                </p>
-                <p className="mt-1 text-indigo-700">
-                  Template grade columns: {gradeHeaders.join(", ") || "none"}
-                </p>
-              </div>
-            )}
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
-                    <Download size={20} />
+        <div className="space-y-6 p-6 sm:p-8">
+          {step === "setup" ? (
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                <div className="mb-5 flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
+                    <Layers size={18} />
                   </div>
                   <div className="min-w-0">
-                    <p className="font-bold text-slate-900">Step 1 — Download the template</p>
-                    <p className="mt-1 text-sm text-slate-500">
-                      Only Class Group, Subject, Student, Student ID, Assessment and the Gradebook
-                      structure columns are included.
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      Select the import scope
+                    </h3>
+                    <p className="mt-0.5 text-xs font-medium text-slate-500">
+                      The template is generated for exactly one class group, subject, term, and
+                      assessment.
                     </p>
                   </div>
                 </div>
-                <Button
-                  className="mt-5 w-full sm:w-auto"
-                  loading={busy}
-                  disabled={!ready}
-                  onClick={() => void handleDownload()}
-                >
-                  <Download size={16} />
-                  Download template
-                </Button>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className={fieldLabel}>Academic year</span>
+                    <input
+                      value={activeYearLabel || "Current school year"}
+                      readOnly
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-600"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className={fieldLabel}>Class group</span>
+                    <select
+                      value={classGroupName}
+                      disabled={busy}
+                      onChange={(event) => {
+                        clearUpload();
+                        setClassGroupName(event.target.value);
+                        setRoomId("");
+                        setPeriodId("");
+                        setAssessmentId("");
+                      }}
+                      className={`${fieldControlClass.default} cursor-pointer font-medium`}
+                    >
+                      <option value="">Choose a class group</option>
+                      {classGroupOptions.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={fieldLabel}>Subject</span>
+                    <select
+                      value={roomId}
+                      disabled={busy || !roomOptions.length}
+                      onChange={(event) => {
+                        clearUpload();
+                        setRoomId(event.target.value);
+                        setPeriodId("");
+                        setAssessmentId("");
+                      }}
+                      className={`${fieldControlClass.default} cursor-pointer font-medium`}
+                    >
+                      <option value="">Choose a subject</option>
+                      {roomOptions.map((source) => (
+                        <option key={source.room.id} value={source.room.id}>
+                          {source.room.subjectName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={fieldLabel}>Assessment period</span>
+                    <select
+                      value={periodId}
+                      disabled={busy || !selectedSource}
+                      onChange={(event) => {
+                        clearUpload();
+                        setPeriodId(event.target.value);
+                        setAssessmentId("");
+                      }}
+                      className={`${fieldControlClass.default} cursor-pointer font-medium`}
+                    >
+                      <option value="">Choose a period</option>
+                      {periodOptions.map((period, index) => (
+                        <option key={period.id} value={period.id}>
+                          {gradeImportPeriodLabel(period, index)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block sm:col-span-2">
+                    <span className={fieldLabel}>Assessment</span>
+                    <select
+                      value={assessmentId}
+                      disabled={busy || !periodId || !assessmentOptions.length}
+                      onChange={(event) => {
+                        clearUpload();
+                        setAssessmentId(event.target.value);
+                      }}
+                      className={`${fieldControlClass.default} cursor-pointer font-medium`}
+                    >
+                      <option value="">Choose an assessment</option>
+                      {assessmentOptions.map((assessment) => (
+                        <option key={assessment.id} value={assessment.id}>
+                          {gradeImportAssessmentLabel(assessment)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               </div>
 
-              <div
-                onClick={() => {
-                  if (ready) inputRef.current?.click();
-                }}
-                className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition ${
-                  !ready
-                    ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"
-                    : "cursor-pointer border-indigo-200 bg-indigo-50/40 hover:bg-indigo-50"
-                }`}
-              >
-                <FileSpreadsheet size={28} className="mb-2 text-indigo-600" />
-                <p className="font-bold text-slate-900">Step 2 — Upload the completed file</p>
-                <p className="mt-1 text-sm text-slate-500">CSV or Excel (.xlsx) · saved as draft</p>
-                <Button
-                  variant="secondary"
-                  className="mt-4"
-                  loading={busy}
-                  disabled={!ready}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    inputRef.current?.click();
+              {ready ? (
+                <div className="flex flex-col gap-3 rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-sky-50/60 p-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-sm ring-1 ring-indigo-100">
+                      <Table2 size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-slate-900">
+                        {selectedSource?.payload.class.name} · {selectedSource?.room.subjectName}
+                      </p>
+                      <p className="mt-0.5 text-xs font-medium text-slate-600">
+                        {selectedAssessmentLabel} · {gradeHeaders.length} Gradebook column
+                        {gradeHeaders.length === 1 ? "" : "s"} · {scopedPayload?.students.length || 0}{\" \"}
+                        students
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-3 py-1 text-xs font-bold text-emerald-700">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    Scope ready
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+                    <AlertCircle size={15} />
+                  </span>
+                  <div>
+                    <p className="font-bold">Choose a scope to continue</p>
+                    <p className="mt-0.5 text-xs font-medium text-amber-800">
+                      Select a class group, subject, assessment period, and assessment to prepare the
+                      template.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-indigo-200 hover:shadow-md sm:p-6">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-600/20">
+                      <Download size={20} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                          Step 1
+                        </span>
+                        <p className="text-sm font-extrabold text-slate-900">
+                          Download the template
+                        </p>
+                      </div>
+                      <p className="mt-1.5 text-xs font-medium leading-relaxed text-slate-500">
+                        Includes class group, subject, student, student ID, assessment, and the
+                        Gradebook structure columns.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-auto pt-5">
+                    <Button
+                      className="w-full"
+                      loading={busy}
+                      disabled={!ready}
+                      onClick={() => void handleDownload()}
+                    >
+                      <Download size={16} />
+                      Download template
+                    </Button>
+                  </div>
+                </div>
+
+                <div
+                  onClick={() => {
+                    if (ready) inputRef.current?.click();
                   }}
+                  className={`flex flex-col rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${\n                    !ready\n                      ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"\n                      : "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300 hover:bg-indigo-50/60"\n                  }`}
                 >
-                  <Upload size={16} />
-                  Choose file
-                </Button>
-                <input
-                  ref={inputRef}
-                  type="file"
-                  accept=".csv,.xlsx,.xls"
-                  className="hidden"
-                  disabled={!ready}
-                  onChange={(event) => void handleFile(event.target.files?.[0] || null)}
-                />
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200">
+                    <FileSpreadsheet size={24} />
+                  </div>
+                  <div className="mt-3">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <span className="rounded-full bg-slate-200/70 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-600">
+                        Step 2
+                      </span>
+                      <p className="text-sm font-extrabold text-slate-900">
+                        Upload the completed file
+                      </p>
+                    </div>
+                    <p className="mt-1.5 text-xs font-medium text-slate-500">
+                      CSV or Excel (.xlsx) · validated before import · saved as draft
+                    </p>
+                  </div>
+                  <div className="mt-auto pt-5">
+                    <Button
+                      variant="secondary"
+                      className="w-full"
+                      loading={busy}
+                      disabled={!ready}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        inputRef.current?.click();
+                      }}
+                    >
+                      <Upload size={16} />
+                      Choose file
+                    </Button>
+                  </div>
+                  {sourceFileName ? (
+                    <p className="mt-3 truncate rounded-lg bg-white px-3 py-2 text-xs font-semibold text-slate-600 ring-1 ring-slate-200">
+                      {sourceFileName}
+                    </p>
+                  ) : null}
+                  <input
+                    ref={inputRef}
+                    type="file"
+                    accept=".csv,.xlsx,.xls"
+                    className="hidden"
+                    disabled={!ready}
+                    onChange={(event) => void handleFile(event.target.files?.[0] || null)}
+                  />
+                </div>
               </div>
-            </div>
 
-            {parseErrors.length ? (
-              <div className="max-h-40 overflow-auto rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                <p className="mb-1 font-bold">File warnings</p>
-                {parseErrors.map((message, index) => (
-                  <p key={`${message}-${index}`}>{message}</p>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {step === "review" ? (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
-              <span className="font-bold text-slate-900">{sourceFileName}</span>
-              <span className="text-slate-500">{simpleRows} sheet rows</span>
-              <span className="text-slate-500">{canonicalRows.length} grade cells</span>
-              <span className="font-bold text-emerald-700">{preview?.validCount || 0} valid</span>
-              <span className="font-bold text-rose-700">{preview?.errorCount || 0} invalid</span>
-              {preview?.skippedBlankCount ? (
-                <span className="text-slate-500">{preview.skippedBlankCount} skipped</span>
+              {parseErrors.length ? (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+                      <AlertCircle size={15} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-amber-900">File warnings</p>
+                      <ul className="mt-2 space-y-1 text-xs font-medium text-amber-800">
+                        {parseErrors.map((message, index) => (
+                          <li key={`${message}-${index}`} className="flex gap-2">
+                            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-amber-500" />
+                            <span>{message}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
               ) : null}
             </div>
+          ) : null}
 
-            {previewRows.length ? (
-              <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-sm">
-                  <thead className="sticky top-0 bg-slate-50 text-xs uppercase text-slate-500">
-                    <tr>
-                      <th className="p-2">Row</th>
-                      <th className="p-2">Student</th>
-                      <th className="p-2">Grade column</th>
-                      <th className="p-2">Score</th>
-                      <th className="p-2">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {previewRows.map((row, index) => (
-                      <tr key={`${row.rowNumber || row.index}-${index}`} className="border-t border-slate-100">
-                        <td className="p-2">{row.rowNumber ?? row.index + 1}</td>
-                        <td className="p-2">{row.normalized?.studentName || "—"}</td>
-                        <td className="p-2">{row.normalized?.columnLabel || "—"}</td>
-                        <td className="p-2">{row.normalized?.grade ?? "—"}</td>
-                        <td className="p-2">
-                          {row.ok ? (
-                            <span className="text-emerald-700">Ready</span>
-                          ) : (
-                            <span className="text-rose-700">{row.errors.join(", ")}</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {step === "review" ? (
+            <div className="space-y-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
+                    <FileSpreadsheet size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-extrabold text-slate-900">
+                      {sourceFileName || "Uploaded file"}
+                    </p>
+                    <p className="text-xs font-medium text-slate-500">
+                      Validated against {selectedAssessmentLabel} · {simpleRows} sheet row
+                      {simpleRows === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-600">
+                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                  Ready to review
+                </span>
               </div>
-            ) : null}
 
-            {parseErrors.length ? (
-              <div className="max-h-32 overflow-auto rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                <p className="mb-1 font-bold">File warnings</p>
-                {parseErrors.map((message, index) => (
-                  <p key={`${message}-${index}`}>{message}</p>
-                ))}
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <GradeImportMetric label="Grade cells" value={canonicalRows.length} tone="indigo" />
+                <GradeImportMetric label="Valid" value={preview?.validCount || 0} tone="emerald" />
+                <GradeImportMetric label="Invalid" value={preview?.errorCount || 0} tone="rose" />
+                <GradeImportMetric
+                  label="Skipped blank"
+                  value={preview?.skippedBlankCount || 0}
+                  tone="amber"
+                />
               </div>
-            ) : null}
 
-            {preview?.warnings?.length ? (
-              <div className="max-h-32 overflow-auto rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                <p className="mb-1 font-bold">Import warnings</p>
-                {preview.warnings.map((message, index) => (
-                  <p key={`${message}-${index}`}>{message}</p>
-                ))}
-              </div>
-            ) : null}
+              {previewRows.length ? (
+                <div className="overflow-hidden rounded-2xl border border-slate-200">
+                  <div className="max-h-80 overflow-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="sticky top-0 z-10 bg-slate-50/95 text-[11px] uppercase tracking-wider text-slate-500 backdrop-blur">
+                        <tr>
+                          <th className="px-4 py-3 font-bold">Row</th>
+                          <th className="px-4 py-3 font-bold">Student</th>
+                          <th className="px-4 py-3 font-bold">Grade column</th>
+                          <th className="px-4 py-3 font-bold">Score</th>
+                          <th className="px-4 py-3 font-bold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {previewRows.map((row, index) => (
+                          <tr
+                            key={`${row.rowNumber || row.index}-${index}`}
+                            className="transition-colors hover:bg-slate-50/70"
+                          >
+                            <td className="px-4 py-3 font-mono text-xs text-slate-500">
+                              {row.rowNumber ?? row.index + 1}
+                            </td>
+                            <td className="px-4 py-3 font-semibold text-slate-800">
+                              {row.normalized?.studentName || "—"}
+                            </td>
+                            <td className="px-4 py-3 text-slate-600">
+                              {row.normalized?.columnLabel || "—"}
+                            </td>
+                            <td className="px-4 py-3 font-bold text-slate-900">
+                              {row.normalized?.grade ?? "—"}
+                            </td>
+                            <td className="px-4 py-3">
+                              {row.ok ? (
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-100">
+                                  <CheckCircle2 size={12} />
+                                  Ready
+                                </span>
+                              ) : (
+                                <span
+                                  className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 ring-1 ring-rose-100"
+                                  title={row.errors.join(", ")}
+                                >
+                                  <AlertCircle size={12} className="shrink-0" />
+                                  <span className="truncate">
+                                    {row.errors.join(", ") || "Needs review"}
+                                  </span>
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : null}
 
-            <div className="flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm text-slate-500">
-                {preview?.validCount
-                  ? `${preview.validCount} grade cells are ready to import.`
-                  : "No grade cells are ready to import."}
-              </p>
-              <div className="flex flex-wrap gap-2">
+              {parseErrors.length ? (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+                      <AlertCircle size={15} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-amber-900">File warnings</p>
+                      <ul className="mt-2 space-y-1 text-xs font-medium text-amber-800">
+                        {parseErrors.map((message, index) => (
+                          <li key={`${message}-${index}`} className="flex gap-2">
+                            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-amber-500" />
+                            <span>{message}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {preview?.warnings?.length ? (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+                      <AlertCircle size={15} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-amber-900">Import warnings</p>
+                      <ul className="mt-2 space-y-1 text-xs font-medium text-amber-800">
+                        {preview.warnings.map((message, index) => (
+                          <li key={`${message}-${index}`} className="flex gap-2">
+                            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-amber-500" />
+                            <span>{message}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="flex flex-col gap-2 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end">
                 <Button variant="secondary" disabled={busy} onClick={clearUpload}>
                   Back
                 </Button>
@@ -760,53 +924,81 @@ export function SchoolGradeImportPage() {
                 </Button>
               </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {step === "done" ? (
-          <div className="space-y-5">
-            <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-              <CheckCircle2 size={22} className="mt-0.5 shrink-0 text-emerald-600" />
-              <div>
-                <p className="font-bold text-emerald-900">Grade import complete</p>
-                <p className="text-sm text-emerald-800">
-                  {result?.savedCount || 0} saved · {result?.failedCount || 0} failed
-                </p>
+          {step === "done" ? (
+            <div className="space-y-5">
+              <div className="relative overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-emerald-50/40 p-6">
+                <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-emerald-200/40 blur-3xl" />
+                <div className="relative flex items-start gap-4">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-sm shadow-emerald-600/20">
+                    <CheckCircle2 size={24} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-base font-extrabold text-slate-900">Grade import complete</p>
+                    <p className="mt-1 text-sm font-medium text-slate-600">
+                      The file was processed and grades were saved as drafts.
+                    </p>
+                  </div>
+                </div>
+                <div className="relative mt-5 grid gap-3 sm:grid-cols-2">
+                  <GradeImportMetric label="Saved" value={result?.savedCount || 0} tone="emerald" />
+                  <GradeImportMetric
+                    label="Failed"
+                    value={result?.failedCount || 0}
+                    tone={result?.failedCount ? "rose" : "slate"}
+                  />
+                </div>
+              </div>
+
+              {result?.failed?.length ? (
+                <div className="overflow-hidden rounded-2xl border border-slate-200">
+                  <div className="max-h-64 overflow-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="sticky top-0 z-10 bg-slate-50/95 text-[11px] uppercase tracking-wider text-slate-500 backdrop-blur">
+                        <tr>
+                          <th className="px-4 py-3 font-bold">Row</th>
+                          <th className="px-4 py-3 font-bold">Student</th>
+                          <th className="px-4 py-3 font-bold">Issue</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {result.failed.map((failure, index) => (
+                          <tr
+                            key={`${failure.rowNumber || failure.studentId || index}`}
+                            className="transition-colors hover:bg-slate-50/70"
+                          >
+                            <td className="px-4 py-3 font-mono text-xs text-slate-500">
+                              {failure.rowNumber ?? "—"}
+                            </td>
+                            <td className="px-4 py-3 font-semibold text-slate-800">
+                              {failure.studentId || "—"}
+                            </td>
+                            <td className="px-4 py-3 text-rose-700">
+                              {failure.errors.join(", ")}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="flex flex-col gap-2 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end">
+                <Button
+                  variant="secondary"
+                  disabled={!ready}
+                  onClick={() => void handleDownload()}
+                >
+                  <Download size={16} />
+                  Download again
+                </Button>
+                <Button onClick={clearUpload}>Start another import</Button>
               </div>
             </div>
-
-            {result?.failed.length ? (
-              <div className="max-h-64 overflow-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                    <tr>
-                      <th className="p-2">Row</th>
-                      <th className="p-2">Student</th>
-                      <th className="p-2">Issue</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.failed.map((failure, index) => (
-                      <tr key={`${failure.rowNumber || failure.studentId || index}`} className="border-t border-slate-100">
-                        <td className="p-2">{failure.rowNumber ?? "—"}</td>
-                        <td className="p-2">{failure.studentId || "—"}</td>
-                        <td className="p-2 text-rose-700">{failure.errors.join(", ")}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
-
-            <div className="flex justify-end gap-2 border-t border-slate-200 pt-5">
-              <Button variant="secondary" disabled={!ready} onClick={() => void handleDownload()}>
-                <Download size={16} />
-                Download again
-              </Button>
-              <Button onClick={clearUpload}>Start another import</Button>
-            </div>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </Surface>
     </PageShell>
   );
