@@ -164,7 +164,10 @@ export const examController = {
     const { id: examId } = req.params;
     const user = (req as any).user;
     try {
-      const classrooms = await examService.getTeacherClassrooms(examId, user.id);
+      const classrooms = await examService.getTeacherClassrooms(examId, user.id, {
+        role: user.role,
+        schoolId: user.schoolId,
+      });
       res.json(classrooms);
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch teacher classrooms" });
@@ -190,14 +193,19 @@ export const examController = {
   async getExamGrades(req: Request, res: Response) {
     const { id: examId } = req.params;
     const { classroomId, teacherId } = req.query as { classroomId: string; teacherId?: string };
+    const user = (req as any).user;
 
     if (!classroomId) return res.status(400).json({ error: "Classroom ID is required" });
 
     try {
-      const grades = await examService.getExamGrades(examId, classroomId, teacherId);
+      const grades = await examService.getExamGrades(examId, classroomId, teacherId, {
+        id: user.id,
+        role: user.role,
+      });
       res.json(grades);
-    } catch (err) {
-      res.status(500).json({ error: "Failed to fetch exam grades" });
+    } catch (err: any) {
+      const status = err?.status || 500;
+      res.status(status).json({ error: err?.message || "Failed to fetch exam grades" });
     }
   },
 

@@ -1,5 +1,5 @@
 import prisma from "../lib/prisma";
-import { getClassroomsByMember, getClassroomById, getClassroomMembers } from "../lib/classroomClient";
+import { getClassroomsByMember, getClassroomById, getClassroomMembers, listClassroomsBySchool } from "../lib/classroomClient";
 import { getIdentityUsersByIds, getStudentParentIds, getSchoolGradebookConfig } from "../lib/identityClient";
 import { notifyInAppMany } from "../lib/notifyInApp";
 import {
@@ -907,9 +907,20 @@ export const examService = {
     };
   },
 
-  async getTeacherClassrooms(examId: string, teacherId: string) {
-    // Classrooms where teacher is owner or co-teacher — now fetched from Classroom.
-    const classrooms = await getClassroomsByMember(teacherId, ["TEACHER", "CO_TEACHER"]);
+  async getTeacherClassrooms(
+    examId: string,
+    teacherId: string,
+    opts?: { role?: string; schoolId?: string }
+  ) {
+    // Teachers see their own classrooms; school leadership sees every
+    // classroom of the school (they review all submissions).
+    const isAdmin = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(
+      opts?.role || ""
+    );
+    const classrooms =
+      isAdmin && opts?.schoolId
+        ? await listClassroomsBySchool(opts.schoolId)
+        : await getClassroomsByMember(teacherId, ["TEACHER", "CO_TEACHER"]);
 
     const subjectIds = [...new Set(classrooms.map((c) => c.subjectId).filter(Boolean))] as string[];
     const gradeLevelIds = [...new Set(classrooms.map((c) => c.gradeLevelId).filter(Boolean))] as string[];
@@ -924,7 +935,12 @@ export const examService = {
     const classIds = classrooms.map((c) => c.id);
     const gradeEntries = classIds.length
       ? await prisma.gradeEntry.findMany({
-          where: { examId, enteredBy: teacherId, classId: { in: classIds } },
+          where: {
+            examId,
+            classId: { in: classIds },
+            // Teacher view reflects only their own entries; admins see all.
+            ...(isAdmin ? {} : { enteredBy: teacherId }),
+          },
           select: { classId: true, status: true },
         })
       : [];
@@ -1002,7 +1018,17 @@ export const examService = {
     });
   },
 
-  async getExamGrades(examId: string, classroomId: string, teacherId?: string) {
+  async getExamGrades(
+    examId: string,
+    classroomId: string,
+    teacherId?: string,
+    caller?: { id: string; role: string }
+  ) {
+    // Reads must be scoped like writes: a teacher may only see grades for
+    // classrooms they own or co-teach. Admins pass straight through.
+    if (caller?.id) {
+      await assertTeacherClassAccess(caller.id, classroomId, caller.role);
+    }
     const members = await getClassroomMembers(classroomId, "STUDENT");
 
     const existingGrades = await prisma.gradeEntry.findMany({

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { BookOpen, ClipboardList, Layers } from "lucide-react";
 import { motion } from "motion/react";
@@ -70,29 +70,9 @@ export const Gradebook = () => {
 
   const [hubMode, setHubMode] = useState<HubMode>(() => {
     const m = searchParams.get("mode");
-    if (
-      user?.role !== "TEACHER" &&
-      (m === "exam" || searchParams.get("examId"))
-    ) return "exams";
+    if (m === "exam" || searchParams.get("examId")) return "exams";
     return "assessment";
   });
-  useEffect(() => {
-    if (user?.role !== "TEACHER") return;
-    setHubMode("assessment");
-    setSelectedExamId(null);
-    setSelectedClassId(null);
-    setExamClassrooms([]);
-    setExamMeta(null);
-    setRows([]);
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      const isExamLink = next.get("mode") === "exam" || next.has("examId");
-      next.delete("examId");
-      if (isExamLink) next.delete("classId");
-      if (next.get("mode") === "exam") next.set("mode", "assessment");
-      return next;
-    }, { replace: true });
-  }, [user?.role, setSearchParams]);
   const [loading, setLoading] = useState(true);
   const [exams, setExams] = useState<any[]>([]);
   const [examClassrooms, setExamClassrooms] = useState<any[]>([]);
@@ -188,22 +168,36 @@ export const Gradebook = () => {
   }, [loadHub]);
 
   const openExamClass = async (examId: string, classId: string) => {
-    if (!school?.id || user?.role === "TEACHER") return;
-    setSelectedExamId(examId);
-    setSelectedClassId(classId);
-    setSearchParams({ examId, classId });
+    if (!school?.id) return;
     try {
       const [exam, classrooms, grades] = await Promise.all([
         gradebookApi.fetchExam(examId),
         gradebookApi.fetchTeacherClassrooms(examId),
         gradebookApi.fetchExamGrades(examId, classId),
       ]);
-      setExamMeta(exam);
-      setExamClassrooms(Array.isArray(classrooms) ? classrooms : []);
       const cls = (Array.isArray(classrooms) ? classrooms : []).find(
         (c: any) => c.id === classId
       );
-      setSubjectId(cls?.subject?.id || "");
+      const resolvedSubjectId = cls?.subject?.id || "";
+      if (!resolvedSubjectId) {
+        showToast(
+          t("gradebook.toast.classSubjectMissing", {
+            defaultValue:
+              "This class has no subject assigned, so its gradebook cannot be opened.",
+          }),
+          "error"
+        );
+        setSelectedExamId(null);
+        setSelectedClassId(null);
+        setSearchParams({});
+        return;
+      }
+      setSelectedExamId(examId);
+      setSelectedClassId(classId);
+      setSearchParams({ examId, classId, mode: "exam" });
+      setExamMeta(exam);
+      setExamClassrooms(Array.isArray(classrooms) ? classrooms : []);
+      setSubjectId(resolvedSubjectId);
       const serverRows: GradebookRow[] = (Array.isArray(grades) ? grades : []).map(
         (g: any) => ({
           studentId: g.studentId,
@@ -650,11 +644,14 @@ export const Gradebook = () => {
     setAssessmentId(null);
     setAssessmentMeta(null);
     setSearchParams({});
+    // Teachers have no exam hub to fall back to; return them to their
+    // assessment view instead of stranding them in exam mode.
+    if (user?.role === "TEACHER") setHubMode("assessment");
   };
 
   // Deep-link open
+  const openedExamRef = useRef<string | null>(null);
   useEffect(() => {
-    if (user?.role === "TEACHER") return;
     const examId = searchParams.get("examId");
     const classId = searchParams.get("classId");
     const mode = searchParams.get("mode");
@@ -668,6 +665,9 @@ export const Gradebook = () => {
       return;
     }
     if (examId && classId && !rows.length) {
+      const key = `${examId}:${classId}`;
+      if (openedExamRef.current === key) return;
+      openedExamRef.current = key;
       void openExamClass(examId, classId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -752,7 +752,7 @@ export const Gradebook = () => {
             onChange={setHubMode}
             examLabel={t("gradebook.modeByExam")}
             assessmentLabel={t("gradebook.modeByAssessment", { defaultValue: "By assessment" })}
-            showExams={user?.role !== "TEACHER"}
+            showExams={user?.role !== "TEACHER" || Boolean(selectedExamId)}
           />
 
           <PendingSyncBanner
@@ -830,7 +830,14 @@ export const Gradebook = () => {
           errorMessage={examAutosave.errorMessage}
           onSyncNow={() => void examAutosave.flush()}
           onSubmit={() => void handleExamSubmit()}
-          onBack={closeSheet}
+          onBack={() => {
+            const linkedExamId = selectedExamId || searchParams.get("examId");
+            if (linkedExamId && slug) {
+              navigate(`/${slug}/exams/${linkedExamId}`);
+              return;
+            }
+            closeSheet();
+          }}
           submitting={submitting}
         />
       )}

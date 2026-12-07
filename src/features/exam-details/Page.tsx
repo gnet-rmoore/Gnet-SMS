@@ -1,11 +1,9 @@
 import React from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, useNavigate, Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../store/authStore";
 import { 
   ArrowLeft, 
-  Save, 
-  Send, 
   AlertCircle,
   MessageSquare,
   History,
@@ -37,7 +35,6 @@ import { alertError, confirmAction } from "../../lib/swal";
 import { downloadPdf } from "../../lib/pdf-download";
 import { hasCapabilityOrRole } from "../../lib/capabilities";
 import { DataTable, dataTableClass } from "../../components/ui";
-import { ExamGradeEntryPanel } from "../gradebook/components/ExamGradeEntryPanel";
 import {
   examStatusClass,
   examStatusLabel,
@@ -126,6 +123,7 @@ interface StudentResult {
 export const ExamDetails = () => {
   const { t } = useTranslation(["pages", "common"]);
   const { examId } = useParams();
+  const navigate = useNavigate();
   const { accessToken, user, school, capabilities } = useAuthStore();
   const { toast, showToast } = usePageToast();
   const {
@@ -144,8 +142,6 @@ export const ExamDetails = () => {
   const [selectedTeacherId, setSelectedTeacherId] = React.useState<string | null>(null);
   
   const [gradesLoading, setGradesLoading] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
-  const [submitting, setSubmitting] = React.useState(false);
   const [processing, setProcessing] = React.useState(false);
   const [historyModal, setHistoryModal] = React.useState<GradeEntry | null>(null);
   const [resultsModal, setResultsModal] = React.useState<StudentResult[] | null>(null);
@@ -208,82 +204,6 @@ export const ExamDetails = () => {
   const handleGradeChange = (studentId: string, value: string) => {
     const numValue = value === "" ? null : parseFloat(value);
     setGrades(prev => prev.map(g => g.studentId === studentId ? { ...g, grade: numValue } : g));
-  };
-
-  const handleSaveDraft = async () => {
-    setSaving(true);
-    try {
-      const classroom = teacherClassrooms.find(c => c.id === selectedClassroom);
-      const toSave = grades.filter(g => !g.isLocked && g.status !== "SUBMITTED");
-      const responses = await Promise.all(toSave.map(grade => 
-        fetch(`/api/exams/${examId}/grades`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            studentId: grade.studentId,
-            grade: grade.grade,
-            status: "DRAFT",
-            classId: selectedClassroom,
-            subjectId: classroom?.subject.id
-          }),
-        })
-      ));
-      if (responses.some((r) => !r.ok)) {
-        showToast(t("examDetails.toast.draftPartialFailed"), "error");
-      } else {
-        showToast(t("examDetails.toast.draftSaved"), "success");
-      }
-      if (selectedClassroom) fetchGrades(selectedClassroom);
-    } catch {
-      showToast(t("examDetails.toast.draftFailed"), "error");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleSubmitGrades = async () => {
-    const ok = await confirmAction({
-      title: t("examDetails.confirm.submitTitle"),
-      text: t("examDetails.confirm.submitText"),
-      confirmText: t("common:submit"),
-      icon: "question",
-    });
-    if (!ok) return;
-
-    setSubmitting(true);
-    try {
-      const classroom = teacherClassrooms.find(c => c.id === selectedClassroom);
-      const toSubmit = grades.filter(g => !g.isLocked && g.status !== "SUBMITTED");
-      const responses = await Promise.all(toSubmit.map(grade => 
-        fetch(`/api/exams/${examId}/grades`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            studentId: grade.studentId,
-            grade: grade.grade,
-            status: "SUBMITTED",
-            classId: selectedClassroom,
-            subjectId: classroom?.subject.id
-          }),
-        })
-      ));
-      if (responses.some((r) => !r.ok)) {
-        showToast(t("examDetails.toast.submitPartialFailed"), "error");
-      } else {
-        showToast(t("examDetails.toast.submitted"), "success");
-      }
-      if (selectedClassroom) fetchGrades(selectedClassroom);
-    } catch {
-      showToast(t("examDetails.toast.submitFailed"), "error");
-    } finally {
-      setSubmitting(false);
-    }
   };
 
   const handleReopen = async (studentId: string) => {
@@ -472,7 +392,12 @@ export const ExamDetails = () => {
                 initial={{ opacity: 0, y: 15 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2 }}
-                onClick={() => handleSelectClassroom(cls.id)}
+                onClick={() => {
+                  if (!school?.slug || !examId) return;
+                  navigate(
+                    `/${school.slug}/gradebook?examId=${examId}&classId=${cls.id}&mode=exam`
+                  );
+                }}
                 className="text-left bg-white p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] hover:border-indigo-100 transition-colors group"
               >
                 <div className="flex items-start justify-between mb-4">
@@ -635,14 +560,6 @@ export const ExamDetails = () => {
               {t("pages:exams.manageSchedule")}
             </button>
           )}
-          {selectedClassroom && isTeacher && school?.id && exam && (
-            <Link
-              to={`/${school.slug}/gradebook?examId=${examId}&classId=${selectedClassroom}`}
-              className="text-sm font-bold text-indigo-600 hover:text-indigo-700"
-            >
-              {t("examDetails.openGradebook")}
-            </Link>
-          )}
         </div>
       </motion.div>
 
@@ -745,25 +662,6 @@ export const ExamDetails = () => {
 
       {!selectedClassroom ? (
         renderSelectionView()
-      ) : isTeacher && school?.id && exam ? (
-        <ExamGradeEntryPanel
-          schoolId={school.id}
-          examId={examId!}
-          examTitle={exam.title}
-          examComponentId={exam.examComponentId}
-          classId={selectedClassroom}
-          className={teacherClassrooms.find((c) => c.id === selectedClassroom)?.name || ""}
-          subjectId={
-            teacherClassrooms.find((c) => c.id === selectedClassroom)?.subject
-              ?.id || ""
-          }
-          subjectName={
-            teacherClassrooms.find((c) => c.id === selectedClassroom)?.subject
-              ?.name || ""
-          }
-          onBack={() => setSelectedClassroom(null)}
-          showToast={showToast}
-        />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2 space-y-6">
