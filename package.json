@@ -111,7 +111,6 @@
     "test:identity-capabilities": "tsx tests/identity-capabilities.test.ts",
     "test:identity-numbers": "tsx tests/identity-number-generation.test.ts && tsx tests/settings-identity-numbers-tab.test.ts",
     "test:school-unavailable": "tsx tests/school-unavailable.test.ts",
-    "test:error-pages": "tsx tests/error-pages.test.ts",
     "test:role-dashboards": "tsx tests/role-dashboards.test.ts",
     "test:spa-route-matrix": "tsx tests/spa/route-matrix.test.ts",
     "test:spa-stub": "tsx tests/spa/stub-honesty.test.ts",

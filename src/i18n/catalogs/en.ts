@@ -8346,7 +8346,6 @@ export const enResources = {
 };
 
 export const enStaffDirectory = {
-  title: "Staff Directory",
   titleCoaches: "Coaches",
   titleDirectory: "Staff Directory",
   subtitle: "Manage your school's staff",

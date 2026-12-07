@@ -1383,7 +1383,8 @@ export const StaffManagement = () => {
                     <Users className="h-4 w-4 text-indigo-500" />
                     {t("pages:staff.directory.roleInClass")}
                   </div>
-                  <span className="px-3 py-1 rounded-lg text-xs font-black uppercase tracking-widest {selectedViewStaff.isActive !== false ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-500"}">{selectedViewStaff.isActive !== false ? t("common:active") : t("common:inactive")}</span>
+                  <span className={`px-3 py-1 rounded-lg text-xs font-black uppercase tracking-widest ${selectedViewStaff.isActive !== false ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-500"}`}>
+                    {selectedViewStaff.isActive !== false ? t("common:active") : t("common:inactive")}
                   </span>
                 </div>
                 <div className="mt-3 space-y-2">
