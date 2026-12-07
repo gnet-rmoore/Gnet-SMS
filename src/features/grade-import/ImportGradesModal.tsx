@@ -308,7 +308,6 @@ export function ImportGradesModal({
               <div className="flex justify-end gap-2">
                 <Button
                   variant="secondary"
-                  size="secondary"
                   onClick={() => {
                     setStep("setup");
                     clearUpload();
@@ -317,7 +316,7 @@ export function ImportGradesModal({
                 >
                   {t("common:back")}
                 </Button>
-                <Button size="secondary" onClick={handleImport} loading={busy} disabled={!canCommit}>
+                <Button onClick={handleImport} loading={busy} disabled={!canCommit}>
                   {t("common:import")}
                 </Button>
               </div>
@@ -326,14 +325,13 @@ export function ImportGradesModal({
             <div className="flex flex-col justify-end gap-2 sm:flex-row">
               <Button
                 variant="secondary"
-                size="secondary"
                 onClick={handleDownload}
                 disabled={!canDownload}
               >
                 <Download size={16} />
                 {t("pages:gradesImport.downloadAgain")}
               </Button>
-              <Button size="secondary" onClick={onClose}>
+              <Button onClick={onClose}>
                 {t("common:close")}
               </Button>
             </div>
@@ -341,7 +339,6 @@ export function ImportGradesModal({
             <div className="flex justify-end">
               <Button
                 variant="secondary"
-                size="secondary"
                 onClick={handleDownload}
                 disabled={!canDownload}
               >
@@ -626,7 +623,7 @@ export function ImportGradesModal({
                   <p className="mt-0.5 text-xs font-medium text-slate-600">
                     {gradeImportAssessmentLabel(selectedAssessment!)} ·{" "}
                     {selectedColumns.length} Gradebook column
-                    {selectedColumns.length === 1 ? "" : "s"} · {template?.students.length || 0}{\" \"}
+                    {selectedColumns.length === 1 ? "" : "s"} · {template?.students.length || 0}
                     students
                   </p>
                 </div>
@@ -687,7 +684,7 @@ export function ImportGradesModal({
               onClick={() => {
                 if (canUpload) inputRef.current?.click();
               }}
-              className={`flex flex-col rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${\n                !canUpload\n                  ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"\n                  : "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300 hover:bg-indigo-50/60"\n              }`}
+              className={`flex flex-col rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${!canUpload ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60" : "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300 hover:bg-indigo-50/60"}`}
             >
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200">
                 <FileSpreadsheet size={24} />

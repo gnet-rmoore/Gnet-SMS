@@ -1459,7 +1459,7 @@ export const StaffManagement = () => {
                 <Button
                   key={staff.id}
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="icon"
                   onClick={() => setSelectedViewStaff(staff)}
                   className="hover:bg-slate-50 hover:text-slate-800"

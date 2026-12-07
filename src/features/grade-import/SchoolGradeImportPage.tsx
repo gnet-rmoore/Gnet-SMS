@@ -6,6 +6,7 @@ import {
   Download,
   FileSpreadsheet,
   Layers,
+  RefreshCw,
   Table2,
   Upload,
   Users,
@@ -19,7 +20,6 @@ import {
   StatTile,
   Surface,
   fieldControlClass,
-  badgeClass,
 } from "../../components/ui";
 import { unwrapItems } from "../../lib/apiEnvelope";
 import { translateApiError } from "../../i18n/apiErrors";
@@ -62,6 +62,23 @@ type SchoolSource = {
 type Step = "setup" | "review" | "done";
 
 const fieldLabel = "mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500";
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  mapper: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex++;
+      results[index] = await mapper(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 
 export function SchoolGradeImportPage() {
   const { t } = useTranslation(["pages", "common"]);
@@ -643,7 +660,7 @@ export function SchoolGradeImportPage() {
                       </p>
                       <p className="mt-0.5 text-xs font-medium text-slate-600">
                         {selectedAssessmentLabel} · {gradeHeaders.length} Gradebook column
-                        {gradeHeaders.length === 1 ? "" : "s"} · {scopedPayload?.students.length || 0}{\" \"}
+                        {gradeHeaders.length === 1 ? "" : "s"} · {scopedPayload?.students.length || 0}
                         students
                       </p>
                     </div>
@@ -706,7 +723,7 @@ export function SchoolGradeImportPage() {
                   onClick={() => {
                     if (ready) inputRef.current?.click();
                   }}
-                  className={`flex flex-col rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${\n                    !ready\n                      ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"\n                      : "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300 hover:bg-indigo-50/60"\n                  }`}
+                  className={`flex flex-col rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${!ready ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60" : "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300 hover:bg-indigo-50/60"}`}
                 >
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200">
                     <FileSpreadsheet size={24} />
