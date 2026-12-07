@@ -125,43 +125,47 @@ export const attendanceService = {
     }
     const q = opts?.q?.trim().toLowerCase();
     if (q) {
-      const [classrooms, users] = await Promise.all([
-        listSchoolClassrooms(schoolId),
-        getUsersByRoles(schoolId, [
-          "TEACHER",
-          "CO_TEACHER",
-          "PRINCIPAL",
-          "VPI",
-          "VPA",
-          "SCHOOL_ADMIN",
-        ]),
-      ]);
-      const matchingClassroomIds = classrooms
-        .filter((classroom) => {
-          if (teacherClassroomIds && !teacherClassroomIds.includes(classroom.id)) {
-            return false;
-          }
-          return `${classroom.name || ""} ${classroom.classCode || ""}`
-            .toLowerCase()
-            .includes(q);
-        })
-        .map((classroom) => classroom.id);
-      const matchingTeacherIds = users
-        .filter((user) =>
-          `${user.name || ""} ${user.email || ""}`.toLowerCase().includes(q)
-        )
-        .map((user) => user.id);
-      if (!matchingClassroomIds.length && !matchingTeacherIds.length) {
-        return { items: [], total: 0, page, pageSize };
+      try {
+        const [classrooms, users] = await Promise.all([
+          listSchoolClassrooms(schoolId) || [],
+          getUsersByRoles(schoolId, [
+            "TEACHER",
+            "CO_TEACHER",
+            "PRINCIPAL",
+            "VPI",
+            "VPA",
+            "SCHOOL_ADMIN",
+          ]) || [],
+        ]);
+        const matchingClassroomIds = classrooms
+          .filter((classroom) => {
+            if (teacherClassroomIds && !teacherClassroomIds.includes(classroom.id)) {
+              return false;
+            }
+            return `${classroom.name || ""} ${classroom.classCode || ""}`
+              .toLowerCase()
+              .includes(q);
+          })
+          .map((classroom) => classroom.id);
+        const matchingTeacherIds = users
+          .filter((user) =>
+            `${user.name || ""} ${user.email || ""}`.toLowerCase().includes(q)
+          )
+          .map((user) => user.id);
+        if (!matchingClassroomIds.length && !matchingTeacherIds.length) {
+          return { items: [], total: 0, page, pageSize };
+        }
+        where.OR = [
+          ...(matchingClassroomIds.length
+            ? [{ classroomId: { in: matchingClassroomIds } }]
+            : []),
+          ...(matchingTeacherIds.length
+            ? [{ teacherId: { in: matchingTeacherIds } }]
+            : []),
+        ];
+      } catch {
+        // Search failed; fall back to unfiltered attendance records
       }
-      where.OR = [
-        ...(matchingClassroomIds.length
-          ? [{ classroomId: { in: matchingClassroomIds } }]
-          : []),
-        ...(matchingTeacherIds.length
-          ? [{ teacherId: { in: matchingTeacherIds } }]
-          : []),
-      ];
     }
     if (Object.keys(date).length) where.date = date;
     const status = opts?.status?.toUpperCase();
