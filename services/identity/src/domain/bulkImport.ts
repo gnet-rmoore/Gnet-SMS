@@ -556,12 +556,10 @@ export function validateStudentRows(opts: {
     const parent2Email = parseEmail(row.parent2Email, "parent2Email", errors);
     const parent2Name = cellStr(row.parent2Name);
     const parent2Phone = cellStr(row.parent2Phone);
-    if (parent2Name && !parent2Email) {
-      errors.push("parent2Email is required when parent2Name is provided");
-    }
-    if (parent2Phone && !parent2Email) {
-      errors.push("parent2Email is required when parent2Phone is provided");
-    }
+    // Parent emails are optional. When present, parent1Email (parentEmail) and
+    // parent2Email are independent guardian slots; either may be supplied. The
+    // "one required, not both mandatory" rule is enforced by the import service
+    // via existing-parent priority logic, not by hard row validation here.
     for (const [field, guardianEmail] of [
       ["parentEmail", parentEmail],
       ["parent2Email", parent2Email],
