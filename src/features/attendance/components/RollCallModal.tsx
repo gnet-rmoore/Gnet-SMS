@@ -125,13 +125,13 @@ export function RollCallModal({
           ))}
         </div>
 
-        {selectedRecord.notes && (
+        {selectedRecord?.notes && (
           <div className="p-4 bg-white border border-slate-200 rounded-2xl">
             <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               {t("attendance.sessionNotes")}
             </p>
             <p className="text-sm text-slate-700 mt-1 leading-relaxed">
-              {selectedRecord.notes}
+              {selectedRecord?.notes}
             </p>
           </div>
         )}
