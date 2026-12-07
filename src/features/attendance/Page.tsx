@@ -481,7 +481,7 @@ export const Attendance = () => {
           session.classroom?.name || "",
           rec.student?.name || rec.studentId || "",
           rec.status || "",
-          (rec.notes || "").replace(/\r?\n/g, " "),
+          ((rec && rec.notes) || "").replace(/\r?\n/g, " "),
         ]);
       }
     }
