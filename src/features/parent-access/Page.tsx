@@ -258,6 +258,13 @@ export function ParentAccessPage() {
   };
 
   const selectedParent = parents.find((parent) => String(parent.id) === selectedParentId) ?? null;
+  const sortedParents = React.useMemo(
+    () =>
+      [...parents].sort((a, b) =>
+        String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" })
+      ),
+    [parents]
+  );
   const canRevealTemporaryPassword = hasCapabilityOrRole(
     capabilities,
     "action.users.reveal_temporary_password",
@@ -518,7 +525,7 @@ export function ParentAccessPage() {
                 </tr>
               </thead>
               <tbody>
-                {parents.map((parent) => (
+                {sortedParents.map((parent) => (
                   <tr key={String(parent.id)} className="border-b border-slate-100 last:border-0">
                     <td className="py-3">
                       <p className="font-semibold text-slate-800">{parent.name}</p>

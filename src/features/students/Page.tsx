@@ -247,6 +247,9 @@ export const Students = () => {
 
   const processedStudents = React.useMemo(() => {
     let result = [...students];
+    result = [...result].sort((a: any, b: any) =>
+      String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" })
+    );
     if (sortOrder !== "none") {
       result = [...result].sort((a: any, b: any) => {
         const dateA = new Date(a.createdAt).getTime();
