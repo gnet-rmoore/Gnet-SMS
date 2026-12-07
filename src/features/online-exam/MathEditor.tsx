@@ -21,7 +21,7 @@ import { useTranslation } from "react-i18next";
 import { RichContent } from "./RichContent";
 import { SketchPad } from "./SketchPad";
 import { applyEquation, findMathExpressionAt, type EquationEdit } from "./mathEquation";
-import { isSafeImageUrl } from "./richText";
+import { isSafeImageUrl, looksLikeBareLatex } from "./richText";
 
 const EquationDialog = React.lazy(() => import("./EquationDialog"));
 
@@ -158,6 +158,20 @@ export function MathEditor({
   const [equationEdit, setEquationEdit] = React.useState<EquationEdit | null>(null);
 
   const m = (k: string) => t(`onlineExams.author.math.${k}`);
+
+  // Preview the content the way it will render when finished: if the author
+  // typed raw LaTeX without delimiters, wrap it for display so the preview
+  // shows the rendered formula instead of the source code.
+  const previewContent = React.useMemo(() => {
+    const trimmed = value.trim();
+    if (!trimmed) return { content: value, bare: false };
+    if (looksLikeBareLatex(value)) {
+      const display = trimmed.includes("\n") || trimmed.startsWith("\\begin{");
+      const delim = display ? "$$" : "$";
+      return { content: `${delim}${trimmed}${delim}`, bare: true };
+    }
+    return { content: value, bare: false };
+  }, [value]);
 
   const openEquation = () => {
     const ta = taRef.current;
@@ -422,7 +436,12 @@ export function MathEditor({
             {m("preview")}
           </p>
           {value.trim() ? (
-            <RichContent content={value} className="text-sm text-slate-800" />
+            <>
+              <RichContent content={previewContent.content} className="text-sm text-slate-800" />
+              {previewContent.bare && (
+                <p className="mt-2 text-xs text-amber-700">{m("bareLatexHint")}</p>
+              )}
+            </>
           ) : (
             <p className="text-sm text-slate-400">{m("hint")}</p>
           )}

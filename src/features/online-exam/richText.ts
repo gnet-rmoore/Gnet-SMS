@@ -219,3 +219,18 @@ export function richTextToPlain(input: string): string {
 export function hasRichContent(input: string): boolean {
   return parseRichContent(input).some((seg) => seg.type !== "text");
 }
+
+const LATEX_COMMAND_RE = /\\[a-zA-Z]+/;
+const LATEX_SCRIPT_RE = /[\^_]\s*(\{[^}]*\}|[a-zA-Z0-9])/;
+
+/**
+ * Heuristic: plain text (no math/image tokens) that looks like raw LaTeX, e.g.
+ * `\frac{1}{2}` or `x^2`. Used by authoring previews so a formula is shown
+ * rendered instead of as source code. Never affects stored content.
+ */
+export function looksLikeBareLatex(input: string): boolean {
+  const src = String(input ?? "").trim();
+  if (!src) return false;
+  if (hasRichContent(src)) return false;
+  return LATEX_COMMAND_RE.test(src) || LATEX_SCRIPT_RE.test(src);
+}

@@ -6,6 +6,7 @@
 import {
   hasRichContent,
   isSafeImageUrl,
+  looksLikeBareLatex,
   parseRichContent,
   richTextToPlain,
   type RichSegment,
@@ -111,6 +112,18 @@ console.log("=========================================\n");
   assert(richTextToPlain("![d](https://a.example/b.png)") === "[d]", "richTextToPlain marks images");
   assert(hasRichContent("$x$") === true, "hasRichContent detects math");
   assert(hasRichContent("plain") === false, "hasRichContent false for plain text");
+}
+
+// Bare LaTeX detection (authoring preview shows formulas rendered, not source).
+{
+  assert(looksLikeBareLatex("\\frac{1}{2}") === true, "bare \\frac is detected as LaTeX");
+  assert(looksLikeBareLatex("x^2 + 1") === true, "bare x^2 is detected as LaTeX");
+  assert(looksLikeBareLatex("H_2O") === true, "bare subscript is detected as LaTeX");
+  assert(looksLikeBareLatex("$x^2$") === false, "already-delimited math is not bare");
+  assert(looksLikeBareLatex("Solve $x^2$ for x") === false, "mixed text+math is not bare");
+  assert(looksLikeBareLatex("The capital of France is Paris.") === false, "plain text is not LaTeX");
+  assert(looksLikeBareLatex("![d](https://a.example/b.png)") === false, "image tokens are not LaTeX");
+  assert(looksLikeBareLatex("   ") === false, "whitespace is not LaTeX");
 }
 
 console.log(`\nRich content tests: ${failed === 0 ? "ALL PASSED" : failed + " FAILED"}`);

@@ -6890,6 +6890,8 @@ export const enPages = {
         upload: "Upload",
         close: "Close",
         hint: "Use the buttons, or type $...$ for math and ![alt](url) for an image.",
+        bareLatexHint:
+          "Bare LaTeX is shown as math here. Wrap it in $...$ (inline) or $$...$$ (block) so students see it rendered the same way.",
         imageInvalid: "That image URL is not allowed. Use an http(s) or uploaded image.",
         sketch: {
           title: "Draw a diagram",
