@@ -15,6 +15,7 @@ import {
   Pencil,
   FileSearch,
   MonitorPlay,
+  Trash2,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
@@ -183,6 +184,24 @@ export const Exams = () => {
   const handleEditSave = () => {
     setShowEditModal(false);
     void fetchExams();
+  };
+
+  const handleDeleteExam = async (exam: Exam) => {
+    if (!canSchedule) return;
+    const ok = await confirmAction({
+      title: t("exams.confirm.deleteTitle"),
+      text: t("exams.confirm.deleteText", { title: exam.title }),
+      confirmText: t("exams.confirm.deleteConfirm"),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await examsApi.deleteExam(exam.id);
+      showToast(t("exams.toast.deleted"), "success");
+      fetchExams();
+    } catch (err: any) {
+      showToast(err?.message || t("exams.toast.deleteFailed"), "error");
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -567,6 +586,19 @@ export const Exams = () => {
                           <Pencil className="w-4 h-4" />
                           <span className="text-xs font-bold uppercase tracking-wider">
                             {t("exams.editExam")}
+                          </span>
+                        </button>
+                      )}
+                      {["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "") && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExam(exam)}
+                          className="p-2 rounded-xl bg-slate-50 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors flex items-center gap-2"
+                          title={t("exams.deleteExam")}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          <span className="text-xs font-bold uppercase tracking-wider">
+                            {t("exams.deleteExam")}
                           </span>
                         </button>
                       )}

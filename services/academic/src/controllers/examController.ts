@@ -132,6 +132,23 @@ export const examController = {
     }
   },
 
+  async deleteExam(req: Request, res: Response) {
+    const { id } = req.params;
+    const user = (req as any).user;
+
+    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+
+    try {
+      const result = await examService.deleteExam(id);
+      res.json(result);
+    } catch (err: any) {
+      const status = err?.status || 500;
+      res.status(status).json({ error: err?.message || "Failed to delete exam" });
+    }
+  },
+
   async getExamById(req: Request, res: Response) {
     const { id } = req.params;
     try {

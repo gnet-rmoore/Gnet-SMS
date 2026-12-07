@@ -100,6 +100,14 @@ router.put(
   examController.updateExam
 );
 
+router.delete(
+  "/api/exams/:id",
+  authenticate,
+  requireRoles(EXAM_ADMIN_ROLES),
+  requireResourceTenant(resourceLoaders.exam),
+  examController.deleteExam
+);
+
 router.get(
   "/api/schools/:schoolId/exam-schedules",
   authenticate,

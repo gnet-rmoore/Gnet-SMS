@@ -9,6 +9,7 @@ export const examsApi = {
   create: (schoolId: string, data: unknown) =>
     api.post(`/api/schools/${schoolId}/exams`, data),
   updateExam: (examId: string, data: unknown) => api.put(`/api/exams/${examId}`, data),
+  deleteExam: (examId: string) => api.delete(`/api/exams/${examId}`),
   releaseGrades: (examId: string, isGradesReleased: boolean) =>
     api.patch(`/api/exams/${examId}/release-grades`, { isGradesReleased }),
   listSchedules: (examId: string) => api.get(`/api/exams/${examId}/schedule`),

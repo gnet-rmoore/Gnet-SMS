@@ -841,6 +841,34 @@ export const examService = {
     return exam;
   },
 
+  async deleteExam(id: string) {
+    const exam = await prisma.exam.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        _count: { select: { gradeEntries: true, attempts: true } },
+      },
+    });
+    if (!exam) {
+      throw Object.assign(new Error("Exam not found"), { status: 404 });
+    }
+    if (exam._count.gradeEntries > 0) {
+      throw Object.assign(
+        new Error("This exam has grade entries and cannot be deleted. Remove its grades first."),
+        { status: 409 }
+      );
+    }
+    if (exam._count.attempts > 0) {
+      throw Object.assign(
+        new Error("This exam has student attempts and cannot be deleted."),
+        { status: 409 }
+      );
+    }
+    // Schedules, questions, paper packages and seat allocations cascade.
+    await prisma.exam.delete({ where: { id } });
+    return { id };
+  },
+
   async getExamById(id: string) {
     const exam = await prisma.exam.findUnique({ where: { id } });
     if (!exam) return null;

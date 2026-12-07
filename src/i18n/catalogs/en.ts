@@ -3382,6 +3382,7 @@ export const enPages = {
     linkSchoolCalendar: "School Calendar",
     scheduleExam: "Schedule exam",
     editExam: "Edit exam",
+    deleteExam: "Delete exam",
     editExamTitle: "Edit exam",
     editExamSubtitle: "Update the exam window and delivery settings.",
     startDate: "Start date",
@@ -3501,6 +3502,8 @@ export const enPages = {
       released: "Grades released",
       setPrivate: "Grades set to private",
       releaseFailed: "Failed to update grade release",
+      deleted: "Exam deleted",
+      deleteFailed: "Failed to delete exam",
       seatsGenerated: "Seats generated",
       seatGenerationFailed: "Seat generation failed",
       admitCardsReady: "Admit cards ready",
@@ -3513,6 +3516,10 @@ export const enPages = {
       hideText: "Grades for “{{title}}” will be hidden from students and parents.",
       releaseConfirm: "Release grades",
       hideConfirm: "Keep private",
+      deleteTitle: "Delete exam?",
+      deleteText:
+        "“{{title}}” will be permanently deleted with its schedule, paper, and questions. This cannot be undone. Exams with grade entries or student attempts cannot be deleted.",
+      deleteConfirm: "Delete exam",
     },
   },
   academicCalendar: {
