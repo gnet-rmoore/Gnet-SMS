@@ -152,7 +152,7 @@ export function ImportGradesModal({
   const clearUpload = () => {
     setRows([]);
     setPreview(null);
-    setParseErrors[];
+    setParseErrors([]);
     setSourceFileName("");
     setError("");
     if (inputRef.current) inputRef.current.value = "";
