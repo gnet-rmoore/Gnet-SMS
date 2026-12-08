@@ -31,11 +31,13 @@ import { schoolYearApi, type AcademicYearRow } from "../school-year/api";
 import { GradeImportMetric, GradeImportStepper } from "./gradeImportChrome";
 import {
   buildGradeImportGroups,
-  buildGradeScopeIndex,
+  buildGradeScopeIndexFromRooms,
   expandGradeFiles,
   parseGradeBundleFiles,
+  resolveParsedFileScope,
   type GradeImportGroup,
   type GradeImportIssue,
+  type GradeScopeRef,
 } from "./gradeImportBundle";
 import {
   SIMPLE_SCHOOL_GRADE_HEADERS,
@@ -64,11 +66,8 @@ type SubjectRoom = {
   name: string;
   subjectId: string;
   subjectName: string;
-};
-
-type SchoolSource = {
-  room: SubjectRoom;
-  payload: GradeImportTemplatePayload;
+  classGroupName: string;
+  parentClassroomId: string | null;
 };
 
 type Step = "setup" | "review" | "done";
@@ -109,7 +108,8 @@ export function SchoolGradeImportPage() {
   const { school } = useAuthStore();
   const schoolId = school?.id || "";
 
-  const [sources, setSources] = useState<SchoolSource[]>([]);
+  const [rooms, setRooms] = useState<SubjectRoom[]>([]);
+  const [scopeTemplate, setScopeTemplate] = useState<GradeImportTemplatePayload | null>(null);
   const [years, setYears] = useState<AcademicYearRow[]>([]);
   const [academicYearId, setAcademicYearId] = useState("");
   const [classGroupName, setClassGroupName] = React.useState("");
@@ -141,24 +141,23 @@ export function SchoolGradeImportPage() {
 
   const classGroupOptions = useMemo(
     () =>
-      Array.from(
-        new Set(sources.map((source) => source.payload.class.name).filter(Boolean)),
-      ).sort((left, right) => left.localeCompare(right)),
-    [sources],
+      Array.from(new Set(rooms.map((room) => room.classGroupName).filter(Boolean))).sort(
+        (left, right) => left.localeCompare(right),
+      ),
+    [rooms],
   );
   const roomOptions = useMemo(
-    () => sources.filter((source) => source.payload.class.name === classGroupName),
-    [sources, classGroupName],
+    () => rooms.filter((room) => room.classGroupName === classGroupName),
+    [rooms, classGroupName],
   );
-  const selectedSource = roomOptions.find((source) => source.room.id === roomId) || null;
-  const scopeSource = selectedSource || roomOptions[0] || null;
-  const periodOptions = scopeSource?.payload.availablePeriods || [];
+  const selectedRoom = roomOptions.find((room) => room.id === roomId) || null;
+  const periodOptions = scopeTemplate?.availablePeriods || [];
   const assessmentOptions = useMemo(
     () =>
-      (scopeSource?.payload.scope.assessments || []).filter(
+      (scopeTemplate?.scope.assessments || []).filter(
         (assessment) => !periodId || assessment.periodId === periodId,
       ),
-    [scopeSource, periodId],
+    [scopeTemplate, periodId],
   );
   const selectedAssessment = assessmentOptions.find((item) => item.id === assessmentId) || null;
   const selectedAssessmentLabel = selectedAssessment
@@ -219,13 +218,8 @@ export function SchoolGradeImportPage() {
   };
 
   const loadSources = React.useCallback(async () => {
-    if (!schoolId) {
-      setSources([]);
-      setBusy(false);
-      return;
-    }
-    if (!academicYearId) {
-      setSources([]);
+    if (!schoolId || !academicYearId) {
+      setRooms([]);
       setBusy(false);
       return;
     }
@@ -245,7 +239,7 @@ export function SchoolGradeImportPage() {
         const name = String(room.name || room.classroomName || "").trim();
         if (id && name && name !== id) roomNameById.set(id, name);
       }
-      const rooms = rawRooms.flatMap((room) => {
+      const nextRooms = rawRooms.flatMap((room): SubjectRoom[] => {
         const id = String(room.id ?? "").trim();
         const subjectId = String(room.subjectId ?? "").trim();
         if (!id || !subjectId) return [];
@@ -261,7 +255,7 @@ export function SchoolGradeImportPage() {
         );
         if (!subjectName) return [];
 
-        const parentClassroomId = String(room.parentClassroomId ?? "").trim();
+        const parentClassroomId = String(room.parentClassroomId ?? "").trim() || null;
         const classGroupName = resolveClassGroupName(
           name,
           parentClassroomId ? roomNameById.get(parentClassroomId) : "",
@@ -271,48 +265,21 @@ export function SchoolGradeImportPage() {
           return [];
         }
 
-        return [
-          {
-            id,
-            name,
-            subjectId,
-            subjectName,
-            classGroupName,
-          },
-        ];
+        return [{ id, name, subjectId, subjectName, classGroupName, parentClassroomId }];
       });
 
-      const fetched = await mapWithConcurrency(rooms, 4, async (room) => {
-        try {
-          const payload = await gradeImportApi.fetchTemplate(schoolId, {
-            classId: room.id,
-            subjectId: room.subjectId,
-            gradingClassroomId: room.id,
-            academicYearId,
-          });
-          return {
-            room,
-            payload: {
-              ...payload,
-              class: { ...payload.class, name: room.classGroupName },
-            },
-          } as SchoolSource;
-        } catch {
-          return null;
-        }
-      });
-      const nextSources = fetched.filter((source): source is SchoolSource => Boolean(source));
-      setSources(nextSources);
+      setRooms(nextRooms);
       setClassGroupName((current) =>
-        current && nextSources.some((source) => source.payload.class.name === current)
+        current && nextRooms.some((room) => room.classGroupName === current)
           ? current
-          : nextSources[0]?.payload.class.name || "",
+          : nextRooms[0]?.classGroupName || "",
       );
       setRoomId((current) =>
-        current && nextSources.some((source) => source.room.id === current) ? current : "",
+        current && nextRooms.some((room) => room.id === current) ? current : "",
       );
       setPeriodId("");
       setAssessmentId("");
+      setScopeTemplate(null);
       setScopedPayload(null);
       setSimpleRows(0);
       setCanonicalRows([]);
@@ -320,15 +287,54 @@ export function SchoolGradeImportPage() {
       setParseErrors([]);
       setPreview(null);
       setResult(null);
+      setBundleGroups([]);
+      setBundleIssues([]);
+      setBundleEditingKey("");
+      setImportedGroupKeys(new Set());
       setStep("setup");
       if (inputRef.current) inputRef.current.value = "";
     } catch (err: any) {
-      setSources([]);
+      setRooms([]);
       setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
     } finally {
       setBusy(false);
     }
   }, [schoolId, academicYearId, t]);
+
+  // One lightweight template request per class group (not one per subject room).
+  React.useEffect(() => {
+    let cancelled = false;
+    const representative = rooms.find((room) => room.classGroupName === classGroupName);
+    if (!schoolId || !academicYearId || !representative) {
+      setScopeTemplate(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+    setBusy(true);
+    gradeImportApi
+      .fetchTemplate(schoolId, {
+        classId: representative.id,
+        subjectId: representative.subjectId,
+        gradingClassroomId: representative.id,
+        academicYearId,
+      })
+      .then((payload) => {
+        if (!cancelled) setScopeTemplate(payload);
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setScopeTemplate(null);
+          setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rooms, classGroupName, schoolId, academicYearId, t]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -374,7 +380,7 @@ export function SchoolGradeImportPage() {
         cancelled = true;
       };
     }
-    if (!schoolId || !selectedSource || !periodId || !assessmentId) {
+    if (!schoolId || !selectedRoom || !periodId || !assessmentId) {
       setScopedPayload(null);
       return () => {
         cancelled = true;
@@ -385,9 +391,9 @@ export function SchoolGradeImportPage() {
     setError("");
     gradeImportApi
       .fetchTemplate(schoolId, {
-        classId: selectedSource.room.id,
-        subjectId: selectedSource.room.subjectId,
-        gradingClassroomId: selectedSource.room.id,
+        classId: selectedRoom.id,
+        subjectId: selectedRoom.subjectId,
+        gradingClassroomId: selectedRoom.id,
         academicYearId,
         periodId,
         assessmentIds: assessmentId,
@@ -396,7 +402,7 @@ export function SchoolGradeImportPage() {
         if (!cancelled) {
           setScopedPayload({
             ...payload,
-            class: { ...payload.class, name: selectedSource.payload.class.name },
+            class: { ...payload.class, name: selectedRoom.classGroupName },
           });
         }
       })
@@ -417,9 +423,8 @@ export function SchoolGradeImportPage() {
     assessmentId,
     periodId,
     schoolId,
-    selectedSource?.room.id,
-    selectedSource?.room.subjectId,
-    selectedSource?.payload.class.name,
+    selectedRoom?.id,
+    selectedRoom?.subjectId,
     academicYearId,
     bundleEditingKey,
     t,
@@ -563,16 +568,16 @@ export function SchoolGradeImportPage() {
       await mapWithConcurrency(roomOptions, 3, async (source) => {
         try {
           const payload = await gradeImportApi.fetchTemplate(schoolId, {
-            classId: source.room.id,
-            subjectId: source.room.subjectId,
-            gradingClassroomId: source.room.id,
+            classId: source.id,
+            subjectId: source.subjectId,
+            gradingClassroomId: source.id,
             academicYearId,
             periodId,
             assessmentIds: selectedAssessment.id,
           });
           if (!payload.students.length || !payload.columns.length) {
             manifestFiles.push({
-              subjectName: source.room.subjectName,
+              subjectName: source.subjectName,
               status: "skipped",
               reason: "No students or no active Gradebook columns",
             });
@@ -587,21 +592,21 @@ export function SchoolGradeImportPage() {
             throw new Error("The template bundle is larger than 100 MB. Narrow the scope.");
           }
           const path = uniquePath(
-            `${safeSegment(classGroupName)}/${safeSegment(selectedAssessmentLabel)}/${safeSegment(source.room.subjectName)}.xlsx`,
+            `${safeSegment(classGroupName)}/${safeSegment(selectedAssessmentLabel)}/${safeSegment(source.subjectName)}.xlsx`,
           );
           files[path] = bytes;
           manifestFiles.push({
             path,
-            subjectId: source.room.subjectId,
-            subjectName: source.room.subjectName,
-            gradingClassroomId: source.room.id,
+            subjectId: source.subjectId,
+            subjectName: source.subjectName,
+            gradingClassroomId: source.id,
             students: payload.students.length,
             columns: payload.columns.length,
             status: "ok",
           });
         } catch (err: any) {
           manifestFiles.push({
-            subjectName: source.room.subjectName,
+            subjectName: source.subjectName,
             status: "error",
             error: err?.message || "Failed to build this subject template",
           });
@@ -715,7 +720,7 @@ export function SchoolGradeImportPage() {
   };
 
   const handleBundleFiles = async (fileList: FileList | null) => {
-    if (!fileList?.length || busy || !academicYearId) return;
+    if (!fileList?.length || busy || !academicYearId || !scopeTemplate) return;
     setBusy(true);
     setError("");
     setBundleIssues([]);
@@ -730,7 +735,46 @@ export function SchoolGradeImportPage() {
       );
       const expanded = expandGradeFiles(inputs);
       const parsed = await parseGradeBundleFiles(expanded.files);
-      const index = buildGradeScopeIndex(sources);
+      const index = buildGradeScopeIndexFromRooms(
+        roomOptions,
+        scopeTemplate?.scope.assessments || [],
+      );
+      const payloadCache = new Map<
+        string,
+        Promise<GradeImportTemplatePayload | null>
+      >();
+      const ensurePayload = async (ref: GradeScopeRef) => {
+        if (ref.payload) return;
+        const cacheKey = `${ref.gradingClassroomId}:${ref.assessmentId}`;
+        if (!payloadCache.has(cacheKey)) {
+          payloadCache.set(
+            cacheKey,
+            gradeImportApi
+              .fetchTemplate(schoolId, {
+                classId: ref.gradingClassroomId,
+                subjectId: ref.subjectId,
+                gradingClassroomId: ref.gradingClassroomId,
+                academicYearId,
+                periodId: ref.periodId,
+                assessmentIds: ref.assessmentId,
+              })
+              .catch(() => null),
+          );
+        }
+        const payload = await payloadCache.get(cacheKey)!;
+        if (payload) ref.payload = payload;
+      };
+
+      // Load only the subject templates that the uploaded files actually reference.
+      const needed = new Map<string, GradeScopeRef>();
+      for (const item of parsed.parsed) {
+        const scope = resolveParsedFileScope(item.template, index, {
+          ...(periodId ? { periodId } : {}),
+        });
+        if (scope.ref) needed.set(scope.ref.key, scope.ref);
+      }
+      await mapWithConcurrency([...needed.values()], 3, ensurePayload);
+
       const built = buildGradeImportGroups(parsed.parsed, index, {
         academicYearId,
         ...(periodId ? { periodId } : {}),
@@ -754,7 +798,7 @@ export function SchoolGradeImportPage() {
 
   const openBundleGroup = (group: GradeImportGroup) => {
     setBundleEditingKey(group.key);
-    setScopedPayload(group.ref.payload);
+    setScopedPayload(group.payload);
     setCanonicalRows(group.rows.map((row) => ({ ...row })));
     setOriginalRows(group.rows.map((row) => ({ ...row })));
     setLocalErrors({});
@@ -782,7 +826,11 @@ export function SchoolGradeImportPage() {
     )
       return;
     const confirmed = await confirmAction({
-      title: `Import ${preview.validCount} grade cell(s) for ${selectedYear?.yearKey || "the selected year"} · ${scopedPayload.class.name || ""} / ${scopedPayload.subject.name || ""} / ${activeAssessmentLabel}?`,
+      title: `Import ${preview.validCount} grade cell(s) for ${selectedYear?.yearKey || "the selected year"} · ${
+        bundleEditingKey && bundleGroup
+          ? `${bundleGroup.ref.classGroupDisplay} / ${bundleGroup.ref.subjectDisplay}`
+          : `${scopedPayload.class.name || ""} / ${scopedPayload.subject.name || ""}`
+      } / ${activeAssessmentLabel}?`,
       text:
         selectedYear && selectedYear.status !== "ACTIVE"
           ? `Grades will be saved as drafts for ${selectedYear.yearKey}, which is not the current school year.`
@@ -827,7 +875,7 @@ export function SchoolGradeImportPage() {
   const scopeLabel = classGroupName
     ? `${classGroupName} · ${
         roomId
-          ? selectedSource?.room.subjectName || "Subject"
+          ? selectedRoom?.subjectName || "Subject"
           : `All ${roomOptions.length} subject${roomOptions.length === 1 ? "" : "s"}`
       }`
     : "No scope selected";
@@ -909,14 +957,10 @@ export function SchoolGradeImportPage() {
           hint={activeAssessmentLabel || "Choose an assessment"}
         />
         <StatTile
-          label="Students"
-          value={
-            roomId
-              ? scopedPayload?.students.length || 0
-              : roomOptions.reduce((total, source) => total + source.payload.students.length, 0)
-          }
+          label={roomId ? "Students" : "Subjects"}
+          value={roomId ? scopedPayload?.students.length || 0 : roomOptions.length}
           icon={<Users size={18} />}
-          hint={roomId ? "In the selected class" : "Across all subject rooms"}
+          hint={roomId ? "In the selected class" : "Subject rooms in this class"}
         />
       </div>
 
@@ -964,7 +1008,8 @@ export function SchoolGradeImportPage() {
                       onChange={(event) => {
                         clearUpload();
                         setAcademicYearId(event.target.value);
-                        setSources([]);
+                        setRooms([]);
+                        setScopeTemplate(null);
                         setClassGroupName("");
                         setRoomId("");
                         setPeriodId("");
@@ -1028,8 +1073,8 @@ export function SchoolGradeImportPage() {
                     >
                       <option value="">All subjects ({roomOptions.length})</option>
                       {roomOptions.map((source) => (
-                        <option key={source.room.id} value={source.room.id}>
-                          {source.room.subjectName}
+                        <option key={source.id} value={source.id}>
+                          {source.subjectName}
                         </option>
                       ))}
                     </select>
@@ -1041,7 +1086,7 @@ export function SchoolGradeImportPage() {
                     <span className={fieldLabel}>Assessment period</span>
                     <select
                       value={periodId}
-                      disabled={busy || !scopeSource}
+                      disabled={busy || !periodOptions.length}
                       onChange={(event) => {
                         clearUpload();
                         setPeriodId(event.target.value);
@@ -1089,7 +1134,7 @@ export function SchoolGradeImportPage() {
                       <p className="text-sm font-extrabold text-slate-900">
                         {classGroupName} ·{" "}
                         {roomId
-                          ? selectedSource?.room.subjectName
+                          ? selectedRoom?.subjectName
                           : `All ${roomOptions.length} subjects`}
                       </p>
                       <p className="mt-0.5 text-xs font-medium text-slate-600">
@@ -1113,7 +1158,7 @@ export function SchoolGradeImportPage() {
                   <div>
                     <p className="font-bold">Choose a scope to continue</p>
                     <p className="mt-0.5 text-xs font-medium text-amber-800">
-                      {scopeSource && periodOptions.length === 0 ? (
+                      {scopeTemplate && periodOptions.length === 0 ? (
                         <>
                           This school year has no assessment periods yet.{" "}
                           <a
@@ -1126,6 +1171,10 @@ export function SchoolGradeImportPage() {
                         </>
                       ) : !classGroupName ? (
                         "Select a class group first."
+                      ) : !scopeTemplate ? (
+                        busy
+                          ? "Loading subjects and terms…"
+                          : "Terms could not be loaded. Check the error above."
                       ) : !periodId ? (
                         "Select an assessment period."
                       ) : (
@@ -1243,21 +1292,21 @@ export function SchoolGradeImportPage() {
                     multiple
                     accept=".csv,.xlsx,.xls,.zip"
                     className="hidden"
-                    disabled={!academicYearId || !roomOptions.length || busy}
+                    disabled={!academicYearId || !roomOptions.length || !scopeTemplate || busy}
                     onChange={(event) => void handleBundleFiles(event.target.files)}
                   />
                   <input
                     ref={folderInputRef}
                     type="file"
                     className="hidden"
-                    disabled={!academicYearId || !roomOptions.length || busy}
+                    disabled={!academicYearId || !roomOptions.length || !scopeTemplate || busy}
                     {...({ webkitdirectory: "" } as Record<string, string>)}
                     onChange={(event) => void handleBundleFiles(event.target.files)}
                   />
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     <Button
                       variant="secondary"
-                      disabled={!academicYearId || !roomOptions.length || busy}
+                      disabled={!academicYearId || !roomOptions.length || !scopeTemplate || busy}
                       onClick={(event) => {
                         event.stopPropagation();
                         filesInputRef.current?.click();
@@ -1267,7 +1316,7 @@ export function SchoolGradeImportPage() {
                     </Button>
                     <Button
                       variant="secondary"
-                      disabled={!academicYearId || !roomOptions.length || busy}
+                      disabled={!academicYearId || !roomOptions.length || !scopeTemplate || busy}
                       onClick={(event) => {
                         event.stopPropagation();
                         folderInputRef.current?.click();

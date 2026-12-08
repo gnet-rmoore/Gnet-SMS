@@ -1,6 +1,5 @@
 import { unzipSync } from "fflate";
 import {
-  buildSimpleGradeImportRequest,
   parseSimpleGradeTemplateContent,
   resolveClassGroupName,
   resolveSimpleGradeRows,
@@ -261,7 +260,8 @@ export type GradeScopeRef = {
   periodLabel: string;
   gradingClassroomId: string;
   subjectId: string;
-  payload: GradeImportTemplatePayload;
+  /** Present when the caller already loaded the template; otherwise use loadPayload(). */
+  payload?: GradeImportTemplatePayload;
 };
 
 /** One reference per subject/assessment, used to recognize uploaded templates. */
@@ -294,6 +294,52 @@ export function buildGradeScopeIndex(sources: GradeScopeSource[]): GradeScopeRef
         gradingClassroomId: source.payload.gradingClassroom?.id || source.room.id,
         subjectId: source.payload.subject.id,
         payload: source.payload,
+      });
+    }
+  }
+  return refs;
+}
+
+/**
+ * Build the scope index from classroom metadata plus the school year's
+ * assessment list. Templates are loaded lazily only for uploaded files.
+ */
+export function buildGradeScopeIndexFromRooms(
+  rooms: Array<{
+    id: string;
+    subjectId: string;
+    subjectName: string;
+    classGroupName: string;
+  }>,
+  assessments: Array<{
+    id: string;
+    label: string;
+    periodId: string;
+    periodLabel: string;
+  }>
+): GradeScopeRef[] {
+  const refs: GradeScopeRef[] = [];
+  for (const room of rooms) {
+    for (const assessment of assessments) {
+      refs.push({
+        key: [
+          normalize(room.classGroupName),
+          normalize(room.subjectName),
+          normalize(assessment.label),
+          assessment.id,
+          assessment.periodId,
+        ].join("|"),
+        classGroup: normalize(room.classGroupName),
+        classGroupDisplay: room.classGroupName,
+        subject: normalize(room.subjectName),
+        subjectDisplay: room.subjectName,
+        assessment: normalize(assessment.label),
+        assessmentDisplay: assessment.label,
+        assessmentId: assessment.id,
+        periodId: assessment.periodId,
+        periodLabel: assessment.periodLabel,
+        gradingClassroomId: room.id,
+        subjectId: room.subjectId,
       });
     }
   }
@@ -376,6 +422,7 @@ export type GradeImportGroup = {
   key: string;
   label: string;
   ref: GradeScopeRef;
+  payload: GradeImportTemplatePayload;
   rows: GradeImportRow[];
   request: GradeImportRequest;
   issues: GradeImportIssue[];
@@ -399,7 +446,11 @@ function scoreText(value: GradeImportRow["grade"]): string {
 export function buildGradeImportGroups(
   parsedFiles: Array<{ file: VirtualGradeFile; template: ParsedSimpleGradeTemplate }>,
   index: GradeScopeRef[],
-  options: { academicYearId: string; periodId?: string; maxGroupRows?: number } = {
+  options: {
+    academicYearId: string;
+    periodId?: string;
+    maxGroupRows?: number;
+  } = {
     academicYearId: "",
   }
 ): { groups: GradeImportGroup[]; issues: GradeImportIssue[] } {
@@ -412,7 +463,17 @@ export function buildGradeImportGroups(
     issues.push(...scope.issues);
     if (!scope.ref) continue;
     const ref = scope.ref;
-    const resolved = resolveSimpleGradeRows(template, ref.payload, ref.assessmentId);
+    const payload = ref.payload;
+    if (!payload) {
+      issues.push({
+        code: "SCOPE_UNAVAILABLE",
+        severity: "error",
+        file: file.path,
+        message: `Could not load the Gradebook scope for ${ref.classGroupDisplay} · ${ref.subjectDisplay} · ${ref.assessmentDisplay}.`,
+      });
+      continue;
+    }
+    const resolved = resolveSimpleGradeRows(template, payload, ref.assessmentId);
     for (const message of resolved.errors) {
       issues.push({ code: "ROW_ERROR", severity: "error", file: file.path, message });
     }
@@ -424,9 +485,10 @@ export function buildGradeImportGroups(
         key: groupKey,
         label: `${ref.classGroupDisplay} · ${ref.subjectDisplay} · ${ref.assessmentDisplay}`,
         ref,
+        payload,
         rows: [],
         request: {
-          classId: ref.payload.class.id,
+          classId: payload.class.id,
           gradingClassroomId: ref.gradingClassroomId,
           subjectId: ref.subjectId,
           sourceFileName: file.path,
@@ -477,22 +539,19 @@ export function buildGradeImportGroups(
   const list = [...groups.values()]
     .filter((group) => group.rows.length > 0)
     .map((group) => ({
-    ...group,
-    request: buildSimpleGradeImportRequest(
-      group.ref.payload,
-      group.rows,
-      group.request.sourceFileName
-    ),
-    issues: [...group.issues],
-  }));
+      ...group,
+      request: {
+        classId: group.ref.gradingClassroomId,
+        gradingClassroomId: group.ref.gradingClassroomId,
+        subjectId: group.ref.subjectId,
+        sourceFileName: group.request.sourceFileName,
+        ...(options.academicYearId ? { academicYearId: options.academicYearId } : {}),
+        ...(group.ref.periodId ? { periodId: group.ref.periodId } : {}),
+        rows: group.rows,
+      },
+      issues: [...group.issues],
+    }));
   for (const group of list) {
-    group.request = {
-      ...group.request,
-      classId: group.ref.payload.class.id,
-      gradingClassroomId: group.ref.gradingClassroomId,
-      subjectId: group.ref.subjectId,
-      ...(group.ref.periodId ? { periodId: group.ref.periodId } : {}),
-    };
     issues.push(...group.issues.map((issue) => ({ ...issue, file: issue.file || group.label })));
   }
   return { groups: list, issues };
