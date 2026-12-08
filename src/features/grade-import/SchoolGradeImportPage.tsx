@@ -151,7 +151,10 @@ export function SchoolGradeImportPage() {
     [rooms, classGroupName],
   );
   const selectedRoom = roomOptions.find((room) => room.id === roomId) || null;
-  const periodOptions = scopeTemplate?.availablePeriods || [];
+  const periodOptions = useMemo(
+    () => scopeTemplate?.availablePeriods || [],
+    [scopeTemplate],
+  );
   const assessmentOptions = useMemo(
     () =>
       (scopeTemplate?.scope.assessments || []).filter(
@@ -225,6 +228,7 @@ export function SchoolGradeImportPage() {
     }
     setBusy(true);
     setError("");
+    setScopeTemplate(null);
     try {
       const [roomData, subjectData] = await Promise.all([
         classroomsApi.fetchClassrooms(schoolId),
@@ -335,6 +339,26 @@ export function SchoolGradeImportPage() {
       cancelled = true;
     };
   }, [rooms, classGroupName, schoolId, academicYearId, t]);
+
+  // Keep the term/assessment selects valid so the download buttons work with
+  // the fewest possible clicks after a class group is chosen.
+  React.useEffect(() => {
+    if (!periodOptions.length) return;
+    setPeriodId((current) =>
+      current && periodOptions.some((period) => period.id === current)
+        ? current
+        : periodOptions[0].id,
+    );
+  }, [periodOptions]);
+
+  React.useEffect(() => {
+    if (!assessmentOptions.length) return;
+    setAssessmentId((current) =>
+      current && assessmentOptions.some((assessment) => assessment.id === current)
+        ? current
+        : assessmentOptions[0].id,
+    );
+  }, [assessmentOptions]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -614,7 +638,14 @@ export function SchoolGradeImportPage() {
       });
 
       if (!Object.keys(files).length) {
-        throw new Error("No subject templates could be built for this scope.");
+        const failures = manifestFiles
+          .filter((file) => file.status === "error")
+          .slice(0, 3)
+          .map((file) => `${file.subjectName}: ${file.error}`)
+          .join(" · ");
+        throw new Error(
+          `No subject templates could be built for this scope.${failures ? ` ${failures}` : " Check that each subject room has students and active Gradebook columns."}`,
+        );
       }
 
       const selectedPeriod = periodOptions.find((period) => period.id === periodId);
@@ -1207,19 +1238,21 @@ export function SchoolGradeImportPage() {
                     </div>
                   </div>
                   <div className="mt-auto pt-5">
-                    <Button
-                      variant={roomId ? "primary" : "secondary"}
-                      className="w-full"
-                      loading={busy}
-                      disabled={!ready || !roomId}
-                      onClick={() => void handleDownload()}
-                    >
-                      <Download size={16} />
-                      Download subject template
-                    </Button>
+                    {roomId ? (
+                      <Button
+                        variant="primary"
+                        className="w-full"
+                        loading={busy}
+                        disabled={!ready || !roomId}
+                        onClick={() => void handleDownload()}
+                      >
+                        <Download size={16} />
+                        Download subject template
+                      </Button>
+                    ) : null}
                     <Button
                       variant={roomId ? "secondary" : "primary"}
-                      className="mt-2 w-full"
+                      className={`w-full ${roomId ? "mt-2" : ""}`}
                       loading={busy}
                       disabled={!canBulkDownload}
                       onClick={() => void handleDownloadAll()}
@@ -1227,11 +1260,23 @@ export function SchoolGradeImportPage() {
                       <Layers size={16} />
                       Download all {roomOptions.length || ""} subjects (.zip)
                     </Button>
-                    {!roomId ? (
+                    {!canBulkDownload ? (
                       <p className="mt-2 text-center text-[11px] font-medium text-slate-500">
-                        All subjects is selected. The ZIP contains one workbook per subject.
+                        {busy
+                          ? "Preparing…"
+                          : !scopeTemplate
+                            ? "Choose a class group to load its terms."
+                            : !periodOptions.length
+                              ? "No terms are set up for this school year yet."
+                              : "Choose a term and assessment to enable downloads."}
                       </p>
-                    ) : null}
+                    ) : (
+                      <p className="mt-2 text-center text-[11px] font-medium text-slate-500">
+                        {roomId
+                          ? "Both downloads are ready for this scope."
+                          : "All subjects is selected. The ZIP contains one workbook per subject."}
+                      </p>
+                    )}
                   </div>
                 </div>
 
