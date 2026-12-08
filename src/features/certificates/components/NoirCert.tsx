@@ -13,6 +13,7 @@ import {
   Seal,
   SignatureBlock,
   Texture,
+  Verify,
 } from "./CertificatePrimitives";
 
 type Props = {
@@ -50,11 +51,14 @@ export function NoirCert({ data, compact }: Props) {
         <p style={{ fontFamily: SANS_MANROPE, fontSize: 16.5, lineHeight: 1.7, maxWidth: 640, margin: "18px 0 0", opacity: 0.8 }}>{data.body}</p>
 
         <Footer
-          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={paper} font={SANS_MANROPE} sans={SANS_MANROPE} line={gold} />}
+          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={paper} font={SANS_MANROPE} sans={SANS_MANROPE} line={gold} qrCodeDataUrl={data.qrCodeDataUrl} />}
           center={<SignatureBlock items={data.signatories} color={paper} line={gold} nameFont={SERIF_PLAY} titleFont={SANS_MANROPE} />}
           right={<Seal uid={sealId} fill={gold} ring={base} ink={base} issuer={data.school.name} font={SERIF_PLAY} />}
         />
+        <Verify url={data.verifyUrl} color={paper} font={SANS_MANROPE} />
       </div>
     </Canvas>
   );
 }
+
+

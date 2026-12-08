@@ -15,6 +15,7 @@ import {
   SERIF_BODONI,
   SignatureBlock,
   Texture,
+  Verify,
 } from "./CertificatePrimitives";
 
 type Props = {
@@ -60,11 +61,14 @@ export function RegentCert({ data, compact }: Props) {
         <div style={{ fontFamily: SERIF_BODONI, fontStyle: "italic", fontSize: fitName(data.studentName, 64, 22), lineHeight: 1.15, margin: "10px 0 0" }}>{data.studentName}</div>
         <p style={{ fontFamily: SANS_DM, fontSize: 16.5, lineHeight: 1.65, maxWidth: 640, margin: "16px 0 0", opacity: 0.85 }}>{data.body}</p>
         <Footer
-          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={navy} font={SERIF_BODONI} sans={SANS_DM} line={gold} />}
+          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={navy} font={SERIF_BODONI} sans={SANS_DM} line={gold} qrCodeDataUrl={data.qrCodeDataUrl} />}
           center={<SignatureBlock items={data.signatories} color={navy} line={navy} nameFont={SERIF_BODONI} titleFont={SANS_DM} />}
           right={<Seal uid={uid} fill={navy} ring={gold} ink={gold} issuer={data.school.name} font={SERIF_BODONI} />}
         />
+        <Verify url={data.verifyUrl} color={navy} font={SANS_DM} />
       </div>
     </Canvas>
   );
 }
+
+

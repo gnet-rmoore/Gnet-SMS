@@ -92,8 +92,12 @@ const CAPTURE_CSS = `
   .cert-capture .cert-sheet {
     position: relative !important;
   }
+  /* html2canvas does not support color-mix(); provide equivalent fallbacks. */
   .cert-capture .cert-meridian-bg {
-    background: #ffffff !important;
+    background: #FFFFFF !important;
+  }
+  .cert-capture .cert-meridian-bg > div:first-child {
+    background: radial-gradient(ellipse at 50% 0%, #EEF4F2 0%, #FFFFFF 55%) !important;
   }
   .cert-capture .cert-noir-bg {
     background: radial-gradient(ellipse at 50% 40%, #3A3B3F 0%, #14161A 75%) !important;
@@ -104,11 +108,12 @@ const CAPTURE_CSS = `
   .cert-capture .cert-deco-bg {
     background: radial-gradient(ellipse at 50% 35%, #3B5551 0%, #0A2B25 80%) !important;
   }
+  /* html2canvas does not support background-clip:text gradients reliably. */
   .cert-capture .cert-noir-title {
     background: none !important;
     background-image: none !important;
-    color: #C9A96B !important;
-    -webkit-text-fill-color: #C9A96B !important;
+    color: #D4B97A !important;
+    -webkit-text-fill-color: #D4B97A !important;
   }
 `;
 
@@ -163,7 +168,6 @@ export async function exportCertificatesPdf(
         page: {
           format: "a4",
           orientation: "landscape",
-          scale: 2,
           captureStyles: [CAPTURE_CSS],
         },
       },

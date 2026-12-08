@@ -15,6 +15,8 @@ export type AssembleCertificateInput = {
   leadIn?: string | null;
   body?: string | null;
   certificateId?: string | null;
+  verifyUrl?: string | null;
+  qrCodeDataUrl?: string | null;
   signatories?: [CertificateSignatory, CertificateSignatory] | null;
   logoUrl?: string | null;
   address?: string | null;
@@ -90,6 +92,8 @@ export function assembleCertificateData(
         values
       ) || DEFAULT_CERTIFICATE_DEFAULTS.body,
     certificateId: (input.certificateId || "").trim() || null,
+    verifyUrl: (input.verifyUrl || "").trim() || null,
+    qrCodeDataUrl: (input.qrCodeDataUrl || "").trim() || null,
     issueDate,
     academicYear,
     signatories: [
@@ -152,3 +156,4 @@ export function serializeCertificateDefaults(
 ): string {
   return JSON.stringify(parseCertificateDefaults(defaults));
 }
+

@@ -46,6 +46,7 @@ const PublicApplyStatusPage = lazy(() => import("./pages/PublicApplyStatus"));
 const EntranceSchedulePage = lazy(() => import("./pages/EntranceSchedule"));
 const PublicReceiptVerifyPage = lazy(() => import("./pages/PublicReceiptVerify"));
 const PublicGradeSheetVerifyPage = lazy(() => import("./pages/PublicGradeSheetVerify"));
+const PublicCertificateVerifyPage = lazy(() => import("./pages/PublicCertificateVerify"));
 const SchoolUnavailablePage = lazy(() => import("./pages/SchoolUnavailable"));
 const NotFoundPage = lazy(() => import("./pages/errors/NotFoundPage"));
 const ForbiddenPage = lazy(() => import("./pages/errors/ForbiddenPage"));
@@ -291,6 +292,7 @@ export default function App() {
         <Route path="/entrance/:slug/:token" element={<EntranceSchedulePage />} />
         <Route path="/verify/receipt/:code" element={<PublicReceiptVerifyPage />} />
         <Route path="/verify/gradesheet/:code" element={<PublicGradeSheetVerifyPage />} />
+        <Route path="/verify/certificate/:code" element={<PublicCertificateVerifyPage />} />
         <Route path="/checkout/mock" element={<MockCheckoutPage />} />
         
         <Route 

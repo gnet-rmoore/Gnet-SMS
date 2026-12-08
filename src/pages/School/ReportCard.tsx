@@ -156,7 +156,7 @@ export const ReportCard = () => {
         source: {
           kind: "pages",
           elements: targets,
-          page: { format: "a4", orientation, scale: 2 },
+          page: { format: "a4", orientation },
         },
       });
     } catch (error) {

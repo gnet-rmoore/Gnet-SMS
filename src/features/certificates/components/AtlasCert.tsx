@@ -12,6 +12,7 @@ import {
   SERIF_INSTR,
   SignatureBlock,
   Texture,
+  Verify,
 } from "./CertificatePrimitives";
 
 type Props = {
@@ -47,11 +48,14 @@ export function AtlasCert({ data, compact }: Props) {
         <p style={{ fontFamily: SANS_MANROPE, fontSize: 17.5, lineHeight: 1.65, maxWidth: 640, margin: "20px 0 0", opacity: 0.85 }}>{data.body}</p>
 
         <Footer
-          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={ink} font={SANS_MANROPE} sans={SANS_MANROPE} line={indigo} />}
+          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={ink} font={SANS_MANROPE} sans={SANS_MANROPE} line={indigo} qrCodeDataUrl={data.qrCodeDataUrl} />}
           center={<SignatureBlock items={data.signatories} color={ink} line={ink} nameFont={SERIF_INSTR} titleFont={SANS_MANROPE} />}
           right={<Seal uid={sealId} fill={indigo} ring="#FDFDFB" ink="#FDFDFB" issuer={data.school.name} font={SERIF_INSTR} />}
         />
+        <Verify url={data.verifyUrl} color={ink} font={SANS_MANROPE} />
       </div>
     </Canvas>
   );
 }
+
+

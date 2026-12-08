@@ -16,6 +16,7 @@ import {
   SERIF_CORM,
   SignatureBlock,
   Texture,
+  Verify,
 } from "./CertificatePrimitives";
 
 type Props = {
@@ -62,11 +63,14 @@ export function SovereignCert({ data, compact }: Props) {
         <div style={{ fontFamily: SERIF_CORM, fontStyle: "italic", fontWeight: 500, fontSize: fitName(data.studentName, 76, 24), lineHeight: 1.1, margin: "8px 0 4px" }}>{data.studentName}</div>
         <p style={{ fontFamily: SERIF_CORM, fontSize: 20, lineHeight: 1.5, maxWidth: 660, margin: "6px 0 0", color: "#2B1A20", opacity: 0.85 }}>{data.body}</p>
         <Footer
-          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={wine} font={SERIF_CORM} sans={SANS_INTER} line={gold} />}
+          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={wine} font={SERIF_CORM} sans={SANS_INTER} line={gold} qrCodeDataUrl={data.qrCodeDataUrl} />}
           center={<SignatureBlock items={data.signatories} color={wine} line={wine} nameFont={SERIF_CORM} titleFont={SANS_INTER} />}
           right={<Seal uid={sealId} fill={wine} ring={gold} ink={gold} issuer={data.school.name} font={SERIF_CINZEL} />}
         />
+        <Verify url={data.verifyUrl} color={wine} font={SANS_INTER} />
       </div>
     </Canvas>
   );
 }
+
+

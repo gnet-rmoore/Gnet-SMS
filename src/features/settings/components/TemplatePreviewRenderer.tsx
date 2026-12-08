@@ -20,10 +20,6 @@ import {
   sampleGradeSheetData,
 } from "../../gradesheets";
 import {
-  CertificateView,
-  getCertificateTemplateDef,
-  resolveCertificateTemplateKey,
-  sampleCertificateData,
   type CertificateDefaults,
 } from "../../certificates";
 import {
@@ -36,6 +32,7 @@ import {
   SAMPLE_TRANSCRIPT_RECORDS,
   TranscriptPreview,
 } from "../../transcripts/components/TranscriptPreview";
+import { CertificateTemplatePreview } from "./CertificateTemplatePreview";
 
 export type TemplatePreviewSchool = {
   id?: string | null;
@@ -358,21 +355,13 @@ export function renderTemplatePreview({
   const signatures = previewSignatures(opts);
 
   if (type === "CERT") {
-    const key = resolveCertificateTemplateKey(templateId);
-    const def = getCertificateTemplateDef(key);
     return (
-      <div className="bg-slate-300/70 p-4 rounded-2xl inline-flex flex-col items-center min-w-min mx-auto">
-        {previewHeader(`A4 landscape · 297 × 210 mm · ${def.name}`)}
-        <CertificateView
-          templateId={key}
-          data={sampleCertificateData(school.name, {
-            ...opts?.certificateDefaults,
-            address: school.address,
-            logoUrl: school.logoUrl,
-          })}
-          compact
-        />
-      </div>
+      <CertificateTemplatePreview
+        templateId={templateId}
+        schoolName={school.name}
+        address={school.address}
+        opts={opts}
+      />
     );
   }
 

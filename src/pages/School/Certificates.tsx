@@ -21,6 +21,8 @@ import {
   resolveCertificateTemplateKey,
   type CertificateData,
 } from "../../features/certificates";
+
+import { generateCertificateQrDataUrl } from "../../features/certificates/qr";
 import {
   parseDocumentSignatories,
   resolveDocumentSignatory,
@@ -46,6 +48,7 @@ export default function CertificatesPage() {
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [generated, setGenerated] = React.useState<GeneratedCertificate[]>([]);
   const [downloading, setDownloading] = React.useState(false);
+  const [generating, setGenerating] = React.useState(false);
   const certificateRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
 
   const defaults = React.useMemo(
@@ -165,7 +168,11 @@ export default function CertificatesPage() {
     setSelectedIds(next);
   };
 
-  const makeCertificateData = (student: any, serial: string) =>
+  const makeCertificateData = (
+    student: any,
+    serial: string,
+    verify?: { verifyUrl: string; qrCodeDataUrl: string } | null
+  ) =>
     assembleCertificateData({
       schoolName: school?.name || "",
       studentName: student.name || "",
@@ -177,6 +184,8 @@ export default function CertificatesPage() {
       leadIn,
       body,
       certificateId: serial,
+      verifyUrl: verify?.verifyUrl ?? null,
+      qrCodeDataUrl: verify?.qrCodeDataUrl ?? null,
       signatories: [
         {
           name: sig1.name || sig1Name,
@@ -191,27 +200,54 @@ export default function CertificatesPage() {
       ],
     });
 
-  const handleGenerateSelected = () => {
+  const handleGenerateSelected = async () => {
     const selected = eligible.filter((student) => selectedIds.has(student.id));
-    if (!selected.length) return;
-    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const prefix = (defaults.certificateIdPrefix || "CERT").trim() || "CERT";
-    const next = selected.map((student, index) => {
-      const serial = `${prefix}-${stamp}-${String(index + 1).padStart(3, "0")}`;
-      const id = `${student.id}-${serial}`;
-      return {
-        id,
-        studentId: student.id,
-        studentName: student.name || "Student",
-        serial,
-        data: makeCertificateData(student, serial),
-      };
-    });
-    const selectedStudentIds = new Set(selected.map((student) => student.id));
-    setGenerated((prev) => [
-      ...prev.filter((item) => !selectedStudentIds.has(item.studentId)),
-      ...next,
-    ]);
+    if (!selected.length || generating) return;
+    setGenerating(true);
+    try {
+      const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const prefix = (defaults.certificateIdPrefix || "CERT").trim() || "CERT";
+      const serialHead = `${prefix}-${stamp}-`;
+      const serialStart = generated.reduce((max, item) => {
+        if (!item.serial.startsWith(serialHead)) return max;
+        const n = Number(item.serial.slice(serialHead.length));
+        return Number.isFinite(n) ? Math.max(max, n) : max;
+      }, 0);
+      const next = await Promise.all(
+        selected.map(async (student, index) => {
+          const serial = `${serialHead}${String(serialStart + index + 1).padStart(3, "0")}`;
+          const id = `${student.id}-${serial}`;
+          const base = makeCertificateData(student, serial, null);
+          let verify: { verifyUrl: string; qrCodeDataUrl: string } | null = null;
+          try {
+            verify = await generateCertificateQrDataUrl({
+              certificateId: serial,
+              schoolName: base.school.name,
+              studentName: base.studentName,
+              title: base.title,
+              issueDate: base.issueDate,
+              academicYear: base.academicYear,
+            });
+          } catch {
+            verify = null;
+          }
+          return {
+            id,
+            studentId: student.id,
+            studentName: student.name || "Student",
+            serial,
+            data: { ...base, verifyUrl: verify?.verifyUrl ?? null, qrCodeDataUrl: verify?.qrCodeDataUrl ?? null },
+          };
+        })
+      );
+      const selectedStudentIds = new Set(selected.map((student) => student.id));
+      setGenerated((prev) => [
+        ...prev.filter((item) => !selectedStudentIds.has(item.studentId)),
+        ...next,
+      ]);
+    } finally {
+      setGenerating(false);
+    }
   };
 
   const elementsFor = (ids?: string[]) =>
@@ -360,7 +396,7 @@ export default function CertificatesPage() {
                           active ? "text-indigo-100" : "text-slate-500"
                         }`}
                       >
-                        {s.email || s.classLabel || "—"}
+                        {s.email || s.classLabel || "ΓÇö"}
                       </span>
                     </span>
                   </button>
@@ -370,11 +406,11 @@ export default function CertificatesPage() {
           </div>
           <Button
             type="button"
-            onClick={handleGenerateSelected}
-            disabled={!selectedIds.size}
+            onClick={() => void handleGenerateSelected()}
+            disabled={!selectedIds.size || generating}
             className="w-full"
           >
-            {t("pages:certificates.generateSelected")}
+            {generating ? t("common:loading") : t("pages:certificates.generateSelected")}
           </Button>
 
           <div className="space-y-3 border-t border-slate-100 pt-4">
@@ -445,13 +481,13 @@ export default function CertificatesPage() {
                       }}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
                     >
-                      <option value="">—</option>
+                      <option value="">ΓÇö</option>
                       {staffOptions.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
                           {s.role ? ` (${s.role})` : ""}
                           {!s.signatureUrl
-                            ? ` — ${t("pages:settings.documentSignaturesNoFile")}`
+                            ? ` ΓÇö ${t("pages:settings.documentSignaturesNoFile")}`
                             : ""}
                         </option>
                       ))}

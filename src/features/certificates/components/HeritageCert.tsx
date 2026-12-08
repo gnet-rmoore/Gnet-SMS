@@ -13,6 +13,7 @@ import {
   SERIF_CORM,
   SignatureBlock,
   Texture,
+  Verify,
 } from "./CertificatePrimitives";
 
 type Props = {
@@ -61,11 +62,13 @@ export function HeritageCert({ data, compact }: Props) {
         <p style={{ fontFamily: SERIF_CORM, fontSize: 21, lineHeight: 1.5, maxWidth: 680, margin: "6px 0 0", opacity: 0.85 }}>{data.body}</p>
 
         <Footer
-          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={navy} font={SERIF_CORM} sans={SANS_INTER} line={gold} />}
+          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={navy} font={SERIF_CORM} sans={SANS_INTER} line={gold} qrCodeDataUrl={data.qrCodeDataUrl} />}
           center={<SignatureBlock items={data.signatories} color={navy} line={navy} nameFont={SERIF_CORM} titleFont={SANS_INTER} />}
           right={<Seal uid={sealId} fill={gold} ring={paper} ink={paper} issuer={data.school.name} font={SERIF_CORM} />}
         />
+        <Verify url={data.verifyUrl} color={navy} font={SANS_INTER} />
       </div>
     </Canvas>
   );
 }
+

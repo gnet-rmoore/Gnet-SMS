@@ -23,6 +23,7 @@ export {
 export { sampleGradeSheetData, type SampleGradeSheetOverrides } from "./sampleData";
 export {
   DEFAULT_GRADE_SHEET_PERIOD_SETTINGS,
+  MAX_GRADE_SHEET_ASSESSMENTS,
   gradeAssessmentKey,
   parseGradeSheetPeriodSettings,
   resolveGradeSheetAssessments,

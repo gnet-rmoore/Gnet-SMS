@@ -822,7 +822,7 @@ export async function downloadExamPaperPdf(element: HTMLElement, filename: strin
       source: {
         kind: "pages",
         elements: built,
-        page: { format: "a4", orientation: "portrait", scale: 2 },
+        page: { format: "a4", orientation: "portrait" },
       },
     });
   } finally {

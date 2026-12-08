@@ -14,6 +14,7 @@ import {
   SERIF_ITALIANA,
   SignatureBlock,
   Texture,
+  Verify,
 } from "./CertificatePrimitives";
 
 type Props = {
@@ -73,11 +74,14 @@ export function DecoCert({ data, compact }: Props) {
         <div style={{ width: 160, height: 1, background: gold, margin: "10px 0 0", opacity: 0.8 }} />
         <p style={{ fontFamily: SANS_JOSEFIN, fontWeight: 300, fontSize: 16.5, lineHeight: 1.7, maxWidth: 640, margin: "16px 0 0", opacity: 0.88 }}>{data.body}</p>
         <Footer
-          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={paper} font={SANS_JOSEFIN} sans={SANS_JOSEFIN} line={gold} />}
+          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={paper} font={SANS_JOSEFIN} sans={SANS_JOSEFIN} line={gold} qrCodeDataUrl={data.qrCodeDataUrl} />}
           center={<SignatureBlock items={data.signatories} color={paper} line={gold} nameFont={SERIF_ITALIANA} titleFont={SANS_JOSEFIN} />}
           right={<Seal uid={sealId} fill={gold} ring={base} ink={base} issuer={data.school.name} font={SERIF_ITALIANA} />}
         />
+        <Verify url={data.verifyUrl} color={paper} font={SANS_JOSEFIN} />
       </div>
     </Canvas>
   );
 }
+
+

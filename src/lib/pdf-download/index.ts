@@ -1,4 +1,4 @@
-import html2canvas from "html2canvas";
+import html2canvas from "html2canvas-pro";
 import { jsPDF } from "jspdf";
 import type {
   PdfDocumentSource,
@@ -7,9 +7,9 @@ import type {
   PdfJsOptions,
 } from "./types";
 
-const DEFAULT_MAX_CANVAS_PIXELS = 40_000_000;
+const DEFAULT_MAX_CANVAS_PIXELS = 60_000_000;
 const DEFAULT_MAX_PDF_BYTES = 100 * 1024 * 1024;
-const DEFAULT_SCALE = 2;
+const DEFAULT_SCALE = 3;
 
 export class PdfDownloadError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -138,6 +138,7 @@ async function renderPages(
         scale,
         useCORS: true,
         allowTaint: false,
+        imageTimeout: 15000,
         width,
         height,
         windowWidth: Math.max(width, element.ownerDocument.documentElement.clientWidth),
@@ -240,6 +241,8 @@ async function renderPages(
             if (!context) {
               throw new PdfDownloadError("The PDF page canvas could not be created");
             }
+            context.imageSmoothingEnabled = true;
+            context.imageSmoothingQuality = "high";
             context.drawImage(
               canvas,
               0,

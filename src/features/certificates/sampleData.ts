@@ -6,10 +6,15 @@ export function sampleCertificateData(
   opts?: Partial<CertificateDefaults> & {
     logoUrl?: string | null;
     address?: string | null;
+    verifyUrl?: string | null;
+    qrCodeDataUrl?: string | null;
   }
 ): CertificateData {
   const name = schoolName.trim() || "School";
   const year = new Date().getFullYear();
+  const certificateId = opts?.certificateIdPrefix
+    ? `${opts.certificateIdPrefix}-SAMPLE`
+    : "CERT-SAMPLE-001";
   return assembleCertificateData({
     schoolName: name,
     studentName: "Sample Student",
@@ -24,9 +29,9 @@ export function sampleCertificateData(
     title: opts?.title,
     leadIn: opts?.leadIn,
     body: opts?.body,
-    certificateId: opts?.certificateIdPrefix
-      ? `${opts.certificateIdPrefix}-SAMPLE`
-      : null,
+    certificateId,
+    verifyUrl: opts?.verifyUrl ?? null,
+    qrCodeDataUrl: opts?.qrCodeDataUrl ?? null,
     logoUrl: opts?.logoUrl,
     address: opts?.address,
     signatories: [

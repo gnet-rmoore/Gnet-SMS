@@ -235,7 +235,7 @@ export const GradeSheet = () => {
         source: {
           kind: "pages",
           elements: pages,
-          page: { format: templateDef.pdfFormat, orientation: "portrait", scale: 2 },
+          page: { format: templateDef.pdfFormat, orientation: "portrait" },
         },
       });
     } catch (error) {

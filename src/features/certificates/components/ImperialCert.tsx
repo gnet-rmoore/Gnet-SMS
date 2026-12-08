@@ -15,6 +15,7 @@ import {
   SERIF_MARCELLUS,
   SignatureBlock,
   Texture,
+  Verify,
 } from "./CertificatePrimitives";
 
 type Props = {
@@ -80,11 +81,14 @@ export function ImperialCert({ data, compact }: Props) {
         <div style={{ fontFamily: SERIF_MARCELLUS, fontSize: fitName(data.studentName, 62, 22), lineHeight: 1.15, margin: "10px 0 0" }}>{data.studentName}</div>
         <p style={{ fontFamily: SANS_MANROPE, fontSize: 16.5, lineHeight: 1.65, maxWidth: 620, margin: "16px 0 0", color: "#241a3a", opacity: 0.85 }}>{data.body}</p>
         <Footer
-          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={purple} font={SERIF_MARCELLUS} sans={SANS_MANROPE} line={gold} />}
+          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={purple} font={SERIF_MARCELLUS} sans={SANS_MANROPE} line={gold} qrCodeDataUrl={data.qrCodeDataUrl} />}
           center={<SignatureBlock items={data.signatories} color={purple} line={purple} nameFont={SERIF_MARCELLUS} titleFont={SANS_MANROPE} />}
           right={<Seal uid={sealId} fill={purple} ring={gold} ink={gold} issuer={data.school.name} font={SERIF_MARCELLUS} />}
         />
+        <Verify url={data.verifyUrl} color={purple} font={SANS_MANROPE} />
       </div>
     </Canvas>
   );
 }
+
+

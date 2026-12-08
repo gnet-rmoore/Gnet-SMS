@@ -78,6 +78,7 @@ export function PromotionStatementReport({
   const [loading, setLoading] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [statement, setStatement] = React.useState<PromotionStatement | null>(null);
+  const statementDocRef = React.useRef<HTMLDivElement | null>(null);
 
   const load = React.useCallback(async () => {
     if (!schoolId || !yearKey) return;
@@ -177,7 +178,7 @@ export function PromotionStatementReport({
             <FileType2 className="h-4 w-4" />
             Word
           </Button>
-          <Button type="button" variant="secondary" size="compact" disabled={!statement || busy !== null} onClick={() => void runExport("pdf", () => statement && exportStatementPdf(statement))}>
+          <Button type="button" variant="secondary" size="compact" disabled={!statement || busy !== null} onClick={() => void runExport("pdf", () => statement && exportStatementPdf(statement, statementDocRef.current))}>
             <FileText className="h-4 w-4" />
             PDF
           </Button>
@@ -217,10 +218,11 @@ export function PromotionStatementReport({
       {statement && (
         <div
           id="promotion-statement-doc"
+          ref={statementDocRef}
           className="relative rounded-[24px] border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] sm:p-8 print:rounded-none print:border-0 print:shadow-none"
         >
           {statement.draft && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-10 print:opacity-20">
+            <div data-statement-watermark="true" className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-10 print:opacity-20">
               <span className="rotate-[-24deg] text-6xl font-black tracking-widest text-slate-900">DRAFT</span>
             </div>
           )}

@@ -361,7 +361,6 @@ assert(
 );
 assert(
   exportHelper.includes('kind: "pages"') &&
-    exportHelper.includes("scale: 2") &&
     pdfEngine.includes('pdf.addImage(canvas, "PNG"'),
   "PDF embeds the full certificate losslessly"
 );

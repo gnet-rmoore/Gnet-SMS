@@ -65,6 +65,8 @@ export type CertificateData = {
   issueDate: string;
   academicYear: string;
   signatories: [CertificateSignatory, CertificateSignatory];
+  verifyUrl?: string | null;
+  qrCodeDataUrl?: string | null;
 };
 
 export type CertificateTemplateDef = {

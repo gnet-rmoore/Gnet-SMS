@@ -78,13 +78,50 @@ function downloadBlob(blob: Blob, filename: string) {
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function baseFilename(statement: PromotionStatement) {
   const scope = statement.scope === "TERM" && statement.period ? `-${statement.period.shortCode}` : "";
   return `promotion-statement-${statement.schoolYearKey}${scope}`;
+}
+
+/**
+ * Clone the on-screen statement into a detached full-width holder so the PDF
+ * capture matches what the user sees (including the DRAFT watermark) while
+ * measurement and capture agree on layout.
+ */
+function createStatementCapture(element: HTMLElement) {
+  const clone = element.cloneNode(true) as HTMLElement;
+  clone.removeAttribute("id");
+  clone.classList.add("ps-capture");
+  clone.style.setProperty("border", "0", "important");
+  clone.style.setProperty("border-radius", "0", "important");
+  clone.style.setProperty("box-shadow", "none", "important");
+  clone.style.setProperty("margin", "0", "important");
+  clone.querySelectorAll<HTMLElement>(".overflow-x-auto").forEach((node) => {
+    node.style.setProperty("overflow", "visible", "important");
+  });
+  clone.querySelectorAll<HTMLElement>("table").forEach((node) => {
+    node.style.setProperty("min-width", "0", "important");
+  });
+  clone.querySelectorAll<HTMLElement>(".sticky").forEach((node) => {
+    node.style.setProperty("position", "static", "important");
+  });
+  const watermark = clone.querySelector<HTMLElement>("[data-statement-watermark]");
+  if (watermark) watermark.style.setProperty("opacity", "0.18", "important");
+
+  const holder = document.createElement("div");
+  holder.style.cssText = `position:fixed;left:0;top:0;width:${Math.max(
+    element.offsetWidth,
+    320
+  )}px;background:#ffffff;pointer-events:none;z-index:-1;`;
+  holder.appendChild(clone);
+  document.body.appendChild(holder);
+  return { clone, holder };
 }
 
 export async function exportStatementXlsx(statement: PromotionStatement) {
@@ -241,7 +278,33 @@ export async function exportStatementDocx(statement: PromotionStatement) {
   downloadBlob(blob, `${baseFilename(statement)}.docx`);
 }
 
-export async function exportStatementPdf(statement: PromotionStatement) {
+export async function exportStatementPdf(
+  statement: PromotionStatement,
+  documentElement?: HTMLElement | null
+) {
+  if (documentElement) {
+    const { clone, holder } = createStatementCapture(documentElement);
+    try {
+      await downloadPdf({
+        filename: `${baseFilename(statement)}.pdf`,
+        source: {
+          kind: "pages",
+          elements: [clone],
+          page: {
+            format: "a4",
+            orientation: "portrait",
+            marginMm: 8,
+            pagination: "split",
+            pageBreakSelector: "tr, section",
+          },
+        },
+      });
+    } finally {
+      holder.remove();
+    }
+    return;
+  }
+
   const { jsPDF } = await import("jspdf");
   const autoTable = (await import("jspdf-autotable")).default;
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });

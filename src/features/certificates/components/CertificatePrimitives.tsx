@@ -206,6 +206,33 @@ export const Meta = ({ children, color, font }: { children: React.ReactNode; col
   <div style={{ fontFamily: font, fontSize: 11.5, letterSpacing: 0.6, color, opacity: 0.68 }}>{children}</div>
 );
 
+export function QrSlot({ qrDataUrl, line }: { qrDataUrl?: string | null; line: string }) {
+  if (!qrDataUrl) return null;
+  return (
+    <div
+      style={{
+        width: 60,
+        height: 60,
+        padding: 3,
+        boxSizing: "border-box",
+        background: "#fff",
+        border: `1px solid ${line}`,
+        display: "flex",
+        flexShrink: 0,
+      }}
+    >
+      <img src={qrDataUrl} alt="Verification QR code" style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+    </div>
+  );
+}
+
+export const Verify = ({ url, color, font }: { url?: string | null; color: string; font: string }) => {
+  if (!url) return null;
+  // The QR carries the full payload; print only the readable verification address.
+  const display = url.split("?")[0];
+  return <div style={{ marginTop: 10 }}><Meta color={color} font={font}>Verify at {display}</Meta></div>;
+};
+
 export function DateBlock({
   date,
   certificateId,
@@ -215,6 +242,7 @@ export function DateBlock({
   font,
   sans,
   line,
+  qrCodeDataUrl,
 }: {
   date: string;
   certificateId?: string | null;
@@ -224,9 +252,11 @@ export function DateBlock({
   font: string;
   sans: string;
   line: string;
+  qrCodeDataUrl?: string | null;
 }) {
   return (
     <div style={{ display: "flex", gap: 12, alignItems: "flex-end", textAlign: "left" }}>
+      <QrSlot qrDataUrl={qrCodeDataUrl} line={line} />
       <div style={{ maxWidth: 300 }}>
         <div style={{ fontFamily: font, fontSize: 17, fontWeight: 600, color }}>{date}</div>
         <Meta color={color} font={sans}>Date of issue</Meta>

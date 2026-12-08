@@ -14,6 +14,7 @@ import {
   SERIF_DM,
   SignatureBlock,
   Texture,
+  Verify,
 } from "./CertificatePrimitives";
 
 type Props = {
@@ -53,11 +54,14 @@ export function MeridianCert({ data, compact }: Props) {
         <p style={{ fontFamily: SANS_DM, fontSize: 17.5, lineHeight: 1.6, maxWidth: 640, margin: "20px 0 0", opacity: 0.85 }}>{data.body}</p>
 
         <Footer
-          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={ink} font={SANS_DM} sans={SANS_DM} line={brass} />}
+          left={<DateBlock date={data.issueDate} certificateId={data.certificateId} academicYear={data.academicYear} address={data.school.address} color={ink} font={SANS_DM} sans={SANS_DM} line={brass} qrCodeDataUrl={data.qrCodeDataUrl} />}
           center={<SignatureBlock items={data.signatories} color={ink} line={ink} nameFont={SERIF_DM} titleFont={SANS_DM} />}
           right={<Seal uid={sealId} fill={ink} ring={brass} ink={brass} issuer={data.school.name} font={SERIF_DM} />}
         />
+        <Verify url={data.verifyUrl} color={ink} font={SANS_DM} />
       </div>
     </Canvas>
   );
 }
+
+
