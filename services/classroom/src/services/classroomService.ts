@@ -21,6 +21,7 @@ import {
   buildSectionSubjectCode,
   buildSubjectRoomName,
 } from "../lib/sectionSubjectCode";
+import { resolveSupportAssignments } from "../lib/supportStaff";
 import { fetchSubjectOfferings } from "../lib/academicClient";
 
 type CapacityClassroom = {
@@ -341,6 +342,8 @@ export const classroomService = {
       subjectId,
       gradeLevelId,
       ownerTeacherId,
+      teacherIds,
+      assistantIds,
       status,
       parentClassroomId,
       organizationType: rawOrganizationType,
@@ -422,6 +425,32 @@ export const classroomService = {
       patch.propagateSupportStaff = false;
     }
 
+    // Resolve and validate co-teacher / assistant assignments BEFORE writing
+    // anything, so an invalid id can never leave a partially saved edit.
+    let desiredSupport: Map<string, "CO_TEACHER" | "ASSISTANT"> | null = null;
+    if (!isDepartmentalizedGroup && (teacherIds !== undefined || assistantIds !== undefined)) {
+      const currentSupport = await prisma.classroomMember.findMany({
+        where: { classroomId: id, role: { in: ["CO_TEACHER", "ASSISTANT"] } },
+        select: { userId: true, role: true },
+      });
+      const desired = resolveSupportAssignments({
+        current: currentSupport,
+        teacherIds,
+        assistantIds,
+        ownerTeacherId: normalizedOwnerTeacherId,
+      });
+
+      for (const staffId of desired.keys()) {
+        const staffUser = await getIdentityUser(staffId);
+        if (!staffUser || staffUser.role !== "TEACHER") {
+          throw new Error(
+            `Only users with role TEACHER can be assigned to a class. User ${staffUser?.name || staffId} is not a teacher.`
+          );
+        }
+      }
+      desiredSupport = desired;
+    }
+
     const updatedClassroom = await prisma.classroom.update({
       where: { id },
       data: patch,
@@ -437,6 +466,27 @@ export const classroomService = {
         update: { role: "TEACHER" },
         create: { classroomId: id, userId: normalizedOwnerTeacherId, role: "TEACHER" },
       });
+    }
+
+    // Sync co-teachers / assistants. The edit modal sends authoritative lists;
+    // when a list is omitted the current members of that role are kept.
+    if (desiredSupport) {
+      const desiredIds = [...desiredSupport.keys()];
+      // Never touches the owner (TEACHER) or students.
+      await prisma.classroomMember.deleteMany({
+        where: {
+          classroomId: id,
+          role: { in: ["CO_TEACHER", "ASSISTANT"] },
+          userId: { notIn: desiredIds },
+        },
+      });
+      for (const [staffId, role] of desiredSupport) {
+        await prisma.classroomMember.upsert({
+          where: { classroomId_userId: { classroomId: id, userId: staffId } },
+          update: { role },
+          create: { classroomId: id, userId: staffId, role },
+        });
+      }
     }
 
     return updatedClassroom;

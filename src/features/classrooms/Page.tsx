@@ -370,15 +370,33 @@ export const Classrooms = () => {
     }
   };
 
-  const handleEditClassroom = (classroom: any) => {
+  const handleEditClassroom = async (classroom: any) => {
     setEditingClassroom(classroom);
     const organizationType = resolveOrganizationType(classroom, classrooms.filter((c) => c.subjectId));
+    // Prefill existing support staff so saving the form never silently
+    // removes co-teachers / assistants that were never shown as checked.
+    let teacherIds: string[] = [];
+    let assistantIds: string[] = [];
+    try {
+      const response = await fetch(`/api/classrooms/${classroom.id}/members`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (response.ok) {
+        const members = await response.json();
+        if (Array.isArray(members)) {
+          teacherIds = members.filter((m: any) => m.role === "CO_TEACHER").map((m: any) => m.userId);
+          assistantIds = members.filter((m: any) => m.role === "ASSISTANT").map((m: any) => m.userId);
+        }
+      }
+    } catch {
+      /* open with empty lists; backend keeps existing ones only if omitted */
+    }
     setFormData({
       name: classroom.name,
       gradeLevelId: classroom.gradeLevelId || "",
       ownerTeacherId: organizationType === "DEPARTMENTALIZED" ? "" : classroom.ownerTeacherId || "",
-      teacherIds: [],
-      assistantIds: [],
+      teacherIds,
+      assistantIds,
       organizationType,
       bannerColor: classroom.bannerColor || "bg-indigo-600",
       capacity: classroom.capacity ?? "",

@@ -89,11 +89,11 @@ export const classroomController = {
         return res.json(classrooms);
       }
 
-      // Teachers only see rooms where they are assigned as a teacher or co-teacher.
+      // Teachers (incl. assistants) only see rooms where they are assigned.
       const [asMember, owned] = await Promise.all([
         classroomService.getClassroomsByMember(
           req.user.id,
-          ["TEACHER", "CO_TEACHER"],
+          ["TEACHER", "CO_TEACHER", "ASSISTANT"],
           schoolId
         ),
         classroomService.getClassroomsOwnedByTeacher(schoolId, req.user.id),
@@ -225,6 +225,8 @@ export const classroomController = {
       subjectId,
       gradeLevelId,
       ownerTeacherId,
+      teacherIds,
+      assistantIds,
       status,
       parentClassroomId,
       organizationType,
@@ -271,6 +273,8 @@ export const classroomController = {
               subjectId,
               gradeLevelId,
               ownerTeacherId,
+              teacherIds,
+              assistantIds,
               status,
               parentClassroomId,
               organizationType,
