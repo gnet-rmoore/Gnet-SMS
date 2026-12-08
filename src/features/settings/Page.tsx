@@ -14,6 +14,7 @@ import {
   Hash,
   CreditCard,
   Key,
+  CalendarDays,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { useSettingsQuery } from "./hooks/useSettingsQuery";
@@ -49,6 +50,7 @@ import {
 } from "../../lib/identityNumberGeneration";
 import { ApiKeysSettingsCard } from "./components/ApiKeysSettingsCard";
 import { NotificationsSettingsTab } from "./components/NotificationsSettingsTab";
+import { SchoolYearSettingsTab } from "./components/SchoolYearSettingsTab";
 import {
   SubscriptionSettingsTab,
   type SchoolSubscription,
@@ -125,6 +127,7 @@ const TAB_IDS = [
   "APPEARANCE",
   "CERTIFICATES",
   "GRADING",
+  "SCHOOL_YEAR",
   "SECURITY",
   "API_KEYS",
   "IDENTITY_NUMBERS",
@@ -177,6 +180,7 @@ export const Settings = () => {
   const canManageCertificates = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(
     user?.role || ""
   );
+  const canManageSchoolYear = ["SCHOOL_ADMIN", "PRINCIPAL"].includes(user?.role || "");
   const receiptTemplateOnly = canManageReceiptTemplate && !canManageFullSettings;
   const certificateOnly =
     canManageCertificates && !canManageFullSettings && !canManageReceiptTemplate;
@@ -506,6 +510,7 @@ export const Settings = () => {
     { id: "APPEARANCE", label: t("settings.tabs.appearance"), icon: Palette },
     { id: "CERTIFICATES", label: t("pages:settings.certificateSettingsTab"), icon: Award },
     { id: "GRADING", label: t("settings.tabs.grading"), icon: Award },
+    { id: "SCHOOL_YEAR", label: "School Year", icon: CalendarDays },
     { id: "SECURITY", label: t("settings.tabs.security"), icon: Shield },
     { id: "API_KEYS", label: t("settings.tabs.apiKeys"), icon: Key },
     { id: "IDENTITY_NUMBERS", label: t("settings.tabs.identityNumbers"), icon: Hash },
@@ -524,9 +529,16 @@ export const Settings = () => {
               : tab.id === "APPEARANCE"
           )
         : canManageCertificates
-          ? allTabs.filter((tab) => canManageFullSettings || tab.id !== "IDENTITY_NUMBERS")
+          ? allTabs.filter(
+              (tab) =>
+                (canManageFullSettings || tab.id !== "IDENTITY_NUMBERS") &&
+                (tab.id !== "SCHOOL_YEAR" || canManageSchoolYear)
+            )
           : allTabs.filter(
-              (tab) => tab.id !== "CERTIFICATES" && tab.id !== "IDENTITY_NUMBERS"
+              (tab) =>
+                tab.id !== "CERTIFICATES" &&
+                tab.id !== "IDENTITY_NUMBERS" &&
+                tab.id !== "SCHOOL_YEAR"
             );
 
   React.useEffect(() => {
@@ -548,6 +560,12 @@ export const Settings = () => {
       setActiveTab(tabs[0]?.id || "GENERAL");
     }
   }, [activeTab, canManageFullSettings, tabs, setActiveTab]);
+
+  React.useEffect(() => {
+    if (activeTab === "SCHOOL_YEAR" && !canManageSchoolYear) {
+      setActiveTab(tabs[0]?.id || "GENERAL");
+    }
+  }, [activeTab, canManageSchoolYear, tabs, setActiveTab]);
 
   const handleAddScale = () => {
     setNewScales([
@@ -1125,6 +1143,15 @@ export const Settings = () => {
               setSchool={setSchool}
               saving={saving}
               setSaving={setSaving}
+              showToast={showToast}
+            />
+          )}
+
+          {activeTab === "SCHOOL_YEAR" && canManageSchoolYear && (
+            <SchoolYearSettingsTab
+              schoolId={school?.id}
+              slug={slug}
+              canManage={canManageSchoolYear}
               showToast={showToast}
             />
           )}

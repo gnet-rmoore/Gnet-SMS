@@ -16,13 +16,22 @@ import {
 } from "../src/features/grade-import/gradeImportTemplate.ts";
 import { parseCsvRecords } from "../src/features/grade-import/parseGradeTemplate.ts";
 import {
+  buildGradeImportGroups,
+  buildGradeScopeIndex,
+  expandGradeFiles,
+} from "../src/features/grade-import/gradeImportBundle.ts";
+import { strToU8, zipSync } from "fflate";
+import {
   buildSimpleGradeHeaders,
   buildSimpleGradeRows,
   gradeImportAssessmentLabel,
   gradeImportPeriodLabel,
   gradeImportSubjectLabel,
+  gradeInputErrors,
+  decodeGradeText,
   getSimpleGradeHeaderIssues,
   parseSimpleGradeRecords,
+  parseSimpleGradeTemplateContent,
   resolveClassGroupName,
   resolveSimpleGradeRows,
   SIMPLE_SCHOOL_GRADE_HEADERS,
@@ -473,6 +482,88 @@ const template: GradeImportTemplatePayload = {
       shortCode: "assessment-1",
     }) === "Assessment",
     "assessment select never returns a raw assessment id"
+  );
+}
+
+{
+  assert(gradeInputErrors("", 20).length === 0, "blank edited score is allowed");
+  assert(gradeInputErrors("0", 20).length === 0, "zero is a valid edited score");
+  assert(gradeInputErrors("1,000", 2000).length === 0, "grouped thousands match the server grammar");
+  assert(gradeInputErrors("12,5", 20).length > 0, "comma decimal is rejected in the editor");
+  assert(gradeInputErrors("1e3", 2000).length > 0, "exponent is rejected in the editor");
+  assert(gradeInputErrors("25", 20).length > 0, "out-of-range edited score is rejected");
+  assert(gradeInputErrors("-1", 20).length > 0, "negative edited score is rejected");
+}
+
+{
+  const bom = new Uint8Array([0xff, 0xfe]);
+  const utf16 = new Uint8Array(Buffer.from("Class Group,Subject\nGrade 10A,Math", "utf16le"));
+  assert(
+    decodeGradeText(new Uint8Array([...bom, ...utf16])).includes("Grade 10A"),
+    "UTF-16LE CSV exports are decoded"
+  );
+
+  const wide = parseSimpleGradeRecords([
+    ["Class Group", "Subject", "Student", "Assessment", "Midterm score"],
+    ["Grade 10A", "Math", "Ada", "Midterm", 20, "stray"],
+  ]);
+  assert(
+    wide.parseErrors.some((message) => message.includes("no matching header")),
+    "non-empty cells beyond the header row are reported"
+  );
+
+  const zip = zipSync({
+    "__MACOSX/junk": strToU8("x"),
+    "Grade 10A/Math.csv": strToU8("Class Group,Subject\nGrade 10A,Math\n"),
+  });
+  const expanded = expandGradeFiles([{ name: "bundle.zip", bytes: zip }]);
+  assert(
+    expanded.files.length === 1 && expanded.files[0].path === "Grade 10A/Math.csv",
+    "ZIP expansion keeps templates and skips OS junk"
+  );
+  assert(
+    expanded.issues.some((issue) => issue.code === "IGNORED_FILE"),
+    "ZIP junk files are reported as warnings"
+  );
+
+  const index = buildGradeScopeIndex([
+    { room: { id: "room-1", subjectId: "subject-1", subjectName: "Math" }, payload: template },
+  ]);
+  const csv =
+    "Class Group,Subject,Student,Assessment,Midterm score\nGrade 10A,Math,Ada,Midterm,19\n";
+  const parsed = await parseSimpleGradeTemplateContent({ name: "Math.csv", bytes: strToU8(csv) });
+  const built = buildGradeImportGroups(
+    [{ file: { name: "Math.csv", path: "Math.csv", bytes: strToU8(csv) }, template: parsed }],
+    index,
+    { academicYearId: "year-1" }
+  );
+  assert(
+    built.groups.length === 1 && built.groups[0].rows.length === 1,
+    "bundle rows are grouped by subject and assessment"
+  );
+  assert(
+    built.groups[0].request.academicYearId === "year-1" &&
+      built.groups[0].request.periodId === "term-1",
+    "bundle requests carry the selected year and the assessment period"
+  );
+
+  const conflict = buildGradeImportGroups(
+    [
+      { file: { name: "a.csv", path: "a.csv", bytes: strToU8(csv) }, template: parsed },
+      {
+        file: { name: "b.csv", path: "b.csv", bytes: strToU8(csv.replace("19", "20")) },
+        template: await parseSimpleGradeTemplateContent({
+          name: "b.csv",
+          bytes: strToU8(csv.replace("19", "20")),
+        }),
+      },
+    ],
+    index,
+    { academicYearId: "year-1" }
+  );
+  assert(
+    conflict.issues.some((issue) => issue.code === "CONFLICTING_SCORE"),
+    "different scores for the same cell across files are a conflict"
   );
 }
 

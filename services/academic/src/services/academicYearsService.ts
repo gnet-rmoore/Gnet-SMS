@@ -63,6 +63,59 @@ function defaultPeriods() {
 }
 
 /**
+ * Clone a calendar pattern (periods + exam components) onto a target year.
+ * Never mutates the source pattern, so years cannot steal each other's calendar.
+ */
+async function clonePatternForYear(
+  tx: any,
+  src: any,
+  year: { id: string; yearKey: string },
+  actorUserId: string
+) {
+  return tx.academicCalendarPattern.create({
+    data: {
+      schoolId: src.schoolId,
+      schoolYearId: year.id,
+      patternType: src.patternType || "SEMESTER",
+      name: `${year.yearKey} term plan`,
+      isActive: false,
+      createdBy: actorUserId,
+      periods: {
+        create: (src.periods || []).map((p: any, index: number) => ({
+          schoolId: src.schoolId,
+          periodNumber: p.periodNumber ?? index + 1,
+          label: p.label || `Term ${index + 1}`,
+          shortCode: p.shortCode || `T${index + 1}`,
+          startDate: p.startDate,
+          endDate: p.endDate,
+          annualWeightPct: Number(p.annualWeightPct) || 0,
+          orderIndex: p.orderIndex ?? index,
+          examComponents: {
+            create: (p.examComponents || []).map((c: any, ci: number) => ({
+              schoolId: src.schoolId,
+              componentType: c.componentType || "CUSTOM",
+              label: c.label || `Component ${ci + 1}`,
+              shortCode: c.shortCode || `C${ci + 1}`,
+              maxScore: Number(c.maxScore) || 100,
+              weightPct: Number(c.weightPct) || 0,
+              examStartDate: c.examStartDate ?? null,
+              examEndDate: c.examEndDate ?? null,
+              gradeSubmissionDeadline: c.gradeSubmissionDeadline ?? null,
+              isGraded: c.isGraded ?? true,
+              gradebookStructure:
+                typeof c.gradebookStructure === "string" ? c.gradebookStructure : null,
+              gradebookStructureCustom: c.gradebookStructureCustom === true,
+              orderIndex: c.orderIndex ?? ci,
+            })),
+          },
+        })),
+      },
+    },
+    select: { id: true },
+  });
+}
+
+/**
  * Rebuild source terms as equal-duration periods spanning the new year.
  * Keeps labels / short codes / annual weights / exam components; only dates shift.
  */
@@ -126,6 +179,70 @@ export const academicYearsService = {
     });
   },
 
+  /** Create a DRAFT year without activating it or touching any calendar. */
+  async create(
+    schoolId: string,
+    actorUserId: string,
+    input: {
+      yearKey?: string;
+      label?: string;
+      startsAt?: string | Date;
+      endsAt?: string | Date;
+    }
+  ) {
+    const yearKey = normalizeYearKey(input.yearKey);
+    const hasStart = input.startsAt !== undefined && input.startsAt !== null && input.startsAt !== "";
+    const hasEnd = input.endsAt !== undefined && input.endsAt !== null && input.endsAt !== "";
+    if (hasStart !== hasEnd) {
+      throw httpError("Provide both start and end dates, or neither", 400);
+    }
+    const startsAt = hasStart ? parseDate(input.startsAt) : null;
+    const endsAt = hasEnd ? parseDate(input.endsAt) : null;
+    if ((hasStart && !startsAt) || (hasEnd && !endsAt)) {
+      throw httpError("Start and end dates must be valid dates", 400);
+    }
+    if (startsAt && endsAt && startsAt >= endsAt) {
+      throw httpError("Start date must be before end date", 400);
+    }
+
+    return prisma.$transaction(async (tx: any) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${schoolId}, 0))`;
+
+      const dup = await tx.academicYear.findUnique({
+        where: { schoolId_yearKey: { schoolId, yearKey } },
+      });
+      if (dup) throw httpError(`Academic year "${yearKey}" already exists`, 409);
+
+      if (startsAt && endsAt) {
+        const overlapping = await tx.academicYear.findFirst({
+          where: {
+            schoolId,
+            startsAt: { not: null, lt: endsAt },
+            endsAt: { not: null, gt: startsAt },
+          },
+          select: { yearKey: true, label: true },
+        });
+        if (overlapping) {
+          throw httpError(
+            `Date range overlaps with academic year "${overlapping.yearKey}" (${overlapping.label || ""})`,
+            409
+          );
+        }
+      }
+
+      return tx.academicYear.create({
+        data: {
+          schoolId,
+          yearKey,
+          label: input.label?.trim() || `${yearKey} Academic Year`,
+          startsAt,
+          endsAt,
+          status: "DRAFT",
+        },
+      });
+    });
+  },
+
   async close(schoolId: string, yearKey: string, actorUserId: string) {
     const key = normalizeYearKey(yearKey);
     const { closed } = await prisma.$transaction(async (tx: any) => {
@@ -150,86 +267,98 @@ export const academicYearsService = {
 
   /**
    * Reactivate a previous (CLOSED or DRAFT) academic year, making it the
-   * current ACTIVE year.  The currently-active year is closed automatically.
+   * current ACTIVE year. Every other ACTIVE year is closed, but no year is
+   * ever deleted and no other year's calendar is reparented.
    */
   async reactivate(schoolId: string, yearKey: string, actorUserId: string) {
     const key = normalizeYearKey(yearKey);
-    const { year, closedYearKey } = await prisma.$transaction(async (tx: any) => {
+    const { year, closedYearKeys } = await prisma.$transaction(async (tx: any) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${schoolId}, 0))`;
-
-      const existingActive = await tx.academicYear.findFirst({
-        where: { schoolId, status: "ACTIVE" },
-        orderBy: { activatedAt: "desc" },
-      });
-
-      if (existingActive && existingActive.yearKey === key) {
-        throw httpError(`"${key}" is already the current school year`, 409);
-      }
-
-      if (existingActive) {
-        const draft = await tx.promotionRun.findFirst({
-          where: { schoolId, schoolYearKey: existingActive.yearKey, status: "DRAFT" },
-        });
-        if (draft) {
-          throw httpError(
-            `Commit the draft promotion run for ${existingActive.yearKey} before switching`,
-            409
-          );
-        }
-      }
 
       const target = await tx.academicYear.findFirst({
         where: { schoolId, yearKey: key },
       });
       if (!target) throw httpError(`Academic year "${key}" not found`, 404);
-      if (target.status === "ACTIVE") {
-        throw httpError(`"${key}" is already active`, 409);
+
+      const activeYears = await tx.academicYear.findMany({
+        where: { schoolId, status: "ACTIVE" },
+        orderBy: { activatedAt: "desc" },
+      });
+      const otherActive = activeYears.filter((candidate: any) => candidate.id !== target.id);
+      if (!otherActive.length && target.status === "ACTIVE") {
+        throw httpError(`"${key}" is already the current school year`, 409);
       }
 
-      // Activate the target year
+      for (const active of otherActive) {
+        const draft = await tx.promotionRun.findFirst({
+          where: { schoolId, schoolYearKey: active.yearKey, status: "DRAFT" },
+        });
+        if (draft) {
+          throw httpError(
+            `Commit the draft promotion run for ${active.yearKey} before switching`,
+            409
+          );
+        }
+      }
+
+      // Resolve the target year's own calendar. Never reparent another year's pattern.
+      let pattern: any = null;
+      if (target.calendarPatternId) {
+        pattern = await tx.academicCalendarPattern.findFirst({
+          where: { id: target.calendarPatternId, schoolId },
+          include: { periods: { include: { examComponents: true } } },
+        });
+      }
+      if (pattern && pattern.schoolYearId !== target.id) {
+        pattern = await clonePatternForYear(tx, pattern, target, actorUserId);
+      }
+      if (!pattern) {
+        const srcPattern = await tx.academicCalendarPattern.findFirst({
+          where: { schoolId, isActive: true },
+          include: { periods: { include: { examComponents: true } } },
+        });
+        if (srcPattern) {
+          pattern =
+            srcPattern.schoolYearId === target.id
+              ? srcPattern
+              : await clonePatternForYear(tx, srcPattern, target, actorUserId);
+        }
+      }
+      if (pattern) {
+        await tx.academicCalendarPattern.updateMany({
+          where: { schoolId, isActive: true, id: { not: pattern.id } },
+          data: { isActive: false },
+        });
+        await tx.academicCalendarPattern.update({
+          where: { id: pattern.id },
+          data: { isActive: true },
+        });
+      }
+
       const year = await tx.academicYear.update({
         where: { id: target.id },
         data: {
           status: "ACTIVE",
           activatedAt: new Date(),
           activatedByUserId: actorUserId,
+          calendarPatternId: pattern ? pattern.id : null,
         },
       });
 
-      // Close the previously-active year
-      if (existingActive) {
-        await tx.academicYear.update({
-          where: { id: existingActive.id },
+      if (otherActive.length) {
+        await tx.academicYear.updateMany({
+          where: { schoolId, status: "ACTIVE", id: { not: target.id } },
           data: { status: "CLOSED", closedAt: new Date() },
         });
       }
 
-      // Re-link calendar pattern to the reactivated year
-      const srcPattern = await tx.academicCalendarPattern.findFirst({
-        where: { schoolId, isActive: true },
-      });
-      if (srcPattern) {
-        if (srcPattern.schoolYearId !== year.id) {
-          await tx.academicCalendarPattern.updateMany({
-            where: { schoolId, isActive: true },
-            data: { schoolYearId: year.id },
-          });
-        }
-        // Ensure the year's calendarPatternId points to the active pattern
-        if (year.calendarPatternId !== srcPattern.id) {
-          await tx.academicYear.update({
-            where: { id: year.id },
-            data: { calendarPatternId: srcPattern.id },
-          });
-        }
-      }
-
-      return { year, closedYearKey: existingActive?.yearKey ?? null };
+      return { year, closedYearKeys: otherActive.map((active: any) => active.yearKey) };
     });
 
     return {
       ...year,
-      closedYearKey,
+      closedYearKey: closedYearKeys[0] ?? null,
+      closedYearKeys,
       financeHandoff: {
         feeCohort: "RETURNING",
         schoolYearKey: key,
@@ -264,6 +393,11 @@ export const academicYearsService = {
     if (input.fromYearKey) normalizeYearKey(input.fromYearKey);
     const startsAt = parseDate(input.startsAt);
     const endsAt = parseDate(input.endsAt);
+    if (input.startsAt && !startsAt) throw httpError("Invalid start date", 400);
+    if (input.endsAt && !endsAt) throw httpError("Invalid end date", 400);
+    if (startsAt && endsAt && startsAt >= endsAt) {
+      throw httpError("Start date must be before end date", 400);
+    }
 
     const { year, closedYearKey, adoptedPattern } = await prisma.$transaction(
       async (tx: any) => {
@@ -342,8 +476,8 @@ export const academicYearsService = {
 
         let calendarPatternId: string | null = null;
         let adoptedPattern = false;
-        if (!existingActive && srcPattern) {
-          // First official start → adopt + link the existing active pattern.
+        if (!existingActive && srcPattern && !srcPattern.schoolYearId) {
+          // First official start → adopt + link the unassigned active pattern.
           calendarPatternId = srcPattern.id;
           adoptedPattern = true;
           await tx.academicCalendarPattern.update({
@@ -389,8 +523,8 @@ export const academicYearsService = {
         });
 
         if (existingActive) {
-          await tx.academicYear.update({
-            where: { id: existingActive.id },
+          await tx.academicYear.updateMany({
+            where: { schoolId, status: "ACTIVE", id: { not: activated.id } },
             data: { status: "CLOSED", closedAt: new Date() },
           });
         }

@@ -12,6 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { zipSync, strToU8 } from "fflate";
 import { useAuthStore } from "../../store/authStore";
 import {
   Button,
@@ -24,17 +25,29 @@ import { unwrapItems } from "../../lib/apiEnvelope";
 import { translateApiError } from "../../i18n/apiErrors";
 import { confirmAction } from "../../lib/swal";
 import { classroomsApi } from "../classrooms/api";
+import { downloadBinary } from "../import-templates";
 import { gradeImportApi } from "./api";
+import { schoolYearApi, type AcademicYearRow } from "../school-year/api";
 import { GradeImportMetric, GradeImportStepper } from "./gradeImportChrome";
+import {
+  buildGradeImportGroups,
+  buildGradeScopeIndex,
+  expandGradeFiles,
+  parseGradeBundleFiles,
+  type GradeImportGroup,
+  type GradeImportIssue,
+} from "./gradeImportBundle";
 import {
   SIMPLE_SCHOOL_GRADE_HEADERS,
   buildSimpleGradeHeaders,
   buildSimpleGradeImportRequest,
+  buildSimpleSchoolGradeImportWorkbook,
   downloadSimpleSchoolGradeImportWorkbook,
   getSimpleGradeHeaderIssues,
   gradeImportAssessmentLabel,
   gradeImportPeriodLabel,
   gradeImportSubjectLabel,
+  gradeInputErrors,
   parseSimpleGradeTemplateFile,
   resolveClassGroupName,
   resolveSimpleGradeRows,
@@ -62,6 +75,18 @@ type Step = "setup" | "review" | "done";
 
 const fieldLabel = "mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500";
 
+/** Safe, unique-ish file/folder name for the ZIP bundle. */
+function safeSegment(value: string, fallback = "Untitled"): string {
+  let cleaned = String(value || "")
+    .replace(/[\\/:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[.\s]+|[.\s]+$/g, "")
+    .slice(0, 60);
+  if (!cleaned) cleaned = fallback;
+  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(cleaned)) cleaned = `_${cleaned}`;
+  return cleaned;
+}
+
 async function mapWithConcurrency<T, R>(
   items: T[],
   limit: number,
@@ -85,6 +110,8 @@ export function SchoolGradeImportPage() {
   const schoolId = school?.id || "";
 
   const [sources, setSources] = useState<SchoolSource[]>([]);
+  const [years, setYears] = useState<AcademicYearRow[]>([]);
+  const [academicYearId, setAcademicYearId] = useState("");
   const [classGroupName, setClassGroupName] = React.useState("");
   const [roomId, setRoomId] = React.useState("");
   const [periodId, setPeriodId] = React.useState("");
@@ -96,6 +123,17 @@ export function SchoolGradeImportPage() {
   const [sourceFileName, setSourceFileName] = useState("");
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [preview, setPreview] = useState<GradeImportPreview | null>(null);
+  const [originalRows, setOriginalRows] = useState<GradeImportRow[]>([]);
+  const [localErrors, setLocalErrors] = useState<Record<number, string[]>>({});
+  const [previewDirty, setPreviewDirty] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const reviewRevisionRef = React.useRef(0);
+  const [bundleGroups, setBundleGroups] = useState<GradeImportGroup[]>([]);
+  const [bundleIssues, setBundleIssues] = useState<GradeImportIssue[]>([]);
+  const [bundleEditingKey, setBundleEditingKey] = useState("");
+  const [importedGroupKeys, setImportedGroupKeys] = useState<Set<string>>(new Set());
+  const folderInputRef = React.useRef<HTMLInputElement>(null);
+  const filesInputRef = React.useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<GradeImportResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -125,18 +163,41 @@ export function SchoolGradeImportPage() {
   const selectedAssessmentLabel = selectedAssessment
     ? gradeImportAssessmentLabel(selectedAssessment)
     : "";
-  const activeYearId = sources[0]?.payload.scope.academicYearId || "";
-  const activeYearLabel =
-    sources[0]?.payload.availableAcademicYears?.find((year) => year.id === activeYearId)?.label ||
-    "";
+  const bundleGroup = bundleGroups.find((group) => group.key === bundleEditingKey) || null;
+  const activeAssessment =
+    selectedAssessment ||
+    (bundleEditingKey
+      ? scopedPayload?.scope.assessments.find(
+          (assessment) => assessment.id === bundleGroup?.ref.assessmentId,
+        ) ||
+        scopedPayload?.scope.assessments[0] ||
+        null
+      : null);
+  const activeAssessmentLabel = activeAssessment
+    ? gradeImportAssessmentLabel(activeAssessment)
+    : "";
+
+  const buildActiveRequest = (rows: GradeImportRow[]) => {
+    if (bundleEditingKey && bundleGroup) return { ...bundleGroup.request, rows };
+    if (!scopedPayload) return null;
+    return buildSimpleGradeImportRequest(
+      scopedPayload,
+      rows,
+      sourceFileName || "grades-import.xlsx",
+    );
+  };
+  const selectedYear = years.find((year) => year.id === academicYearId) || null;
+  const activeYearLabel = selectedYear
+    ? `${selectedYear.yearKey}${selectedYear.label && selectedYear.label !== selectedYear.yearKey ? ` · ${selectedYear.label}` : ""}`
+    : "";
   const gradeHeaders = useMemo(
     () =>
-      scopedPayload && selectedAssessment
-        ? buildSimpleGradeHeaders(scopedPayload, selectedAssessment.id).slice(
+      scopedPayload && activeAssessment
+        ? buildSimpleGradeHeaders(scopedPayload, activeAssessment.id).slice(
             SIMPLE_SCHOOL_GRADE_HEADERS.length,
           )
         : [],
-    [scopedPayload, selectedAssessment],
+    [scopedPayload, activeAssessment],
   );
 
   const clearUpload = () => {
@@ -146,6 +207,11 @@ export function SchoolGradeImportPage() {
     setParseErrors([]);
     setPreview(null);
     setResult(null);
+    setOriginalRows([]);
+    setLocalErrors({});
+    setPreviewDirty(false);
+    setReviewBusy(false);
+    reviewRevisionRef.current += 1;
     setStep("setup");
     setError("");
     if (inputRef.current) inputRef.current.value = "";
@@ -153,6 +219,11 @@ export function SchoolGradeImportPage() {
 
   const loadSources = React.useCallback(async () => {
     if (!schoolId) {
+      setSources([]);
+      setBusy(false);
+      return;
+    }
+    if (!academicYearId) {
       setSources([]);
       setBusy(false);
       return;
@@ -216,6 +287,7 @@ export function SchoolGradeImportPage() {
             classId: room.id,
             subjectId: room.subjectId,
             gradingClassroomId: room.id,
+            academicYearId,
           });
           return {
             room,
@@ -257,6 +329,39 @@ export function SchoolGradeImportPage() {
     } finally {
       setBusy(false);
     }
+  }, [schoolId, academicYearId, t]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    if (!schoolId) {
+      setYears([]);
+      setAcademicYearId("");
+      return () => {
+        cancelled = true;
+      };
+    }
+    schoolYearApi
+      .list(schoolId)
+      .then((list) => {
+        if (cancelled) return;
+        setYears(list);
+        setAcademicYearId((current) =>
+          list.some((year) => year.id === current)
+            ? current
+            : list.find((year) => year.status === "ACTIVE")?.id ||
+              list[0]?.id ||
+              "",
+        );
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setYears([]);
+          setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [schoolId, t]);
 
   React.useEffect(() => {
@@ -265,6 +370,11 @@ export function SchoolGradeImportPage() {
 
   React.useEffect(() => {
     let cancelled = false;
+    if (bundleEditingKey) {
+      return () => {
+        cancelled = true;
+      };
+    }
     if (!schoolId || !selectedSource || !periodId || !assessmentId) {
       setScopedPayload(null);
       return () => {
@@ -279,9 +389,7 @@ export function SchoolGradeImportPage() {
         classId: selectedSource.room.id,
         subjectId: selectedSource.room.subjectId,
         gradingClassroomId: selectedSource.room.id,
-        ...(selectedSource.payload.scope.academicYearId
-          ? { academicYearId: selectedSource.payload.scope.academicYearId }
-          : {}),
+        academicYearId,
         periodId,
         assessmentIds: assessmentId,
       })
@@ -313,19 +421,106 @@ export function SchoolGradeImportPage() {
     selectedSource?.room.id,
     selectedSource?.room.subjectId,
     selectedSource?.payload.class.name,
-    selectedSource?.payload.scope.academicYearId,
+    academicYearId,
+    bundleEditingKey,
+    t,
+  ]);
+
+  const maxScoreForRow = (row: GradeImportRow) =>
+    scopedPayload?.columns.find(
+      (column) =>
+        column.assessmentId === row.assessmentId &&
+        column.structureColumnId === row.structureColumnId,
+    )?.maxScore ?? 0;
+
+  const updateRowGrade = (index: number, value: string) => {
+    const row = canonicalRows[index];
+    if (!row) return;
+    setCanonicalRows((rows) =>
+      rows.map((item, i) => (i === index ? { ...item, grade: value } : item)),
+    );
+    setLocalErrors((previous) => ({
+      ...previous,
+      [index]: gradeInputErrors(value, maxScoreForRow(row)),
+    }));
+    reviewRevisionRef.current += 1;
+    setPreviewDirty(true);
+  };
+
+  const revertRow = (index: number) => {
+    const original = originalRows[index];
+    if (!original) return;
+    setCanonicalRows((rows) => rows.map((row, i) => (i === index ? { ...original } : row)));
+    setLocalErrors((previous) => ({ ...previous, [index]: [] }));
+    reviewRevisionRef.current += 1;
+    setPreviewDirty(true);
+  };
+
+  const removeRow = (index: number) => {
+    setCanonicalRows((rows) => rows.filter((_, i) => i !== index));
+    setOriginalRows((rows) => rows.filter((_, i) => i !== index));
+    setLocalErrors((previous) => {
+      const next: Record<number, string[]> = {};
+      for (const [key, value] of Object.entries(previous)) {
+        const position = Number(key);
+        if (position < index) next[position] = value;
+        else if (position > index) next[position - 1] = value;
+      }
+      return next;
+    });
+    reviewRevisionRef.current += 1;
+    setPreviewDirty(true);
+  };
+
+  const resetReviewEdits = () => {
+    setCanonicalRows(originalRows.map((row) => ({ ...row })));
+    setLocalErrors({});
+    reviewRevisionRef.current += 1;
+    setPreviewDirty(true);
+  };
+
+  React.useEffect(() => {
+    if (!previewDirty || step !== "review" || !scopedPayload || !schoolId) return;
+    const revision = reviewRevisionRef.current;
+    const timer = window.setTimeout(async () => {
+      setReviewBusy(true);
+      setError("");
+      try {
+        const request = buildActiveRequest(canonicalRows);
+        if (!request) return;
+        const response = await gradeImportApi.preview(schoolId, request);
+        if (reviewRevisionRef.current !== revision) return;
+        setPreview(response);
+        setPreviewDirty(false);
+      } catch (err: any) {
+        if (reviewRevisionRef.current !== revision) return;
+        setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
+      } finally {
+        if (reviewRevisionRef.current === revision) setReviewBusy(false);
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [
+    previewDirty,
+    canonicalRows,
+    step,
+    scopedPayload,
+    schoolId,
+    sourceFileName,
+    bundleEditingKey,
+    bundleGroup,
     t,
   ]);
 
   const handleDownload = async () => {
-    if (!scopedPayload || !selectedAssessment || busy) return;
+    if (!scopedPayload || !activeAssessment || busy) return;
     if (!gradeHeaders.length) {
       setError(
         "This assessment has no active Gradebook columns. Configure its structure in Settings first.",
       );
       return;
     }
-    const headerIssues = getSimpleGradeHeaderIssues(scopedPayload, selectedAssessment.id);
+    const headerIssues = getSimpleGradeHeaderIssues(scopedPayload, activeAssessment.id);
     if (headerIssues.length) {
       setError(headerIssues.join(" "));
       return;
@@ -335,8 +530,127 @@ export function SchoolGradeImportPage() {
     try {
       await downloadSimpleSchoolGradeImportWorkbook(
         scopedPayload,
-        selectedAssessment.id,
+        activeAssessment.id,
         `grade-import-${Date.now()}.xlsx`,
+      );
+    } catch (err: any) {
+      setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadAll = async () => {
+    if (!canBulkDownload || !selectedAssessment) return;
+    setBusy(true);
+    setError("");
+    try {
+      const files: Record<string, Uint8Array> = {};
+      const manifestFiles: Array<Record<string, unknown>> = [];
+      const usedPaths = new Set<string>();
+      let totalBytes = 0;
+
+      const uniquePath = (path: string) => {
+        let candidate = path;
+        let suffix = 2;
+        while (usedPaths.has(candidate)) {
+          candidate = path.replace(/\.xlsx$/i, ` (${suffix}).xlsx`);
+          suffix += 1;
+        }
+        usedPaths.add(candidate);
+        return candidate;
+      };
+
+      await mapWithConcurrency(roomOptions, 3, async (source) => {
+        try {
+          const payload = await gradeImportApi.fetchTemplate(schoolId, {
+            classId: source.room.id,
+            subjectId: source.room.subjectId,
+            gradingClassroomId: source.room.id,
+            academicYearId,
+            periodId,
+            assessmentIds: selectedAssessment.id,
+          });
+          if (!payload.students.length || !payload.columns.length) {
+            manifestFiles.push({
+              subjectName: source.room.subjectName,
+              status: "skipped",
+              reason: "No students or no active Gradebook columns",
+            });
+            return;
+          }
+          const bytes = await buildSimpleSchoolGradeImportWorkbook(
+            payload,
+            selectedAssessment.id,
+          );
+          totalBytes += bytes.byteLength;
+          if (totalBytes > 100 * 1024 * 1024) {
+            throw new Error("The template bundle is larger than 100 MB. Narrow the scope.");
+          }
+          const path = uniquePath(
+            `${safeSegment(classGroupName)}/${safeSegment(selectedAssessmentLabel)}/${safeSegment(source.room.subjectName)}.xlsx`,
+          );
+          files[path] = bytes;
+          manifestFiles.push({
+            path,
+            subjectId: source.room.subjectId,
+            subjectName: source.room.subjectName,
+            gradingClassroomId: source.room.id,
+            students: payload.students.length,
+            columns: payload.columns.length,
+            status: "ok",
+          });
+        } catch (err: any) {
+          manifestFiles.push({
+            subjectName: source.room.subjectName,
+            status: "error",
+            error: err?.message || "Failed to build this subject template",
+          });
+        }
+      });
+
+      if (!Object.keys(files).length) {
+        throw new Error("No subject templates could be built for this scope.");
+      }
+
+      const selectedPeriod = periodOptions.find((period) => period.id === periodId);
+      const manifest = {
+        kind: "gnet-grade-import-bundle",
+        version: 1,
+        schoolId,
+        academicYearId,
+        academicYearKey: selectedYear?.yearKey || "",
+        classGroupName,
+        periodId,
+        periodLabel: selectedPeriod
+          ? gradeImportPeriodLabel(selectedPeriod, periodOptions.indexOf(selectedPeriod))
+          : "",
+        assessmentId: selectedAssessment.id,
+        assessmentLabel: selectedAssessmentLabel,
+        generatedAt: new Date().toISOString(),
+        files: manifestFiles,
+      };
+      files["manifest.json"] = strToU8(JSON.stringify(manifest, null, 2));
+      files["README.txt"] = strToU8(
+        [
+          "Grade import bundle",
+          "",
+          "1. Download this ZIP, open each subject template, and enter scores.",
+          "2. Keep the Class Group, Subject, Student, Student ID and Assessment columns unchanged.",
+          "3. Upload each completed subject template on the School-Wide Grade Import page for that subject.",
+          "4. You can fix scores in the Review step before importing.",
+          "5. Blank score cells are skipped (or clear an existing grade).",
+          "",
+          `School year: ${selectedYear?.yearKey || academicYearId}`,
+          `Class group: ${classGroupName}`,
+          `Assessment: ${selectedAssessmentLabel}`,
+        ].join("\n"),
+      );
+
+      downloadBinary(
+        `grade-import-${safeSegment(classGroupName)}-${safeSegment(selectedYear?.yearKey || "year")}.zip`,
+        zipSync(files, { level: 0 }),
+        "application/zip",
       );
     } catch (err: any) {
       setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
@@ -388,6 +702,9 @@ export function SchoolGradeImportPage() {
         buildSimpleGradeImportRequest(scopedPayload, resolved.rows, parsed.sourceFileName),
       );
       setCanonicalRows(resolved.rows);
+      setOriginalRows(resolved.rows.map((row) => ({ ...row })));
+      setLocalErrors({});
+      setPreviewDirty(false);
       setPreview(response);
       setStep("review");
     } catch (err: any) {
@@ -398,11 +715,79 @@ export function SchoolGradeImportPage() {
     }
   };
 
+  const handleBundleFiles = async (fileList: FileList | null) => {
+    if (!fileList?.length || busy || !academicYearId) return;
+    setBusy(true);
+    setError("");
+    setBundleIssues([]);
+    setImportedGroupKeys(new Set());
+    try {
+      const inputs = await Promise.all(
+        Array.from(fileList).map(async (file) => ({
+          name: file.name,
+          path: (file as any).webkitRelativePath || file.name,
+          bytes: new Uint8Array(await file.arrayBuffer()),
+        })),
+      );
+      const expanded = expandGradeFiles(inputs);
+      const parsed = await parseGradeBundleFiles(expanded.files);
+      const index = buildGradeScopeIndex(sources);
+      const built = buildGradeImportGroups(parsed.parsed, index, {
+        academicYearId,
+        ...(periodId ? { periodId } : {}),
+      });
+      const issues = [...expanded.issues, ...parsed.issues, ...built.issues];
+      setBundleIssues(issues);
+      setBundleGroups(built.groups);
+      if (!built.groups.length) {
+        setError("No importable template rows were found. Check the file warnings below.");
+        return;
+      }
+      if (built.groups.length === 1) openBundleGroup(built.groups[0]);
+    } catch (err: any) {
+      setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
+    } finally {
+      setBusy(false);
+      if (filesInputRef.current) filesInputRef.current.value = "";
+      if (folderInputRef.current) folderInputRef.current.value = "";
+    }
+  };
+
+  const openBundleGroup = (group: GradeImportGroup) => {
+    setBundleEditingKey(group.key);
+    setScopedPayload(group.ref.payload);
+    setCanonicalRows(group.rows.map((row) => ({ ...row })));
+    setOriginalRows(group.rows.map((row) => ({ ...row })));
+    setLocalErrors({});
+    setPreview(null);
+    setPreviewDirty(true);
+    setSimpleRows(group.rows.length);
+    setSourceFileName(group.request.sourceFileName || group.label);
+    setParseErrors([]);
+    setError("");
+    setStep("review");
+  };
+
   const handleImport = async () => {
-    if (!preview?.canImport || !scopedPayload || !selectedAssessment || busy) return;
+    const hasLocalErrors = Object.values(localErrors).some((list) => list?.length);
+    const request = buildActiveRequest(canonicalRows);
+    if (
+      !preview?.canImport ||
+      !scopedPayload ||
+      !activeAssessment ||
+      !request ||
+      busy ||
+      previewDirty ||
+      reviewBusy ||
+      hasLocalErrors
+    )
+      return;
     const confirmed = await confirmAction({
-      title: `Import ${preview.validCount} grade cell(s) for ${selectedSource?.payload.class.name || ""} / ${selectedSource?.room.subjectName || ""} / ${selectedAssessmentLabel}?`,
-      text: "Grades will be saved as drafts for the active school year.",
+      title: `Import ${preview.validCount} grade cell(s) for ${selectedYear?.yearKey || "the selected year"} · ${scopedPayload.class.name || ""} / ${scopedPayload.subject.name || ""} / ${activeAssessmentLabel}?`,
+      text:
+        selectedYear && selectedYear.status !== "ACTIVE"
+          ? `Grades will be saved as drafts for ${selectedYear.yearKey}, which is not the current school year.`
+          : `Grades will be saved as drafts for ${selectedYear?.yearKey || "the current school year"}.`,
       confirmText: t("common:import"),
     });
     if (!confirmed) return;
@@ -410,11 +795,11 @@ export function SchoolGradeImportPage() {
     setBusy(true);
     setError("");
     try {
-      const response = await gradeImportApi.import(
-        schoolId,
-        buildSimpleGradeImportRequest(scopedPayload, canonicalRows, sourceFileName),
-      );
+      const response = await gradeImportApi.import(schoolId, request);
       setResult(response);
+      if (bundleEditingKey) {
+        setImportedGroupKeys((previous) => new Set(previous).add(bundleEditingKey));
+      }
       setStep("done");
     } catch (err: any) {
       setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
@@ -423,18 +808,16 @@ export function SchoolGradeImportPage() {
     }
   };
 
-  const previewRows = useMemo(() => {
-    const rows = preview?.rows || [];
-    return [...rows.filter((row) => !row.ok), ...rows.filter((row) => row.ok).slice(0, 8)];
-  }, [preview]);
-
   const steps: Array<{ key: string; label: string; value: Step }> = [
     { key: "stepSetup", label: t("pages:gradesImport.stepSetup"), value: "setup" },
     { key: "stepReview", label: t("pages:gradesImport.stepReview"), value: "review" },
     { key: "stepDone", label: t("pages:gradesImport.stepDone"), value: "done" },
   ];
   const activeStepIndex = steps.findIndex((item) => item.value === step);
-  const ready = Boolean(scopedPayload && selectedAssessment && !busy);
+  const ready = Boolean(academicYearId && scopedPayload && activeAssessment && !busy);
+  const canBulkDownload = Boolean(
+    academicYearId && periodId && assessmentId && selectedAssessment && roomOptions.length && !busy,
+  );
   const stepHeading =
     step === "setup"
       ? "Prepare the template"
@@ -498,10 +881,16 @@ export function SchoolGradeImportPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile
-          label="Active school year"
-          value={activeYearLabel || "—"}
+          label="School year"
+          value={activeYearLabel || "Not set"}
           icon={<ClipboardList size={18} />}
-          hint="Always the current school year"
+          hint={
+            selectedYear?.status === "ACTIVE"
+              ? "Current school year"
+              : selectedYear
+                ? `${selectedYear.status} year`
+                : "Set it in Settings → School Year"
+          }
         />
         <StatTile
           label="Class groups"
@@ -560,12 +949,41 @@ export function SchoolGradeImportPage() {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="block">
-                    <span className={fieldLabel}>Academic year</span>
-                    <input
-                      value={activeYearLabel || "Current school year"}
-                      readOnly
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-600"
-                    />
+                    <span className={fieldLabel}>School year</span>
+                    <select
+                      value={academicYearId}
+                      disabled={busy || !years.length}
+                      onChange={(event) => {
+                        clearUpload();
+                        setAcademicYearId(event.target.value);
+                        setSources([]);
+                        setClassGroupName("");
+                        setRoomId("");
+                        setPeriodId("");
+                        setAssessmentId("");
+                      }}
+                      className={`${fieldControlClass.default} cursor-pointer font-medium`}
+                    >
+                      <option value="">Choose a school year</option>
+                      {years.map((year) => (
+                        <option key={year.id} value={year.id}>
+                          {year.yearKey}
+                          {year.status === "ACTIVE" ? " · current" : year.status === "CLOSED" ? " · closed" : ""}
+                        </option>
+                      ))}
+                    </select>
+                    {!years.length ? (
+                      <p className="mt-1.5 text-xs font-semibold text-amber-700">
+                        No school year is set yet.{" "}
+                        <a
+                          href={`/${school?.slug || ""}/settings?tab=SCHOOL_YEAR`}
+                          className="underline underline-offset-2"
+                        >
+                          Set it up in Settings → School Year
+                        </a>
+                        .
+                      </p>
+                    ) : null}
                   </label>
                   <label className="block">
                     <span className={fieldLabel}>Class group</span>
@@ -663,7 +1081,7 @@ export function SchoolGradeImportPage() {
                         {selectedSource?.payload.class.name} · {selectedSource?.room.subjectName}
                       </p>
                       <p className="mt-0.5 text-xs font-medium text-slate-600">
-                        {selectedAssessmentLabel} · {gradeHeaders.length} Gradebook column
+                        {activeAssessmentLabel} · {gradeHeaders.length} Gradebook column
                         {gradeHeaders.length === 1 ? "" : "s"} · {scopedPayload?.students.length || 0}
                         students
                       </p>
@@ -682,8 +1100,20 @@ export function SchoolGradeImportPage() {
                   <div>
                     <p className="font-bold">Choose a scope to continue</p>
                     <p className="mt-0.5 text-xs font-medium text-amber-800">
-                      Select a class group, subject, assessment period, and assessment to prepare the
-                      template.
+                      {selectedSource && periodOptions.length === 0 ? (
+                        <>
+                          This school year has no assessment periods yet.{" "}
+                          <a
+                            href={`/${school?.slug || ""}/settings/academic-calendar`}
+                            className="underline underline-offset-2"
+                          >
+                            Set up the Academic Calendar
+                          </a>
+                          .
+                        </>
+                      ) : (
+                        "Select a class group, subject, assessment period, and assessment to prepare the template."
+                      )}
                     </p>
                   </div>
                 </div>
@@ -719,6 +1149,16 @@ export function SchoolGradeImportPage() {
                     >
                       <Download size={16} />
                       Download template
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      className="mt-2 w-full"
+                      loading={busy}
+                      disabled={!canBulkDownload}
+                      onClick={() => void handleDownloadAll()}
+                    >
+                      <Layers size={16} />
+                      Download all subjects (.zip)
                     </Button>
                   </div>
                 </div>
@@ -773,8 +1213,120 @@ export function SchoolGradeImportPage() {
                     disabled={!ready}
                     onChange={(event) => void handleFile(event.target.files?.[0] || null)}
                   />
+                  <input
+                    ref={filesInputRef}
+                    type="file"
+                    multiple
+                    accept=".csv,.xlsx,.xls,.zip"
+                    className="hidden"
+                    disabled={!academicYearId || busy}
+                    onChange={(event) => void handleBundleFiles(event.target.files)}
+                  />
+                  <input
+                    ref={folderInputRef}
+                    type="file"
+                    className="hidden"
+                    disabled={!academicYearId || busy}
+                    {...({ webkitdirectory: "" } as Record<string, string>)}
+                    onChange={(event) => void handleBundleFiles(event.target.files)}
+                  />
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <Button
+                      variant="secondary"
+                      disabled={!academicYearId || busy}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        filesInputRef.current?.click();
+                      }}
+                    >
+                      Choose files
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={!academicYearId || busy}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        folderInputRef.current?.click();
+                      }}
+                    >
+                      Choose folder
+                    </Button>
+                  </div>
                 </div>
               </div>
+
+              {bundleGroups.length || bundleIssues.length ? (
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-extrabold text-slate-900">Uploaded bundle</p>
+                      <p className="mt-0.5 text-xs font-medium text-slate-500">
+                        {bundleGroups.length} subject group
+                        {bundleGroups.length === 1 ? "" : "s"} ·{" "}
+                        {bundleGroups.reduce((total, group) => total + group.rows.length, 0)} grade
+                        cell{bundleGroups.reduce((total, group) => total + group.rows.length, 0) === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-extrabold text-slate-600">
+                      {importedGroupKeys.size} imported
+                    </span>
+                  </div>
+
+                  {bundleIssues.length ? (
+                    <ul className="mt-3 max-h-40 space-y-1 overflow-auto text-xs font-medium">
+                      {bundleIssues.slice(0, 40).map((issue, index) => (
+                        <li
+                          key={`${issue.code}-${index}`}
+                          className={issue.severity === "error" ? "text-rose-700" : "text-amber-700"}
+                        >
+                          {issue.file ? `${issue.file}: ` : ""}
+                          {issue.message}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+
+                  {bundleGroups.length ? (
+                    <div className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-100">
+                      {bundleGroups.map((group) => {
+                        const imported = importedGroupKeys.has(group.key);
+                        const groupErrors = group.issues.filter(
+                          (issue) => issue.severity === "error",
+                        ).length;
+                        return (
+                          <div
+                            key={group.key}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-slate-800">
+                                {group.label}
+                              </p>
+                              <p className="text-xs font-medium text-slate-500">
+                                {group.rows.length} rows
+                                {groupErrors ? ` · ${groupErrors} error(s)` : ""}
+                              </p>
+                            </div>
+                            {imported ? (
+                              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-100">
+                                Imported
+                              </span>
+                            ) : (
+                              <Button
+                                variant="secondary"
+                                disabled={busy || groupErrors > 0}
+                                onClick={() => openBundleGroup(group)}
+                              >
+                                Edit &amp; import
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               {parseErrors.length ? (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
@@ -811,7 +1363,7 @@ export function SchoolGradeImportPage() {
                       {sourceFileName || "Uploaded file"}
                     </p>
                     <p className="text-xs font-medium text-slate-500">
-                      Validated against {selectedAssessmentLabel} · {simpleRows} sheet row
+                      Validated against {activeAssessmentLabel} · {simpleRows} sheet row
                       {simpleRows === 1 ? "" : "s"}
                     </p>
                   </div>
@@ -833,62 +1385,133 @@ export function SchoolGradeImportPage() {
                 />
               </div>
 
-              {previewRows.length ? (
-                <div className="overflow-hidden rounded-2xl border border-slate-200">
-                  <div className="max-h-80 overflow-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="sticky top-0 z-10 bg-slate-50/95 text-[11px] uppercase tracking-wider text-slate-500 backdrop-blur">
-                        <tr>
-                          <th className="px-4 py-3 font-bold">Row</th>
-                          <th className="px-4 py-3 font-bold">Student</th>
-                          <th className="px-4 py-3 font-bold">Grade column</th>
-                          <th className="px-4 py-3 font-bold">Score</th>
-                          <th className="px-4 py-3 font-bold">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 bg-white">
-                        {previewRows.map((row, index) => (
+              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${previewDirty ? "bg-amber-500" : reviewBusy ? "bg-indigo-500" : "bg-emerald-500"}`}
+                  />
+                  {previewDirty
+                    ? "Edits pending — revalidating…"
+                    : reviewBusy
+                      ? "Revalidating edits…"
+                      : "Preview matches the current edits"}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" disabled={!previewDirty || busy} onClick={resetReviewEdits}>
+                    Reset edits
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    loading={reviewBusy}
+                    disabled={!previewDirty || busy || !scopedPayload}
+                    onClick={() => {
+                      reviewRevisionRef.current += 1;
+                      setPreviewDirty(true);
+                      setCanonicalRows((rows) => [...rows]);
+                    }}
+                  >
+                    Revalidate now
+                  </Button>
+                </div>
+              </div>
+
+              <div className="overflow-hidden rounded-2xl border border-slate-200">
+                <div className="max-h-96 overflow-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="sticky top-0 z-10 bg-slate-50/95 text-[11px] uppercase tracking-wider text-slate-500 backdrop-blur">
+                      <tr>
+                        <th className="px-4 py-3 font-bold">Row</th>
+                        <th className="px-4 py-3 font-bold">Student</th>
+                        <th className="px-4 py-3 font-bold">Grade column</th>
+                        <th className="px-4 py-3 font-bold">Score</th>
+                        <th className="px-4 py-3 font-bold">Status</th>
+                        <th className="px-4 py-3 text-right font-bold">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {canonicalRows.map((row, index) => {
+                        const serverRow = previewDirty ? null : preview?.rows[index];
+                        const errors = [
+                          ...(localErrors[index] || []),
+                          ...(!previewDirty ? serverRow?.errors || [] : []),
+                        ];
+                        const edited =
+                          JSON.stringify(row) !== JSON.stringify(originalRows[index] || {});
+                        const maxScore = maxScoreForRow(row);
+                        return (
                           <tr
-                            key={`${row.rowNumber || row.index}-${index}`}
-                            className="transition-colors hover:bg-slate-50/70"
+                            key={`${row.studentId}-${row.structureColumnId}-${index}`}
+                            className={`transition-colors hover:bg-slate-50/70 ${errors.length ? "bg-rose-50/40" : ""}`}
                           >
                             <td className="px-4 py-3 font-mono text-xs text-slate-500">
-                              {row.rowNumber ?? row.index + 1}
+                              {row.__sourceRow ?? index + 1}
                             </td>
                             <td className="px-4 py-3 font-semibold text-slate-800">
-                              {row.normalized?.studentName || "—"}
+                              {row.studentName || row.studentId}
                             </td>
                             <td className="px-4 py-3 text-slate-600">
-                              {row.normalized?.columnLabel || "—"}
-                            </td>
-                            <td className="px-4 py-3 font-bold text-slate-900">
-                              {row.normalized?.grade ?? "—"}
+                              {row.columnLabel || row.columnCode || "—"}
                             </td>
                             <td className="px-4 py-3">
-                              {row.ok ? (
+                              <div className="flex items-center gap-2">
+                                <input
+                                  aria-label={`Score for ${row.studentName || row.studentId} ${row.columnLabel || ""}`}
+                                  value={row.grade ?? ""}
+                                  disabled={busy}
+                                  onChange={(event) => updateRowGrade(index, event.target.value)}
+                                  inputMode="decimal"
+                                  className={`w-24 rounded-lg border px-2.5 py-1.5 text-sm font-bold text-slate-900 outline-none transition focus:ring-2 ${errors.length ? "border-rose-300 bg-rose-50 focus:ring-rose-100" : "border-slate-200 bg-white focus:border-indigo-400 focus:ring-indigo-100"}`}
+                                />
+                                <span className="text-[11px] font-bold text-slate-400">
+                                  max {maxScore}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">
+                              {errors.length ? (
+                                <span
+                                  className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 ring-1 ring-rose-100"
+                                  title={errors.join(", ")}
+                                >
+                                  <AlertCircle size={12} className="shrink-0" />
+                                  <span className="truncate">{errors.join(", ")}</span>
+                                </span>
+                              ) : (
                                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-100">
                                   <CheckCircle2 size={12} />
                                   Ready
                                 </span>
-                              ) : (
-                                <span
-                                  className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 ring-1 ring-rose-100"
-                                  title={row.errors.join(", ")}
-                                >
-                                  <AlertCircle size={12} className="shrink-0" />
-                                  <span className="truncate">
-                                    {row.errors.join(", ") || "Needs review"}
-                                  </span>
-                                </span>
                               )}
                             </td>
+                            <td className="px-4 py-3">
+                              <div className="flex justify-end gap-1.5">
+                                {edited ? (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => revertRow(index)}
+                                    className="rounded-lg px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                                  >
+                                    Revert
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  disabled={busy || canonicalRows.length <= 1}
+                                  onClick={() => removeRow(index)}
+                                  className="rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </td>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-              ) : null}
+              </div>
 
               {parseErrors.length ? (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
@@ -933,12 +1556,24 @@ export function SchoolGradeImportPage() {
               ) : null}
 
               <div className="flex flex-col gap-2 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end">
-                <Button variant="secondary" disabled={busy} onClick={clearUpload}>
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    setBundleEditingKey("");
+                    clearUpload();
+                  }}
+                >
                   Back
                 </Button>
                 <Button
                   loading={busy}
-                  disabled={!preview?.canImport}
+                  disabled={
+                    !preview?.canImport ||
+                    previewDirty ||
+                    reviewBusy ||
+                    Object.values(localErrors).some((list) => list?.length)
+                  }
                   onClick={() => void handleImport()}
                 >
                   Import grades
@@ -1007,6 +1642,17 @@ export function SchoolGradeImportPage() {
               ) : null}
 
               <div className="flex flex-col gap-2 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end">
+                {bundleEditingKey ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setBundleEditingKey("");
+                      clearUpload();
+                    }}
+                  >
+                    Back to bundle
+                  </Button>
+                ) : null}
                 <Button
                   variant="secondary"
                   disabled={!ready}
@@ -1015,7 +1661,17 @@ export function SchoolGradeImportPage() {
                   <Download size={16} />
                   Download again
                 </Button>
-                <Button onClick={clearUpload}>Start another import</Button>
+                <Button
+                  onClick={() => {
+                    setBundleEditingKey("");
+                    setBundleGroups([]);
+                    setBundleIssues([]);
+                    setImportedGroupKeys(new Set());
+                    clearUpload();
+                  }}
+                >
+                  Start another import
+                </Button>
               </div>
             </div>
           ) : null}

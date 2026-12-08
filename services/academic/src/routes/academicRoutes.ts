@@ -558,6 +558,13 @@ router.get(
   academicYearsController.getByKey
 );
 router.post(
+  "/api/schools/:schoolId/academic-years",
+  authenticate,
+  requireTenant,
+  requireRoles(YEAR_START),
+  academicYearsController.create
+);
+router.post(
   "/api/schools/:schoolId/year-transition/start",
   authenticate,
   requireTenant,

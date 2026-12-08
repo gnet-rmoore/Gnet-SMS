@@ -25,6 +25,7 @@ import {
   gradeImportAssessmentLabel,
   gradeImportPeriodLabel,
   gradeImportSubjectLabel,
+  gradeInputErrors,
   parseSimpleGradeTemplateFile,
   resolveSimpleGradeRows,
 } from "./simpleSchoolGradeImport";
@@ -71,6 +72,11 @@ export function ImportGradesModal({
   const [preview, setPreview] = React.useState<GradeImportPreview | null>(null);
   const [result, setResult] = React.useState<GradeImportResult | null>(null);
   const [parseErrors, setParseErrors] = React.useState<string[]>([]);
+  const [originalRows, setOriginalRows] = React.useState<GradeImportRow[]>([]);
+  const [localErrors, setLocalErrors] = React.useState<Record<number, string[]>>({});
+  const [previewDirty, setPreviewDirty] = React.useState(false);
+  const [reviewBusy, setReviewBusy] = React.useState(false);
+  const reviewRevisionRef = React.useRef(0);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -154,6 +160,10 @@ export function ImportGradesModal({
     setPreview(null);
     setParseErrors([]);
     setSourceFileName("");
+    setOriginalRows([]);
+    setLocalErrors({});
+    setPreviewDirty(false);
+    setReviewBusy(false);
     setError("");
     if (inputRef.current) inputRef.current.value = "";
   };
@@ -169,6 +179,75 @@ export function ImportGradesModal({
       nextSourceFileName || "grades-import.xlsx",
     );
     return { ...request, classId };
+  };
+
+  const maxScoreForRow = (row: GradeImportRow) =>
+    template?.columns.find(
+      (column) =>
+        column.assessmentId === row.assessmentId &&
+        column.structureColumnId === row.structureColumnId,
+    )?.maxScore ?? 0;
+
+  const updateRowGrade = (index: number, value: string) => {
+    const row = rows[index];
+    if (!row) return;
+    setRows((current) =>
+      current.map((item, position) =>
+        position === index ? { ...item, grade: value } : item,
+      ),
+    );
+    setLocalErrors((previous) => ({
+      ...previous,
+      [index]: gradeInputErrors(value, maxScoreForRow(row)),
+    }));
+    reviewRevisionRef.current += 1;
+    setPreviewDirty(true);
+  };
+
+  const revertRow = (index: number) => {
+    const original = originalRows[index];
+    if (!original) return;
+    setRows((current) =>
+      current.map((row, position) => (position === index ? { ...original } : row)),
+    );
+    setLocalErrors((previous) => ({ ...previous, [index]: [] }));
+    reviewRevisionRef.current += 1;
+    setPreviewDirty(true);
+  };
+
+  const removeRow = (index: number) => {
+    setRows((current) => current.filter((_, position) => position !== index));
+    setOriginalRows((current) => current.filter((_, position) => position !== index));
+    setLocalErrors((previous) => {
+      const next: Record<number, string[]> = {};
+      for (const [key, value] of Object.entries(previous)) {
+        const position = Number(key);
+        if (position < index) next[position] = value;
+        else if (position > index) next[position - 1] = value;
+      }
+      return next;
+    });
+    reviewRevisionRef.current += 1;
+    setPreviewDirty(true);
+  };
+
+  const revalidate = async () => {
+    const request = buildRequest(rows, sourceFileName);
+    if (!request) return;
+    const revision = reviewRevisionRef.current;
+    setReviewBusy(true);
+    setError("");
+    try {
+      const nextPreview = await gradeImportApi.preview(schoolId, request);
+      if (reviewRevisionRef.current !== revision) return;
+      setPreview(nextPreview);
+      setPreviewDirty(false);
+    } catch (err: any) {
+      if (reviewRevisionRef.current !== revision) return;
+      setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
+    } finally {
+      if (reviewRevisionRef.current === revision) setReviewBusy(false);
+    }
   };
 
   const handleDownload = async () => {
@@ -231,6 +310,10 @@ export function ImportGradesModal({
         return;
       }
       const nextPreview = await gradeImportApi.preview(schoolId, request);
+      setRows(resolved.rows);
+      setOriginalRows(resolved.rows.map((row) => ({ ...row })));
+      setLocalErrors({});
+      setPreviewDirty(false);
       setPreview(nextPreview);
       setStep("preview");
     } catch (err: any) {
@@ -243,7 +326,14 @@ export function ImportGradesModal({
 
   const handleImport = async () => {
     const request = buildRequest(rows, sourceFileName);
-    if (!request || !preview?.canImport) return;
+    if (
+      !request ||
+      !preview?.canImport ||
+      previewDirty ||
+      reviewBusy ||
+      Object.values(localErrors).some((list) => list?.length)
+    )
+      return;
     const confirmed = await confirmAction({
       title: t("pages:gradesImport.confirmTitle", { count: preview.validCount }),
       text: t("pages:gradesImport.confirmText", { className }),
@@ -269,7 +359,13 @@ export function ImportGradesModal({
 
   const subjectOptions = template?.availableSubjects || [];
   const showSubjectSelect = Boolean(template?.needsSubject && subjectOptions.length > 0);
-  const canCommit = Boolean(preview?.canImport && !busy);
+  const canCommit = Boolean(
+    preview?.canImport &&
+      !busy &&
+      !previewDirty &&
+      !reviewBusy &&
+      !Object.values(localErrors).some((list) => list?.length),
+  );
   const problemCount = preview?.errorCount || 0;
   const blockedMessage = !preview
     ? ""
@@ -584,6 +680,114 @@ export function ImportGradesModal({
                   {t("pages:gradesImport.noSubjectRooms")}
                 </div>
               ) : null}
+            </div>
+          ) : null}
+
+          {step === "preview" ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4">
+                <div className="text-xs font-bold text-slate-600">
+                  {rows.length} row{rows.length === 1 ? "" : "s"} · {preview?.validCount ?? 0} valid ·{" "}
+                  {preview?.errorCount ?? 0} invalid
+                  {previewDirty ? " · edits pending validation" : ""}
+                </div>
+                <Button
+                  variant="secondary"
+                  loading={reviewBusy}
+                  disabled={!previewDirty || busy}
+                  onClick={() => void revalidate()}
+                >
+                  Validate changes
+                </Button>
+              </div>
+
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                <div className="max-h-96 overflow-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="sticky top-0 z-10 bg-slate-50/95 text-[11px] uppercase tracking-wider text-slate-500 backdrop-blur">
+                      <tr>
+                        <th className="px-4 py-3 font-bold">Student</th>
+                        <th className="px-4 py-3 font-bold">Grade column</th>
+                        <th className="px-4 py-3 font-bold">Score</th>
+                        <th className="px-4 py-3 font-bold">Status</th>
+                        <th className="px-4 py-3 text-right font-bold">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {rows.map((row, index) => {
+                        const serverRow = previewDirty ? null : preview?.rows[index];
+                        const errors = [
+                          ...(localErrors[index] || []),
+                          ...(!previewDirty ? serverRow?.errors || [] : []),
+                        ];
+                        const edited =
+                          JSON.stringify(row) !== JSON.stringify(originalRows[index] || {});
+                        return (
+                          <tr key={`${row.studentId}-${row.structureColumnId}-${index}`}>
+                            <td className="px-4 py-3 font-semibold text-slate-800">
+                              {row.studentName || row.studentId}
+                            </td>
+                            <td className="px-4 py-3 text-slate-600">
+                              {row.columnLabel || row.columnCode || "—"}
+                            </td>
+                            <td className="px-4 py-3">
+                              <input
+                                aria-label={`Score for ${row.studentName || row.studentId} ${row.columnLabel || ""}`}
+                                value={row.grade ?? ""}
+                                disabled={busy}
+                                inputMode="decimal"
+                                onChange={(event) => updateRowGrade(index, event.target.value)}
+                                className={`w-24 rounded-lg border px-2.5 py-1.5 text-sm font-bold text-slate-900 outline-none transition focus:ring-2 ${errors.length ? "border-rose-300 bg-rose-50 focus:ring-rose-100" : "border-slate-200 bg-white focus:border-indigo-400 focus:ring-indigo-100"}`}
+                              />
+                              <span className="ml-2 text-[11px] font-bold text-slate-400">
+                                max {maxScoreForRow(row)}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              {errors.length ? (
+                                <span
+                                  className="inline-flex max-w-[240px] items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 ring-1 ring-rose-100"
+                                  title={errors.join(", ")}
+                                >
+                                  <AlertCircle size={12} className="shrink-0" />
+                                  <span className="truncate">{errors.join(", ")}</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-100">
+                                  <CheckCircle2 size={12} />
+                                  Ready
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex justify-end gap-1.5">
+                                {edited ? (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => revertRow(index)}
+                                    className="rounded-lg px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                                  >
+                                    Revert
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  disabled={busy || rows.length <= 1}
+                                  onClick={() => removeRow(index)}
+                                  className="rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           ) : null}
 

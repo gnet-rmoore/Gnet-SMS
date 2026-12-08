@@ -87,6 +87,7 @@ type PreparedRow = {
 
 type ValidationResult = {
   normalized: NormalizedGradeImportRow[];
+  schoolYearId: string;
   rows: Array<{
     index: number;
     rowNumber?: number;
@@ -424,7 +425,16 @@ async function buildTemplate(
     status: year.status,
   }));
   const activeYearId = years.find((year) => year.status === "ACTIVE")?.id || "CURRENT_YEAR";
-  const academicYearId = first(query.academicYearId) || activeYearId;
+  const requestedYearId = first(query.academicYearId);
+  if (
+    requestedYearId &&
+    requestedYearId !== "CURRENT_YEAR" &&
+    !years.some((year) => year.id === requestedYearId)
+  ) {
+    throw httpError("Academic year not found", 404, "YEAR_NOT_FOUND");
+  }
+  const academicYearId = requestedYearId || activeYearId;
+  const isActiveYear = academicYearId === activeYearId;
   const selectedPeriodIdRaw = first(query.periodId);
   const selectedPeriodId =
     selectedPeriodIdRaw && selectedPeriodIdRaw !== "all" ? selectedPeriodIdRaw : null;
@@ -472,17 +482,19 @@ async function buildTemplate(
 
   if (scope.needsSubject || !scope.gradingClassroom) return basePayload;
 
-  const patterns = await prisma.academicCalendarPattern.findMany({
-    where: {
-      schoolId,
-      ...(academicYearId === "CURRENT_YEAR"
-        ? { schoolYearId: null }
-        : { OR: [{ schoolYearId: academicYearId }, { schoolYearId: null }] }),
-    },
+  const allPatterns = await prisma.academicCalendarPattern.findMany({
+    where: { schoolId },
     include: {
       periods: { orderBy: { orderIndex: "asc" as const } },
     },
   });
+  const yearPatterns =
+    academicYearId === "CURRENT_YEAR"
+      ? []
+      : allPatterns.filter((pattern) => pattern.schoolYearId === academicYearId);
+  const patterns = yearPatterns.length
+    ? yearPatterns
+    : allPatterns.filter((pattern) => pattern.schoolYearId === null);
   const periods = patterns.flatMap((pattern) => pattern.periods);
   if (selectedPeriodId && !periods.some((period) => period.id === selectedPeriodId)) {
     throw httpError("Period not found in this academic year", 404, "PERIOD_NOT_FOUND");
@@ -492,12 +504,9 @@ async function buildTemplate(
     ?.split(",")
     .map((id) => id.trim())
     .filter(Boolean);
+  const periodIds = selectedPeriodId ? [selectedPeriodId] : periods.map((period) => period.id);
   const components = sortComponents(
-    await loadComponents(
-      schoolId,
-      selectedPeriodId ? [selectedPeriodId] : periods.length ? periods.map((period) => period.id) : null,
-      requestedIds
-    )
+    await loadComponents(schoolId, periodIds, requestedIds)
   );
   const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
   const resolved = await resolveAssessmentColumns(components, schoolGradebookConfig);
@@ -515,6 +524,10 @@ async function buildTemplate(
     gradeSubmissionDeadline: component.gradeSubmissionDeadline?.toISOString?.() || null,
   }));
 
+  const yearScopeIds =
+    academicYearId === "CURRENT_YEAR"
+      ? ["CURRENT_YEAR"]
+      : [academicYearId, ...(isActiveYear ? ["CURRENT_YEAR"] : [])];
   const existingGrades = components.length
     ? await prisma.gradeEntry.findMany({
         where: {
@@ -522,7 +535,9 @@ async function buildTemplate(
           classId: scope.gradingClassroom.id,
           subjectId: scope.subject.id,
           examComponentId: { in: components.map((component) => component.id) },
+          schoolYearId: { in: yearScopeIds },
         },
+        orderBy: { updatedAt: "desc" },
       })
     : [];
 
@@ -625,19 +640,29 @@ async function validateImport(
     where: { schoolId, status: "ACTIVE" },
     select: { id: true },
   });
+  if (body.academicYearId && body.academicYearId !== "CURRENT_YEAR") {
+    const requestedYear = await prisma.academicYear.findFirst({
+      where: { schoolId, id: body.academicYearId },
+      select: { id: true },
+    });
+    if (!requestedYear) throw httpError("Academic year not found", 404, "YEAR_NOT_FOUND");
+  }
   const effectiveYearId = body.academicYearId || activeYear?.id || "CURRENT_YEAR";
-  const patterns = await prisma.academicCalendarPattern.findMany({
-    where: {
-      schoolId,
-      ...(effectiveYearId === "CURRENT_YEAR"
-        ? { schoolYearId: null }
-        : { OR: [{ schoolYearId: effectiveYearId }, { schoolYearId: null }] }),
-    },
+  const allPatterns = await prisma.academicCalendarPattern.findMany({
+    where: { schoolId },
     include: { periods: { select: { id: true } } },
   });
-  const allowedPeriodIds = patterns.length
-    ? patterns.flatMap((pattern) => pattern.periods.map((period) => period.id))
-    : null;
+  const yearPatterns =
+    effectiveYearId === "CURRENT_YEAR"
+      ? []
+      : allPatterns.filter((pattern) => pattern.schoolYearId === effectiveYearId);
+  const patterns = yearPatterns.length
+    ? yearPatterns
+    : allPatterns.filter((pattern) => pattern.schoolYearId === null);
+  const allowedPeriodIds =
+    effectiveYearId === "CURRENT_YEAR"
+      ? null
+      : patterns.flatMap((pattern) => pattern.periods.map((period) => period.id));
 
   const components = sortComponents(await loadComponents(schoolId, allowedPeriodIds, assessmentIds));
   const componentMap = new Map(components.map((component) => [component.id, component]));
@@ -654,13 +679,19 @@ async function validateImport(
   const columnMap = new Map<string, ImportColumn>();
   for (const column of resolved.columns) columnMap.set(column.key, column);
 
+  const yearScopeIds =
+    effectiveYearId === "CURRENT_YEAR"
+      ? ["CURRENT_YEAR"]
+      : [effectiveYearId, ...(activeYear?.id === effectiveYearId ? ["CURRENT_YEAR"] : [])];
   const existingGrades = await prisma.gradeEntry.findMany({
     where: {
       schoolId,
       classId: scope.gradingClassroom.id,
       subjectId: scope.subject.id,
       examComponentId: { in: assessmentIds },
+      schoolYearId: { in: yearScopeIds },
     },
+    orderBy: { updatedAt: "desc" },
   });
   const existingMap = new Map<string, any>();
   for (const grade of existingGrades) {
@@ -671,7 +702,11 @@ async function validateImport(
       grade.examComponentId,
       grade.structureColumnId || "",
     ].join(":");
-    if (!existingMap.has(key)) existingMap.set(key, grade);
+    const current = existingMap.get(key);
+    const exactYear = grade.schoolYearId === effectiveYearId;
+    if (!current || (exactYear && current.schoolYearId !== effectiveYearId)) {
+      existingMap.set(key, grade);
+    }
   }
 
   const normalized = normalizeGradeImportRows(body.rows);
@@ -806,6 +841,7 @@ async function validateImport(
 
   return {
     normalized,
+    schoolYearId: effectiveYearId,
     rows,
     prepared,
     errorCount,
@@ -877,6 +913,9 @@ async function commitImport(schoolId: string, actor: Actor, body: any) {
           examComponentId: row.assessmentId,
           examId: item.existing?.examId || null,
           structureColumnId: row.structureColumnId,
+          ...(result.schoolYearId && result.schoolYearId !== "CURRENT_YEAR"
+            ? { schoolYearId: result.schoolYearId }
+            : {}),
           grade: row.grade,
           status: "DRAFT",
           isIncomplete: row.isIncomplete,

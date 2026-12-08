@@ -1595,6 +1595,7 @@ export const examService = {
       isIncomplete,
       incompleteNote,
       structureColumnId,
+      schoolYearId,
       source,
       sourceRef,
       notes,
@@ -1615,6 +1616,19 @@ export const examService = {
         ? null
         : String(structureColumnId);
 
+    const requestedYearId = schoolYearId ? String(schoolYearId) : null;
+    const currentYearId = requestedYearId ? await resolveSchoolYearId(schoolId) : null;
+    const yearFilter = requestedYearId
+      ? {
+          OR: [
+            { schoolYearId: requestedYearId },
+            ...(currentYearId === requestedYearId
+              ? [{ schoolYearId: "CURRENT_YEAR" }]
+              : []),
+          ],
+        }
+      : {};
+
     const existing = await prisma.gradeEntry.findFirst({
       where: {
         schoolId,
@@ -1624,6 +1638,7 @@ export const examService = {
         examComponentId,
         structureColumnId: resolvedStructureColumnId,
         ...(examId ? { examId } : {}),
+        ...yearFilter,
       },
       orderBy: { updatedAt: "desc" },
     });
@@ -1710,6 +1725,9 @@ export const examService = {
             ...(source ? { source: String(source) } : {}),
             ...(sourceRef ? { sourceRef: String(sourceRef) } : {}),
             ...(notes !== undefined ? { notes: notes == null ? null : String(notes) } : {}),
+            ...(requestedYearId && existing.schoolYearId === "CURRENT_YEAR"
+              ? { schoolYearId: requestedYearId }
+              : {}),
           },
         });
         await tx.gradeHistory.create({
@@ -1739,7 +1757,7 @@ export const examService = {
       });
     }
 
-    const resolvedYearId = await resolveSchoolYearId(schoolId);
+    const resolvedYearId = requestedYearId || (await resolveSchoolYearId(schoolId));
     return prisma.$transaction(async (tx) => {
       const created = await tx.gradeEntry.create({
         data: {
@@ -1772,6 +1790,16 @@ export const examService = {
         },
       });
       return created;
+    }).catch((err: any) => {
+      if (err?.code === "P2002") {
+        throw Object.assign(
+          new Error(
+            "A grade for this student already exists in another school year. Switch to that year or resolve the duplicate first."
+          ),
+          { status: 409, code: "CROSS_YEAR_ENTRY_EXISTS" }
+        );
+      }
+      throw err;
     }).then(async (created) => {
       if (status === "SUBMITTED" && !opts?.skipBatch) {
         await createSubmissionBatch({

@@ -66,6 +66,22 @@ function text(value: unknown): string {
   return String(value).trim();
 }
 
+/** Mirror the academic service's numeric grammar for inline score validation. */
+export function gradeInputErrors(value: unknown, maxScore: number): string[] {
+  const raw = text(value);
+  if (!raw) return [];
+  if (!/^[+-]?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d*)?|\.\d+)$/.test(raw)) {
+    return ["Score must be a number"];
+  }
+  const parsed = Number(raw.replace(/,/g, ""));
+  if (!Number.isFinite(parsed)) return ["Score must be a number"];
+  if (maxScore > 0 && (parsed < 0 || parsed > maxScore)) {
+    return [`Score must be between 0 and ${maxScore}`];
+  }
+  if (maxScore <= 0 && parsed !== 0) return ["Score must be 0"];
+  return [];
+}
+
 function normalized(value: unknown): string {
   return text(value).replace(/\s+/g, " ").toLowerCase();
 }
@@ -281,13 +297,22 @@ export async function downloadSimpleSchoolGradeImportWorkbook(
   downloadBinary(fileName, bytes);
 }
 
-function rowsFromMatrix(matrix: unknown[][]): Array<Record<string, unknown>> {
+function rowsFromMatrix(
+  matrix: unknown[][],
+  report?: (message: string) => void
+): Array<Record<string, unknown>> {
   if (matrix.length < 2) return [];
   const headers = matrix[0].map(text);
   const rows: Array<Record<string, unknown>> = [];
 
   for (let index = 1; index < matrix.length; index += 1) {
     const line = matrix[index] || [];
+    line.forEach((cell, cellIndex) => {
+      if (isBlank(cell)) return;
+      if (!headers[cellIndex]) {
+        report?.(`Row ${index + 1}: value "${text(cell)}" has no matching header`);
+      }
+    });
     const row: Record<string, unknown> = {};
     headers.forEach((header, headerIndex) => {
       if (header) row[header] = line[headerIndex] ?? "";
@@ -304,6 +329,7 @@ export function parseSimpleGradeRecords(matrix: unknown[][]): Omit<ParsedSimpleG
   const headers = Array.from(new Set(rawHeaders));
   const parseErrors: string[] = [];
   const seenHeaders = new Set<string>();
+  const rawRows = rowsFromMatrix(matrix, (message) => parseErrors.push(message));
 
   for (const header of rawHeaders) {
     const key = normalized(header);
@@ -333,7 +359,7 @@ export function parseSimpleGradeRecords(matrix: unknown[][]): Omit<ParsedSimpleG
   if (!gradeHeaders.length) parseErrors.push("No Gradebook structure columns were found");
 
   const rows: SimpleGradeRow[] = [];
-  for (const raw of rowsFromMatrix(matrix)) {
+  for (const raw of rawRows) {
     const sourceRow = Number(raw.__sourceRow) || rows.length + 2;
     const values = required.map((field) => {
       const header = recognitionHeaders[field];
@@ -371,18 +397,37 @@ export function parseSimpleGradeRecords(matrix: unknown[][]): Omit<ParsedSimpleG
   return { rows, parseErrors, gradeHeaders };
 }
 
-export async function parseSimpleGradeTemplateFile(
-  file: File
-): Promise<ParsedSimpleGradeTemplate> {
-  const name = file.name || "grade-import.xlsx";
+/** Decode CSV bytes, honoring the BOMs Excel writes (UTF-8, UTF-16LE/BE). */
+export function decodeGradeText(bytes: Uint8Array): string {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return new TextDecoder("utf-8").decode(bytes.subarray(3));
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder("utf-16le").decode(bytes.subarray(2));
+  }
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder("utf-16be").decode(bytes.subarray(2));
+  }
+  return new TextDecoder("utf-8").decode(bytes);
+}
+
+export async function parseSimpleGradeTemplateContent(input: {
+  name: string;
+  bytes?: Uint8Array;
+  text?: string;
+}): Promise<ParsedSimpleGradeTemplate> {
+  const name = input.name || "grade-import.xlsx";
   const lower = name.toLowerCase();
   let matrix: unknown[][];
 
-  if (lower.endsWith(".csv") || file.type === "text/csv") {
-    matrix = parseCsvRecords(await file.text());
+  if (lower.endsWith(".csv")) {
+    const content =
+      input.text ?? decodeGradeText(input.bytes ?? new Uint8Array());
+    matrix = parseCsvRecords(content);
   } else if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
+    if (!input.bytes?.length) throw new Error("The workbook is empty");
     const XLSX = await import("xlsx");
-    const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const workbook = XLSX.read(input.bytes, { type: "array" });
     const sheetName =
       workbook.SheetNames.find((candidate) => candidate.toLowerCase() === "grades") ||
       workbook.SheetNames[0];
@@ -397,6 +442,15 @@ export async function parseSimpleGradeTemplateFile(
   }
 
   return { ...parseSimpleGradeRecords(matrix), sourceFileName: name };
+}
+
+export async function parseSimpleGradeTemplateFile(
+  file: File
+): Promise<ParsedSimpleGradeTemplate> {
+  return parseSimpleGradeTemplateContent({
+    name: file.name || "grade-import.xlsx",
+    bytes: new Uint8Array(await file.arrayBuffer()),
+  });
 }
 
 export function resolveSimpleGradeRows(

@@ -40,6 +40,9 @@ Backup Database (`pg_dump` + optional off-box copy) and Optimize Tables (`VACUUM
 ### 9. [Excel Import Dropdown Validation](./EXCEL_DROPDOWN_VALIDATION_PLAN.md)
 Native Excel Data Validation for roster, grade, lesson-plan, and question templates: generated option lists, dynamic named ranges, visible dropdown arrows, and legacy CSV/ZIP compatibility.
 
+### 10. [School Year Settings & School-Wide Grade Import Upgrade](./SCHOOL_YEAR_AND_GRADE_IMPORT_UPGRADE_PLAN.md)
+School-year management in Settings, year-scoped grade import, bulk template ZIP download, multi-file/folder upload, editable review before import, and upload validation hardening.
+
 ---
 
 ## 🚀 Key Features Overview

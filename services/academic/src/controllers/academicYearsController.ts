@@ -43,6 +43,21 @@ export const academicYearsController = {
     }
   },
 
+  async create(req: any, res: Response) {
+    try {
+      const result = await academicYearsService.create(
+        req.params.schoolId,
+        req.user.id,
+        req.body || {}
+      );
+      res.status(201).json(result);
+    } catch (err: any) {
+      res
+        .status(statusOf(err, 400))
+        .json({ error: err.message || "Failed to create school year" });
+    }
+  },
+
   async close(req: any, res: Response) {
     try {
       const result = await academicYearsService.close(req.params.schoolId, req.params.yearKey, req.user.id);
