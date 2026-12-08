@@ -866,17 +866,28 @@ export const examPaperService = {
       orderBy: [{ createdAt: "desc" }],
       take: 100,
     });
-    return rows.map((r) => ({
-      id: r.id,
-      packageId: r.packageId,
-      revision: r.revision,
-      status: r.status,
-      deliveryMode: r.deliveryMode,
-      action: r.action,
-      actorId: r.actorId,
-      createdAt: r.createdAt,
-      snapshot: r.snapshot ? safeParse(r.snapshot) : null,
-    }));
+    return rows.map((r) => {
+      const snapshot = r.snapshot ? safeParse(r.snapshot) : null;
+      // Never ship full historical question sets to the client; the restore
+      // endpoint reads them server-side.
+      const questionCount = Array.isArray(snapshot?.questions)
+        ? snapshot.questions.length
+        : null;
+      const { questions: _questions, ...rest } = snapshot || {};
+      return {
+        id: r.id,
+        packageId: r.packageId,
+        revision: r.revision,
+        status: r.status,
+        deliveryMode: r.deliveryMode,
+        action: r.action,
+        actorId: r.actorId,
+        createdAt: r.createdAt,
+        questionCount,
+        restorable: questionCount !== null,
+        snapshot: rest,
+      };
+    });
   },
 
   /**
@@ -906,6 +917,19 @@ export const examPaperService = {
     const pkg = await latestPackage(examId);
     if (!pkg) throw httpError("No paper draft to restore into", 404);
     await assertEditable(pkg);
+
+    // Same guard as the normal question editor: restoring replaces the
+    // question set (new ids), which would corrupt a live student attempt.
+    const inProgress = await prisma.examAttempt.count({
+      where: { examId, status: "IN_PROGRESS" },
+    });
+    if (inProgress > 0) {
+      throw httpError(
+        "Cannot restore a version while students have an in-progress attempt",
+        409,
+        "ATTEMPTS_IN_PROGRESS"
+      );
+    }
 
     const revision = await prisma.examPaperRevision.findFirst({
       where: { id: revisionId, examId, schoolId },

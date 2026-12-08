@@ -539,8 +539,7 @@ export default function ExamPaperPage() {
         ) : (
           <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-2xl border border-slate-100">
             {revisions.map((rev, index) => {
-              const snapshotQuestions = rev.snapshot?.questions;
-              const hasContent = Array.isArray(snapshotQuestions);
+              const hasContent = Boolean(rev.restorable);
               const isCurrent = index === 0;
               return (
                 <div
@@ -559,7 +558,7 @@ export default function ExamPaperPage() {
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {new Date(rev.createdAt).toLocaleString()} · {rev.status}
-                      {hasContent ? ` · ${snapshotQuestions.length} questions` : " · history only"}
+                      {hasContent ? ` · ${rev.questionCount} questions` : " · history only"}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">

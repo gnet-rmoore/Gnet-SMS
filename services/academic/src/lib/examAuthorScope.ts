@@ -40,6 +40,7 @@ export const RESTRICTED_EXAM_SETTING_FIELDS = [
   "maxViolations",
   "kioskConfig",
   "retakePolicy",
+  "deliveryMode",
 ] as const;
 
 /** A quiz is identified by its academic assessment component type. */
@@ -117,7 +118,7 @@ export function assertCanConfigureExamSettings(
   );
   if (attempted.length > 0) {
     throw httpError(
-      "Only school administration can set duration, max violations, and retake policy for exams. Teachers may configure these for quizzes only.",
+      "Only school administration can set duration, delivery mode, max violations, and retake policy for exams. Teachers may configure these for quizzes only.",
       403,
       "EXAM_SETTINGS_ADMIN_ONLY"
     );

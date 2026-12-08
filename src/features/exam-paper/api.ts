@@ -42,7 +42,9 @@ export const examPaperApi = {
         status: string;
         action: string;
         createdAt: string;
-        snapshot: { questions?: unknown[]; instructions?: string | null } | null;
+        questionCount: number | null;
+        restorable: boolean;
+        snapshot: Record<string, unknown> | null;
       }>
     >,
   restoreRevision: (examId: string, revisionId: string) =>
