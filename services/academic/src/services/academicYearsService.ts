@@ -376,10 +376,13 @@ export const academicYearsService = {
         pattern = await clonePatternForYear(tx, pattern, target, actorUserId);
       }
       if (!pattern) {
-        const srcPattern = await tx.academicCalendarPattern.findFirst({
+        const activePatterns = await tx.academicCalendarPattern.findMany({
           where: { schoolId, isActive: true },
           include: { periods: { include: { examComponents: true } } },
         });
+        const srcPattern =
+          activePatterns.find((candidate: any) => candidate.schoolYearId === target.id) ||
+          activePatterns[0];
         if (srcPattern) {
           pattern =
             srcPattern.schoolYearId === target.id

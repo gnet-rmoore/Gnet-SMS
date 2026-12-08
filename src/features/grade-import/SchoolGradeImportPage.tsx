@@ -344,21 +344,27 @@ export function SchoolGradeImportPage() {
   // the fewest possible clicks after a class group is chosen.
   React.useEffect(() => {
     if (!periodOptions.length) return;
+    const preferred =
+      periodOptions.find((period) =>
+        scopeTemplate?.scope.assessments.some(
+          (assessment) => assessment.periodId === period.id,
+        ),
+      ) || periodOptions[0];
     setPeriodId((current) =>
       current && periodOptions.some((period) => period.id === current)
         ? current
-        : periodOptions[0].id,
+        : preferred.id,
     );
-  }, [periodOptions]);
+  }, [periodOptions, scopeTemplate]);
 
   React.useEffect(() => {
-    if (!assessmentOptions.length) return;
+    if (!periodId || !assessmentOptions.length) return;
     setAssessmentId((current) =>
       current && assessmentOptions.some((assessment) => assessment.id === current)
         ? current
         : assessmentOptions[0].id,
     );
-  }, [assessmentOptions]);
+  }, [assessmentOptions, periodId]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -828,6 +834,8 @@ export function SchoolGradeImportPage() {
   };
 
   const openBundleGroup = (group: GradeImportGroup) => {
+    reviewRevisionRef.current += 1;
+    setReviewBusy(false);
     setBundleEditingKey(group.key);
     setScopedPayload(group.payload);
     setCanonicalRows(group.rows.map((row) => ({ ...row })));
@@ -875,7 +883,7 @@ export function SchoolGradeImportPage() {
     try {
       const response = await gradeImportApi.import(schoolId, request);
       setResult(response);
-      if (bundleEditingKey) {
+      if (bundleEditingKey && response.failedCount === 0) {
         setImportedGroupKeys((previous) => new Set(previous).add(bundleEditingKey));
       }
       setStep("done");
@@ -1208,6 +1216,8 @@ export function SchoolGradeImportPage() {
                           : "Terms could not be loaded. Check the error above."
                       ) : !periodId ? (
                         "Select an assessment period."
+                      ) : !assessmentOptions.length ? (
+                        "No assessments are set up for this term. Add them in the Academic Calendar."
                       ) : (
                         "Select an assessment."
                       )}

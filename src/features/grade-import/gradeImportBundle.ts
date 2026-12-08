@@ -1,5 +1,6 @@
 import { unzipSync } from "fflate";
 import {
+  gradeInputErrors,
   parseSimpleGradeTemplateContent,
   resolveClassGroupName,
   resolveSimpleGradeRows,
@@ -461,7 +462,12 @@ export function buildGradeImportGroups(
   for (const { file, template } of parsedFiles) {
     const scope = resolveParsedFileScope(template, index, { periodId: options.periodId });
     issues.push(...scope.issues);
-    if (!scope.ref) continue;
+    if (!scope.ref) {
+      for (const message of template.parseErrors) {
+        issues.push({ code: "PARSE_ERROR", severity: "error", file: file.path, message });
+      }
+      continue;
+    }
     const ref = scope.ref;
     const payload = ref.payload;
     if (!payload) {
@@ -475,7 +481,13 @@ export function buildGradeImportGroups(
     }
     const resolved = resolveSimpleGradeRows(template, payload, ref.assessmentId);
     for (const message of resolved.errors) {
-      issues.push({ code: "ROW_ERROR", severity: "error", file: file.path, message });
+      const empty = message === "No importable grade rows were found";
+      issues.push({
+        code: empty ? "EMPTY_TEMPLATE" : "ROW_ERROR",
+        severity: empty ? "warning" : "error",
+        file: file.path,
+        message,
+      });
     }
 
     const groupKey = `${ref.gradingClassroomId}:${ref.subjectId}:${ref.assessmentId}`;
@@ -504,6 +516,21 @@ export function buildGradeImportGroups(
     for (const existing of group.rows) rowByKey.set(entryKey(existing), existing);
 
     for (const row of resolved.rows) {
+      const maxScore =
+        payload.columns.find(
+          (column) =>
+            column.assessmentId === row.assessmentId &&
+            column.structureColumnId === row.structureColumnId
+        )?.maxScore ?? 0;
+      const scoreErrors = gradeInputErrors(row.grade, maxScore);
+      if (scoreErrors.length) {
+        issues.push({
+          code: "SCORE_INVALID",
+          severity: "error",
+          file: file.path,
+          message: `Row ${row.__sourceRow ?? "?"}: ${scoreErrors.join(", ")}`,
+        });
+      }
       const key = entryKey(row);
       const existing = rowByKey.get(key);
       if (!existing) {

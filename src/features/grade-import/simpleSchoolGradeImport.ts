@@ -441,6 +441,10 @@ export async function parseSimpleGradeTemplateContent(input: {
     throw new Error("Use a .csv, .xlsx or .xls file");
   }
 
+  if (matrix.length > 10_000) {
+    throw new Error("This file has more than 10,000 rows. Split it before importing.");
+  }
+
   return { ...parseSimpleGradeRecords(matrix), sourceFileName: name };
 }
 

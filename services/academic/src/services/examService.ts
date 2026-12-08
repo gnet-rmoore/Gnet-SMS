@@ -1618,30 +1618,30 @@ export const examService = {
 
     const requestedYearId = schoolYearId ? String(schoolYearId) : null;
     const currentYearId = requestedYearId ? await resolveSchoolYearId(schoolId) : null;
-    const yearFilter = requestedYearId
-      ? {
-          OR: [
-            { schoolYearId: requestedYearId },
-            ...(currentYearId === requestedYearId
-              ? [{ schoolYearId: "CURRENT_YEAR" }]
-              : []),
-          ],
-        }
-      : {};
-
-    const existing = await prisma.gradeEntry.findFirst({
-      where: {
-        schoolId,
-        studentId,
-        subjectId,
-        classId,
-        examComponentId,
-        structureColumnId: resolvedStructureColumnId,
-        ...(examId ? { examId } : {}),
-        ...yearFilter,
-      },
-      orderBy: { updatedAt: "desc" },
-    });
+    const entryIdentity = {
+      schoolId,
+      studentId,
+      subjectId,
+      classId,
+      examComponentId,
+      structureColumnId: resolvedStructureColumnId,
+      ...(examId ? { examId } : {}),
+    };
+    let existing = requestedYearId
+      ? await prisma.gradeEntry.findFirst({
+          where: { ...entryIdentity, schoolYearId: requestedYearId },
+          orderBy: { updatedAt: "desc" },
+        })
+      : await prisma.gradeEntry.findFirst({
+          where: entryIdentity,
+          orderBy: { updatedAt: "desc" },
+        });
+    if (!existing && requestedYearId && currentYearId === requestedYearId) {
+      existing = await prisma.gradeEntry.findFirst({
+        where: { ...entryIdentity, schoolYearId: "CURRENT_YEAR" },
+        orderBy: { updatedAt: "desc" },
+      });
+    }
 
     const wantsIncomplete =
       typeof isIncomplete === "boolean"
