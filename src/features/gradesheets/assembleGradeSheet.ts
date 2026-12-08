@@ -200,10 +200,16 @@ function matchLegacyColumn(
 ): AssessmentStructureColumn | undefined {
   const comp = String(entry.shortCode || entry.componentType || "").toUpperCase();
   if (!comp) return undefined;
+  const codeOf = (c: AssessmentStructureColumn) =>
+    String(c.shortCode || c.code || "").toUpperCase();
+  // Exact short-code match first (the common case: CW, FIN, MID...).
+  const exact = structure.find((c) => codeOf(c) === comp);
+  if (exact) return exact;
+  // Fuzzy only for multi-character codes to avoid "A" matching "CA".
+  if (comp.length < 2) return undefined;
   return structure.find((c) => {
-    const code = String(c.shortCode || c.code || "").toUpperCase();
-    if (!code) return false;
-    return code === comp || comp.includes(code) || code.includes(comp);
+    const code = codeOf(c);
+    return code.length >= 2 && (comp.includes(code) || code.includes(comp));
   });
 }
 
@@ -220,6 +226,20 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     ? input.assessments
     : deriveAssessments(input.grades);
 
+  // Legacy entries can be keyed by exam id while the sheet is keyed by exam
+  // component id. With a single assessment there is no ambiguity: fold them in
+  // so their marks are never silently dropped.
+  const assessmentKeyFor = (g: AssembleGradeEntry): string => {
+    const key = assessmentKey(g);
+    if (
+      assessments.length === 1 &&
+      !assessments.some((a) => a.id === key)
+    ) {
+      return assessments[0].id;
+    }
+    return key;
+  };
+
   const legend: GradeSheetLegendBand[] = input.gradeLegends && input.gradeLegends.length
     ? input.gradeLegends.map((l: any) => ({ min: Number(l.minPercent ?? l.min ?? 0), max: Number(l.maxPercent ?? l.max ?? 100), letter: String(l.letter || l.grade || ""), remark: l.remark || l.description || undefined }))
     : DEFAULT_LEGEND;
@@ -232,7 +252,7 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     if (typeof g.score !== "number" || Number.isNaN(g.score)) continue;
 
     // Per-assessment accumulation (totals-only grade sheet).
-    const aKey = assessmentKey(g);
+    const aKey = assessmentKeyFor(g);
     if (!row.byAssessment[aKey]) {
       row.byAssessment[aKey] = { byColumn: {}, legacyEntries: [], component: g.examComponent };
     }

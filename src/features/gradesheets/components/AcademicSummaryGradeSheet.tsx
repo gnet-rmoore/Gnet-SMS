@@ -28,7 +28,7 @@ export function AcademicSummaryGradeSheet({ data, variant, compact }: Props) {
       }
       setQrHost(host);
     }
-  }, [verification?.code, data.subjects.length]);
+  }, [verification?.code, data.subjects.length, data.student.name]);
   const grades = data.subjects
     .filter((subject) => typeof subject.total === "number")
     .map((subject, index) => ({

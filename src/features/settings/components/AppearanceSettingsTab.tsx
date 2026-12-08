@@ -29,6 +29,7 @@ import type {
   GradeSheetCalendarLike,
   GradeSheetPeriodSettings,
 } from "../../gradesheets";
+import { MAX_GRADE_SHEET_ASSESSMENTS } from "../../gradesheets";
 import {
   CERTIFICATE_TEMPLATES,
   resolveCertificateTemplateKey,
@@ -179,7 +180,7 @@ function GradeSheetPick({
   );
 }
 
-const MAX_SHEET_ASSESSMENTS = 6;
+const MAX_SHEET_ASSESSMENTS = MAX_GRADE_SHEET_ASSESSMENTS;
 
 function GradeSheetAssessmentsPick({
   settings,

@@ -75,25 +75,26 @@ export default function PublicGradeSheetVerifyPage() {
   }, [code, t]);
 
   const data = state.kind === "result" ? state.data : null;
-  const invalid = data ? !data.found || !data.valid : false;
+  const notFound = Boolean(data) && !data!.found;
   const revoked = Boolean(data?.revoked);
-  const Icon = !data || invalid ? XCircle : revoked ? Ban : CheckCircle2;
+  const invalid = Boolean(data) && !notFound && !revoked && !data!.valid;
+  const Icon = !data || notFound || invalid ? XCircle : revoked ? Ban : CheckCircle2;
   const tone =
-    !data || invalid
+    !data || notFound || invalid
       ? "text-rose-700 bg-rose-50 border-rose-100"
       : revoked
         ? "text-amber-800 bg-amber-50 border-amber-100"
         : "text-emerald-700 bg-emerald-50 border-emerald-100";
   const label = !data
     ? ""
-    : invalid
+    : notFound || invalid
       ? t("public:gradesheet.invalid")
       : revoked
         ? t("public:gradesheet.revoked")
         : t("public:gradesheet.valid");
   const detail = !data
     ? ""
-    : invalid
+    : notFound || invalid
       ? t("public:gradesheet.invalidDetail")
       : revoked
         ? t("public:gradesheet.revokedDetail")

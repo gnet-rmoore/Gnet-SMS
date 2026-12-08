@@ -158,8 +158,15 @@ export const GradeSheet = () => {
     [assessments]
   );
   const sheetGrades = React.useMemo(
-    () => grades.filter((g) => assessmentIds.has(gradeAssessmentKey(g))),
-    [grades, assessmentIds]
+    () =>
+      grades.filter(
+        (g) =>
+          assessmentIds.has(gradeAssessmentKey(g)) ||
+          // Legacy entries may predate examComponentId; never drop the exam
+          // being viewed because of that.
+          g.examId === examId
+      ),
+    [grades, assessmentIds, examId]
   );
   const examTitle =
     examData?.title || grades[0]?.exam?.title || "Examination";
@@ -175,6 +182,7 @@ export const GradeSheet = () => {
       return;
     }
     let cancelled = false;
+    setVerification(null);
     setVerificationPending(true);
     (async () => {
       try {

@@ -13,6 +13,9 @@ export const DEFAULT_GRADE_SHEET_PERIOD_SETTINGS: GradeSheetPeriodSettings = {
 
 const MAX_ASSESSMENTS = 6;
 
+/** Maximum assessment columns a grade sheet may show. */
+export const MAX_GRADE_SHEET_ASSESSMENTS = MAX_ASSESSMENTS;
+
 /** Defensive parser: bad/legacy values fall back to SINGLE. */
 export function parseGradeSheetPeriodSettings(
   raw: unknown
@@ -139,7 +142,17 @@ export function resolveGradeSheetAssessments(opts: {
       if (!ids.includes(id)) ids.push(id);
     }
   }
-  return ids.slice(0, MAX_ASSESSMENTS + 1).map(
+  const capped = ids.slice(0, MAX_ASSESSMENTS);
+  // Never drop the assessment being viewed when the list is full.
+  if (
+    currentAssessmentId &&
+    ids.includes(currentAssessmentId) &&
+    !capped.includes(currentAssessmentId) &&
+    capped.length
+  ) {
+    capped[capped.length - 1] = currentAssessmentId;
+  }
+  return capped.map(
     (id) =>
       fromCalendar(calendar, id) ||
       fromGrades(grades, id) || {
