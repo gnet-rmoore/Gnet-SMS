@@ -212,17 +212,30 @@ export function ClassroomRoomPage() {
 
   const roleOptions = useMemo(
     () => [
-      ...["STUDENT", "CO_TEACHER", "ASSISTANT"].map((r) => ({
-        value: r,
-        label: t(`classroomWorkspace.addMember.${r.toLowerCase()}`),
+      ...([
+        { value: "STUDENT", key: "student" },
+        { value: "CO_TEACHER", key: "coTeacher" },
+        { value: "ASSISTANT", key: "assistant" },
+      ] as const).map((r) => ({
+        value: r.value,
+        label: t(`classroomWorkspace.addMember.${r.key}`),
       })),
       ...activeCustomRoles.filter((r) => r.isActive).map((r) => ({
         value: `${CUSTOM_ROLE_VALUE_PREFIX}${r.id}`,
         label: resolveRoleLabel(`${CUSTOM_ROLE_VALUE_PREFIX}${r.id}`, activeCustomRoles),
       })),
     ],
-    [activeCustomRoles]
+    [t, activeCustomRoles]
   );
+
+  // Only offer people who can actually hold the selected role.
+  const eligibleUsers = useMemo(() => {
+    const staffRole =
+      memberRole === "CO_TEACHER" ||
+      memberRole === "ASSISTANT" ||
+      memberRole.startsWith(CUSTOM_ROLE_VALUE_PREFIX);
+    return schoolUsers.filter((u) => (staffRole ? u.role === "TEACHER" : u.role === "STUDENT"));
+  }, [schoolUsers, memberRole]);
 
   const isParent = user?.role === "PARENT";
   const readOnly = isParent;
@@ -743,8 +756,10 @@ export function ClassroomRoomPage() {
     }
   };
 
-  const openAddMember = async () => {
+  const openAddMember = async (initialRole: "STUDENT" | "CO_TEACHER" | "ASSISTANT" = "STUDENT") => {
     if (!canManagePeople || !school?.id) return;
+    setMemberRole(initialRole);
+    setSelectedUserId("");
     setAddMemberOpen(true);
     try {
       const [staff, studs] = await Promise.all([
@@ -1245,6 +1260,15 @@ export function ClassroomRoomPage() {
                 <Users className="w-5 h-5 text-slate-400" />
                 {t("classroomWorkspace.people.teachers")}
               </h2>
+              {canManagePeople && (
+                <button
+                  type="button"
+                  onClick={() => openAddMember("CO_TEACHER")}
+                  className="text-xs font-bold text-indigo-600 hover:text-indigo-700"
+                >
+                  {t("classroomWorkspace.people.add")}
+                </button>
+              )}
             </div>
             {teachers.length === 0 ? (
               <p className="text-sm text-slate-500">{t("classroomWorkspace.people.noTeachers")}</p>
@@ -1273,7 +1297,7 @@ export function ClassroomRoomPage() {
               {canManagePeople && (
                 <button
                   type="button"
-                  onClick={openAddMember}
+                  onClick={() => openAddMember("STUDENT")}
                   className="text-xs font-bold text-indigo-600 hover:text-indigo-700"
                 >
                   {t("classroomWorkspace.people.add")}
@@ -1860,7 +1884,10 @@ export function ClassroomRoomPage() {
               <select
                 className={`${fieldInput} mt-1.5`}
                 value={memberRole}
-                onChange={(e) => setMemberRole(e.target.value)}
+                onChange={(e) => {
+                  setMemberRole(e.target.value);
+                  setSelectedUserId("");
+                }}
               >
                 {roleOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -1877,7 +1904,7 @@ export function ClassroomRoomPage() {
                 onChange={(e) => setSelectedUserId(e.target.value)}
               >
                 <option value="">{t("classroomWorkspace.addMember.select")}</option>
-                {schoolUsers.map((u) => (
+                {eligibleUsers.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name} ({u.role})
                   </option>

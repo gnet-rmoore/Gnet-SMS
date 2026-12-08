@@ -842,8 +842,20 @@ export const classroomService = {
       });
     }
 
-    return prisma.classroomMember.create({
-      data: { classroomId, userId, role },
+    const existing = await prisma.classroomMember.findUnique({
+      where: { classroomId_userId: { classroomId, userId } },
+    });
+    if (existing?.role === "TEACHER") {
+      throw new Error(
+        "This user is already the primary teacher of this classroom. Change the class owner instead."
+      );
+    }
+    // Idempotent: re-adding an existing member updates the role instead of
+    // failing on the unique constraint (e.g. promoting Assistant → Co-teacher).
+    return prisma.classroomMember.upsert({
+      where: { classroomId_userId: { classroomId, userId } },
+      update: { role },
+      create: { classroomId, userId, role },
     });
   },
 
