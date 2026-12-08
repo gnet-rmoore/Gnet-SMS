@@ -238,6 +238,19 @@ assert(
   "gradebook surfaces setup load failures with retry"
 );
 
+const schoolGradeImport = read("src/features/grade-import/SchoolGradeImportPage.tsx");
+assert(
+  schoolGradeImport.includes("All subjects") &&
+    schoolGradeImport.includes("webkitdirectory") &&
+    schoolGradeImport.includes("zipSync") &&
+    schoolGradeImport.includes("Download all"),
+  "school-wide grade import supports all-subject ZIP download and folder upload"
+);
+assert(
+  read("src/features/grade-import/ImportGradesModal.tsx").includes("Validate changes"),
+  "classroom grade import review can edit and revalidate scores"
+);
+
 assert(
   curriculumHook.includes("fetchAllItems") && curriculumHook.includes("unwrapItems"),
   "curriculum selectors use all-page catalog data"

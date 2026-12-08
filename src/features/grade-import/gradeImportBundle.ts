@@ -474,7 +474,9 @@ export function buildGradeImportGroups(
     }
   }
 
-  const list = [...groups.values()].map((group) => ({
+  const list = [...groups.values()]
+    .filter((group) => group.rows.length > 0)
+    .map((group) => ({
     ...group,
     request: buildSimpleGradeImportRequest(
       group.ref.payload,

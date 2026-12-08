@@ -151,13 +151,14 @@ export function SchoolGradeImportPage() {
     [sources, classGroupName],
   );
   const selectedSource = roomOptions.find((source) => source.room.id === roomId) || null;
-  const periodOptions = selectedSource?.payload.availablePeriods || [];
+  const scopeSource = selectedSource || roomOptions[0] || null;
+  const periodOptions = scopeSource?.payload.availablePeriods || [];
   const assessmentOptions = useMemo(
     () =>
-      (selectedSource?.payload.scope.assessments || []).filter(
+      (scopeSource?.payload.scope.assessments || []).filter(
         (assessment) => !periodId || assessment.periodId === periodId,
       ),
-    [selectedSource, periodId],
+    [scopeSource, periodId],
   );
   const selectedAssessment = assessmentOptions.find((item) => item.id === assessmentId) || null;
   const selectedAssessmentLabel = selectedAssessment
@@ -308,9 +309,7 @@ export function SchoolGradeImportPage() {
           : nextSources[0]?.payload.class.name || "",
       );
       setRoomId((current) =>
-        current && nextSources.some((source) => source.room.id === current)
-          ? current
-          : nextSources[0]?.room.id || "",
+        current && nextSources.some((source) => source.room.id === current) ? current : "",
       );
       setPeriodId("");
       setAssessmentId("");
@@ -815,6 +814,7 @@ export function SchoolGradeImportPage() {
   ];
   const activeStepIndex = steps.findIndex((item) => item.value === step);
   const ready = Boolean(academicYearId && scopedPayload && activeAssessment && !busy);
+  const canSingleUpload = Boolean(ready && roomId);
   const canBulkDownload = Boolean(
     academicYearId && periodId && assessmentId && selectedAssessment && roomOptions.length && !busy,
   );
@@ -824,10 +824,13 @@ export function SchoolGradeImportPage() {
       : step === "review"
         ? "Review before importing"
         : "Import summary";
-  const scopeLabel =
-    ready && selectedSource
-      ? `${selectedSource.payload.class.name} · ${selectedSource.room.subjectName}`
-      : "No scope selected";
+  const scopeLabel = classGroupName
+    ? `${classGroupName} · ${
+        roomId
+          ? selectedSource?.room.subjectName || "Subject"
+          : `All ${roomOptions.length} subject${roomOptions.length === 1 ? "" : "s"}`
+      }`
+    : "No scope selected";
 
   return (
     <PageShell width="wide" className="space-y-6 pb-16">
@@ -846,8 +849,9 @@ export function SchoolGradeImportPage() {
                 School-wide Grade Import
               </h1>
               <p className="max-w-2xl text-sm font-medium leading-relaxed text-slate-300">
-                Download a pre-filled template, enter scores, and import one class group, subject,
-                and assessment at a time.
+                Download a pre-filled template, enter scores, and import a class group and
+                assessment. Pick one subject for a single template, or keep All subjects to work
+                with the whole class.
               </p>
             </div>
             <Button
@@ -900,15 +904,19 @@ export function SchoolGradeImportPage() {
         />
         <StatTile
           label="Gradebook columns"
-          value={gradeHeaders.length}
+          value={roomId ? gradeHeaders.length : "Per subject"}
           icon={<Table2 size={18} />}
-          hint={selectedAssessmentLabel || "Choose an assessment"}
+          hint={activeAssessmentLabel || "Choose an assessment"}
         />
         <StatTile
           label="Students"
-          value={scopedPayload?.students.length || 0}
+          value={
+            roomId
+              ? scopedPayload?.students.length || 0
+              : roomOptions.reduce((total, source) => total + source.payload.students.length, 0)
+          }
           icon={<Users size={18} />}
-          hint="In the selected class"
+          hint={roomId ? "In the selected class" : "Across all subject rooms"}
         />
       </div>
 
@@ -941,8 +949,8 @@ export function SchoolGradeImportPage() {
                       Select the import scope
                     </h3>
                     <p className="mt-0.5 text-xs font-medium text-slate-500">
-                      The template is generated for exactly one class group, subject, term, and
-                      assessment.
+                      Choose the class group, then either one subject or All subjects. A term and
+                      assessment are required so the template matches the Gradebook structure.
                     </p>
                   </div>
                 </div>
@@ -1015,24 +1023,25 @@ export function SchoolGradeImportPage() {
                       onChange={(event) => {
                         clearUpload();
                         setRoomId(event.target.value);
-                        setPeriodId("");
-                        setAssessmentId("");
                       }}
                       className={`${fieldControlClass.default} cursor-pointer font-medium`}
                     >
-                      <option value="">Choose a subject</option>
+                      <option value="">All subjects ({roomOptions.length})</option>
                       {roomOptions.map((source) => (
                         <option key={source.room.id} value={source.room.id}>
                           {source.room.subjectName}
                         </option>
                       ))}
                     </select>
+                    <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                      All subjects lets you download and import the whole class at once.
+                    </p>
                   </label>
                   <label className="block">
                     <span className={fieldLabel}>Assessment period</span>
                     <select
                       value={periodId}
-                      disabled={busy || !selectedSource}
+                      disabled={busy || !scopeSource}
                       onChange={(event) => {
                         clearUpload();
                         setPeriodId(event.target.value);
@@ -1070,7 +1079,7 @@ export function SchoolGradeImportPage() {
                 </div>
               </div>
 
-              {ready ? (
+              {canBulkDownload ? (
                 <div className="flex flex-col gap-3 rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-sky-50/60 p-5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-start gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-sm ring-1 ring-indigo-100">
@@ -1078,12 +1087,16 @@ export function SchoolGradeImportPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-extrabold text-slate-900">
-                        {selectedSource?.payload.class.name} · {selectedSource?.room.subjectName}
+                        {classGroupName} ·{" "}
+                        {roomId
+                          ? selectedSource?.room.subjectName
+                          : `All ${roomOptions.length} subjects`}
                       </p>
                       <p className="mt-0.5 text-xs font-medium text-slate-600">
-                        {activeAssessmentLabel} · {gradeHeaders.length} Gradebook column
-                        {gradeHeaders.length === 1 ? "" : "s"} · {scopedPayload?.students.length || 0}
-                        students
+                        {activeAssessmentLabel} ·{" "}
+                        {roomId
+                          ? `${gradeHeaders.length} Gradebook column${gradeHeaders.length === 1 ? "" : "s"} · ${scopedPayload?.students.length || 0} students`
+                          : "Download every subject template as one ZIP, then import them back together"}
                       </p>
                     </div>
                   </div>
@@ -1100,7 +1113,7 @@ export function SchoolGradeImportPage() {
                   <div>
                     <p className="font-bold">Choose a scope to continue</p>
                     <p className="mt-0.5 text-xs font-medium text-amber-800">
-                      {selectedSource && periodOptions.length === 0 ? (
+                      {scopeSource && periodOptions.length === 0 ? (
                         <>
                           This school year has no assessment periods yet.{" "}
                           <a
@@ -1111,8 +1124,12 @@ export function SchoolGradeImportPage() {
                           </a>
                           .
                         </>
+                      ) : !classGroupName ? (
+                        "Select a class group first."
+                      ) : !periodId ? (
+                        "Select an assessment period."
                       ) : (
-                        "Select a class group, subject, assessment period, and assessment to prepare the template."
+                        "Select an assessment."
                       )}
                     </p>
                   </div>
@@ -1131,43 +1148,49 @@ export function SchoolGradeImportPage() {
                           Step 1
                         </span>
                         <p className="text-sm font-extrabold text-slate-900">
-                          Download the template
+                          Download templates
                         </p>
                       </div>
                       <p className="mt-1.5 text-xs font-medium leading-relaxed text-slate-500">
-                        Includes class group, subject, student, student ID, assessment, and the
-                        Gradebook structure columns.
+                        One subject as a single workbook, or every subject in the class as one ZIP
+                        with a manifest.
                       </p>
                     </div>
                   </div>
                   <div className="mt-auto pt-5">
                     <Button
+                      variant={roomId ? "primary" : "secondary"}
                       className="w-full"
                       loading={busy}
-                      disabled={!ready}
+                      disabled={!ready || !roomId}
                       onClick={() => void handleDownload()}
                     >
                       <Download size={16} />
-                      Download template
+                      Download subject template
                     </Button>
                     <Button
-                      variant="secondary"
+                      variant={roomId ? "secondary" : "primary"}
                       className="mt-2 w-full"
                       loading={busy}
                       disabled={!canBulkDownload}
                       onClick={() => void handleDownloadAll()}
                     >
                       <Layers size={16} />
-                      Download all subjects (.zip)
+                      Download all {roomOptions.length || ""} subjects (.zip)
                     </Button>
+                    {!roomId ? (
+                      <p className="mt-2 text-center text-[11px] font-medium text-slate-500">
+                        All subjects is selected. The ZIP contains one workbook per subject.
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 
                 <div
                   onClick={() => {
-                    if (ready) inputRef.current?.click();
+                    if (canSingleUpload) inputRef.current?.click();
                   }}
-                  className={`flex flex-col rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${!ready ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60" : "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300 hover:bg-indigo-50/60"}`}
+                  className={`flex flex-col rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${!canSingleUpload ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60" : "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300 hover:bg-indigo-50/60"}`}
                 >
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200">
                     <FileSpreadsheet size={24} />
@@ -1178,11 +1201,12 @@ export function SchoolGradeImportPage() {
                         Step 2
                       </span>
                       <p className="text-sm font-extrabold text-slate-900">
-                        Upload the completed file
+                        Upload completed templates
                       </p>
                     </div>
                     <p className="mt-1.5 text-xs font-medium text-slate-500">
-                      CSV or Excel (.xlsx) · validated before import · saved as draft
+                      One template, several files, a ZIP, or a whole folder · validated first ·
+                      saved as draft
                     </p>
                   </div>
                   <div className="mt-auto pt-5">
@@ -1190,14 +1214,14 @@ export function SchoolGradeImportPage() {
                       variant="secondary"
                       className="w-full"
                       loading={busy}
-                      disabled={!ready}
+                      disabled={!canSingleUpload}
                       onClick={(event) => {
                         event.stopPropagation();
                         inputRef.current?.click();
                       }}
                     >
                       <Upload size={16} />
-                      Choose file
+                      Choose subject file
                     </Button>
                   </div>
                   {sourceFileName ? (
@@ -1210,7 +1234,7 @@ export function SchoolGradeImportPage() {
                     type="file"
                     accept=".csv,.xlsx,.xls"
                     className="hidden"
-                    disabled={!ready}
+                    disabled={!canSingleUpload}
                     onChange={(event) => void handleFile(event.target.files?.[0] || null)}
                   />
                   <input
@@ -1219,21 +1243,21 @@ export function SchoolGradeImportPage() {
                     multiple
                     accept=".csv,.xlsx,.xls,.zip"
                     className="hidden"
-                    disabled={!academicYearId || busy}
+                    disabled={!academicYearId || !roomOptions.length || busy}
                     onChange={(event) => void handleBundleFiles(event.target.files)}
                   />
                   <input
                     ref={folderInputRef}
                     type="file"
                     className="hidden"
-                    disabled={!academicYearId || busy}
+                    disabled={!academicYearId || !roomOptions.length || busy}
                     {...({ webkitdirectory: "" } as Record<string, string>)}
                     onChange={(event) => void handleBundleFiles(event.target.files)}
                   />
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     <Button
                       variant="secondary"
-                      disabled={!academicYearId || busy}
+                      disabled={!academicYearId || !roomOptions.length || busy}
                       onClick={(event) => {
                         event.stopPropagation();
                         filesInputRef.current?.click();
@@ -1243,7 +1267,7 @@ export function SchoolGradeImportPage() {
                     </Button>
                     <Button
                       variant="secondary"
-                      disabled={!academicYearId || busy}
+                      disabled={!academicYearId || !roomOptions.length || busy}
                       onClick={(event) => {
                         event.stopPropagation();
                         folderInputRef.current?.click();
@@ -1252,6 +1276,12 @@ export function SchoolGradeImportPage() {
                       Choose folder
                     </Button>
                   </div>
+                  {!roomId ? (
+                    <p className="mt-2 text-[11px] font-medium text-slate-500">
+                      Files and folders work with All subjects. Pick a subject to use the
+                      single-file flow.
+                    </p>
+                  ) : null}
                 </div>
               </div>
 
