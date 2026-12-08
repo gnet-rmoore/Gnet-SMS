@@ -4241,6 +4241,8 @@ export const enPages = {
       loadClassesFailed: "Failed to load classes",
       classSubjectMissing:
         "This class has no subject assigned, so its gradebook cannot be opened.",
+      noStructureForExam:
+        "This exam is not linked to a Gradebook Structure, so the structured gradebook cannot be opened.",
       noComponents: "This period has no exam components",
       loadPeriodFailed: "Failed to load period grades",
       submitted: "Grades submitted for review",

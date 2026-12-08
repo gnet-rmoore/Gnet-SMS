@@ -71,9 +71,9 @@ export const Gradebook = () => {
   const [hubMode, setHubMode] = useState<HubMode>(() => {
     const m = searchParams.get("mode");
     const hasExam = Boolean(searchParams.get("examId"));
-    // Teachers have no exam hub of their own: only enter exam mode when a
-    // specific exam is linked (e.g. from the Exams details page).
-    if (hasExam || (m === "exam" && user?.role !== "TEACHER")) return "exams";
+    // Teachers always work in the structure-driven assessment gradebook;
+    // exam links are redirected there by the deep-link effect below.
+    if (user?.role !== "TEACHER" && (m === "exam" || hasExam)) return "exams";
     return "assessment";
   });
   const [loading, setLoading] = useState(true);
@@ -658,6 +658,7 @@ export const Gradebook = () => {
   // Deep-link open
   const openedExamRef = useRef<string | null>(null);
   useEffect(() => {
+    if (loading) return;
     const examId = searchParams.get("examId");
     const classId = searchParams.get("classId");
     const mode = searchParams.get("mode");
@@ -670,14 +671,35 @@ export const Gradebook = () => {
       }
       return;
     }
-    if (examId && classId && !rows.length) {
+    if (examId && classId) {
       const key = `${examId}:${classId}`;
       if (openedExamRef.current === key) return;
       openedExamRef.current = key;
-      void openExamClass(examId, classId);
+      if (user?.role === "TEACHER") {
+        // Teachers always get the structure-driven gradebook — never the
+        // flat exam sheet. Resolve the exam's calendar component and open
+        // the assessment view instead.
+        const exam = exams.find((e: any) => e.id === examId);
+        const periodId = exam?.examComponent?.period?.id;
+        const componentId = exam?.examComponentId || exam?.examComponent?.id;
+        if (periodId && componentId) {
+          void openAssessment(classId, periodId, componentId);
+          return;
+        }
+        showToast(
+          t("gradebook.toast.noStructureForExam", {
+            defaultValue:
+              "This exam is not linked to a Gradebook Structure, so the structured gradebook cannot be opened.",
+          }),
+          "error"
+        );
+        setSearchParams({}, { replace: true });
+        return;
+      }
+      if (!rows.length) void openExamClass(examId, classId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendar, user?.role]);
+  }, [calendar, user?.role, exams, loading]);
 
   const showExamSheet = selectedExamId && selectedClassId && rows.length >= 0 && examMeta;
   const showAssessmentSheet =
@@ -758,7 +780,7 @@ export const Gradebook = () => {
             onChange={setHubMode}
             examLabel={t("gradebook.modeByExam")}
             assessmentLabel={t("gradebook.modeByAssessment", { defaultValue: "By assessment" })}
-            showExams={user?.role !== "TEACHER" || Boolean(selectedExamId)}
+            showExams={user?.role !== "TEACHER"}
           />
 
           <PendingSyncBanner

@@ -394,21 +394,23 @@ export const ExamDetails = () => {
                 transition={{ duration: 0.2 }}
                 onClick={() => {
                   if (!school?.slug || !examId) return;
-                  // Prefer the structure-driven Gradebook view: it is keyed by
-                  // the exam's calendar component (period + assessment), so the
-                  // columns come from the school's Gradebook Structure.
+                  // Always open the structure-driven Gradebook (columns come
+                  // from the school's Gradebook Structure). Never the flat
+                  // Student/Score/Status exam sheet.
                   const periodId = exam?.examComponent?.period?.id;
                   const componentId = exam?.examComponentId || exam?.examComponent?.id;
-                  if (periodId && componentId) {
-                    navigate(
-                      `/${school.slug}/gradebook?mode=assessment&classId=${cls.id}&periodId=${periodId}&assessmentId=${componentId}`
+                  if (!periodId || !componentId) {
+                    showToast(
+                      t("gradebook.toast.noStructureForExam", {
+                        defaultValue:
+                          "This exam is not linked to a Gradebook Structure, so the structured gradebook cannot be opened.",
+                      }),
+                      "error"
                     );
                     return;
                   }
-                  // Exam not linked to a calendar component: fall back to the
-                  // simple exam grade sheet.
                   navigate(
-                    `/${school.slug}/gradebook?examId=${examId}&classId=${cls.id}&mode=exam`
+                    `/${school.slug}/gradebook?mode=assessment&classId=${cls.id}&periodId=${periodId}&assessmentId=${componentId}`
                   );
                 }}
                 className="text-left bg-white p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] hover:border-indigo-100 transition-colors group"
