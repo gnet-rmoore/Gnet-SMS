@@ -75,6 +75,10 @@ export type GradeSheetData = {
   /** Assessment total columns rendered on the sheet (totals only). */
   assessments?: GradeSheetAssessment[];
   legend: GradeSheetLegendBand[];
+  /** Pass/fail colors chosen on the school grade legend. */
+  gradeColors: { pass: string; fail: string };
+  /** Minimum score that counts as a pass for this legend. */
+  passThreshold: number;
   subjects: GradeSheetSubject[];
   summary: {
     average: number | null;

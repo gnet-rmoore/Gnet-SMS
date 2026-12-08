@@ -2,7 +2,18 @@
  * Settings helpers: grade legends + security policy + notification defaults.
  * Run: npx tsx tests/school-settings.test.ts
  */
-import { letterFromScore, pickLegendScales } from "../src/lib/gradeLegend";
+import {
+  DEFAULT_GRADE_COLORS,
+  bandTone,
+  gradeColor,
+  gradeTone,
+  legendGradeColors,
+  letterFromScore,
+  normalizeGradeColor,
+  passThresholdFromScales,
+  pickLegendScales,
+  readableTextColor,
+} from "../src/lib/gradeLegend";
 import {
   defaultNotificationPrefs,
   mergeNotificationPrefsFromApi,
@@ -68,6 +79,59 @@ const custom = [
 ];
 assert(letterFromScore(72, custom) === "P", "custom legend 72 → P");
 assert(pickLegendScales(custom).length === 2, "pickLegendScales uses custom");
+
+const coloredLegend = [
+  {
+    category: "ASSIGNMENT",
+    scales: [{ minScore: 0, maxScore: 100, gradeLetter: "X", remark: "" }],
+    passColor: "#ff0000",
+    failColor: "#00ff00",
+  },
+  {
+    category: "CLASS",
+    scales: [
+      { minScore: 60, maxScore: 100, gradeLetter: "P", remark: "Pass" },
+      { minScore: 0, maxScore: 59, gradeLetter: "F", remark: "Fail" },
+    ],
+    passColor: "#00aa77",
+    failColor: "#bb1122",
+  },
+];
+assert(
+  JSON.stringify(legendGradeColors(coloredLegend)) ===
+    JSON.stringify({ pass: "#00aa77", fail: "#bb1122" }),
+  "CLASS legend colors win"
+);
+assert(legendGradeColors(null).pass === DEFAULT_GRADE_COLORS.pass, "default pass color");
+assert(legendGradeColors(null).fail === DEFAULT_GRADE_COLORS.fail, "default fail color");
+assert(
+  legendGradeColors([{ category: "CLASS", scales: [], passColor: "not-a-color" }]).pass ===
+    DEFAULT_GRADE_COLORS.pass,
+  "invalid color falls back"
+);
+assert(passThresholdFromScales(coloredLegend[1].scales) === 60, "pass threshold from pass remark");
+assert(
+  passThresholdFromScales([{ minScore: 0, maxScore: 100, gradeLetter: "A" }]) === 60,
+  "pass threshold falls back to 60"
+);
+assert(
+  gradeTone(59, 60) === "fail" && gradeTone(60, 60) === "pass" && gradeTone(null) === "empty",
+  "grade tone by threshold"
+);
+assert(gradeColor(40, { pass: "#0a7", fail: "#b12" }, 50) === "#b12", "failing score uses fail color");
+assert(gradeColor(90, { pass: "#0a7", fail: "#b12" }, 50) === "#0a7", "passing score uses pass color");
+assert(
+  bandTone({ minScore: 0, maxScore: 59, gradeLetter: "F", remark: "Fail" }) === "fail",
+  "fail band tone"
+);
+assert(
+  bandTone({ minScore: 60, maxScore: 69, gradeLetter: "D", remark: "Pass" }) === "pass",
+  "pass band tone"
+);
+assert(normalizeGradeColor("#0a7", "#000000") === "#00aa77", "short hex expands to #rrggbb");
+assert(normalizeGradeColor("red", "#000000") === "#000000", "named color falls back");
+assert(readableTextColor("#15803d") === "#ffffff", "dark background gets white text");
+assert(readableTextColor("#fde047") === "#111827", "light background gets dark text");
 
 const policy = parseSecurityPolicy({
   passwordMinLength: 10,

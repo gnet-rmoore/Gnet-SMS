@@ -8,7 +8,11 @@ import {
   type AssessmentStructureColumn,
 } from "../../lib/assessmentStructure";
 import {
+  DEFAULT_PASS_THRESHOLD,
+  legendGradeColors,
   letterFromScore,
+  passThresholdFromScales,
+  pickLegendScales,
   scaleFromScore,
   type GradeLegendLike,
 } from "../../lib/gradeLegend";
@@ -25,7 +29,7 @@ export type AssembleGradeEntry = {
   examComponentId?: string | null;
   subject: { name: string; code: string };
   classroom?: { name?: string } | null;
-  exam?: { title?: string; startDate?: string } | null;
+  exam?: { id?: string; title?: string; startDate?: string } | null;
   examComponent?: {
     shortCode?: string | null;
     componentType?: string | null;
@@ -240,9 +244,21 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     return key;
   };
 
-  const legend: GradeSheetLegendBand[] = input.gradeLegends && input.gradeLegends.length
-    ? input.gradeLegends.map((l: any) => ({ min: Number(l.minPercent ?? l.min ?? 0), max: Number(l.maxPercent ?? l.max ?? 100), letter: String(l.letter || l.grade || ""), remark: l.remark || l.description || undefined }))
+  const legendScales = input.gradeLegends?.length
+    ? pickLegendScales(input.gradeLegends)
+    : null;
+  const legend: GradeSheetLegendBand[] = legendScales
+    ? legendScales.map((s) => ({
+        min: Number(s.minScore ?? 0),
+        max: Number(s.maxScore ?? 100),
+        letter: String(s.gradeLetter || ""),
+        remark: s.remark || undefined,
+      }))
     : DEFAULT_LEGEND;
+  const gradeColors = legendGradeColors(input.gradeLegends);
+  const passThreshold = legendScales
+    ? passThresholdFromScales(legendScales)
+    : DEFAULT_PASS_THRESHOLD;
 
   const map = new Map<string, SubjectAcc>();
   for (const g of input.grades) {
@@ -405,7 +421,7 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
       classLabel: dash(classFromGrades), gradeLevel: dash(gradeLevelLabel), section: dash(input.section),
       dob: dash(input.dob), guardian: dash(input.guardian),
     },
-    columns, assessments, legend, subjects,
+    columns, assessments, legend, gradeColors, passThreshold, subjects,
     summary: {
       average, rank: rankNum, classSize: input.classSize ?? null, gpa: computedGpa,
       promotionStatus: input.promotionStatus?.trim() || null,

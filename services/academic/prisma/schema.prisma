@@ -708,6 +708,8 @@ model GradeLegend {
   schoolId  String // Identity.School.id (no FK)
   name      String
   category  String       @default("CLASS")
+  passColor String?
+  failColor String?
   createdAt DateTime     @default(now())
   scales    GradeScale[]
 

@@ -1,10 +1,17 @@
 import React from "react";
 import { format } from "date-fns";
-import { letterFromScore, type GradeLegendLike } from "../../../../lib/gradeLegend";
+import {
+  DEFAULT_PASS_THRESHOLD,
+  gradeColor,
+  letterFromScore,
+  passThresholdFromScales,
+  pickLegendScales,
+  type GradeColors,
+  type GradeLegendLike,
+} from "../../../../lib/gradeLegend";
 
 export const A4_W = 210;
 export const A4_H = 297;
-
 export type IntlGradeRow = {
   id: string;
   score: number;
@@ -43,6 +50,8 @@ export type IntlReportProps = {
   };
   templateKey: string;
   gradeLegends?: GradeLegendLike[] | null;
+  /** Pass/fail colors from the school grade legend. */
+  gradeColors?: GradeColors | null;
   attendanceRate?: number | null;
   classPosition?: string | null;
   gpa?: number | null;
@@ -71,6 +80,18 @@ export type IntlReportProps = {
 export function avgScore(grades: IntlGradeRow[]): number | null {
   if (!grades.length) return null;
   return Math.round((grades.reduce((s, g) => s + (g.score || 0), 0) / grades.length) * 10) / 10;
+}
+
+/** Pass/fail color for a score, from the legend colors carried by the report. */
+export function gradeColorFor(
+  score: number,
+  props: Pick<IntlReportProps, "gradeColors" | "gradeLegends">
+): string | undefined {
+  if (!props.gradeColors) return undefined;
+  const threshold = props.gradeLegends?.length
+    ? passThresholdFromScales(pickLegendScales(props.gradeLegends))
+    : DEFAULT_PASS_THRESHOLD;
+  return gradeColor(score, props.gradeColors, threshold);
 }
 
 export function dash(v: string | number | null | undefined): string {

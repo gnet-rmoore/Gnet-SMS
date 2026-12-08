@@ -3,6 +3,13 @@ import { A4Page } from "./international/shared";
 import { liberianScoreTone } from "../assembleClient";
 import { isLiberianReportCardTemplate } from "../registry";
 import type { ReportCardPayload } from "../types";
+import {
+  bandTone,
+  DEFAULT_GRADE_COLORS,
+  gradeColor,
+  passThresholdFromScales,
+  type GradeColors,
+} from "../../../lib/gradeLegend";
 
 type Props = {
   payload: ReportCardPayload;
@@ -28,19 +35,24 @@ export function humanize(value: string | null | undefined): string {
   return value.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function tone(score: number | null | undefined, failBand: string): string {
+function tone(score: number | null | undefined, failBand: string, colors: GradeColors): string {
   if (score == null) return "#b3b9c9";
-  return failBand === "fail" ? "#b5232f" : "#14203d";
+  return failBand === "fail" ? colors.fail : "#14203d";
 }
 
 export function cellState(
   subject: ReportCardPayload["subjects"][number],
-  key: string
-): { label: string; color: string } {
+  key: string,
+  colors: GradeColors = DEFAULT_GRADE_COLORS
+): { label: string; color: string; failing: boolean } {
   const cell = subject.cells[key];
-  if (cell?.incomplete) return { label: "INC", color: "#b26a00" };
+  if (cell?.incomplete) return { label: "INC", color: "#b26a00", failing: false };
   const band = liberianScoreTone(cell?.score);
-  return { label: cell?.score == null ? "—" : number(cell.score, 0), color: tone(cell?.score, band) };
+  return {
+    label: cell?.score == null ? "—" : number(cell.score, 0),
+    color: tone(cell?.score, band, colors),
+    failing: band === "fail",
+  };
 }
 
 export function semesterLabel(key: string): string {
@@ -133,11 +145,25 @@ function PromotionBlock({ promotion }: { promotion: ReportCardPayload["promotion
   );
 }
 
-function GradingSystemBlock({ legend }: { legend: ReportCardPayload["legend"] }) {
+function GradingSystemBlock({
+  legend,
+  colors = DEFAULT_GRADE_COLORS,
+}: {
+  legend: ReportCardPayload["legend"];
+  colors?: GradeColors;
+}) {
   const rows = [...legend];
   if (!rows.some((row) => String(row.letter || "").toUpperCase() === "INC")) {
     rows.push({ letter: "INC", min: 0, max: 0, detail: "Incomplete" });
   }
+  const passThreshold = passThresholdFromScales(
+    rows.map((row) => ({
+      minScore: row.min,
+      maxScore: row.max,
+      gradeLetter: row.letter,
+      remark: row.detail,
+    }))
+  );
   const cellStyle: React.CSSProperties = {
     border: "0.2mm solid #cfd5e3",
     padding: "1.2mm 0.6mm",
@@ -165,11 +191,30 @@ function GradingSystemBlock({ legend }: { legend: ReportCardPayload["legend"] })
         <tbody>
           <tr>
             <th style={labelStyle}>Score range</th>
-            {rows.map((row) => (
-              <td key={`range-${row.letter}`} style={cellStyle}>
-                {String(row.letter || "").toUpperCase() === "INC" ? "—" : `${row.min} – ${row.max}`}
-              </td>
-            ))}
+            {rows.map((row) => {
+              const incomplete = String(row.letter || "").toUpperCase() === "INC";
+              const tone = bandTone(
+                {
+                  minScore: row.min,
+                  maxScore: row.max,
+                  gradeLetter: row.letter,
+                  remark: row.detail,
+                },
+                passThreshold
+              );
+              return (
+                <td
+                  key={`range-${row.letter}`}
+                  style={{
+                    ...cellStyle,
+                    color: incomplete ? "#b26a00" : tone === "pass" ? colors.pass : colors.fail,
+                    fontWeight: 700,
+                  }}
+                >
+                  {incomplete ? "—" : `${row.min} – ${row.max}`}
+                </td>
+              );
+            })}
           </tr>
           <tr>
             <th style={labelStyle}>Meaning</th>
@@ -291,6 +336,14 @@ function CoverPage({ payload }: { payload: ReportCardPayload }) {
 
 function GradesPage({ payload }: { payload: ReportCardPayload }) {
   const groups = groupsOf(payload.columns);
+  const passThreshold = passThresholdFromScales(
+    payload.legend.map((row) => ({
+      minScore: row.min,
+      maxScore: row.max,
+      gradeLetter: row.letter,
+      remark: row.detail,
+    }))
+  );
   return (
     <A4Page style={{ background: "#fff", position: "relative" }}>
       <Frame wide>
@@ -357,9 +410,9 @@ function GradesPage({ payload }: { payload: ReportCardPayload }) {
                 {groups.map((group, index) => (
                   <React.Fragment key={group.key}>
                     {group.columns.map((column) => {
-                      const cell = cellState(subject, column.key);
+                      const cell = cellState(subject, column.key, payload.gradeColors);
                       return (
-                        <td key={column.key} style={{ textAlign: "center", border: "0.2mm solid #cfd5e3", padding: "1.7mm 0.5mm", overflowWrap: "anywhere", color: cell.color, fontWeight: cell.color === "#b5232f" ? 700 : undefined }}>
+                        <td key={column.key} style={{ textAlign: "center", border: "0.2mm solid #cfd5e3", padding: "1.7mm 0.5mm", overflowWrap: "anywhere", color: cell.color, fontWeight: cell.failing ? 700 : undefined }}>
                           {cell.label}
                         </td>
                       );
@@ -375,7 +428,9 @@ function GradesPage({ payload }: { payload: ReportCardPayload }) {
                   {number(subject.yearlyAvg ?? subject.average)}
                 </td>
                 <td style={{ textAlign: "center", border: "0.2mm solid #cfd5e3", padding: "1.7mm 0.5mm", overflowWrap: "anywhere" }}>
-                  <b>{value(subject.letter)}</b>
+                  <b style={{ color: gradeColor(subject.yearlyAvg ?? subject.average, payload.gradeColors, passThreshold) }}>
+                    {value(subject.letter)}
+                  </b>
                 </td>
               </tr>
             ))}
@@ -402,9 +457,9 @@ function GradesPage({ payload }: { payload: ReportCardPayload }) {
           ))}
         </div>
         <p style={{ marginTop: "4mm", fontSize: "8pt", color: "#5f6a82" }}>
-          Scores shown in <b style={{ color: "#b5232f" }}>red</b> fall in the failing band of the school's grading system. — means no released score.
+          Scores highlighted in <b style={{ color: payload.gradeColors.fail }}>color</b> fall in the failing band of the school's grading system. — means no released score.
         </p>
-        <GradingSystemBlock legend={payload.legend} />
+        <GradingSystemBlock legend={payload.legend} colors={payload.gradeColors} />
         <SignatureRow payload={payload} />
       </Frame>
     </A4Page>

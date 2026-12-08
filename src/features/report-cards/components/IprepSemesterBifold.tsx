@@ -11,6 +11,11 @@ import {
   semesterLabel,
   value,
 } from "./IprepSemesterBooklet";
+import {
+  bandTone,
+  gradeColor,
+  passThresholdFromScales,
+} from "../../../lib/gradeLegend";
 
 type Props = {
   payload: ReportCardPayload;
@@ -226,6 +231,14 @@ function CoverPanel({ payload }: { payload: ReportCardPayload }) {
 
 function RecordPanel({ payload }: { payload: ReportCardPayload }) {
   const groups = groupsOf(payload.columns);
+  const passThreshold = passThresholdFromScales(
+    payload.legend.map((row) => ({
+      minScore: row.min,
+      maxScore: row.max,
+      gradeLetter: row.letter,
+      remark: row.detail,
+    }))
+  );
   const attendance =
     payload.aggregates.attendanceRate == null
       ? "—"
@@ -377,7 +390,7 @@ function RecordPanel({ payload }: { payload: ReportCardPayload }) {
               {groups.map((group) => (
                 <React.Fragment key={`${group.key}-marks`}>
                   {group.columns.map((column) => {
-                    const state = cellState(subject, column.key);
+                    const state = cellState(subject, column.key, payload.gradeColors);
                     return (
                       <td
                         key={column.key}
@@ -386,7 +399,7 @@ function RecordPanel({ payload }: { payload: ReportCardPayload }) {
                           padding: "1.2mm 0.3mm",
                           textAlign: "center",
                           color: state.color,
-                          fontWeight: state.label === "INC" ? 700 : 500,
+                          fontWeight: state.label === "INC" || state.failing ? 700 : 500,
                         }}
                       >
                         {state.label}
@@ -424,7 +437,9 @@ function RecordPanel({ payload }: { payload: ReportCardPayload }) {
                   fontWeight: 700,
                 }}
               >
-                {value(subject.letter)}
+                <span style={{ color: gradeColor(subject.yearlyAvg ?? subject.average, payload.gradeColors, passThreshold) }}>
+                  {value(subject.letter)}
+                </span>
                 <div style={{ fontSize: "5.4pt", color: "#6b748c" }}>{value(subject.remark)}</div>
               </td>
             </tr>
@@ -497,20 +512,33 @@ function RecordPanel({ payload }: { payload: ReportCardPayload }) {
               borderTop: 0,
             }}
           >
-            {payload.legend.map((row) => (
-              <div
-                key={row.letter}
-                style={{
-                  borderRight: "0.25mm solid #d8dfec",
-                  padding: "1mm 0.3mm",
-                  textAlign: "center",
-                  overflowWrap: "anywhere",
-                }}
-              >
-                <div style={{ fontWeight: 800 }}>{row.letter}</div>
-                <div style={{ fontSize: "5pt", color: "#6b748c" }}>{row.max}</div>
-              </div>
-            ))}
+            {payload.legend.map((row) => {
+              const tone = bandTone(
+                {
+                  minScore: row.min,
+                  maxScore: row.max,
+                  gradeLetter: row.letter,
+                  remark: row.detail,
+                },
+                passThreshold
+              );
+              return (
+                <div
+                  key={row.letter}
+                  style={{
+                    borderRight: "0.25mm solid #d8dfec",
+                    padding: "1mm 0.3mm",
+                    textAlign: "center",
+                    overflowWrap: "anywhere",
+                  }}
+                >
+                  <div style={{ fontWeight: 800, color: tone === "pass" ? payload.gradeColors.pass : payload.gradeColors.fail }}>
+                    {row.letter}
+                  </div>
+                  <div style={{ fontSize: "5pt", color: "#6b748c" }}>{row.max}</div>
+                </div>
+              );
+            })}
             <div style={{ padding: "1mm 0.3mm", textAlign: "center", overflowWrap: "anywhere" }}>
               <div style={{ fontWeight: 800 }}>INC</div>
               <div style={{ fontSize: "5pt", color: "#6b748c" }}>—</div>

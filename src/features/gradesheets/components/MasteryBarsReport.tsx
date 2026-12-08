@@ -1,6 +1,7 @@
 import React from "react";
 import type { GradeSheetData } from "../types";
 import { fmtNum } from "../assembleGradeSheet";
+import { readableTextColor } from "../../../lib/gradeLegend";
 import { gradeSheetDensityClass } from "../density";
 import { GradeSheetVerify } from "./GradeSheetVerify";
 import "../styles/mastery.css";
@@ -20,7 +21,7 @@ function tier(p: number | null, legend: GradeSheetData["legend"]) {
 
 type Props = { data: GradeSheetData; compact?: boolean };
 export function MasteryBarsReport({ data, compact }: Props) {
-  const { school, term, student, columns, legend, subjects, summary, attendance, remarks } = data;
+  const { school, term, student, columns, legend, gradeColors, passThreshold, subjects, summary, attendance, remarks } = data;
   const assessments = data.assessments?.length
     ? data.assessments
     : columns.map((c) => ({ id: c.code, label: c.name || c.code, shortLabel: c.code }));
@@ -84,12 +85,13 @@ export function MasteryBarsReport({ data, compact }: Props) {
                 const letter = s.letter ?? b?.letter ?? "-";
                 const remark = s.remark ?? b?.remark ?? s.code ?? "";
                 const parts = assessments.filter((a) => totalFor(s, a.id) != null).map((a) => <span key={a.id}>{a.shortLabel} <b>{fmtNum(totalFor(s, a.id) as number, "0")}</b></span>);
+                const tone = s.total == null ? null : s.total < passThreshold ? gradeColors.fail : gradeColors.pass;
                 return (
                   <div className="subj" key={s.code || s.name}>
                     <div className="nm">{s.name}<small>{remark || "\u00A0"}</small></div>
                     <div><div className="bar"><i style={{ width: `${s.total == null ? 0 : Math.min(s.total, 100)}%`, background: tier(s.total, legend) }} /></div>{parts.length ? <div className="parts">{parts}</div> : null}</div>
-                    <div className="sc">{fmtNum(s.total)}%</div>
-                    <div className="pill" style={{ background: tier(s.total, legend) }}>{letter}</div>
+                    <div className="sc" style={tone ? { color: tone, fontWeight: 700 } : undefined}>{fmtNum(s.total)}%</div>
+                    <div className="pill" style={{ background: tone || tier(s.total, legend), color: tone ? readableTextColor(tone) : undefined }}>{letter}</div>
                   </div>
                 );
               }) : <div className="empty">No released grades for this period yet.</div>}

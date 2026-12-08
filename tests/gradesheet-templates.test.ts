@@ -16,6 +16,7 @@ import {
   isDenseGradeSheet,
 } from "../src/features/gradesheets/density.ts";
 import { sampleGradeSheetData } from "../src/features/gradesheets/sampleData.ts";
+import { DEFAULT_GRADE_COLORS } from "../src/lib/gradeLegend.ts";
 import {
   parseGradeSheetPeriodSettings,
   resolveGradeSheetAssessments,
@@ -107,6 +108,41 @@ assert(math!.classAvg === null, "no invented class avg");
 assert(data.summary.rank === null && data.summary.rankLabel === "—", "no invented rank");
 assert(data.attendance === null, "no invented attendance");
 assert(data.school.crestInitials === "TA", `crest initials (${data.school.crestInitials})`);
+assert(
+  data.legend.length === 3 && data.legend[0].letter === "A",
+  "legend bands come from the legend scales"
+);
+assert(
+  data.gradeColors.pass === DEFAULT_GRADE_COLORS.pass &&
+    data.gradeColors.fail === DEFAULT_GRADE_COLORS.fail,
+  "grade colors default when the legend has none"
+);
+assert(data.passThreshold === 60, "pass threshold defaults to 60");
+
+const colored = assembleGradeSheetData({
+  studentName: "Ada Lovelace",
+  examTitle: "Midterm",
+  examDate: "2026-03-01T00:00:00.000Z",
+  school: { name: "Test Academy" },
+  grades: [],
+  gradeLegends: [
+    {
+      category: "CLASS",
+      passColor: "#00aa00",
+      failColor: "#bb0000",
+      scales: [
+        { minScore: 60, maxScore: 100, gradeLetter: "P", remark: "Pass" },
+        { minScore: 0, maxScore: 59, gradeLetter: "F", remark: "Fail" },
+      ],
+    },
+  ],
+});
+assert(
+  colored.gradeColors.pass === "#00aa00" && colored.gradeColors.fail === "#bb0000",
+  "legend colors reach the grade sheet"
+);
+assert(colored.passThreshold === 60, "pass threshold follows the legend");
+assert(colored.legend.length === 2, "legend bands follow the legend scales");
 
 assert(!isDenseGradeSheet(9), "9 subjects not dense");
 assert(isDenseGradeSheet(10), "10 subjects dense");

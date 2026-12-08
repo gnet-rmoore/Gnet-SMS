@@ -14,6 +14,12 @@ import {
 import { settingsApi } from "../api";
 import { DataTable, dataTableClass } from "../../../components/ui";
 import { defaultMaxScoreForColumn } from "../../../lib/assessmentStructure";
+import {
+  bandTone,
+  DEFAULT_GRADE_COLORS,
+  normalizeGradeColor,
+  passThresholdFromScales,
+} from "../../../lib/gradeLegend";
 
 export type GradeScale = {
   id?: string;
@@ -29,6 +35,8 @@ export type GradeLegend = {
   name: string;
   category?: string;
   scales: GradeScale[];
+  passColor?: string | null;
+  failColor?: string | null;
 };
 
 export type GradingSettingsTabProps = {
@@ -39,6 +47,10 @@ export type GradingSettingsTabProps = {
   setNewLegendName: (v: string) => void;
   setNewLegendCategory: (v: string) => void;
   setNewScales: (s: GradeScale[]) => void;
+  newPassColor?: string;
+  newFailColor?: string;
+  setNewPassColor?: (v: string) => void;
+  setNewFailColor?: (v: string) => void;
   setIsLegendModalOpen: (v: boolean) => void;
   openEditModal: (legend: GradeLegend) => void;
   handleDeleteLegend: (id: string) => void;
@@ -67,6 +79,10 @@ export function GradingSettingsTab({
   setNewLegendName,
   setNewLegendCategory,
   setNewScales,
+  newPassColor,
+  newFailColor,
+  setNewPassColor,
+  setNewFailColor,
   setIsLegendModalOpen,
   openEditModal,
   handleDeleteLegend,
@@ -155,6 +171,8 @@ export function GradingSettingsTab({
                 setNewLegendName("");
                 setNewLegendCategory("CLASS");
                 setNewScales(DEFAULT_SCALES);
+                setNewPassColor?.(DEFAULT_GRADE_COLORS.pass);
+                setNewFailColor?.(DEFAULT_GRADE_COLORS.fail);
                 setIsLegendModalOpen(true);
               }}
               className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors font-bold text-sm self-start"
@@ -172,7 +190,13 @@ export function GradingSettingsTab({
             </div>
           ) : (
             <div className="space-y-4">
-              {legends.map((legend) => (
+              {legends.map((legend) => {
+                const legendColors = {
+                  pass: normalizeGradeColor(legend.passColor, DEFAULT_GRADE_COLORS.pass),
+                  fail: normalizeGradeColor(legend.failColor, DEFAULT_GRADE_COLORS.fail),
+                };
+                const legendThreshold = passThresholdFromScales(legend.scales);
+                return (
                 <div
                   key={legend.id}
                   className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]"
@@ -188,6 +212,25 @@ export function GradingSettingsTab({
                           : legend.category === "QUIZ"
                             ? g("categoryQuizzes")
                             : g("categoryClassAvg")}
+                      </span>
+                      <span
+                        className="flex items-center gap-1.5 shrink-0"
+                        title={g("gradeColorsTitle", {
+                          defaultValue: "Pass & fail colors",
+                        })}
+                      >
+                        <i
+                          role="img"
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ background: legendColors.pass }}
+                          aria-label={g("passColor", { defaultValue: "Passing grade" })}
+                        />
+                        <i
+                          role="img"
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ background: legendColors.fail }}
+                          aria-label={g("failColor", { defaultValue: "Failing grade" })}
+                        />
                       </span>
                     </div>
                     <div className="flex items-center gap-1">
@@ -221,13 +264,20 @@ export function GradingSettingsTab({
                         <tbody className={dataTableClass.tbody}>
                           {[...legend.scales]
                             .sort((a, b) => b.minScore - a.minScore)
-                            .map((scale, idx) => (
+                            .map((scale, idx) => {
+                              const tone = bandTone(scale, legendThreshold);
+                              const color =
+                                tone === "pass" ? legendColors.pass : legendColors.fail;
+                              return (
                               <tr key={idx}>
                                 <td className={`${dataTableClass.td} font-medium text-slate-800 font-mono text-xs`}>
                                   {scale.minScore}% – {scale.maxScore}%
                                 </td>
                                 <td className={dataTableClass.td}>
-                                  <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg font-bold text-xs">
+                                  <span
+                                    className="px-2.5 py-1 rounded-lg font-bold text-xs border"
+                                    style={{ color, borderColor: color }}
+                                  >
                                     {scale.gradeLetter}
                                   </span>
                                 </td>
@@ -238,13 +288,15 @@ export function GradingSettingsTab({
                                   <span className="truncate block">{scale.remark}</span>
                                 </td>
                               </tr>
-                            ))}
+                              );
+                            })}
                         </tbody>
                       </table>
                     </DataTable>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

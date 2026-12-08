@@ -65,6 +65,7 @@ export function AcademicSummaryGradeSheet({ data, variant, compact }: Props) {
         })),
       },
     ],
+    gradeColors: data.gradeColors,
     attendanceRate: data.attendance?.percentage ?? null,
     classPosition: data.summary.rankLabel || null,
     gpa: data.summary.gpa ?? null,

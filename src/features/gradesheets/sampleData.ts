@@ -1,4 +1,5 @@
 ﻿import type { GradeSheetData, GradeSheetSubject } from "./types";
+import { DEFAULT_GRADE_COLORS, passThresholdFromScales } from "../../lib/gradeLegend";
 
 const NAMES = ["Mathematics","English Language","General Science","Social Studies","Civics","French","Computer Studies","Physical Education","Biology","Chemistry","Physics","Geography","History","Literature","Religious Education","Art & Design","Music"];
 const CODES = ["MTH","ENG","SCI","SOC","CIV","FRN","ICT","PE","BIO","CHM","PHY","GEO","HIS","LIT","REL","ART","MUS"];
@@ -78,7 +79,17 @@ export function sampleGradeSheetData(schoolName = "Current School", address = ""
       dob: label(studentOverride.dob) || "—",
       guardian: label(studentOverride.guardian) || "—",
     },
-    columns: COLS, assessments: SAMPLE_ASSESSMENTS, legend: LEGEND, subjects,
+    columns: COLS, assessments: SAMPLE_ASSESSMENTS, legend: LEGEND,
+    gradeColors: DEFAULT_GRADE_COLORS,
+    passThreshold: passThresholdFromScales(
+      LEGEND.map((b) => ({
+        minScore: b.min,
+        maxScore: b.max,
+        gradeLetter: b.letter,
+        remark: b.remark,
+      }))
+    ),
+    subjects,
     summary:{ average:avg, rank:4, classSize:38, gpa:3.4, promotionStatus:null, maxTotal:subjects.length*100, obtainedTotal:Math.round(subjects.reduce((s,x)=>s+(x.total||0),0)*10)/10, percentage:avg, overallGrade: band(Math.round(avg))?.letter||"—", rankLabel:"4 of 38", conduct:"—" },
     attendance:{ present:58, total:62, absent:4, percentage:93.5 },
     remarks:{ educator: label(remarksOverride.educator) || teacherRemark, principal: remarksOverride.principal ?? null, teacher: teacherRemark },

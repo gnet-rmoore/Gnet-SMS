@@ -28,6 +28,7 @@ import {
   type StaffSignatureRef,
 } from "../../../lib/documentSignatories";
 import { getTranscriptTemplateOption } from "../../transcripts/api";
+import { legendGradeColors, passThresholdFromScales, pickLegendScales, type GradeLegendLike } from "../../../lib/gradeLegend";
 import {
   SAMPLE_TRANSCRIPT_RECORDS,
   TranscriptPreview,
@@ -70,6 +71,7 @@ export type TemplatePreviewOptions = {
   logoUrl?: string | null;
   brandColor?: string | null;
   certificateDefaults?: CertificateDefaults | null;
+  gradeLegends?: GradeLegendLike[] | null;
 };
 
 export type TemplatePreviewProps = {
@@ -566,6 +568,8 @@ export function renderTemplatePreview({
           }}
           academicYearLabel={academic.yearLabel}
           calendarPeriods={calendarPeriods}
+          gradeLegends={opts?.gradeLegends}
+          gradeColors={legendGradeColors(opts?.gradeLegends)}
           attendanceDays={attendanceDays}
           studentId={PREVIEW_STUDENT.id}
           attendanceRate={96}
@@ -589,6 +593,21 @@ export function renderTemplatePreview({
     key === "INTL_STANDARD_TERM" || key === "INTL_EXECUTIVE"
       ? "Term-based · single term"
       : null;
+  const previewScales = opts?.gradeLegends?.length
+    ? pickLegendScales(opts.gradeLegends)
+    : null;
+  const previewLegendOverrides = previewScales
+    ? {
+        legend: previewScales.map((s) => ({
+          min: s.minScore,
+          max: s.maxScore,
+          letter: s.gradeLetter,
+          remark: s.remark ?? undefined,
+        })),
+        gradeColors: legendGradeColors(opts?.gradeLegends),
+        passThreshold: passThresholdFromScales(previewScales),
+      }
+    : {};
 
   return (
     <div className="bg-slate-300/70 p-4 rounded-2xl inline-flex flex-col items-center min-w-min mx-auto">
@@ -601,7 +620,8 @@ export function renderTemplatePreview({
         grades={[]}
         school={{ name: school.name, address: school.address }}
         compact
-        data={sampleGradeSheetData(school.name, school.address, {
+        data={{
+          ...sampleGradeSheetData(school.name, school.address, {
           school: {
             address: school.address,
             contact: school.contact,
@@ -632,7 +652,9 @@ export function renderTemplatePreview({
             principal: signatures.principal,
           },
           issuedOn: academic.issueDate,
-        })}
+          }),
+          ...previewLegendOverrides,
+        }}
       />
     </div>
   );

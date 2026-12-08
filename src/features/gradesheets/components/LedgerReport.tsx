@@ -13,7 +13,7 @@ function bandFor(p: number | null, legend: GradeSheetData["legend"]) {
 }
 
 export function LedgerReport({ data, compact }: Props) {
-  const { school, term, student, columns, legend, subjects, summary, attendance, remarks } = data;
+  const { school, term, student, columns, legend, gradeColors, passThreshold, subjects, summary, attendance, remarks } = data;
   const assessments = data.assessments?.length
     ? data.assessments
     : columns.map((c) => ({ id: c.code, label: c.name || c.code, shortLabel: c.code }));
@@ -79,7 +79,20 @@ export function LedgerReport({ data, compact }: Props) {
                       <td className="sub">{s.name}{s.code ? <small>{s.code}</small> : null}</td>
                       {assessments.map((a) => <td key={a.id}>{fmtNum(totalFor(s, a.id))}</td>)}
                       <td className="tot">{fmtNum(s.total)}</td>
-                      <td className="gr">{letter || "—"}</td>
+                      <td
+                        className="gr"
+                        style={
+                          s.total == null
+                            ? undefined
+                            : {
+                                color:
+                                  s.total < passThreshold ? gradeColors.fail : gradeColors.pass,
+                                fontWeight: 700,
+                              }
+                        }
+                      >
+                        {letter || "—"}
+                      </td>
                       {hasPos ? <td>{s.position ?? "—"}</td> : null}
                       <td className="rm">{remark || "—"}</td>
                     </tr>
@@ -92,7 +105,18 @@ export function LedgerReport({ data, compact }: Props) {
                 <tr>
                   <td colSpan={assessments.length + 1}>Overall average</td>
                   <td>{fmtNum(avg)}</td>
-                  <td>{bandFor(avg ?? null, legend)?.letter || summary.overallGrade || "—"}</td>
+                  <td
+                    style={
+                      avg == null
+                        ? undefined
+                        : {
+                            color: avg < passThreshold ? gradeColors.fail : gradeColors.pass,
+                            fontWeight: 700,
+                          }
+                    }
+                  >
+                    {bandFor(avg ?? null, legend)?.letter || summary.overallGrade || "—"}
+                  </td>
                   {hasPos ? <td></td> : null}
                   <td></td>
                 </tr>

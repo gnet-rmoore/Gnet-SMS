@@ -47,11 +47,11 @@ function ScoreCell({
     );
   }
   const tone = liberianScoreTone(score);
-  let color = "text-black";
-  if (tone === "fail") color = "text-[#c00000]";
-  else if (averageRow && tone === "pass") color = "text-[#1f3fa0]";
+  let color: string | undefined;
+  if (tone === "fail") color = "var(--rp-fail, #c00000)";
+  else if (averageRow && tone === "pass") color = "var(--rp-pass, #1f3fa0)";
   return (
-    <td className={`border border-black px-1 py-0.5 text-center font-bold ${color}`}>
+    <td className="border border-black px-1 py-0.5 text-center font-bold" style={color ? { color } : undefined}>
       {cellDisplay(score)}
     </td>
   );
@@ -109,7 +109,13 @@ export function LiberianGradesMatrixPage({ payload }: Props) {
   return (
     <div
       className="grades-inside-spread bg-white font-serif text-black flex gap-[0.3in] overflow-hidden h-full"
-      style={{ fontFamily: '"Times New Roman", Times, Georgia, serif' }}
+      style={
+        {
+          fontFamily: '"Times New Roman", Times, Georgia, serif',
+          "--rp-pass": payload.gradeColors.pass,
+          "--rp-fail": payload.gradeColors.fail,
+        } as React.CSSProperties
+      }
     >
       {/* LEFT — First Semester (identical panel chrome as Second) */}
       <div className="sem-box w-1/2 box-border border-[3px] border-black p-2 flex flex-col min-w-0">

@@ -31,15 +31,14 @@ export function parseGradeSheetPeriodSettings(
   }
   if (!obj || typeof obj !== "object") return DEFAULT_GRADE_SHEET_PERIOD_SETTINGS;
   const mode = String(obj.mode || "").toUpperCase() === "MULTIPLE" ? "MULTIPLE" : "SINGLE";
-  const ids = Array.isArray(obj.assessmentIds)
-    ? [
-        ...new Set(
-          obj.assessmentIds
-            .filter((x: any) => typeof x === "string" && x.trim())
-            .map((x: string) => x.trim())
-        ),
-      ].slice(0, MAX_ASSESSMENTS)
-    : [];
+  const rawIds: unknown[] = Array.isArray(obj.assessmentIds) ? obj.assessmentIds : [];
+  const ids = [
+    ...new Set(
+      rawIds
+        .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+        .map((x) => x.trim())
+    ),
+  ].slice(0, MAX_ASSESSMENTS);
   return mode === "MULTIPLE" && ids.length
     ? { mode, assessmentIds: ids }
     : DEFAULT_GRADE_SHEET_PERIOD_SETTINGS;

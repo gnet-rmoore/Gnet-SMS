@@ -1,4 +1,4 @@
-import { letterFromScore, scaleFromScore, pickLegendScales } from "../../lib/gradeLegend";
+import { letterFromScore, legendGradeColors, scaleFromScore, pickLegendScales } from "../../lib/gradeLegend";
 import {
   LIBERIA_EXAM_COLUMNS,
   LIBERIA_FAILING_THRESHOLD,
@@ -240,6 +240,7 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
       attendanceRate: null,
     },
     promotion: null,
+    gradeColors: legendGradeColors(legends),
     templateKey,
     generatedAt: new Date().toISOString(),
   };

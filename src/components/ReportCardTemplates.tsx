@@ -1,6 +1,6 @@
 import React from "react";
 import { format } from "date-fns";
-import type { GradeLegendLike } from "../lib/gradeLegend";
+import { legendGradeColors, type GradeLegendLike } from "../lib/gradeLegend";
 import {
   assembleReportCardPayload,
   InternationalReportCard,
@@ -152,6 +152,7 @@ export const ReportCardTemplate: React.FC<ReportCardProps> = ({
         contactEmail: school?.contactEmail,
       }}
       gradeLegends={gradeLegends}
+      gradeColors={legendGradeColors(gradeLegends)}
       attendanceRate={attendanceRate}
       classPosition={classPosition}
       gpa={gpa}

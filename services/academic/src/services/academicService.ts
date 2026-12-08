@@ -342,12 +342,14 @@ export const academicService = {
   },
 
   async createGradeLegend(schoolId: string, data: any) {
-    const { name, category, scales } = data;
+    const { name, category, scales, passColor, failColor } = data;
     return prisma.gradeLegend.create({
       data: {
         schoolId,
         name,
         category: category || "CLASS",
+        passColor: passColor || null,
+        failColor: failColor || null,
         scales: {
           create: scales.map((s: any) => ({
             minScore: s.minScore,
@@ -363,13 +365,15 @@ export const academicService = {
   },
 
   async updateGradeLegend(legendId: string, data: any) {
-    const { name, category, scales } = data;
+    const { name, category, scales, passColor, failColor } = data;
     await prisma.gradeScale.deleteMany({ where: { gradeLegendId: legendId } });
     return prisma.gradeLegend.update({
       where: { id: legendId },
       data: {
         name,
         category: category || "CLASS",
+        passColor: passColor || null,
+        failColor: failColor || null,
         scales: {
           create: scales.map((s: any) => ({
             minScore: s.minScore,

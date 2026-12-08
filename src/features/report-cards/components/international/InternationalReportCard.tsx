@@ -11,6 +11,7 @@ import {
   commentText,
   dash,
   formatIssued,
+  gradeColorFor,
   ibLevel,
   letterOf,
   skillBand,
@@ -118,7 +119,7 @@ function StandardTermCard(p: IntlReportProps) {
               <tr key={g.id} className="border-b border-slate-100">
                 <td className="py-2.5 px-3 font-semibold">{g.subject.name}</td>
                 <td className="py-2.5 px-2 text-center font-mono font-bold">{g.score}</td>
-                <td className="py-2.5 px-2 text-center font-extrabold">{letterOf(g.score, p.gradeLegends)}</td>
+                <td className="py-2.5 px-2 text-center font-extrabold" style={{ color: gradeColorFor(g.score, p) }}>{letterOf(g.score, p.gradeLegends)}</td>
                 <td className="py-2.5 px-3 text-right text-[10px] font-bold uppercase text-slate-500">
                   {g.score >= 50 ? "Pass" : "Review"}
                 </td>
@@ -192,7 +193,7 @@ function BritishCard(p: IntlReportProps) {
                 <tr key={g.id} className="border-b border-slate-100">
                   <td className="py-3 font-semibold">{g.subject.name}</td>
                   <td className="py-3 text-center font-mono font-bold">{g.score}</td>
-                  <td className="py-3 text-center font-extrabold text-[#0b1f3a] text-[16px]">
+                  <td className="py-3 text-center font-extrabold text-[#0b1f3a] text-[16px]" style={{ color: gradeColorFor(g.score, p) }}>
                     {letterOf(g.score, p.gradeLegends)}
                   </td>
                   <td className="py-3 text-right text-[10px] font-bold text-slate-500 uppercase">
@@ -275,7 +276,7 @@ function AmericanCard(p: IntlReportProps) {
               <div className="col-span-2 font-mono text-[10px] text-slate-500 truncate">{g.subject.code || "—"}</div>
               <div className="col-span-6 font-semibold truncate">{g.subject.name}</div>
               <div className="col-span-2 text-center font-mono font-bold">{g.score}</div>
-              <div className="col-span-2 text-right font-extrabold text-[15px]">{letterOf(g.score, p.gradeLegends)}</div>
+              <div className="col-span-2 text-right font-extrabold text-[15px]" style={{ color: gradeColorFor(g.score, p) }}>{letterOf(g.score, p.gradeLegends)}</div>
             </div>
           ))}
         </div>
@@ -575,7 +576,7 @@ function EuropeanCard(p: IntlReportProps) {
               <tr key={g.id}>
                 <td className="border border-slate-800 p-2 font-semibold">{g.subject.name}</td>
                 <td className="border border-slate-800 p-2 text-center font-mono font-bold">{g.score}</td>
-                <td className="border border-slate-800 p-2 text-center font-bold">{letterOf(g.score, p.gradeLegends)}</td>
+                <td className="border border-slate-800 p-2 text-center font-bold" style={{ color: gradeColorFor(g.score, p) }}>{letterOf(g.score, p.gradeLegends)}</td>
                 <td className="border border-slate-800 p-2 text-center text-[10px] text-slate-600">
                   {g.score >= 75 ? "Très bien" : g.score >= 60 ? "Bien" : g.score >= 50 ? "Assez bien" : "À renforcer"}
                 </td>
@@ -659,7 +660,7 @@ function AsiaPacificCard(p: IntlReportProps) {
                   <td className="py-2 px-2 font-mono text-slate-400">{i + 1}</td>
                   <td className="py-2 px-2 font-semibold">{g.subject.name}</td>
                   <td className="py-2 px-2 text-center font-mono font-bold">{g.score}</td>
-                  <td className="py-2 px-2 text-center font-extrabold">{letterOf(g.score, p.gradeLegends)}</td>
+                  <td className="py-2 px-2 text-center font-extrabold" style={{ color: gradeColorFor(g.score, p) }}>{letterOf(g.score, p.gradeLegends)}</td>
                   <td
                     className={`py-2 px-2 text-center font-mono font-bold ${
                       delta == null ? "text-slate-400" : delta >= 0 ? "text-emerald-700" : "text-rose-600"
@@ -826,7 +827,7 @@ function ExecutiveCard(p: IntlReportProps) {
             {p.grades.map((g) => (
               <div key={g.id} className="flex justify-between border-b border-slate-100 py-1.5">
                 <span className="truncate pr-2">{g.subject.name}</span>
-                <span className="font-mono font-bold shrink-0">
+                <span className="font-mono font-bold shrink-0" style={{ color: gradeColorFor(g.score, p) }}>
                   {g.score} · {letterOf(g.score, p.gradeLegends)}
                 </span>
               </div>

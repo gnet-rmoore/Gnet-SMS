@@ -1,4 +1,4 @@
-import type { GradeLegendLike } from "../../lib/gradeLegend";
+import type { GradeColors, GradeLegendLike } from "../../lib/gradeLegend";
 
 export type ReportCardRegion = "LR" | "US" | "EU" | "AFR" | "AS" | "INTL";
 
@@ -102,6 +102,8 @@ export type ReportCardPayload = {
   };
   promotion: ReportCardPromotion | null;
   assessments?: ReportCardAssessments | null;
+  /** Pass/fail colors from the school grade legend. */
+  gradeColors: GradeColors;
   templateKey: string;
   generatedAt: string;
   officialSignatures?: {

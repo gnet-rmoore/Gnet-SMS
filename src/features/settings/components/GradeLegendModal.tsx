@@ -1,5 +1,5 @@
 import React from "react";
-import { Plus, Trash2, Award } from "lucide-react";
+import { Plus, Trash2, Award, Palette } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   FeatureModalShell,
@@ -7,6 +7,10 @@ import {
   fieldLabel,
   fieldSelect,
 } from "../../academics-shared/FeatureModalShell";
+import { DEFAULT_GRADE_COLORS, normalizeGradeColor } from "../../../lib/gradeLegend";
+
+const safeColor = (value: string | undefined, fallback: string) =>
+  normalizeGradeColor(value, fallback);
 
 export type GradeLegendModalProps = {
   editingLegend?: any;
@@ -17,6 +21,10 @@ export type GradeLegendModalProps = {
   newLegendCategory?: string;
   newLegendName?: string;
   newScales?: any[];
+  newPassColor?: string;
+  newFailColor?: string;
+  setNewPassColor?: (v: string) => void;
+  setNewFailColor?: (v: string) => void;
   saving?: boolean;
   setIsLegendModalOpen?: (open: boolean) => void;
   setNewLegendCategory?: (v: string) => void;
@@ -32,13 +40,65 @@ export function GradeLegendModal({
   newLegendCategory,
   newLegendName,
   newScales = [],
+  newPassColor = DEFAULT_GRADE_COLORS.pass,
+  newFailColor = DEFAULT_GRADE_COLORS.fail,
+  setNewPassColor,
+  setNewFailColor,
   saving,
   setIsLegendModalOpen,
   setNewLegendCategory,
   setNewLegendName,
 }: GradeLegendModalProps) {
   const { t } = useTranslation(["pages", "common"]);
-  const m = (key: string) => t(`settings.gradeLegendModal.${key}`);
+  const m = (key: string, opts?: Record<string, unknown>) =>
+    t(`settings.gradeLegendModal.${key}`, opts);
+
+  const pass = safeColor(newPassColor, DEFAULT_GRADE_COLORS.pass);
+  const fail = safeColor(newFailColor, DEFAULT_GRADE_COLORS.fail);
+
+  const colorField = (
+    id: string,
+    label: string,
+    value: string,
+    fallback: string,
+    onChange?: (v: string) => void,
+    badge?: string
+  ) => (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className={fieldLabel}>
+        {label}
+      </label>
+      <div className="flex items-center gap-2">
+        <input
+          id={`${id}-picker`}
+          type="color"
+          aria-label={label}
+          value={safeColor(value, fallback)}
+          onChange={(e) => onChange?.(e.target.value)}
+          className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
+        />
+        <input
+          id={id}
+          type="text"
+          value={value}
+          onChange={(e) => onChange?.(e.target.value)}
+          placeholder={fallback}
+          className={`${fieldInput} font-mono uppercase`}
+        />
+        {badge ? (
+          <span
+            className="shrink-0 rounded-lg border px-2.5 py-1 text-xs font-bold"
+            style={{
+              color: safeColor(value, fallback),
+              borderColor: safeColor(value, fallback),
+            }}
+          >
+            {badge}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
 
   return (
     <FeatureModalShell
@@ -90,6 +150,48 @@ export function GradeLegendModal({
               <option value="ASSIGNMENT">{m("categoryAssignment")}</option>
               <option value="QUIZ">{m("categoryQuiz")}</option>
             </select>
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
+          <div className="flex items-center gap-2">
+            <Palette className="h-4 w-4 text-indigo-600" />
+            <h4 className="text-sm font-extrabold tracking-tight text-slate-900">
+              {m("gradeColors", { defaultValue: "Pass & fail colors" })}
+            </h4>
+          </div>
+          <p className="text-xs text-slate-500">
+            {m("gradeColorsHint", {
+              defaultValue:
+                "Used to mark passing and failing grades on grade sheets and report cards.",
+            })}
+          </p>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {colorField(
+              "legend-pass-color",
+              m("passColor", { defaultValue: "Passing grade" }),
+              newPassColor,
+              DEFAULT_GRADE_COLORS.pass,
+              setNewPassColor,
+              m("passBadge", { defaultValue: "Pass" })
+            )}
+            {colorField(
+              "legend-fail-color",
+              m("failColor", { defaultValue: "Failing grade" }),
+              newFailColor,
+              DEFAULT_GRADE_COLORS.fail,
+              setNewFailColor,
+              m("failBadge", { defaultValue: "Fail" })
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600">
+            <span>{m("preview", { defaultValue: "Preview" })}:</span>
+            <span className="rounded-lg px-2 py-1 font-mono" style={{ color: pass, backgroundColor: "#ffffff", border: `1px solid ${pass}` }}>
+              82% · {m("passBadge", { defaultValue: "Pass" })}
+            </span>
+            <span className="rounded-lg px-2 py-1 font-mono" style={{ color: fail, backgroundColor: "#ffffff", border: `1px solid ${fail}` }}>
+              41% · {m("failBadge", { defaultValue: "Fail" })}
+            </span>
           </div>
         </div>
 

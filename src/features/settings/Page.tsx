@@ -39,6 +39,7 @@ import { staffService } from "../../services/staffService";
 import { SecuritySettingsTab, type SecurityPolicyForm } from "./components/SecuritySettingsTab";
 import { useCustomRoles } from "../../hooks/useCustomRoles";
 import { CUSTOM_ROLE_VALUE_PREFIX } from "../../lib/roleAccess";
+import { DEFAULT_GRADE_COLORS, normalizeGradeColor } from "../../lib/gradeLegend";
 import { IdentityNumberGenerationTab } from "./components/IdentityNumberGenerationTab";
 import {
   DEFAULT_IDENTITY_NUMBER_RULES,
@@ -202,6 +203,8 @@ export const Settings = () => {
   const [newLegendName, setNewLegendName] = React.useState("");
   const [newLegendCategory, setNewLegendCategory] = React.useState("CLASS");
   const [newScales, setNewScales] = React.useState<GradeScale[]>(DEFAULT_SCALES);
+  const [newPassColor, setNewPassColor] = React.useState(DEFAULT_GRADE_COLORS.pass);
+  const [newFailColor, setNewFailColor] = React.useState(DEFAULT_GRADE_COLORS.fail);
   const [gradingSubTab, setGradingSubTab] = React.useState<"SCALES" | "STRUCTURE">(
     "SCALES"
   );
@@ -572,12 +575,16 @@ export const Settings = () => {
           name: newLegendName,
           category: newLegendCategory,
           scales: newScales,
+          passColor: normalizeGradeColor(newPassColor, DEFAULT_GRADE_COLORS.pass),
+          failColor: normalizeGradeColor(newFailColor, DEFAULT_GRADE_COLORS.fail),
         });
       } else {
         await settingsApi.createGradeLegend(school.id, {
           name: newLegendName,
           category: newLegendCategory,
           scales: newScales,
+          passColor: normalizeGradeColor(newPassColor, DEFAULT_GRADE_COLORS.pass),
+          failColor: normalizeGradeColor(newFailColor, DEFAULT_GRADE_COLORS.fail),
         });
       }
       setIsLegendModalOpen(false);
@@ -585,6 +592,8 @@ export const Settings = () => {
       setNewLegendName("");
       setNewLegendCategory("CLASS");
       setNewScales(DEFAULT_SCALES);
+      setNewPassColor(DEFAULT_GRADE_COLORS.pass);
+      setNewFailColor(DEFAULT_GRADE_COLORS.fail);
       refetchSettings();
       showToast(t("settings.toast.legendSaved"));
     } catch (err: any) {
@@ -617,6 +626,8 @@ export const Settings = () => {
     setNewLegendName(legend.name);
     setNewLegendCategory(legend.category || "CLASS");
     setNewScales(legend.scales);
+    setNewPassColor(legend.passColor || DEFAULT_GRADE_COLORS.pass);
+    setNewFailColor(legend.failColor || DEFAULT_GRADE_COLORS.fail);
     setIsLegendModalOpen(true);
   };
 
@@ -1101,6 +1112,10 @@ export const Settings = () => {
               setNewLegendName={setNewLegendName}
               setNewLegendCategory={setNewLegendCategory}
               setNewScales={setNewScales}
+              newPassColor={newPassColor}
+              newFailColor={newFailColor}
+              setNewPassColor={setNewPassColor}
+              setNewFailColor={setNewFailColor}
               setIsLegendModalOpen={setIsLegendModalOpen}
               openEditModal={openEditModal}
               handleDeleteLegend={handleDeleteLegend}
@@ -1182,6 +1197,10 @@ export const Settings = () => {
             newLegendCategory={newLegendCategory}
             newLegendName={newLegendName}
             newScales={newScales}
+            newPassColor={newPassColor}
+            newFailColor={newFailColor}
+            setNewPassColor={setNewPassColor}
+            setNewFailColor={setNewFailColor}
             saving={saving}
             setIsLegendModalOpen={setIsLegendModalOpen}
             setNewLegendCategory={setNewLegendCategory}
@@ -1217,6 +1236,7 @@ export const Settings = () => {
               logoUrl: logoPreview,
               brandColor,
               certificateDefaults,
+              gradeLegends: legends,
             }}
             setGradeSheetTemplate={setGradeSheetTemplate}
             setPreviewTemplate={setPreviewTemplate}
