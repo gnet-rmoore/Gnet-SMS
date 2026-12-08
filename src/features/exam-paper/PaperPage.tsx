@@ -4,9 +4,14 @@ import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
   Copy,
   FileUp,
   Loader2,
+  PlayCircle,
+  History,
   Save,
   Send,
   Trash2,
@@ -26,6 +31,7 @@ import {
 import type { OnlineQuestionInput } from "../online-exam/api";
 import { ImportQuestionsModal } from "../online-exam/ImportQuestionsModal";
 import { QuestionBankEditorModal } from "../online-exam/QuestionBankEditorModal";
+import { MathEditor } from "../online-exam/MathEditor";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { alertError, confirmAction } from "../../lib/swal";
 import { downloadPdf as savePdfDownload } from "../../lib/pdf-download";
@@ -125,12 +131,18 @@ export default function ExamPaperPage() {
   const [rosterText, setRosterText] = React.useState("");
   const [showImport, setShowImport] = React.useState(false);
   const [editingQuestion, setEditingQuestion] = React.useState<DraftQuestion | null>(null);
+  const [revisions, setRevisions] = React.useState<any[]>([]);
+  const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
   const fileRef = React.useRef<HTMLInputElement>(null);
 
   // Max violations is a school-administration setting for exams; teachers may
   // set it for quizzes only.
   const isSettingsAdmin = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "");
   const canEditSettings = isSettingsAdmin || isQuiz;
+  // Delivery mode is decided when the exam component is created; teachers
+  // never see or edit it here.
+  const isTeacher = user?.role === "TEACHER";
+  const canEditDeliveryMode = !isTeacher;
 
   const load = React.useCallback(async () => {
     if (!examId) return;
@@ -149,6 +161,12 @@ export default function ExamPaperPage() {
       const q = await examPaperApi.getQuestions(examId);
       const drafts = fromApiQuestions(q.questions || []);
       setQuestions(drafts.length ? drafts : [emptyQuestion()]);
+      try {
+        const revs = await examPaperApi.listRevisions(examId);
+        setRevisions(Array.isArray(revs) ? revs : []);
+      } catch {
+        setRevisions([]);
+      }
       const roster = Array.isArray(data.roster) ? data.roster : [];
       setRosterText(
         roster.map((r: any) => `${r.studentId},${r.leg}`).join("\n")
@@ -195,31 +213,100 @@ export default function ExamPaperPage() {
     setEditingQuestion(null);
   };
 
+  const moveQuestion = (key: string, dir: -1 | 1) => {
+    setQuestions((prev) => {
+      const idx = prev.findIndex((q) => q.key === key);
+      const next = idx + dir;
+      if (idx < 0 || next < 0 || next >= prev.length) return prev;
+      const copy = [...prev];
+      [copy[idx], copy[next]] = [copy[next], copy[idx]];
+      return copy;
+    });
+  };
+
+  const duplicateQuestion = (key: string) => {
+    setQuestions((prev) => {
+      const idx = prev.findIndex((q) => q.key === key);
+      if (idx < 0) return prev;
+      const src = prev[idx];
+      const copy: DraftQuestion = {
+        ...src,
+        key: crypto.randomUUID(),
+        choices: src.choices.map((c) => ({ ...c, key: crypto.randomUUID() })),
+      };
+      return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)];
+    });
+  };
+
+  const totalPoints = React.useMemo(
+    () => questions.reduce((sum, q) => sum + (Number(q.points) || 0), 0),
+    [questions]
+  );
+
+  const handleRestoreRevision = async (rev: any) => {
+    if (!examId || !canEdit) return;
+    const ok = await confirmAction({
+      title: "Reopen this version?",
+      text: "Your current questions and settings will be replaced by this saved version. The current state stays in the version history.",
+      confirmText: "Reopen version",
+    });
+    if (!ok) return;
+    try {
+      const result = await examPaperApi.restoreRevision(examId, rev.id);
+      showToast(`Version reopened (${result.questionCount} questions)`);
+      await load();
+    } catch (err: any) {
+      await alertError("Could not reopen version", err?.message);
+    }
+  };
+
+  const openTestingMode = async () => {
+    if (!examId || !school?.slug) return;
+    if (canEdit) {
+      try {
+        // Test the exact paper on screen: persist the current edits first.
+        await examPaperApi.saveQuestions(examId, toApiQuestions(questions));
+        await examPaperApi.update(examId, paperSettingsPayload());
+      } catch (err: any) {
+        await alertError("Could not save before testing", err?.message);
+        return;
+      }
+    }
+    navigate(`/${school.slug}/online-exams/${examId}/preview`);
+  };
+
+  const paperSettingsPayload = () => ({
+    // Delivery mode is owned by the exam component; teachers cannot change it.
+    ...(canEditDeliveryMode ? { deliveryMode } : {}),
+    instructions: instructions.trim() || null,
+    ...(canEditSettings ? { maxViolations: Number(maxViolations) || 0 } : {}),
+  });
+
+  const saveHybridRoster = async () => {
+    if (!examId || !canEditDeliveryMode || deliveryMode !== "HYBRID" || !rosterText.trim()) return;
+    const entries = rosterText
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [studentId, leg] = line.split(",").map((s) => s.trim());
+        return {
+          studentId,
+          leg: (leg || "ONLINE").toUpperCase(),
+        };
+      })
+      .filter((e) => e.studentId && (e.leg === "ONLINE" || e.leg === "OFFLINE"));
+    if (entries.length) await examPaperApi.setRoster(examId, entries);
+  };
+
   const handleSaveDraft = async () => {
     if (!examId || !canEdit) return;
     setSaving(true);
     try {
-      await examPaperApi.update(examId, {
-        deliveryMode,
-        instructions: instructions.trim() || null,
-        ...(canEditSettings ? { maxViolations: Number(maxViolations) || 0 } : {}),
-      });
+      // Save questions first so the version snapshot captures this edit.
       await examPaperApi.saveQuestions(examId, toApiQuestions(questions));
-      if (deliveryMode === "HYBRID" && rosterText.trim()) {
-        const entries = rosterText
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .map((line) => {
-            const [studentId, leg] = line.split(",").map((s) => s.trim());
-            return {
-              studentId,
-              leg: (leg || "ONLINE").toUpperCase(),
-            };
-          })
-          .filter((e) => e.studentId && (e.leg === "ONLINE" || e.leg === "OFFLINE"));
-        if (entries.length) await examPaperApi.setRoster(examId, entries);
-      }
+      await examPaperApi.update(examId, paperSettingsPayload());
+      await saveHybridRoster();
       showToast(t("examPaper.toast.draftSaved"));
       await load();
     } catch (err: any) {
@@ -267,27 +354,9 @@ export default function ExamPaperPage() {
     if (!ok) return;
     setSaving(true);
     try {
-      await examPaperApi.update(examId, {
-        deliveryMode,
-        instructions: instructions.trim() || null,
-        ...(canEditSettings ? { maxViolations: Number(maxViolations) || 0 } : {}),
-      });
       await examPaperApi.saveQuestions(examId, toApiQuestions(questions));
-      if (deliveryMode === "HYBRID" && rosterText.trim()) {
-        const entries = rosterText
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .map((line) => {
-            const [studentId, leg] = line.split(",").map((s) => s.trim());
-            return {
-              studentId,
-              leg: (leg || "ONLINE").toUpperCase(),
-            };
-          })
-          .filter((e) => e.studentId && (e.leg === "ONLINE" || e.leg === "OFFLINE"));
-        if (entries.length) await examPaperApi.setRoster(examId, entries);
-      }
+      await examPaperApi.update(examId, paperSettingsPayload());
+      await saveHybridRoster();
       await examPaperApi.submit(examId);
       showToast(t("examPaper.toast.submittedForReview"));
       await load();
@@ -387,10 +456,20 @@ export default function ExamPaperPage() {
           </h1>
           <p className="text-slate-500 font-medium">
             {title} · <span className="font-mono">{status}</span>
-            {deliveryMode ? ` · ${deliveryMode}` : ""}
+            {!isTeacher && deliveryMode ? ` · ${deliveryMode}` : ""}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={openTestingMode}
+            disabled={!questions.some((q) => q.prompt.trim())}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            title="See this paper exactly as students will"
+          >
+            <PlayCircle className="w-4 h-4" />
+            Test paper
+          </button>
           <button
             type="button"
             onClick={handleDuplicate}
@@ -444,33 +523,104 @@ export default function ExamPaperPage() {
       )}
 
       <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
-        <h2 className="font-extrabold tracking-tight text-slate-900">Delivery mode</h2>
-        <div className="grid sm:grid-cols-3 gap-3">
-          {(["ONLINE", "OFFLINE", "HYBRID"] as const).map((mode) => (
-            <label
-              key={mode}
-              className={`rounded-2xl border p-4 cursor-pointer ${
-                deliveryMode === mode
-                  ? "border-indigo-300 bg-indigo-50"
-                  : "border-slate-100"
-              } ${!canEdit ? "opacity-70 pointer-events-none" : ""}`}
-            >
-              <input
-                type="radio"
-                className="sr-only"
-                checked={deliveryMode === mode}
-                onChange={() => setDeliveryMode(mode)}
-                disabled={!canEdit}
-              />
-              <p className="font-bold text-slate-900">{mode}</p>
-              <p className="text-xs text-slate-500 mt-1">
-                {mode === "ONLINE" && "Secure kiosk testing"}
-                {mode === "OFFLINE" && "Printed PDF / in-person"}
-                {mode === "HYBRID" && "Some online, some offline"}
-              </p>
-            </label>
-          ))}
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+            <History className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="font-extrabold tracking-tight text-slate-900">Paper versions</h2>
+            <p className="text-sm text-slate-500">
+              Every save is kept. Reopen an earlier version or test the paper as a student would see it.
+            </p>
+          </div>
         </div>
+        {revisions.length === 0 ? (
+          <p className="text-sm text-slate-500">No saved versions yet.</p>
+        ) : (
+          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-2xl border border-slate-100">
+            {revisions.map((rev, index) => {
+              const snapshotQuestions = rev.snapshot?.questions;
+              const hasContent = Array.isArray(snapshotQuestions);
+              const isCurrent = index === 0;
+              return (
+                <div
+                  key={rev.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                      <span className="font-mono">v{rev.revision}</span>
+                      <span>{rev.action}</span>
+                      {isCurrent && (
+                        <span className="rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider">
+                          Current
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {new Date(rev.createdAt).toLocaleString()} · {rev.status}
+                      {hasContent ? ` · ${snapshotQuestions.length} questions` : " · history only"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {!isCurrent && hasContent && canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreRevision(rev)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        Reopen
+                      </button>
+                    )}
+                    {isCurrent && (
+                      <button
+                        type="button"
+                        onClick={openTestingMode}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        <PlayCircle className="w-3.5 h-3.5" /> Test
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
+        <h2 className="font-extrabold tracking-tight text-slate-900">
+          {canEditDeliveryMode ? "Delivery mode" : "Student instructions"}
+        </h2>
+        {canEditDeliveryMode && (
+          <div className="grid sm:grid-cols-3 gap-3">
+            {(["ONLINE", "OFFLINE", "HYBRID"] as const).map((mode) => (
+              <label
+                key={mode}
+                className={`rounded-2xl border p-4 cursor-pointer ${
+                  deliveryMode === mode
+                    ? "border-indigo-300 bg-indigo-50"
+                    : "border-slate-100"
+                } ${!canEdit ? "opacity-70 pointer-events-none" : ""}`}
+              >
+                <input
+                  type="radio"
+                  className="sr-only"
+                  checked={deliveryMode === mode}
+                  onChange={() => setDeliveryMode(mode)}
+                  disabled={!canEdit}
+                />
+                <p className="font-bold text-slate-900">{mode}</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {mode === "ONLINE" && "Secure kiosk testing"}
+                  {mode === "OFFLINE" && "Printed PDF / in-person"}
+                  {mode === "HYBRID" && "Some online, some offline"}
+                </p>
+              </label>
+            ))}
+          </div>
+        )}
         {(deliveryMode === "ONLINE" || deliveryMode === "HYBRID") && (
           <div>
             <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
@@ -574,6 +724,14 @@ export default function ExamPaperPage() {
             <p className="text-sm text-slate-500">
               Required for Online and Hybrid. Optional for Offline.
             </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-600">
+                {questions.length} questions
+              </span>
+              <span className="rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-1 font-bold text-indigo-700">
+                {totalPoints} points
+              </span>
+            </div>
           </div>
           {canEdit && (
             <div className="flex items-center gap-2">
@@ -594,21 +752,44 @@ export default function ExamPaperPage() {
             </div>
           )}
         </div>
-        <div className="space-y-4">
-          {questions.map((q, index) => (
-            <div key={q.key} className="rounded-2xl border border-slate-100 p-6 space-y-4 bg-slate-50/50">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="font-extrabold text-slate-900 font-mono">Q{index + 1}</p>
-                <div className="flex items-center gap-2">
+        <div className="space-y-3">
+          {questions.map((q, index) => {
+            const isCollapsed = Boolean(collapsed[q.key]);
+            return (
+            <div key={q.key} className="rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(15,23,42,0.03)] transition-shadow hover:shadow-[0_2px_10px_rgb(15,23,42,0.06)]">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() => setCollapsed((prev) => ({ ...prev, [q.key]: !isCollapsed }))}
+                  className="flex items-center gap-3 min-w-0 text-left"
+                >
+                  <span className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-mono text-sm font-extrabold shrink-0">
+                    {index + 1}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-extrabold text-slate-900 truncate max-w-[34rem]">
+                      {q.prompt.trim()
+                        ? q.prompt.replace(/\s+/g, " ").slice(0, 90)
+                        : "Untitled question"}
+                    </span>
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      {TYPE_LABELS[q.type]} · {q.points} pt
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${isCollapsed ? "" : "rotate-180"}`}
+                  />
+                </button>
+                <div className="flex items-center gap-1.5">
                   <select
                     disabled={!canEdit}
                     value={q.type}
                     onChange={(e) => changeType(q.key, e.target.value as QuestionType)}
                     className="rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
                   >
-                    {(Object.keys(TYPE_LABELS) as QuestionType[]).map((t) => (
-                      <option key={t} value={t}>
-                        {TYPE_LABELS[t]}
+                    {(Object.keys(TYPE_LABELS) as QuestionType[]).map((type) => (
+                      <option key={type} value={type}>
+                        {TYPE_LABELS[type]}
                       </option>
                     ))}
                   </select>
@@ -622,34 +803,66 @@ export default function ExamPaperPage() {
                     className="w-20 rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm"
                   />
                   {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => openQuestionEditor(q)}
-                      className="p-2 rounded-xl text-slate-500 hover:bg-slate-100"
-                      title="Edit question"
-                      aria-label="Edit question"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                  )}
-                  {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => setQuestions((prev) => prev.filter((x) => x.key !== q.key))}
-                      className="p-2 rounded-xl text-rose-500 hover:bg-rose-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => moveQuestion(q.key, -1)}
+                        disabled={index === 0}
+                        className="p-2 rounded-xl text-slate-400 hover:bg-slate-100 disabled:opacity-30"
+                        title="Move up"
+                        aria-label="Move question up"
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveQuestion(q.key, 1)}
+                        disabled={index === questions.length - 1}
+                        className="p-2 rounded-xl text-slate-400 hover:bg-slate-100 disabled:opacity-30"
+                        title="Move down"
+                        aria-label="Move question down"
+                      >
+                        <ArrowDown className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => duplicateQuestion(q.key)}
+                        className="p-2 rounded-xl text-slate-400 hover:bg-slate-100"
+                        title="Duplicate question"
+                        aria-label="Duplicate question"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openQuestionEditor(q)}
+                        className="p-2 rounded-xl text-slate-500 hover:bg-slate-100"
+                        title="Edit question"
+                        aria-label="Edit question"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQuestions((prev) => prev.filter((x) => x.key !== q.key))}
+                        className="p-2 rounded-xl text-rose-500 hover:bg-rose-50"
+                        title="Delete question"
+                        aria-label="Delete question"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
-              <textarea
-                disabled={!canEdit}
-                value={q.prompt}
-                onChange={(e) => updateQuestion(q.key, { prompt: e.target.value })}
-                rows={2}
-                className="w-full rounded-xl border border-slate-200 px-4 py-3 bg-white"
-              />
+              {!isCollapsed && (
+                <div className="px-5 pb-5 pt-4 space-y-4 border-t border-slate-100">
+                  <MathEditor
+                    value={q.prompt}
+                    onChange={(v) => updateQuestion(q.key, { prompt: v })}
+                    placeholder="Write the question. Use $...$ for math, or the formula buttons."
+                    rows={2}
+                  />
               {q.type === "MULTIPLE_CHOICE" && (
                 <div className="space-y-2">
                   {q.choices.map((c, ci) => (
@@ -709,12 +922,15 @@ export default function ExamPaperPage() {
                   placeholder="Expected answer"
                 />
               )}
+                </div>
+              )}
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
-      {deliveryMode === "HYBRID" && (
+      {canEditDeliveryMode && deliveryMode === "HYBRID" && (
         <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -737,6 +953,33 @@ export default function ExamPaperPage() {
             className="w-full rounded-xl border border-slate-200 px-4 py-3 font-mono text-sm"
             placeholder={"uuid-1,ONLINE\nuuid-2,OFFLINE"}
           />
+        </div>
+      )}
+
+      {canEdit && (
+        <div className="sticky bottom-4 z-40 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-[0_8px_30px_rgb(15,23,42,0.12)] backdrop-blur">
+          <p className="text-sm font-bold text-slate-600">
+            {questions.length} questions · {totalPoints} points
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleSaveDraft}
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              Save draft
+            </button>
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+            >
+              <Send className="w-4 h-4" /> Submit for review
+            </button>
+          </div>
         </div>
       )}
     </div>

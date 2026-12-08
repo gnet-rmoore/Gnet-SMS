@@ -216,4 +216,25 @@ export const examPaperController = {
       res.status(err.status || 500).json({ error: err.message || "Failed to list revisions" });
     }
   },
+
+  async restoreRevision(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!TEACHER_ROLES.includes(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const result = await examPaperService.restoreRevision(
+        req.params.id,
+        user.schoolId,
+        user.id,
+        req.params.revisionId,
+        { id: user.id, role: user.role }
+      );
+      res.json(result);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to restore version", code: err.code });
+    }
+  },
 };

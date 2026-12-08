@@ -127,4 +127,13 @@ router.get(
   examPaperController.listRevisions
 );
 
+router.post(
+  "/api/exams/:id/paper/revisions/:revisionId/restore",
+  authenticate,
+  requireRoles(WRITE),
+  requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
+  examPaperController.restoreRevision
+);
+
 export default router;

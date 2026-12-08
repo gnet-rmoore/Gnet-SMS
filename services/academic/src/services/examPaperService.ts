@@ -73,6 +73,17 @@ async function recordRevision(
   actorId: string
 ) {
   try {
+    const [questions, exam] = await Promise.all([
+      prisma.examQuestion.findMany({
+        where: { examId: pkg.examId, schoolId: pkg.schoolId },
+        orderBy: { orderIndex: "asc" },
+        include: { choices: { orderBy: { orderIndex: "asc" } } },
+      }),
+      prisma.exam.findUnique({
+        where: { id: pkg.examId },
+        select: { instructions: true, maxViolations: true },
+      }),
+    ]);
     await prisma.examPaperRevision.create({
       data: {
         packageId: pkg.packageId,
@@ -91,6 +102,22 @@ async function recordRevision(
           submittedAt: pkg.submittedAt,
           reviewedBy: pkg.reviewedBy,
           reviewedAt: pkg.reviewedAt,
+          instructions: exam?.instructions ?? null,
+          maxViolations: exam?.maxViolations ?? null,
+          questions: questions.map((q) => ({
+            type: q.type,
+            prompt: q.prompt,
+            points: q.points,
+            orderIndex: q.orderIndex,
+            correctAnswer: q.correctAnswer,
+            caseSensitive: q.caseSensitive,
+            choices: q.choices.map((c) => ({
+              label: c.label,
+              text: c.text,
+              isCorrect: c.isCorrect,
+              orderIndex: c.orderIndex,
+            })),
+          })),
         }),
       },
     });
@@ -850,6 +877,96 @@ export const examPaperService = {
       createdAt: r.createdAt,
       snapshot: r.snapshot ? safeParse(r.snapshot) : null,
     }));
+  },
+
+  /**
+   * Restore the questions (and paper settings) captured by one revision.
+   * Only allowed while the paper is editable; the restore itself is recorded
+   * as a new revision so nothing is lost.
+   */
+  async restoreRevision(
+    examId: string,
+    schoolId: string,
+    authorId: string,
+    revisionId: string,
+    actor?: PaperActor
+  ) {
+    const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
+    if (!exam) throw httpError("Exam not found", 404);
+
+    if (actor?.role === "TEACHER") {
+      await assertTeacherCanAuthorExam({
+        userId: actor.id,
+        schoolId,
+        role: actor.role,
+        exam,
+      });
+    }
+
+    const pkg = await latestPackage(examId);
+    if (!pkg) throw httpError("No paper draft to restore into", 404);
+    await assertEditable(pkg);
+
+    const revision = await prisma.examPaperRevision.findFirst({
+      where: { id: revisionId, examId, schoolId },
+    });
+    if (!revision) throw httpError("Version not found", 404);
+
+    const snapshot = safeParse(revision.snapshot || "");
+    const questions = Array.isArray(snapshot?.questions) ? snapshot.questions : null;
+    if (!questions) {
+      throw httpError(
+        "This version has no saved questions to restore.",
+        409,
+        "NO_SNAPSHOT"
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.examQuestion.deleteMany({ where: { examId, schoolId } });
+      for (const q of questions) {
+        const choices = Array.isArray(q?.choices) ? q.choices : [];
+        await tx.examQuestion.create({
+          data: {
+            examId,
+            schoolId,
+            type: String(q?.type || "ESSAY"),
+            prompt: String(q?.prompt ?? ""),
+            points: Number(q?.points) || 0,
+            orderIndex: Number(q?.orderIndex) || 0,
+            correctAnswer: q?.correctAnswer ?? null,
+            caseSensitive: Boolean(q?.caseSensitive),
+            choices: choices.length
+              ? {
+                  create: choices.map((c: any, ci: number) => ({
+                    schoolId,
+                    label: String(c?.label ?? String.fromCharCode(65 + ci)),
+                    text: String(c?.text ?? ""),
+                    isCorrect: Boolean(c?.isCorrect),
+                    orderIndex: Number(c?.orderIndex) || ci,
+                  })),
+                }
+              : undefined,
+          },
+        });
+      }
+      if (snapshot.instructions !== undefined || snapshot.maxViolations !== undefined) {
+        await tx.exam.update({
+          where: { id: examId },
+          data: {
+            ...(snapshot.instructions !== undefined
+              ? { instructions: snapshot.instructions }
+              : {}),
+            ...(snapshot.maxViolations !== undefined
+              ? { maxViolations: Math.max(0, Math.min(50, Number(snapshot.maxViolations) || 0)) }
+              : {}),
+          },
+        });
+      }
+    });
+
+    await recordRevision(toSnapshot(pkg, { examId, schoolId }), "UPDATE", authorId);
+    return { restored: true, questionCount: questions.length };
   },
 };
 

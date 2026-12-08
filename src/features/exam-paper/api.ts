@@ -34,4 +34,20 @@ export const examPaperApi = {
   saveQuestions: (examId: string, questions: OnlineQuestionInput[]) =>
     api.put(`/api/exams/${examId}/questions`, { questions }),
   getQuestions: (examId: string) => api.get(`/api/exams/${examId}/questions`),
+  listRevisions: (examId: string) =>
+    api.get(`/api/exams/${examId}/paper/revisions`) as Promise<
+      Array<{
+        id: string;
+        revision: number;
+        status: string;
+        action: string;
+        createdAt: string;
+        snapshot: { questions?: unknown[]; instructions?: string | null } | null;
+      }>
+    >,
+  restoreRevision: (examId: string, revisionId: string) =>
+    api.post(`/api/exams/${examId}/paper/revisions/${revisionId}/restore`, {}) as Promise<{
+      restored: boolean;
+      questionCount: number;
+    }>,
 };
