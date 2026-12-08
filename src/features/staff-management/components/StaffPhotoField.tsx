@@ -78,6 +78,7 @@ export function StaffPhotoField({
           <img
             src={photoUrl}
             alt={name || t("pages:staff.photo.alt")}
+            title={name || undefined}
             referrerPolicy="no-referrer"
             className="w-20 h-20 rounded-[28px] object-cover border border-slate-200 shadow-sm"
           />

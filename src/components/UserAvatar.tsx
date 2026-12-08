@@ -73,6 +73,7 @@ export function UserAvatar({
       <img
         src={resolvedPhoto}
         alt={displayName || "User"}
+        title={displayName || undefined}
         referrerPolicy="no-referrer"
         className={cn(
           SIZE[size],

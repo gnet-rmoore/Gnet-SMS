@@ -181,6 +181,7 @@ export function StudentPhotoEditor({
         <img
           src={displayPhoto}
           alt={name || t("studentPhoto.alt")}
+          title={name || undefined}
           referrerPolicy="no-referrer"
           className={cn(
             "rounded-[32px] object-cover border shadow-lg",

@@ -123,6 +123,16 @@ assert(
     photoEditor.includes("absolute -bottom-2 -left-2"),
   "camera and remove controls anchor to the avatar wrapper"
 );
+const userAvatar = read("src/components/UserAvatar.tsx");
+const avatarPhotoImg = userAvatar.match(/<img[\s\S]*?\/>/)?.[0] || "";
+assert(
+  avatarPhotoImg.includes("title={displayName || undefined}"),
+  "avatar photos keep the hover name"
+);
+assert(
+  photoEditor.includes("title={name || undefined}"),
+  "student photo editor keeps the hover name"
+);
 assert(
   studentsPage.includes('phone: student.phone || ""') &&
     studentsPage.includes('address: student.address || ""') &&

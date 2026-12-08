@@ -116,6 +116,7 @@ function PendingApplicantPhoto({
         <img
           src={displayPhoto}
           alt={studentName || t("studentPhoto.alt")}
+          title={studentName || undefined}
           referrerPolicy="no-referrer"
           className={cn("rounded-[32px] border border-slate-200 object-cover shadow-lg", SIZE_CLASS[size])}
         />

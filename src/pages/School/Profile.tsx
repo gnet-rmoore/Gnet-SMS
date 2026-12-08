@@ -346,6 +346,7 @@ export const Profile = () => {
                 <img
                   src={displayPhoto}
                   alt={profileData.name}
+                  title={profileData.name || undefined}
                   referrerPolicy="no-referrer"
                   className="w-28 h-28 rounded-[32px] object-cover border border-white/10 shadow-lg"
                 />
