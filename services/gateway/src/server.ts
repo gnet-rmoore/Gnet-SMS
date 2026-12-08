@@ -186,6 +186,9 @@ export function resolveUpstream(method: string, path: string): string | null {
   if (hasAnyPrefix(path, ["/api/public/applications"])) {
     return urlFor("lifecycle");
   }
+  if (hasAnyPrefix(path, ["/api/public/gradesheets"])) {
+    return urlFor("academic");
+  }
   if (
     hasAnyPrefix(path, [
       "/api/public/fees",

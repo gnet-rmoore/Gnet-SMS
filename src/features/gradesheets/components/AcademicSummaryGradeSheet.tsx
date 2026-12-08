@@ -1,7 +1,9 @@
 import React from "react";
+import ReactDOM from "react-dom";
 import type { IntlReportProps } from "../../report-cards/components/international/shared";
 import { InternationalReportCard } from "../../report-cards/components/international/InternationalReportCard";
 import type { GradeSheetData } from "../types";
+import { GradeSheetVerify } from "./GradeSheetVerify";
 
 type Props = {
   data: GradeSheetData;
@@ -10,6 +12,23 @@ type Props = {
 };
 
 export function AcademicSummaryGradeSheet({ data, variant, compact }: Props) {
+  const wrapRef = React.useRef<HTMLDivElement>(null);
+  const [qrHost, setQrHost] = React.useState<HTMLElement | null>(null);
+  const verification = data.verification;
+
+  // The INTL booklet templates own their page markup, so mount the QR inside
+  // the last A4 page via a portal. This keeps it in the printed sheet AND in
+  // the html2canvas page capture used for PDF download.
+  React.useEffect(() => {
+    const pages = wrapRef.current?.querySelectorAll<HTMLElement>(".intl-a4-page");
+    const host = pages && pages.length ? pages[pages.length - 1] : null;
+    if (host) {
+      if (window.getComputedStyle(host).position === "static") {
+        host.style.position = "relative";
+      }
+      setQrHost(host);
+    }
+  }, [verification?.code, data.subjects.length]);
   const grades = data.subjects
     .filter((subject) => typeof subject.total === "number")
     .map((subject, index) => ({
@@ -59,5 +78,17 @@ export function AcademicSummaryGradeSheet({ data, variant, compact }: Props) {
     },
   };
 
-  return <InternationalReportCard {...props} />;
+  return (
+    <div ref={wrapRef}>
+      <InternationalReportCard {...props} />
+      {verification && qrHost
+        ? ReactDOM.createPortal(
+            <div style={{ position: "absolute", right: "10mm", bottom: "7mm" }}>
+              <GradeSheetVerify verification={verification} />
+            </div>,
+            qrHost
+          )
+        : null}
+    </div>
+  );
 }

@@ -6,6 +6,14 @@ export type GradeSheetColumn = {
   weightPct: number;
 };
 
+/** One assessment (ExamComponent) column: e.g. "Term 1 · Midterm". */
+export type GradeSheetAssessment = {
+  id: string;
+  label: string;
+  shortLabel: string;
+  periodLabel?: string;
+};
+
 export type GradeSheetLegendBand = {
   min: number;
   max: number;
@@ -18,6 +26,8 @@ export type GradeSheetSubject = {
   code?: string;
   /** Percent (0-100) per column code. Missing/null = no grade for that column. */
   scores: Record<string, number | null>;
+  /** Percent (0-100) per assessment id (see GradeSheetData.assessments). */
+  assessmentTotals?: Record<string, number | null>;
   total: number | null;
   letter: string | null;
   remark: string | null;
@@ -62,6 +72,8 @@ export type GradeSheetData = {
     guardian: string;
   };
   columns: GradeSheetColumn[];
+  /** Assessment total columns rendered on the sheet (totals only). */
+  assessments?: GradeSheetAssessment[];
   legend: GradeSheetLegendBand[];
   subjects: GradeSheetSubject[];
   summary: {
@@ -92,6 +104,12 @@ export type GradeSheetData = {
     teacher?: { name?: string | null; signatureUrl?: string | null } | null;
     principal?: { name?: string | null; signatureUrl?: string | null } | null;
   };
+  /** QR verification block (see GradeSheetVerification in the academic service). */
+  verification?: {
+    code: string;
+    url: string;
+    qrDataUrl?: string | null;
+  } | null;
   issuedOn?: string;
 };
 

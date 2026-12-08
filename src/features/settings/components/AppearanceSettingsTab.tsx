@@ -25,6 +25,10 @@ import {
   type ReportCardTemplateDef,
 } from "../../report-cards";
 import { GRADE_SHEET_TEMPLATES, resolveGradeSheetTemplateKey } from "../../gradesheets";
+import type {
+  GradeSheetCalendarLike,
+  GradeSheetPeriodSettings,
+} from "../../gradesheets";
 import {
   CERTIFICATE_TEMPLATES,
   resolveCertificateTemplateKey,
@@ -76,6 +80,8 @@ export type AppearanceSettingsTabProps = {
   logoPreview: string | null;
   brandColor: string;
   gradeSheetTemplate: string;
+  gradeSheetPeriodSettings: GradeSheetPeriodSettings;
+  calendar?: GradeSheetCalendarLike;
   reportCardTemplate: string;
   transcriptTemplate: string;
   certificateTemplate: string;
@@ -86,6 +92,7 @@ export type AppearanceSettingsTabProps = {
   onRemoveLogo?: () => void;
   setBrandColor: (hex: string) => void;
   setGradeSheetTemplate: (id: string) => void;
+  setGradeSheetPeriodSettings: (next: GradeSheetPeriodSettings) => void;
   setReportCardTemplate: (id: string) => void;
   setTranscriptTemplate: (id: string) => void;
   setCertificateTemplate: (id: string) => void;
@@ -168,6 +175,108 @@ function GradeSheetPick({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+const MAX_SHEET_ASSESSMENTS = 6;
+
+function GradeSheetAssessmentsPick({
+  settings,
+  onChange,
+  calendar,
+}: {
+  settings: GradeSheetPeriodSettings;
+  onChange: (next: GradeSheetPeriodSettings) => void;
+  calendar?: GradeSheetCalendarLike;
+}) {
+  const { t } = useTranslation(["pages", "common"]);
+  const periods = calendar?.periods || [];
+  const toggle = (id: string) => {
+    const has = settings.assessmentIds.includes(id);
+    const next = has
+      ? settings.assessmentIds.filter((x) => x !== id)
+      : [...settings.assessmentIds, id].slice(0, MAX_SHEET_ASSESSMENTS);
+    onChange({ ...settings, assessmentIds: next });
+  };
+  const modeButton = (mode: GradeSheetPeriodSettings["mode"], label: string) => (
+    <button
+      type="button"
+      aria-pressed={settings.mode === mode}
+      onClick={() =>
+        onChange({
+          mode,
+          assessmentIds: mode === "SINGLE" ? [] : settings.assessmentIds,
+        })
+      }
+      className={`px-3 py-1.5 rounded-lg text-sm font-bold transition-colors ${
+        settings.mode === mode
+          ? "bg-indigo-600 text-white"
+          : "text-slate-600 hover:bg-white"
+      }`}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="space-y-3">
+      <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 p-1 bg-slate-50">
+        {modeButton("SINGLE", t("pages:settings.gradeSheetAssessmentsSingle"))}
+        {modeButton("MULTIPLE", t("pages:settings.gradeSheetAssessmentsMultiple"))}
+      </div>
+      {settings.mode === "MULTIPLE" && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
+          {periods.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              {t("pages:settings.gradeSheetAssessmentsNoCalendar")}
+            </p>
+          ) : (
+            periods.map((period) => {
+              const components = period.examComponents || [];
+              if (!components.length) return null;
+              return (
+                <div key={period.id} className="space-y-1.5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    {period.label || period.shortCode}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {components.map((component) => {
+                      const active = settings.assessmentIds.includes(component.id);
+                      return (
+                        <button
+                          key={component.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggle(component.id)}
+                          className={`px-3 py-1.5 rounded-lg border text-sm font-bold transition-colors ${
+                            active
+                              ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                          }`}
+                        >
+                          {[
+                            period.shortCode || period.label,
+                            component.shortCode || component.label,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })
+          )}
+          <p className="text-xs text-slate-500">
+            {t("pages:settings.gradeSheetAssessmentsSelected", {
+              count: settings.assessmentIds.length,
+              max: MAX_SHEET_ASSESSMENTS,
+            })}
+          </p>
+        </div>
+      )}
     </div>
   );
 }
@@ -535,6 +644,8 @@ export function AppearanceSettingsTab({
   logoPreview,
   brandColor,
   gradeSheetTemplate,
+  gradeSheetPeriodSettings,
+  calendar,
   reportCardTemplate,
   transcriptTemplate,
   certificateTemplate,
@@ -545,6 +656,7 @@ export function AppearanceSettingsTab({
   onRemoveLogo,
   setBrandColor,
   setGradeSheetTemplate,
+  setGradeSheetPeriodSettings,
   setReportCardTemplate,
   setTranscriptTemplate,
   setCertificateTemplate,
@@ -734,6 +846,19 @@ export function AppearanceSettingsTab({
             setPreviewTemplate(id);
           }}
         />
+        <div className="space-y-2">
+          <h4 className="text-sm font-extrabold tracking-tight text-slate-900">
+            {t("pages:settings.gradeSheetAssessments")}
+          </h4>
+          <p className="text-sm text-slate-500">
+            {t("pages:settings.gradeSheetAssessmentsHint")}
+          </p>
+          <GradeSheetAssessmentsPick
+            settings={gradeSheetPeriodSettings}
+            onChange={setGradeSheetPeriodSettings}
+            calendar={calendar}
+          />
+        </div>
       </section>
 
       <section className="space-y-4">

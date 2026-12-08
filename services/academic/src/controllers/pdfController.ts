@@ -8,6 +8,9 @@ import {
   resolveReportCardTemplateKey,
 } from "../features/report-cards/registry";
 import prisma from "../lib/prisma";
+import QRCode from "qrcode";
+import { gradesheetVerificationService } from "../services/gradesheetVerificationService";
+import { appBaseUrl } from "../lib/appUrl";
 
 const GRADE_SHEET_TEMPLATES = {
   TEMPLATE_1: "LedgerReport",
@@ -22,7 +25,8 @@ function getGradeSheetHTML(
   school: any,
   legends: any[],
   signatures: any,
-  exam: any
+  exam: any,
+  verify?: { qrDataUrl?: string | null; url?: string | null } | null
 ): string {
   const resolvedTemplateId = resolveGradeSheetTemplateKey(templateId);
   const templateName =
@@ -160,6 +164,17 @@ function getGradeSheetHTML(
         <div class="title">Parent / Guardian</div>
       </div>
     </div>
+    ${
+      verify?.qrDataUrl
+        ? `<div style="margin-top:18px;display:flex;align-items:center;gap:10px;">
+             <img src="${verify.qrDataUrl}" alt="Verification QR" style="width:72px;height:72px;" />
+             <div style="font-size:9px;color:#555;line-height:1.4;">
+               Scan to verify this grade sheet<br />
+               <span style="word-break:break-all;">${String(verify.url || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span>
+             </div>
+           </div>`
+        : ""
+    }
   </div>
 </body>
 </html>
@@ -272,7 +287,30 @@ export const pdfController = {
       );
       const templateDef = getGradeSheetTemplateDef(templateId);
 
-      const html = getGradeSheetHTML(templateId, data, { name: data.schoolName }, data.legends, data.signatures, { title: data.examTitle, startDate: data.examDate });
+      const examRow = await prisma.exam.findUnique({
+        where: { id: examId },
+        select: { examComponentId: true },
+      });
+      let verify: { qrDataUrl: string; url: string } | null = null;
+      try {
+        const row = await gradesheetVerificationService.issueFor({
+          schoolId,
+          studentId,
+          examId,
+          assessmentIds: examRow?.examComponentId ? [examRow.examComponentId] : [],
+          issuedBy: user.id,
+        });
+        const url = `${appBaseUrl()}/verify/gradesheet/${encodeURIComponent(row.code)}`;
+        verify = {
+          qrDataUrl: await QRCode.toDataURL(url, { margin: 1, width: 160 }),
+          url,
+        };
+      } catch (qrErr) {
+        // The sheet must still print even if verification issuance fails.
+        console.warn("[pdf] QR verification skipped:", qrErr);
+      }
+
+      const html = getGradeSheetHTML(templateId, data, { name: data.schoolName }, data.legends, data.signatures, { title: data.examTitle, startDate: data.examDate }, verify);
 
       const pdfBuffer = await generatePDF({
         html,

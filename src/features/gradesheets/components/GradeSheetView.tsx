@@ -1,6 +1,7 @@
 import React from "react";
 import type { GradeLegendLike } from "../../../lib/gradeLegend";
 import { assembleGradeSheetData, type AssembleGradeEntry } from "../assembleGradeSheet";
+import type { GradeSheetAssessment } from "../types";
 import { resolveGradeSheetTemplateKey } from "../registry";
 import { AcademicSummaryGradeSheet } from "./AcademicSummaryGradeSheet";
 import { LedgerReport } from "./LedgerReport";
@@ -13,6 +14,8 @@ export type GradeSheetViewProps = {
   grades: AssembleGradeEntry[];
   school: any;
   templateId: string;
+  /** Assessment columns to show (totals only). Derived from grades when absent. */
+  assessments?: GradeSheetAssessment[];
   gradeLegends?: GradeLegendLike[] | null;
   admissionNo?: string | null;
   classLabel?: string | null;
@@ -37,17 +40,20 @@ export type GradeSheetViewProps = {
     teacher?: { name?: string | null; signatureUrl?: string | null } | null;
     principal?: { name?: string | null; signatureUrl?: string | null } | null;
   };
+  /** QR verification block rendered with the sheet. */
+  verification?: import("../types").GradeSheetData["verification"];
 };
 
 export function GradeSheetView(props: GradeSheetViewProps) {
   const key = resolveGradeSheetTemplateKey(props.templateId);
-  const data =
+  const assembled =
     props.data ||
     assembleGradeSheetData({
       studentName: props.studentName,
       examTitle: props.examTitle,
       examDate: props.examDate,
       grades: props.grades,
+      assessments: props.assessments,
       school: props.school,
       gradeLegends: props.gradeLegends,
       admissionNo: props.admissionNo,
@@ -67,6 +73,9 @@ export function GradeSheetView(props: GradeSheetViewProps) {
       nextTermStart: props.nextTermStart,
       signatures: props.signatures,
     });
+  const data = props.verification
+    ? { ...assembled, verification: props.verification }
+    : assembled;
 
   if (key === "INTL_STANDARD_TERM" || key === "INTL_EXECUTIVE") {
     return <AcademicSummaryGradeSheet data={data} variant={key} compact={props.compact} />;

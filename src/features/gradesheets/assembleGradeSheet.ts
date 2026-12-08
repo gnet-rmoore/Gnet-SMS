@@ -2,7 +2,9 @@ import { format } from "date-fns";
 import { parseGradebookConfig } from "../../lib/gradebookConfig";
 import {
   computeAssessmentTotal,
+  defaultMaxScoreForColumn,
   resolveEffectiveAssessmentStructure,
+  scoreToPercent,
   type AssessmentStructureColumn,
 } from "../../lib/assessmentStructure";
 import {
@@ -10,7 +12,7 @@ import {
   scaleFromScore,
   type GradeLegendLike,
 } from "../../lib/gradeLegend";
-import type { GradeSheetData, GradeSheetSubject, GradeSheetColumn, GradeSheetLegendBand } from "./types";
+import type { GradeSheetData, GradeSheetSubject, GradeSheetColumn, GradeSheetLegendBand, GradeSheetAssessment } from "./types";
 import {
   canonicalSubjectName,
   reportGradeLabel,
@@ -20,6 +22,7 @@ import {
 export type AssembleGradeEntry = {
   score: number | null | undefined;
   structureColumnId?: string | null;
+  examComponentId?: string | null;
   subject: { name: string; code: string };
   classroom?: { name?: string } | null;
   exam?: { title?: string; startDate?: string } | null;
@@ -37,6 +40,8 @@ export type AssembleGradeSheetInput = {
   examTitle: string;
   examDate: string;
   grades: AssembleGradeEntry[];
+  /** Assessment columns to show (totals only). Derived from grades when absent. */
+  assessments?: GradeSheetAssessment[];
   school: {
     name?: string | null;
     address?: string | null;
@@ -113,11 +118,94 @@ const DEFAULT_LEGEND: GradeSheetLegendBand[] = [
   { min: 0, max: 59, letter: "F", remark: "Needs improvement" },
 ];
 
+type LegacyEntry = {
+  score: number;
+  shortCode?: string;
+  componentType?: string;
+};
+
+type AssessmentAcc = {
+  byColumn: Record<string, number[]>;
+  /**
+   * Entries with no structureColumnId: scores are already percentages and must
+   * keep their original column identity (CW/FIN/...) instead of being merged.
+   */
+  legacyEntries: LegacyEntry[];
+  component?: AssembleGradeEntry["examComponent"];
+};
+
 type SubjectAcc = {
   name: string; code: string; classroomName: string;
   byCol: Record<string, number[]>;
-  structureRollup: number | null;
+  byAssessment: Record<string, AssessmentAcc>;
 };
+
+function assessmentKey(g: AssembleGradeEntry): string {
+  return g.examComponentId || g.exam?.id || "__exam__";
+}
+
+function deriveAssessments(grades: AssembleGradeEntry[]): GradeSheetAssessment[] {
+  const out: GradeSheetAssessment[] = [];
+  const seen = new Set<string>();
+  for (const g of grades) {
+    const id = assessmentKey(g);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const label = g.examComponent?.label || g.exam?.title || "Assessment";
+    out.push({ id, label, shortLabel: g.examComponent?.shortCode || label });
+  }
+  return out;
+}
+
+/**
+ * Same weighting as `computeAssessmentTotal`, but entries without a structure
+ * column are treated as an already-normalized percentage for their matching
+ * column (by short code) instead of being divided by the column max score.
+ */
+function computeTotalWithLegacy(
+  rawScores: Record<string, number | null>,
+  columns: AssessmentStructureColumn[],
+  legacyByColumn: Record<string, number[]>,
+  legacyUnmapped: number[],
+  examColumnId?: string
+): number | null {
+  let weightedSum = 0;
+  let weightTotal = 0;
+  for (const col of columns) {
+    if (col.isActive === false) continue;
+    const w = Number(col.weightPct) || 0;
+    if (w <= 0) continue;
+    let pct: number | null = null;
+    const raw = rawScores[col.id];
+    if (raw != null && !Number.isNaN(raw)) {
+      pct = scoreToPercent(Number(raw), defaultMaxScoreForColumn(col));
+    } else {
+      const legacy = legacyByColumn[col.id];
+      if (legacy && legacy.length) pct = avg(legacy);
+      else if (col.id === examColumnId && legacyUnmapped.length) pct = avg(legacyUnmapped);
+    }
+    if (pct == null) continue;
+    pct = Math.min(100, Math.max(0, pct));
+    weightedSum += pct * (w / 100);
+    weightTotal += w;
+  }
+  if (weightTotal <= 0) return null;
+  return Math.round((weightedSum / weightTotal) * 1000) / 10;
+}
+
+/** Match a legacy entry to a structure column by short code / component type. */
+function matchLegacyColumn(
+  structure: AssessmentStructureColumn[],
+  entry: LegacyEntry
+): AssessmentStructureColumn | undefined {
+  const comp = String(entry.shortCode || entry.componentType || "").toUpperCase();
+  if (!comp) return undefined;
+  return structure.find((c) => {
+    const code = String(c.shortCode || c.code || "").toUpperCase();
+    if (!code) return false;
+    return code === comp || comp.includes(code) || code.includes(comp);
+  });
+}
 
 export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeSheetData {
   const schoolName = input.school?.name?.trim() || "School";
@@ -128,6 +216,10 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     : DEFAULT_COLUMNS;
   const colCodes = new Set(columns.map((c) => c.code));
 
+  const assessments: GradeSheetAssessment[] = input.assessments?.length
+    ? input.assessments
+    : deriveAssessments(input.grades);
+
   const legend: GradeSheetLegendBand[] = input.gradeLegends && input.gradeLegends.length
     ? input.gradeLegends.map((l: any) => ({ min: Number(l.minPercent ?? l.min ?? 0), max: Number(l.maxPercent ?? l.max ?? 100), letter: String(l.letter || l.grade || ""), remark: l.remark || l.description || undefined }))
     : DEFAULT_LEGEND;
@@ -135,9 +227,26 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
   const map = new Map<string, SubjectAcc>();
   for (const g of input.grades) {
     const code = g.subject?.code || g.subject?.name || "UNK";
-    if (!map.has(code)) map.set(code, { name: canonicalSubjectName(g.subject?.name) || code, code, classroomName: g.classroom?.name || "", byCol: {}, structureRollup: null });
+    if (!map.has(code)) map.set(code, { name: canonicalSubjectName(g.subject?.name) || code, code, classroomName: g.classroom?.name || "", byCol: {}, byAssessment: {} });
     const row = map.get(code)!;
     if (typeof g.score !== "number" || Number.isNaN(g.score)) continue;
+
+    // Per-assessment accumulation (totals-only grade sheet).
+    const aKey = assessmentKey(g);
+    if (!row.byAssessment[aKey]) {
+      row.byAssessment[aKey] = { byColumn: {}, legacyEntries: [], component: g.examComponent };
+    }
+    const aAcc = row.byAssessment[aKey];
+    if (!aAcc.component && g.examComponent) aAcc.component = g.examComponent;
+    if (g.structureColumnId) {
+      (aAcc.byColumn[g.structureColumnId] ||= []).push(g.score);
+    } else {
+      aAcc.legacyEntries.push({
+        score: g.score,
+        shortCode: g.examComponent?.shortCode || undefined,
+        componentType: g.examComponent?.componentType || undefined,
+      });
+    }
 
     // structure-based -> compute component rollup as total
     if (g.structureColumnId && g.examComponent) {
@@ -162,24 +271,60 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
   let gpaPointsSum = 0, gpaCount = 0;
 
   for (const acc of map.values()) {
-    // compute per-column averages
+    // compute per-column averages (legacy view, kept for compatibility)
     const scores: Record<string, number | null> = {};
     for (const c of columns) scores[c.code] = avg(acc.byCol[c.code] || []);
-    // structure rollup attempt: if we have __SC__ groups, compute assessment totals
-    let structureTotal: number | null = null;
-    const structGroups = Object.keys(acc.byCol).filter((k) => k.startsWith("__STRUCT__"));
-    if (structGroups.length) {
-      const groupKey = structGroups[0];
-      const sampleGrade = input.grades.find((g) => (g.examComponent?.shortCode || g.examComponent?.label) && `__STRUCT__${g.examComponent?.shortCode || g.examComponent?.label}` === groupKey && g.subject?.code === acc.code);
-      const structure = resolveStructureForComponent(sampleGrade?.examComponent, schoolConfigRaw);
-      if (structure.length) {
-        const sScores: Record<string, number | null> = {};
-        for (const col of structure) sScores[col.id] = avg(acc.byCol[`__SC__${groupKey}__${col.id}`] || []);
-        structureTotal = computeAssessmentTotal(sScores, structure);
+
+    // Assessment totals: one percent per assessment column.
+    const assessmentTotals: Record<string, number | null> = {};
+    const assessmentValues: number[] = [];
+    for (const a of assessments) {
+      const aa = acc.byAssessment[a.id];
+      if (!aa) {
+        assessmentTotals[a.id] = null;
+        continue;
       }
+      const structure = resolveStructureForComponent(aa.component, schoolConfigRaw);
+      let v: number | null = null;
+      if (structure.length) {
+        const rawScores: Record<string, number | null> = {};
+        for (const col of structure) rawScores[col.id] = avg(aa.byColumn[col.id] || []);
+        const legacyByColumn: Record<string, number[]> = {};
+        const legacyUnmapped: number[] = [];
+        for (const entry of aa.legacyEntries) {
+          const col = matchLegacyColumn(structure, entry);
+          if (col) (legacyByColumn[col.id] ||= []).push(entry.score);
+          else legacyUnmapped.push(entry.score);
+        }
+        const examCol =
+          structure.find((c) =>
+            String(c.componentType || "").toUpperCase().includes("EXAM")
+          ) || structure[structure.length - 1];
+        v = computeTotalWithLegacy(
+          rawScores,
+          structure,
+          legacyByColumn,
+          legacyUnmapped,
+          examCol?.id
+        );
+        if (v == null) v = computeAssessmentTotal(rawScores, structure);
+      }
+      if (v == null) {
+        const flat = [
+          ...Object.values(aa.byColumn).flat(),
+          ...aa.legacyEntries.map((e) => e.score),
+        ];
+        v = avg(flat);
+      }
+      assessmentTotals[a.id] = v;
+      if (v != null) assessmentValues.push(v);
     }
 
-    let total: number | null = structureTotal;
+    let total: number | null = assessmentValues.length
+      ? Math.round(
+          (assessmentValues.reduce((s, x) => s + x, 0) / assessmentValues.length) * 10
+        ) / 10
+      : null;
     if (total == null) {
       let w = 0, t = 0;
       for (const c of columns) { const x = scores[c.code]; if (x != null) { t += x * c.weightPct; w += c.weightPct; } }
@@ -197,7 +342,7 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     if (typeof scale?.gpaPoints === "number" && total != null) { gpaPointsSum += scale.gpaPoints; gpaCount++; }
 
     subjects.push({
-      name: acc.name, code: acc.code, scores, total, letter, remark, position: null,
+      name: acc.name, code: acc.code, scores, assessmentTotals, total, letter, remark, position: null,
       max: 100, obtained: total ?? 0, classAvg: null, grade: letter || "—",
       ca: scores["CA"] ?? scores["CW"] ?? scores["HW"] ?? scores["QZ"] ?? scores["QUIZ"] ?? null,
       exam: scores["EXAM"] ?? scores["FIN"] ?? scores["MID"] ?? null,
@@ -240,7 +385,7 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
       classLabel: dash(classFromGrades), gradeLevel: dash(gradeLevelLabel), section: dash(input.section),
       dob: dash(input.dob), guardian: dash(input.guardian),
     },
-    columns, legend, subjects,
+    columns, assessments, legend, subjects,
     summary: {
       average, rank: rankNum, classSize: input.classSize ?? null, gpa: computedGpa,
       promotionStatus: input.promotionStatus?.trim() || null,

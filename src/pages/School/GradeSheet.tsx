@@ -4,6 +4,9 @@ import { useAuthStore } from "../../store/authStore";
 import { GradeSheetTemplate } from "../../components/GradeSheetTemplates";
 import {
   getGradeSheetTemplateDef,
+  gradeAssessmentKey,
+  parseGradeSheetPeriodSettings,
+  resolveGradeSheetAssessments,
   resolveGradeSheetTemplateKey,
 } from "../../features/gradesheets";
 import { useDocumentOfficialSignatures } from "../../hooks/useDocumentOfficialSignatures";
@@ -11,6 +14,7 @@ import { useAcademicCalendarQuery } from "../../features/academics-shared/calend
 import { academicYearLabel } from "../../features/academics-shared/calendar/selectors";
 import { downloadPdf } from "../../lib/pdf-download";
 import { alertError } from "../../lib/swal";
+import QRCode from "qrcode";
 import { Download, ArrowLeft, Printer, AlertCircle } from "lucide-react";
 import { motion } from "motion/react";
 
@@ -19,9 +23,11 @@ interface GradeEntry {
   score: number | null;
   status: string;
   examId?: string;
+  examComponentId?: string | null;
   structureColumnId?: string | null;
-  exam?: { title: string; startDate: string };
+  exam?: { id?: string; title: string; startDate: string };
   examComponent?: {
+    id?: string;
     shortCode?: string | null;
     componentType?: string | null;
     label?: string | null;
@@ -37,11 +43,18 @@ export const GradeSheet = () => {
   const navigate = useNavigate();
   const { user, accessToken, school } = useAuthStore();
   const [grades, setGrades] = React.useState<GradeEntry[]>([]);
+  const [examData, setExamData] = React.useState<any>(null);
   const [legends, setLegends] = React.useState<any[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [studentName, setStudentName] = React.useState("");
   const [studentProfile, setStudentProfile] = React.useState<any>(null);
   const [downloading, setDownloading] = React.useState(false);
+  const [verification, setVerification] = React.useState<{
+    code: string;
+    url: string;
+    qrDataUrl: string;
+  } | null>(null);
+  const [verificationPending, setVerificationPending] = React.useState(true);
 
   const studentId = paramStudentId || user?.id;
   const templateKey = resolveGradeSheetTemplateKey(school?.gradeSheetTemplate);
@@ -58,7 +71,7 @@ export const GradeSheet = () => {
     if (!studentId || !examId) return;
     setLoading(true);
     try {
-      const [gradesRes, legendsRes, profileRes] = await Promise.all([
+      const [gradesRes, legendsRes, profileRes, examRes] = await Promise.all([
         fetch(`/api/students/${studentId}/grades`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         }),
@@ -72,16 +85,27 @@ export const GradeSheet = () => {
               headers: { Authorization: `Bearer ${accessToken}` },
             })
           : Promise.resolve(null),
+        examId
+          ? fetch(`/api/exams/${examId}`, {
+              headers: { Authorization: `Bearer ${accessToken}` },
+            })
+          : Promise.resolve(null),
       ]);
 
       let examGrades: GradeEntry[] = [];
       if (gradesRes.ok) {
         const allGrades = await gradesRes.json();
-        examGrades = (Array.isArray(allGrades) ? allGrades : []).filter(
-          (g: any) => g.examId === examId
-        );
+        // Keep every released grade; the sheet decides which assessments to
+        // show (single = this exam, multiple = configured assessments).
+        examGrades = Array.isArray(allGrades) ? allGrades : [];
       }
       setGrades(examGrades);
+
+      if (examRes?.ok) {
+        setExamData(await examRes.json());
+      } else {
+        setExamData(null);
+      }
 
       if (legendsRes?.ok) {
         setLegends(await legendsRes.json());
@@ -114,6 +138,82 @@ export const GradeSheet = () => {
     fetchData();
   }, [fetchData]);
 
+  const periodSettings = React.useMemo(
+    () => parseGradeSheetPeriodSettings(school?.gradeSheetPeriodSettings),
+    [school?.gradeSheetPeriodSettings]
+  );
+  const currentAssessmentId = examData?.examComponentId || examId || null;
+  const assessments = React.useMemo(
+    () =>
+      resolveGradeSheetAssessments({
+        settings: periodSettings,
+        calendar,
+        currentAssessmentId,
+        grades,
+      }),
+    [periodSettings, calendar, currentAssessmentId, grades]
+  );
+  const assessmentIds = React.useMemo(
+    () => new Set(assessments.map((a) => a.id)),
+    [assessments]
+  );
+  const sheetGrades = React.useMemo(
+    () => grades.filter((g) => assessmentIds.has(gradeAssessmentKey(g))),
+    [grades, assessmentIds]
+  );
+  const examTitle =
+    examData?.title || grades[0]?.exam?.title || "Examination";
+  const examDate =
+    examData?.startDate || grades[0]?.exam?.startDate || new Date().toISOString();
+
+  // QR verification: best effort, but the PDF/print actions wait for it so a
+  // blank QR can never be captured.
+  const assessmentKeyString = assessments.map((a) => a.id).join(",");
+  React.useEffect(() => {
+    if (!studentId || !examId || !accessToken || sheetGrades.length === 0) {
+      setVerificationPending(false);
+      return;
+    }
+    let cancelled = false;
+    setVerificationPending(true);
+    (async () => {
+      try {
+        const res = await fetch(`/api/exams/${examId}/gradesheet/verification`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            studentId,
+            assessmentIds: assessments.map((a) => a.id),
+          }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data?.url) return;
+        const qrDataUrl = await QRCode.toDataURL(String(data.url), {
+          margin: 1,
+          width: 180,
+        });
+        if (!cancelled) {
+          setVerification({
+            code: String(data.code || ""),
+            url: String(data.url),
+            qrDataUrl,
+          });
+        }
+      } catch {
+        /* QR is best-effort; never block the sheet itself */
+      } finally {
+        if (!cancelled) setVerificationPending(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [studentId, examId, accessToken, assessmentKeyString, sheetGrades.length, assessments]);
+
   const handleDownloadPDF = async () => {
     setDownloading(true);
     try {
@@ -121,7 +221,7 @@ export const GradeSheet = () => {
       const pages = root
         ? Array.from(root.querySelectorAll<HTMLElement>(".sheet, .intl-a4-page"))
         : [];
-      const filename = `${studentName.replace(/\s+/g, "_")}_GradeSheet_${grades[0]?.exam.title.replace(/\s+/g, "_")}.pdf`;
+      const filename = `${studentName.replace(/\s+/g, "_")}_GradeSheet_${examTitle.replace(/\s+/g, "_")}.pdf`;
       await downloadPdf({
         filename,
         source: {
@@ -146,7 +246,7 @@ export const GradeSheet = () => {
     );
   }
 
-  if (grades.length === 0) {
+  if (sheetGrades.length === 0) {
     return (
       <div className="max-w-md mx-auto text-center py-20">
         <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-6 text-slate-300">
@@ -196,7 +296,8 @@ export const GradeSheet = () => {
           <button
             type="button"
             onClick={() => window.print()}
-            className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 transition-all"
+            disabled={verificationPending}
+            className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 transition-all disabled:opacity-50"
           >
             <Printer className="w-4 h-4" />
             Print
@@ -204,7 +305,7 @@ export const GradeSheet = () => {
           <button
             type="button"
             onClick={handleDownloadPDF}
-            disabled={downloading}
+            disabled={downloading || verificationPending}
             className="flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 transition-all disabled:opacity-50"
           >
             <Download className="w-5 h-5" />
@@ -222,9 +323,11 @@ export const GradeSheet = () => {
         <div className="min-w-min mx-auto">
           <GradeSheetTemplate
             studentName={studentName}
-            examTitle={grades[0]?.exam?.title || "Examination"}
-            examDate={grades[0]?.exam?.startDate || new Date().toISOString()}
-            grades={grades as any}
+            examTitle={examTitle}
+            examDate={examDate}
+            grades={sheetGrades as any}
+            assessments={assessments}
+            verification={verification}
             school={school}
             templateId={templateKey}
             gradeLegends={legends}
@@ -239,7 +342,7 @@ export const GradeSheet = () => {
               studentProfile?.className ||
               studentProfile?.classLabel ||
               studentProfile?.gradeLevel?.name ||
-              grades[0]?.classroom?.name ||
+              sheetGrades[0]?.classroom?.name ||
               null
             }
             dob={studentProfile?.dob || studentProfile?.dateOfBirth || null}

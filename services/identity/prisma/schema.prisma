@@ -50,6 +50,8 @@ model School {
   /// When true, users cannot permanently dismiss the role guide until COMPLETED
   guideRequired      Boolean   @default(false)
   gradeSheetTemplate String    @default("TEMPLATE_1")
+  /// JSON: { mode: "SINGLE" | "MULTIPLE", assessmentIds: string[] }
+  gradeSheetPeriodSettings String?
   reportCardTemplate String    @default("TEMPLATE_1")
   /// School-wide transcript print template id
   transcriptTemplate String    @default("classic")

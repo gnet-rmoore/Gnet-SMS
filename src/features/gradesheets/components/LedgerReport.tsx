@@ -2,6 +2,7 @@ import React from "react";
 import type { GradeSheetData } from "../types";
 import { fmtNum } from "../assembleGradeSheet";
 import { gradeSheetDensityClass } from "../density";
+import { GradeSheetVerify } from "./GradeSheetVerify";
 import "../styles/ledger.css";
 
 type Props = { data: GradeSheetData; compact?: boolean };
@@ -13,6 +14,14 @@ function bandFor(p: number | null, legend: GradeSheetData["legend"]) {
 
 export function LedgerReport({ data, compact }: Props) {
   const { school, term, student, columns, legend, subjects, summary, attendance, remarks } = data;
+  const assessments = data.assessments?.length
+    ? data.assessments
+    : columns.map((c) => ({ id: c.code, label: c.name || c.code, shortLabel: c.code }));
+  const totalFor = (s: (typeof subjects)[number], id: string) => {
+    const v = s.assessmentTotals?.[id];
+    if (v !== undefined) return v;
+    return s.scores?.[id] ?? null; // fallback when assessments were derived from columns
+  };
   const density = gradeSheetDensityClass(subjects.length);
   const hasPos = subjects.some((s) => s.position != null) || summary.rank != null;
   const avg = summary.average ?? summary.percentage;
@@ -53,7 +62,7 @@ export function LedgerReport({ data, compact }: Props) {
               <thead>
                 <tr>
                   <th>Subject</th>
-                  {columns.map((c) => <th key={c.code} title={c.name}>{c.code}<small>{fmtNum(c.weightPct, "0")}%</small></th>)}
+                  {assessments.map((a) => <th key={a.id} title={a.label}>{a.shortLabel}</th>)}
                   <th>Total<small>%</small></th>
                   <th>Grade</th>
                   {hasPos ? <th>Pos.</th> : null}
@@ -68,7 +77,7 @@ export function LedgerReport({ data, compact }: Props) {
                   return (
                     <tr key={s.code || s.name}>
                       <td className="sub">{s.name}{s.code ? <small>{s.code}</small> : null}</td>
-                      {columns.map((c) => <td key={c.code}>{fmtNum(s.scores?.[c.code] as number | null)}</td>)}
+                      {assessments.map((a) => <td key={a.id}>{fmtNum(totalFor(s, a.id))}</td>)}
                       <td className="tot">{fmtNum(s.total)}</td>
                       <td className="gr">{letter || "—"}</td>
                       {hasPos ? <td>{s.position ?? "—"}</td> : null}
@@ -76,12 +85,12 @@ export function LedgerReport({ data, compact }: Props) {
                     </tr>
                   );
                 }) : (
-                  <tr className="empty"><td colSpan={columns.length + 4 + (hasPos ? 1 : 0)}>No released grades for this period yet.</td></tr>
+                  <tr className="empty"><td colSpan={assessments.length + 4 + (hasPos ? 1 : 0)}>No released grades for this period yet.</td></tr>
                 )}
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={columns.length + 1}>Overall average</td>
+                  <td colSpan={assessments.length + 1}>Overall average</td>
                   <td>{fmtNum(avg)}</td>
                   <td>{bandFor(avg ?? null, legend)?.letter || summary.overallGrade || "—"}</td>
                   {hasPos ? <td></td> : null}
@@ -111,6 +120,7 @@ export function LedgerReport({ data, compact }: Props) {
                 <div className="stamp">School stamp</div>
               </div>
               <div className="issued">Issued {data.issuedOn || term.issueDate || "—"}</div>
+              <GradeSheetVerify verification={data.verification} />
             </footer>
           </div>
         </section>

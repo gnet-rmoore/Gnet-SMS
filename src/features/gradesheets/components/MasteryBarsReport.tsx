@@ -2,6 +2,7 @@ import React from "react";
 import type { GradeSheetData } from "../types";
 import { fmtNum } from "../assembleGradeSheet";
 import { gradeSheetDensityClass } from "../density";
+import { GradeSheetVerify } from "./GradeSheetVerify";
 import "../styles/mastery.css";
 
 function bandFor(p: number | null, legend: GradeSheetData["legend"]) {
@@ -20,6 +21,14 @@ function tier(p: number | null, legend: GradeSheetData["legend"]) {
 type Props = { data: GradeSheetData; compact?: boolean };
 export function MasteryBarsReport({ data, compact }: Props) {
   const { school, term, student, columns, legend, subjects, summary, attendance, remarks } = data;
+  const assessments = data.assessments?.length
+    ? data.assessments
+    : columns.map((c) => ({ id: c.code, label: c.name || c.code, shortLabel: c.code }));
+  const totalFor = (s: (typeof subjects)[number], id: string) => {
+    const v = s.assessmentTotals?.[id];
+    if (v !== undefined) return v;
+    return s.scores?.[id] ?? null;
+  };
   const density = gradeSheetDensityClass(subjects.length);
   const avg = summary.average ?? summary.percentage;
   const R = 13.5, C = 2 * Math.PI * R, off = avg == null ? C : C * (1 - Math.min(avg, 100) / 100);
@@ -68,13 +77,13 @@ export function MasteryBarsReport({ data, compact }: Props) {
               <div className="stat"><span>GPA</span><b>{fmtNum(summary.gpa, "-")}</b></div>
               <div className="stat"><span>Days present</span><b>{att}</b></div>
             </div>
-            <div className="sec"><h4>Subject mastery</h4><span>{columns.map((c) => `${c.code} ${fmtNum(c.weightPct, "0")}%`).join("  •  ")}</span></div>
+            <div className="sec"><h4>Subject mastery</h4><span>{assessments.map((a) => a.shortLabel).join("  •  ")}</span></div>
             <div>
               {subjects.length ? subjects.map((s) => {
                 const b = bandFor(s.total, legend);
                 const letter = s.letter ?? b?.letter ?? "-";
                 const remark = s.remark ?? b?.remark ?? s.code ?? "";
-                const parts = columns.filter((c) => s.scores?.[c.code] != null).map((c) => <span key={c.code}>{c.code} <b>{fmtNum(s.scores[c.code] as number, "0")}</b></span>);
+                const parts = assessments.filter((a) => totalFor(s, a.id) != null).map((a) => <span key={a.id}>{a.shortLabel} <b>{fmtNum(totalFor(s, a.id) as number, "0")}</b></span>);
                 return (
                   <div className="subj" key={s.code || s.name}>
                     <div className="nm">{s.name}<small>{remark || "\u00A0"}</small></div>
@@ -95,6 +104,7 @@ export function MasteryBarsReport({ data, compact }: Props) {
                 <div className="sig" key={i}><div className="ln">{g.imageUrl ? <img src={g.imageUrl} alt="" /> : null}</div>{g.name ? <b>{g.name}</b> : null}{g.role}</div>
               ))}
               <div className="issued">Issued {data.issuedOn || term.issueDate || "-"}</div>
+              <GradeSheetVerify verification={data.verification} />
             </footer>
           </div>
         </section>

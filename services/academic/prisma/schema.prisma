@@ -1134,3 +1134,25 @@ model TranscriptRecord {
   @@index([schoolId, studentId, academicYear])
   @@schema("academic")
 }
+
+/// Public QR verification record for an issued grade sheet.
+/// Codes are append-only: once printed they stay valid (revocable, never rotated).
+model GradeSheetVerification {
+  id            String    @id @default(uuid())
+  code          String    @unique
+  schoolId      String
+  studentId     String
+  examId        String?
+  /// JSON array of ExamComponent ids shown on the sheet
+  assessmentIds String
+  /// sha256 of the canonical snapshot (audit only)
+  payloadHash   String
+  issuedBy      String?
+  issuedAt      DateTime  @default(now())
+  revokedAt     DateTime?
+
+  @@index([schoolId])
+  @@index([studentId])
+  @@index([examId])
+  @@schema("academic")
+}

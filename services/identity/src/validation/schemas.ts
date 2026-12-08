@@ -235,6 +235,29 @@ export const schoolUpdateSchema = z
       .nullable()
       .optional(),
     gradeSheetTemplate: z.string(),
+    gradeSheetPeriodSettings: z
+      .string()
+      .nullable()
+      .optional()
+      .refine(
+        (v) => {
+          if (v == null || v === "") return true;
+          try {
+            const o = JSON.parse(v);
+            return (
+              o != null &&
+              typeof o === "object" &&
+              (o.mode === "SINGLE" || o.mode === "MULTIPLE") &&
+              Array.isArray(o.assessmentIds) &&
+              o.assessmentIds.length <= 20 &&
+              o.assessmentIds.every((x: unknown) => typeof x === "string")
+            );
+          } catch {
+            return false;
+          }
+        },
+        { message: "Invalid grade sheet period settings" }
+      ),
     reportCardTemplate: z
       .string()
       .transform(normalizeReportCardTemplateId)

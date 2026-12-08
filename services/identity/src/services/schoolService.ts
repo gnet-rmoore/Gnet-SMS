@@ -302,6 +302,9 @@ export const schoolService = {
           ? { holidayTypes: serializeHolidayTypes(data.holidayTypes) }
           : {}),
         gradeSheetTemplate: data.gradeSheetTemplate,
+        ...(data.gradeSheetPeriodSettings !== undefined
+          ? { gradeSheetPeriodSettings: data.gradeSheetPeriodSettings }
+          : {}),
         reportCardTemplate: data.reportCardTemplate,
         ...(data.transcriptTemplate !== undefined
           ? { transcriptTemplate: String(data.transcriptTemplate || "classic") }

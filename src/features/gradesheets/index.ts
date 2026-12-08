@@ -1,4 +1,5 @@
 export type {
+  GradeSheetAssessment,
   GradeSheetData,
   GradeSheetPageSize,
   GradeSheetSubject,
@@ -20,6 +21,16 @@ export {
   type AssembleGradeSheetInput,
 } from "./assembleGradeSheet";
 export { sampleGradeSheetData, type SampleGradeSheetOverrides } from "./sampleData";
+export {
+  DEFAULT_GRADE_SHEET_PERIOD_SETTINGS,
+  gradeAssessmentKey,
+  parseGradeSheetPeriodSettings,
+  resolveGradeSheetAssessments,
+  serializeGradeSheetPeriodSettings,
+  type GradeSheetCalendarLike,
+  type GradeSheetGradeRef,
+  type GradeSheetPeriodSettings,
+} from "./assessments";
 export {
   DENSE_SUBJECT_THRESHOLD,
   gradeSheetDensityClass,

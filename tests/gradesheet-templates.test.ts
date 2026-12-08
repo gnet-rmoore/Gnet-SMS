@@ -16,6 +16,11 @@ import {
   isDenseGradeSheet,
 } from "../src/features/gradesheets/density.ts";
 import { sampleGradeSheetData } from "../src/features/gradesheets/sampleData.ts";
+import {
+  parseGradeSheetPeriodSettings,
+  resolveGradeSheetAssessments,
+  serializeGradeSheetPeriodSettings,
+} from "../src/features/gradesheets/assessments.ts";
 
 let failed = 0;
 function assert(cond: boolean, msg: string) {
@@ -113,6 +118,99 @@ assert(gradeSheetDensityClass(5) === "", "no density class for 5");
 const sample = sampleGradeSheetData();
 assert(sample.subjects.length === 17, `sample preview has 17 subjects (${sample.subjects.length})`);
 assert(isDenseGradeSheet(sample.subjects.length), "sample triggers dense layout");
+assert((sample.assessments || []).length === 2, "sample preview carries assessment columns");
+assert(
+  sample.subjects.every((s) => s.assessmentTotals && Object.keys(s.assessmentTotals).length === 2),
+  "sample subjects carry assessment totals"
+);
+
+// ---- Assessment totals: structure-driven, totals only ----
+const structure = JSON.stringify([
+  { id: "cw", shortCode: "CW", label: "Class Work", weightPct: 30, maxScore: 100 },
+  { id: "exam", shortCode: "EXAM", label: "Exam", weightPct: 70, componentType: "EXAM", maxScore: 50 },
+]);
+const comp = { gradebookStructure: structure, gradebookStructureCustom: true };
+
+const assessed = assembleGradeSheetData({
+  studentName: "Ada Lovelace",
+  examTitle: "Term 1",
+  examDate: "2026-03-01T00:00:00.000Z",
+  assessments: [
+    { id: "comp-1", label: "Term 1 · Midterm", shortLabel: "T1·MID" },
+    { id: "comp-2", label: "Term 1 · Final", shortLabel: "T1·FIN" },
+  ],
+  school: { name: "Test Academy" },
+  grades: [
+    // comp-1: CW 80/100, EXAM 40/50 -> both normalize to 80%
+    { examComponentId: "comp-1", structureColumnId: "cw", score: 80, subject: { name: "Math", code: "MATH" }, examComponent: comp },
+    { examComponentId: "comp-1", structureColumnId: "exam", score: 40, subject: { name: "Math", code: "MATH" }, examComponent: comp },
+    // comp-2: legacy percent entry (no structure column) must stay 90, not clamp to 100
+    { examComponentId: "comp-2", structureColumnId: null, score: 90, subject: { name: "Math", code: "MATH" }, examComponent: comp },
+    // comp-1: second classroom, same structure column -> averaged raw score ((60+80)/2 = 70)
+    { examComponentId: "comp-1", structureColumnId: "cw", score: 60, subject: { name: "Math", code: "MATH" }, examComponent: comp },
+  ],
+});
+
+const mathAssessed = assessed.subjects.find((s) => s.name === "Math")!;
+assert(
+  mathAssessed.assessmentTotals?.["comp-1"] === 77,
+  `comp-1 total normalizes points and averages classrooms (${mathAssessed.assessmentTotals?.["comp-1"]})`
+);
+assert(
+  mathAssessed.assessmentTotals?.["comp-2"] === 90,
+  `legacy percent entry is not double-normalized (${mathAssessed.assessmentTotals?.["comp-2"]})`
+);
+assert(mathAssessed.total === 83.5, `subject total averages assessments (${mathAssessed.total})`);
+
+// ---- Assessment settings parsing ----
+assert(parseGradeSheetPeriodSettings(null).mode === "SINGLE", "missing settings default to SINGLE");
+assert(parseGradeSheetPeriodSettings("{bad json").mode === "SINGLE", "invalid JSON falls back to SINGLE");
+assert(
+  parseGradeSheetPeriodSettings(JSON.stringify({ mode: "MULTIPLE", assessmentIds: [] })).mode === "SINGLE",
+  "MULTIPLE with no ids falls back to SINGLE"
+);
+const multi = parseGradeSheetPeriodSettings(
+  JSON.stringify({ mode: "MULTIPLE", assessmentIds: ["a", "a", "b"] })
+);
+assert(multi.mode === "MULTIPLE" && multi.assessmentIds.join(",") === "a,b", "MULTIPLE ids deduped");
+assert(
+  parseGradeSheetPeriodSettings(
+    JSON.stringify({ mode: "MULTIPLE", assessmentIds: Array.from({ length: 30 }, (_, i) => `id-${i}`) })
+  ).assessmentIds.length === 6,
+  "assessment ids capped at 6"
+);
+assert(
+  JSON.parse(serializeGradeSheetPeriodSettings({ mode: "SINGLE", assessmentIds: ["a"] })).assessmentIds.length === 0,
+  "SINGLE serializes with no ids"
+);
+
+const calendar = {
+  periods: [
+    {
+      id: "p1",
+      label: "Term 1",
+      shortCode: "T1",
+      examComponents: [{ id: "comp-1", label: "Midterm", shortCode: "MID" }],
+    },
+  ],
+};
+const resolvedSingle = resolveGradeSheetAssessments({
+  settings: { mode: "SINGLE", assessmentIds: [] },
+  calendar,
+  currentAssessmentId: "comp-1",
+  grades: [],
+});
+assert(resolvedSingle.length === 1 && resolvedSingle[0].shortLabel === "T1·MID", "SINGLE resolves the viewed assessment from the calendar");
+
+const resolvedMulti = resolveGradeSheetAssessments({
+  settings: { mode: "MULTIPLE", assessmentIds: ["comp-2"] },
+  calendar,
+  currentAssessmentId: "comp-1",
+  grades: [],
+});
+assert(resolvedMulti.map((a) => a.id).join(",") === "comp-2,comp-1", "MULTIPLE appends the current assessment when missing");
+assert(resolvedMulti[1].label === "Term 1 · Midterm", "calendar label wins for known components");
+assert(resolvedMulti[0].label === "Assessment", "unknown assessment degrades gracefully");
 
 console.log("\n=========================================");
 if (failed > 0) {

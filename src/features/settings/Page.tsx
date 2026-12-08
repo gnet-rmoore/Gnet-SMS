@@ -75,7 +75,13 @@ import { applySchoolBrandToDocument, APP_BRAND_DEFAULT } from "../../lib/brandPa
 import { useTranslation } from "react-i18next";
 import { LanguageSelect } from "../../i18n/LanguageSelect";
 import { DEFAULT_LOCALE, normalizeLocale, type AppLocale } from "../../i18n";
-import { resolveGradeSheetTemplateKey } from "../gradesheets";
+import {
+  DEFAULT_GRADE_SHEET_PERIOD_SETTINGS,
+  parseGradeSheetPeriodSettings,
+  resolveGradeSheetTemplateKey,
+  serializeGradeSheetPeriodSettings,
+  type GradeSheetPeriodSettings,
+} from "../gradesheets";
 import {
   DEFAULT_TRANSCRIPT_TEMPLATE,
   resolveSelectableTranscriptTemplateKey,
@@ -218,6 +224,8 @@ export const Settings = () => {
   const [guideRequired, setGuideRequired] = React.useState(false);
   const [logoPreview, setLogoPreview] = React.useState<string | null>(null);
   const [gradeSheetTemplate, setGradeSheetTemplate] = React.useState("TEMPLATE_1");
+  const [gradeSheetPeriodSettings, setGradeSheetPeriodSettings] =
+    React.useState<GradeSheetPeriodSettings>(DEFAULT_GRADE_SHEET_PERIOD_SETTINGS);
   const [reportCardTemplate, setReportCardTemplate] = React.useState("TEMPLATE_1");
   const [transcriptTemplate, setTranscriptTemplate] = React.useState<string>(DEFAULT_TRANSCRIPT_TEMPLATE);
   const [certificateTemplate, setCertificateTemplate] = React.useState("CERT_CLASSIC_BROWN");
@@ -282,6 +290,7 @@ export const Settings = () => {
     setTimezone(resolveTimezoneForCountry(c, s.timezone || "UTC"));
     setLogoPreview(s.logoUrl || null);
     setGradeSheetTemplate(resolveGradeSheetTemplateKey(s.gradeSheetTemplate || "TEMPLATE_1"));
+    setGradeSheetPeriodSettings(parseGradeSheetPeriodSettings(s.gradeSheetPeriodSettings));
     setReportCardTemplate(s.reportCardTemplate || "TEMPLATE_1");
     setTranscriptTemplate(resolveSelectableTranscriptTemplateKey(s.transcriptTemplate));
     setCertificateTemplate(
@@ -659,6 +668,7 @@ export const Settings = () => {
         guideRequired,
         logoUrl: logoPreview,
         gradeSheetTemplate,
+        gradeSheetPeriodSettings: serializeGradeSheetPeriodSettings(gradeSheetPeriodSettings),
         reportCardTemplate,
         transcriptTemplate,
         certificateTemplate,
@@ -1035,6 +1045,8 @@ export const Settings = () => {
               logoPreview={logoPreview}
               brandColor={brandColor}
               gradeSheetTemplate={gradeSheetTemplate}
+              gradeSheetPeriodSettings={gradeSheetPeriodSettings}
+              calendar={calendar}
               reportCardTemplate={reportCardTemplate}
               transcriptTemplate={transcriptTemplate}
               certificateTemplate={certificateTemplate}
@@ -1045,6 +1057,7 @@ export const Settings = () => {
               onRemoveLogo={() => setLogoPreview(null)}
               setBrandColor={setBrandColor}
               setGradeSheetTemplate={setGradeSheetTemplate}
+              setGradeSheetPeriodSettings={setGradeSheetPeriodSettings}
               setReportCardTemplate={setReportCardTemplate}
               setTranscriptTemplate={setTranscriptTemplate}
               setCertificateTemplate={setCertificateTemplate}

@@ -33,6 +33,8 @@ interface School {
   timezone: string;
   defaultLocale?: string;
   gradeSheetTemplate?: string;
+  /** JSON: { mode: "SINGLE" | "MULTIPLE", assessmentIds: string[] } */
+  gradeSheetPeriodSettings?: string | null;
   reportCardTemplate?: string;
   transcriptTemplate?: string;
   certificateTemplate?: string;
