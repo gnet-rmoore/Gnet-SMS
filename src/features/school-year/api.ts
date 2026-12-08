@@ -29,6 +29,15 @@ export const schoolYearApi = {
     api.get(`/api/schools/${schoolId}/academic-years/${encodeURIComponent(yearKey)}`) as Promise<AcademicYearRow>,
   create: (schoolId: string, input: CreateAcademicYearInput) =>
     api.post(`/api/schools/${schoolId}/academic-years`, input) as Promise<AcademicYearRow>,
+  update: (
+    schoolId: string,
+    yearKey: string,
+    input: { label?: string; startsAt?: string | null; endsAt?: string | null }
+  ) =>
+    api.patch(
+      `/api/schools/${schoolId}/academic-years/${encodeURIComponent(yearKey)}`,
+      input
+    ) as Promise<AcademicYearRow>,
   activate: (schoolId: string, yearKey: string) =>
     api.post(`/api/schools/${schoolId}/academic-years/${encodeURIComponent(yearKey)}/activate`, {}) as Promise<AcademicYearRow & { closedYearKeys?: string[] }>,
   close: (schoolId: string, yearKey: string) =>

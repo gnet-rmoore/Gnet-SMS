@@ -585,6 +585,13 @@ router.post(
   requireRoles(YEAR_START),
   academicYearsController.reactivate
 );
+router.patch(
+  "/api/schools/:schoolId/academic-years/:yearKey",
+  authenticate,
+  requireTenant,
+  requireRoles(YEAR_START),
+  academicYearsController.update
+);
 
 router.get(
   "/api/internal/schools/:schoolId/promotion/students/:studentUserId/next-grade",

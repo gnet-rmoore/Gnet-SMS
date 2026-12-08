@@ -67,6 +67,22 @@ export const academicYearsController = {
     }
   },
 
+  async update(req: any, res: Response) {
+    try {
+      const year = await academicYearsService.update(
+        req.params.schoolId,
+        req.params.yearKey,
+        req.user.id,
+        req.body || {}
+      );
+      res.json(year);
+    } catch (err: any) {
+      res
+        .status(statusOf(err, 400))
+        .json({ error: err.message || "Failed to update academic year" });
+    }
+  },
+
   async reactivate(req: any, res: Response) {
     try {
       const result = await academicYearsService.reactivate(req.params.schoolId, req.params.yearKey, req.user.id);

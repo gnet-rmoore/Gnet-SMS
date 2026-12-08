@@ -243,6 +243,69 @@ export const academicYearsService = {
     });
   },
 
+  /**
+   * Edit a school year's label and dates. The year key is the immutable
+   * identity other services reference, so it is never changed here.
+   */
+  async update(
+    schoolId: string,
+    yearKey: string,
+    actorUserId: string,
+    input: { label?: string | null; startsAt?: string | Date | null; endsAt?: string | Date | null }
+  ) {
+    const key = normalizeYearKey(yearKey);
+    return prisma.$transaction(async (tx: any) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${schoolId}, 0))`;
+
+      const year = await tx.academicYear.findUnique({
+        where: { schoolId_yearKey: { schoolId, yearKey: key } },
+      });
+      if (!year) throw httpError(`Academic year "${key}" not found`, 404);
+
+      const hasStart = input.startsAt !== undefined;
+      const hasEnd = input.endsAt !== undefined;
+      const startsAt = hasStart ? parseDate(input.startsAt) : year.startsAt;
+      const endsAt = hasEnd ? parseDate(input.endsAt) : year.endsAt;
+      if (hasStart && input.startsAt && !startsAt) {
+        throw httpError("Start date must be a valid date", 400);
+      }
+      if (hasEnd && input.endsAt && !endsAt) {
+        throw httpError("End date must be a valid date", 400);
+      }
+      if (startsAt && endsAt && startsAt >= endsAt) {
+        throw httpError("Start date must be before end date", 400);
+      }
+      if (startsAt && endsAt) {
+        const overlapping = await tx.academicYear.findFirst({
+          where: {
+            schoolId,
+            id: { not: year.id },
+            startsAt: { not: null, lt: endsAt },
+            endsAt: { not: null, gt: startsAt },
+          },
+          select: { yearKey: true, label: true },
+        });
+        if (overlapping) {
+          throw httpError(
+            `Date range overlaps with academic year "${overlapping.yearKey}" (${overlapping.label || ""})`,
+            409
+          );
+        }
+      }
+
+      return tx.academicYear.update({
+        where: { id: year.id },
+        data: {
+          ...(hasStart ? { startsAt } : {}),
+          ...(hasEnd ? { endsAt } : {}),
+          ...(input.label !== undefined
+            ? { label: String(input.label || "").trim() || `${key} Academic Year` }
+            : {}),
+        },
+      });
+    });
+  },
+
   async close(schoolId: string, yearKey: string, actorUserId: string) {
     const key = normalizeYearKey(yearKey);
     const { closed } = await prisma.$transaction(async (tx: any) => {

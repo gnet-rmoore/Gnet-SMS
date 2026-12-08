@@ -1,7 +1,8 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { AlertCircle, CalendarDays, CheckCircle2, Plus } from "lucide-react";
+import { AlertCircle, CalendarDays, CheckCircle2, Pencil, Plus } from "lucide-react";
 import { Button } from "../../../components/ui";
+import { FeatureModalShell } from "../../academics-shared/FeatureModalShell";
 import { confirmAction } from "../../../lib/swal";
 import { schoolYearApi, type AcademicYearRow } from "../../school-year/api";
 
@@ -57,6 +58,10 @@ export function SchoolYearSettingsTab({
   const [label, setLabel] = React.useState("");
   const [startsAt, setStartsAt] = React.useState(`${thisYear}-08-01`);
   const [endsAt, setEndsAt] = React.useState(`${thisYear + 1}-07-31`);
+  const [editing, setEditing] = React.useState<AcademicYearRow | null>(null);
+  const [editLabel, setEditLabel] = React.useState("");
+  const [editStartsAt, setEditStartsAt] = React.useState("");
+  const [editEndsAt, setEditEndsAt] = React.useState("");
 
   const yearKey = `${startYear}-${Number(startYear) + 1}`;
   const activeYear = years.find((year) => year.status === "ACTIVE") || null;
@@ -119,6 +124,39 @@ export function SchoolYearSettingsTab({
           makeActive ? `${yearKey} is now the current school year` : `${yearKey} added`
         );
       }
+    } catch (err: any) {
+      setError(errorText(err));
+      showToast(errorText(err), "error");
+    } finally {
+      setSaving("");
+    }
+  };
+
+  const openEdit = (year: AcademicYearRow) => {
+    if (!canManage) return;
+    setEditing(year);
+    setEditLabel(year.label || "");
+    setEditStartsAt(year.startsAt ? String(year.startsAt).slice(0, 10) : "");
+    setEditEndsAt(year.endsAt ? String(year.endsAt).slice(0, 10) : "");
+  };
+
+  const handleEditSave = async () => {
+    if (!schoolId || !canManage || !editing) return;
+    if (editStartsAt && editEndsAt && editStartsAt >= editEndsAt) {
+      setError("Start date must be before end date");
+      return;
+    }
+    setSaving(`edit:${editing.id}`);
+    setError("");
+    try {
+      await schoolYearApi.update(schoolId, editing.yearKey, {
+        label: editLabel,
+        startsAt: editStartsAt || null,
+        endsAt: editEndsAt || null,
+      });
+      showToast(`${editing.yearKey} updated`);
+      setEditing(null);
+      await load();
     } catch (err: any) {
       setError(errorText(err));
       showToast(errorText(err), "error");
@@ -361,6 +399,18 @@ export function SchoolYearSettingsTab({
                     </td>
                     <td className="px-5 py-3">
                       <div className="flex flex-wrap justify-end gap-2">
+                        {canManage ? (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(year)}
+                            disabled={Boolean(saving)}
+                            className="p-2 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-indigo-600 transition-colors disabled:opacity-40"
+                            title="Edit school year"
+                            aria-label={`Edit ${year.yearKey}`}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        ) : null}
                         {canManage && year.status !== "ACTIVE" ? (
                           <Button
                             variant="secondary"
@@ -390,6 +440,71 @@ export function SchoolYearSettingsTab({
           </div>
         )}
       </section>
+
+      {editing && (
+        <FeatureModalShell
+          title="Edit school year"
+          subtitle="Update the label or dates. The year key is permanent."
+          onClose={() => setEditing(null)}
+          footer={
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleEditSave()}
+                disabled={Boolean(saving)}
+                className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {saving === `edit:${editing.id}` ? "Saving…" : "Save changes"}
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4 p-6 sm:p-8">
+            <div>
+              <span className={fieldLabel}>School year</span>
+              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-extrabold text-slate-700">
+                {editing.yearKey}
+              </p>
+            </div>
+            <label className="block">
+              <span className={fieldLabel}>Label</span>
+              <input
+                value={editLabel}
+                onChange={(event) => setEditLabel(event.target.value)}
+                placeholder={`${editing.yearKey} Academic Year`}
+                className={inputClass}
+              />
+            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block">
+                <span className={fieldLabel}>Starts</span>
+                <input
+                  type="date"
+                  value={editStartsAt}
+                  onChange={(event) => setEditStartsAt(event.target.value)}
+                  className={inputClass}
+                />
+              </label>
+              <label className="block">
+                <span className={fieldLabel}>Ends</span>
+                <input
+                  type="date"
+                  value={editEndsAt}
+                  onChange={(event) => setEditEndsAt(event.target.value)}
+                  className={inputClass}
+                />
+              </label>
+            </div>
+          </div>
+        </FeatureModalShell>
+      )}
     </div>
   );
 }
