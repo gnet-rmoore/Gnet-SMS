@@ -412,7 +412,7 @@ export default function App() {
                   <Route
                     path="grade-import"
                     element={
-                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL"]}>
+                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI"]}>
                         <SchoolGradeImport />
                       </ProtectedRoute>
                     }

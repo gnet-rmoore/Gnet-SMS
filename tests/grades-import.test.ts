@@ -45,13 +45,13 @@ console.log("=========================================\n");
 
 assert(GRADE_IMPORT_MAX_ROWS === 2000, "import row limit is 2000");
 assert(
-  GRADE_IMPORT_ROLES.join(",") === "SCHOOL_ADMIN,PRINCIPAL,TEACHER",
-  "school admins, principals, and teachers can import"
+  GRADE_IMPORT_ROLES.join(",") === "SCHOOL_ADMIN,PRINCIPAL,VPI,TEACHER",
+  "school admins, principals, VPI, and teachers can import"
 );
 assert(isGradeImportRole("SCHOOL_ADMIN"), "school admin allowed");
 assert(isGradeImportRole("PRINCIPAL"), "principal allowed");
+assert(isGradeImportRole("VPI"), "VPI allowed for school-wide imports");
 assert(isGradeImportRole("TEACHER"), "teacher allowed for assigned subjects");
-assert(!isGradeImportRole("VPI"), "VPI blocked");
 
 {
   const assignedTeacherRooms = [
@@ -81,11 +81,11 @@ assert(!isGradeImportRole("VPI"), "VPI blocked");
   );
   assert(
     gradeImportTeacherSubjectRoomIds(null) === null,
-    "admin/principal grade import scope is unrestricted"
+    "admin/principal/VPI grade import scope is unrestricted"
   );
   assert(
     isGradeImportRoomAllowed("room-science", null),
-    "admin/principal may import any subject room"
+    "admin/principal/VPI may import any subject room"
   );
 
   const subjectRooms = [

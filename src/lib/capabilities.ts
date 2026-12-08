@@ -639,6 +639,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "nav.dashboard",
     "nav.exam-paper-review",
     "nav.exams",
+    "nav.grade-import",
     "nav.grade-review",
     "nav.gradebook",
     "nav.grades",

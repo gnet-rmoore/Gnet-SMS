@@ -148,7 +148,7 @@ async function resolveSubjectScope(
 ): Promise<SubjectScope> {
   if (!isGradeImportRole(actor.role)) {
     throw httpError(
-      "Only school admins, principals, and assigned teachers can import grades",
+      "Only school admins, principals, VPI, and assigned teachers can import grades",
       403,
       "GRADE_IMPORT_FORBIDDEN"
     );
@@ -551,7 +551,11 @@ async function buildTemplate(
   }
 
   const estimatedRows = scope.students.length * resolved.columns.length;
-  if (estimatedRows > GRADE_IMPORT_MAX_ROWS) {
+  // The unfiltered descriptor is used to discover class groups, terms and
+  // assessments. Only block a download once the caller has narrowed the scope,
+  // otherwise the School-wide page could not even list a large class.
+  const scopeNarrowed = Boolean(selectedPeriodId) || Boolean(requestedIds?.length);
+  if (scopeNarrowed && estimatedRows > GRADE_IMPORT_MAX_ROWS) {
     throw httpError(
       `Template would contain ${estimatedRows} rows. Narrow the term or select fewer assessments (max ${GRADE_IMPORT_MAX_ROWS}).`,
       413,
@@ -588,7 +592,7 @@ async function validateImport(
 ): Promise<ValidationResult> {
   if (!isGradeImportRole(actor.role)) {
     throw httpError(
-      "Only school admins, principals, and assigned teachers can import grades",
+      "Only school admins, principals, VPI, and assigned teachers can import grades",
       403,
       "GRADE_IMPORT_FORBIDDEN"
     );

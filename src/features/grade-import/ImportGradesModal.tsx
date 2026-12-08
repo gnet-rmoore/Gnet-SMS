@@ -196,16 +196,18 @@ export function ImportGradesModal({
 
   const handleFile = async (file: File | null) => {
     if (!file || busy || !template || !selectedAssessment) return;
+    setStep("setup");
+    setPreview(null);
+    setResult(null);
+    setParseErrors([]);
+    setError("");
     const maxBytes = template.limits.maxFileBytes;
     if (maxBytes && file.size > maxBytes) {
       setError(t("pages:gradesImport.fileTooLarge", { size: Math.round(maxBytes / 1024 / 1024) }));
+      if (inputRef.current) inputRef.current.value = "";
       return;
     }
     setBusy(true);
-    setError("");
-    setParseErrors([]);
-    setPreview(null);
-    setResult(null);
     try {
       const parsed = await parseSimpleGradeTemplateFile(file);
       const resolved = resolveSimpleGradeRows(parsed, template, selectedAssessment.id);
@@ -235,6 +237,7 @@ export function ImportGradesModal({
       setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
     } finally {
       setBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
     }
   };
 

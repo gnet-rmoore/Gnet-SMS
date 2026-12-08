@@ -10,7 +10,6 @@ import {
   Table2,
   Upload,
   Users,
-  X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../store/authStore";
@@ -155,6 +154,7 @@ export function SchoolGradeImportPage() {
   const loadSources = React.useCallback(async () => {
     if (!schoolId) {
       setSources([]);
+      setBusy(false);
       return;
     }
     setBusy(true);
@@ -210,27 +210,24 @@ export function SchoolGradeImportPage() {
         ];
       });
 
-      const fetched = await useMemo(
-        async () => mapWithConcurrency(rooms, 4, async (room) => {
-          try {
-            const payload = await gradeImportApi.fetchTemplate(schoolId, {
-              classId: room.id,
-              subjectId: room.subjectId,
-              gradingClassroomId: room.id,
-            });
-            return {
-              room,
-              payload: {
-                ...payload,
-                class: { ...payload.class, name: room.classGroupName },
-              },
-            } as SchoolSource;
-          } catch {
-            return null;
-          }
-        }),
-        [rooms],
-      );
+      const fetched = await mapWithConcurrency(rooms, 4, async (room) => {
+        try {
+          const payload = await gradeImportApi.fetchTemplate(schoolId, {
+            classId: room.id,
+            subjectId: room.subjectId,
+            gradingClassroomId: room.id,
+          });
+          return {
+            room,
+            payload: {
+              ...payload,
+              class: { ...payload.class, name: room.classGroupName },
+            },
+          } as SchoolSource;
+        } catch {
+          return null;
+        }
+      });
       const nextSources = fetched.filter((source): source is SchoolSource => Boolean(source));
       setSources(nextSources);
       setClassGroupName((current) =>
@@ -322,6 +319,12 @@ export function SchoolGradeImportPage() {
 
   const handleDownload = async () => {
     if (!scopedPayload || !selectedAssessment || busy) return;
+    if (!gradeHeaders.length) {
+      setError(
+        "This assessment has no active Gradebook columns. Configure its structure in Settings first.",
+      );
+      return;
+    }
     const headerIssues = getSimpleGradeHeaderIssues(scopedPayload, selectedAssessment.id);
     if (headerIssues.length) {
       setError(headerIssues.join(" "));
@@ -391,6 +394,7 @@ export function SchoolGradeImportPage() {
       setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
     } finally {
       setBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
     }
   };
 

@@ -65,6 +65,11 @@ assert(
   principalDefaults.includes("nav.grade-import"),
   "principal has school-wide grade import nav"
 );
+const vpiDefaults = DEFAULT_ROLE_CAPABILITIES.VPI || [];
+assert(
+  vpiDefaults.includes("nav.grade-import"),
+  "VPI has school-wide grade import nav"
+);
 assert(!teacherDefaults.includes("nav.grade-import"), "teacher has no school-wide grade import nav");
 
 const parentDefaults = DEFAULT_ROLE_CAPABILITIES.PARENT || [];

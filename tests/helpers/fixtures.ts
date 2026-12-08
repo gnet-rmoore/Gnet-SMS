@@ -4,6 +4,7 @@ export const FIXTURES = {
   password: "admin123",
   users: {
     schoolAdmin: { email: "schooladmin@yoursms.com", role: "SCHOOL_ADMIN" },
+    vpi: { email: "vpi@yoursms.com", role: "VPI" },
     teacher: { email: "teacher@yoursms.com", role: "TEACHER" },
     student: { email: "student@yoursms.com", role: "STUDENT" },
     parent: { email: "parent@yoursms.com", role: "PARENT" },

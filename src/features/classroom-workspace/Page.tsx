@@ -30,7 +30,7 @@ export function ClassroomWorkspaceList() {
   const isStudent = user?.role === "STUDENT";
   const isTeacher = user?.role === "TEACHER";
   const isParent = user?.role === "PARENT";
-  const canImportGrades = ["SCHOOL_ADMIN", "PRINCIPAL", "TEACHER"].includes(user?.role || "");
+  const canImportGrades = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"].includes(user?.role || "");
 
   useEffect(() => {
     let cancelled = false;

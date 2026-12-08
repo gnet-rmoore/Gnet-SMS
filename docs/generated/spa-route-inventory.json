@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-11-28T21:32:50.082Z",
+  "generatedAt": "2026-12-08T12:07:18.931Z",
   "roles": 21,
   "protectedRouteCount": 82,
-  "navEntryCount": 243,
+  "navEntryCount": 239,
   "protectedRoles": [
     "SUPER_ADMIN",
     "SCHOOL_ADMIN",
@@ -136,7 +136,8 @@
       "pathPattern": "grade-import",
       "allowedRoles": [
         "SCHOOL_ADMIN",
-        "PRINCIPAL"
+        "PRINCIPAL",
+        "VPI"
       ]
     },
     {
@@ -203,7 +204,8 @@
         "PRINCIPAL",
         "VPI",
         "TEACHER",
-        "STUDENT"
+        "STUDENT",
+        "PARENT"
       ]
     },
     {
@@ -1026,11 +1028,6 @@
     },
     {
       "role": "SCHOOL_ADMIN",
-      "segment": "online-exams",
-      "to": "/demo-school/online-exams"
-    },
-    {
-      "role": "SCHOOL_ADMIN",
       "segment": "question-bank",
       "to": "/demo-school/question-bank"
     },
@@ -1226,11 +1223,6 @@
     },
     {
       "role": "PRINCIPAL",
-      "segment": "online-exams",
-      "to": "/demo-school/online-exams"
-    },
-    {
-      "role": "PRINCIPAL",
       "segment": "question-bank",
       "to": "/demo-school/question-bank"
     },
@@ -1396,11 +1388,6 @@
     },
     {
       "role": "VPI",
-      "segment": "online-exams",
-      "to": "/demo-school/online-exams"
-    },
-    {
-      "role": "VPI",
       "segment": "question-bank",
       "to": "/demo-school/question-bank"
     },
@@ -1408,6 +1395,11 @@
       "role": "VPI",
       "segment": "gradebook",
       "to": "/demo-school/gradebook"
+    },
+    {
+      "role": "VPI",
+      "segment": "grade-import",
+      "to": "/demo-school/grade-import"
     },
     {
       "role": "VPI",
@@ -1646,11 +1638,6 @@
     },
     {
       "role": "TEACHER",
-      "segment": "online-exams",
-      "to": "/demo-school/online-exams"
-    },
-    {
-      "role": "TEACHER",
       "segment": "question-bank",
       "to": "/demo-school/question-bank"
     },
@@ -1711,11 +1698,6 @@
     },
     {
       "role": "STUDENT",
-      "segment": "online-exams",
-      "to": "/demo-school/online-exams"
-    },
-    {
-      "role": "STUDENT",
       "segment": "attendance",
       "to": "/demo-school/attendance"
     },
@@ -1761,8 +1743,8 @@
     },
     {
       "role": "PARENT",
-      "segment": "online-exams",
-      "to": "/demo-school/online-exams"
+      "segment": "exams",
+      "to": "/demo-school/exams"
     },
     {
       "role": "PARENT",

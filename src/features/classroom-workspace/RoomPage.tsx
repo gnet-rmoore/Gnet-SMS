@@ -228,7 +228,7 @@ export function ClassroomRoomPage() {
   const readOnly = isParent;
   const canCompose = STAFF_ROLES.has(user?.role || "") && !readOnly;
   const canImportGrades =
-    ["SCHOOL_ADMIN", "PRINCIPAL", "TEACHER"].includes(user?.role || "") && !readOnly && !isParent;
+    ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"].includes(user?.role || "") && !readOnly && !isParent;
   const isStudent = user?.role === "STUDENT";
   const showPersonalMarks = isStudent || isParent;
   // Teachers view People only; school staff add/remove students & co-teachers.

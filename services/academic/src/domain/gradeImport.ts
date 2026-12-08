@@ -1,5 +1,5 @@
 export const GRADE_IMPORT_MAX_ROWS = 2000;
-export const GRADE_IMPORT_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "TEACHER"] as const;
+export const GRADE_IMPORT_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"] as const;
 
 export type GradeImportLegendCategory = "CLASS" | "ASSIGNMENT" | "QUIZ";
 
@@ -127,7 +127,7 @@ export type GradeImportRoomRef = {
 /**
  * Subject-room IDs a teacher may download/import grades for.
  * Parent class groups (no `subjectId`) are excluded because grades are always
- * recorded against a subject room. `null` = unrestricted (admins/principals).
+ * recorded against a subject room. `null` = unrestricted (admins, principals, VPI).
  */
 export function gradeImportTeacherSubjectRoomIds(
   assignedRooms: readonly GradeImportRoomRef[] | null | undefined

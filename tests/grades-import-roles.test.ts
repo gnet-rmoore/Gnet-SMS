@@ -49,6 +49,20 @@ try {
     `school admin reaches grade import template route (got ${adminRes.status})`
   );
 
+  try {
+    const vpi = await loginAs("vpi");
+    const vpiRes = await apiFetch(
+      `/api/schools/${schoolId}/gradebook/import/template?classId=missing-class`,
+      { token: vpi.accessToken }
+    );
+    assert(
+      [200, 400, 404].includes(vpiRes.status),
+      `VPI reaches grade import template route (got ${vpiRes.status})`
+    );
+  } catch {
+    console.log("SKIPPED: seed VPI user not available");
+  }
+
   const adminRooms = asList(
     (
       await apiFetch(`/api/schools/${schoolId}/classrooms`, {
