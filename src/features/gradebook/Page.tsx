@@ -360,7 +360,10 @@ export const Gradebook = () => {
     const room = myClassrooms.find((c) => c.id === classId);
     const period = periods.find((p: any) => p.id === pId);
     const component = period?.examComponents?.find((c: any) => c.id === componentId);
-    if (!room || !period || !component) return;
+    if (!room || !period || !component) {
+      showToast(t("gradebook.toast.loadPeriodFailed"), "error");
+      return;
+    }
 
     setAssessmentClassId(classId);
     setAssessmentPeriodId(pId);

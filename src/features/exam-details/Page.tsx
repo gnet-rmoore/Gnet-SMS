@@ -394,6 +394,19 @@ export const ExamDetails = () => {
                 transition={{ duration: 0.2 }}
                 onClick={() => {
                   if (!school?.slug || !examId) return;
+                  // Prefer the structure-driven Gradebook view: it is keyed by
+                  // the exam's calendar component (period + assessment), so the
+                  // columns come from the school's Gradebook Structure.
+                  const periodId = exam?.examComponent?.period?.id;
+                  const componentId = exam?.examComponentId || exam?.examComponent?.id;
+                  if (periodId && componentId) {
+                    navigate(
+                      `/${school.slug}/gradebook?mode=assessment&classId=${cls.id}&periodId=${periodId}&assessmentId=${componentId}`
+                    );
+                    return;
+                  }
+                  // Exam not linked to a calendar component: fall back to the
+                  // simple exam grade sheet.
                   navigate(
                     `/${school.slug}/gradebook?examId=${examId}&classId=${cls.id}&mode=exam`
                   );
