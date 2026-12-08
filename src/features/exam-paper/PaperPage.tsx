@@ -74,39 +74,45 @@ function fromApiQuestions(rows: any[]): DraftQuestion[] {
 }
 
 function toApiQuestions(drafts: DraftQuestion[]): OnlineQuestionInput[] {
-  return drafts.map((q) => {
-    const points = Number(q.points);
-    if (q.type === "MULTIPLE_CHOICE") {
-      return {
-        type: q.type,
-        prompt: q.prompt.trim(),
-        points,
-        choices: q.choices.map((c) => ({
-          label: c.label,
-          text: c.text.trim(),
-          isCorrect: c.isCorrect,
-        })),
-      };
-    }
-    if (q.type === "TRUE_FALSE") {
-      return {
-        type: q.type,
-        prompt: q.prompt.trim(),
-        points,
-        correctBoolean: q.correctBoolean === "true",
-      };
-    }
-    if (q.type === "FILL_BLANK") {
-      return {
-        type: q.type,
-        prompt: q.prompt.trim(),
-        points,
-        correctAnswer: q.correctAnswer.trim(),
-        caseSensitive: q.caseSensitive,
-      };
-    }
-    return { type: "ESSAY", prompt: q.prompt.trim(), points };
-  });
+  return (
+    drafts
+      // Blank placeholder cards are ignored instead of failing the whole
+      // save with "Prompt is required".
+      .filter((q) => q.prompt.trim())
+      .map((q) => {
+        const points = Number(q.points);
+        if (q.type === "MULTIPLE_CHOICE") {
+          return {
+            type: q.type,
+            prompt: q.prompt.trim(),
+            points,
+            choices: q.choices.map((c) => ({
+              label: c.label,
+              text: c.text.trim(),
+              isCorrect: c.isCorrect,
+            })),
+          };
+        }
+        if (q.type === "TRUE_FALSE") {
+          return {
+            type: q.type,
+            prompt: q.prompt.trim(),
+            points,
+            correctBoolean: q.correctBoolean === "true",
+          };
+        }
+        if (q.type === "FILL_BLANK") {
+          return {
+            type: q.type,
+            prompt: q.prompt.trim(),
+            points,
+            correctAnswer: q.correctAnswer.trim(),
+            caseSensitive: q.caseSensitive,
+          };
+        }
+        return { type: "ESSAY", prompt: q.prompt.trim(), points };
+      })
+  );
 }
 
 export default function ExamPaperPage() {
