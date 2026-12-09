@@ -86,7 +86,7 @@
     "test:syllabus-teaching-scope": "tsx tests/syllabus-teaching-scope.test.ts",
     "test:syllabus-calendar": "tsx tests/syllabus-calendar.test.ts",
     "test:lesson-plans": "tsx tests/lesson-plans.test.ts && tsx tests/lesson-schedule-prefill.test.ts",
-    "test:schedules": "tsx tests/class-schedule.test.ts",
+    "test:schedules": "tsx tests/class-schedule.test.ts && tsx tests/class-schedule-conflicts.test.ts && tsx tests/class-schedule-solver.test.ts",
     "test:list-filters": "tsx tests/list-filters.test.ts",
     "test:ui-primitives": "tsx tests/ui-primitives.test.ts",
     "test:ui-drift": "tsx tests/ui-drift.test.ts",

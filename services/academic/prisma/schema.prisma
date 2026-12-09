@@ -1062,6 +1062,10 @@ model BellSchedule {
   schoolYearId String?
   name         String
   isActive     Boolean          @default(true)
+  /// ISO weekdays this bell uses (default Mon–Fri).
+  daysOfWeek   Int[]            @default([1, 2, 3, 4, 5])
+  /// Optimistic concurrency for timetable grid saves.
+  revision     Int              @default(0)
   createdById  String // Identity.User.id (no FK)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
@@ -1086,6 +1090,9 @@ model SchedulePeriod {
   /// School-local end time HH:mm
   endTime        String
   orderIndex     Int
+  /// LESSON | BREAK | LUNCH | ASSEMBLY | EXAM
+  periodType     String          @default("LESSON")
+  isInstructional Boolean        @default(true)
   createdAt      DateTime        @default(now())
   bellSchedule   BellSchedule    @relation(fields: [bellScheduleId], references: [id], onDelete: Cascade)
   entries        TimetableEntry[]
@@ -1114,6 +1121,14 @@ model TimetableEntry {
   /// Inclusive YYYY-MM-DD; empty string means open end
   effectiveTo      String         @default("")
   locationOverride String?
+  /// DRAFT | PUBLISHED | ARCHIVED
+  status           String         @default("PUBLISHED")
+  version          Int            @default(1)
+  /// Denormalized period minutes for DB exclusion constraints.
+  startMinute      Int            @default(0)
+  endMinute        Int            @default(0)
+  /// Conflict codes explicitly overridden for this row (read by the DB constraint).
+  overrideCodes    String[]       @default([])
   createdById      String
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
@@ -1125,6 +1140,78 @@ model TimetableEntry {
   @@index([schoolId, teacherId])
   @@index([schoolId, classroomId])
   @@index([bellScheduleId])
+  @@index([schoolId, status])
+  @@schema("academic")
+}
+
+/// Organizer override of one evaluated schedule finding.
+model TimetableOverride {
+  id               String    @id @default(uuid())
+  schoolId         String
+  timetableEntryId String?
+  code             String
+  /// Stable hash of code + resources + day + period + effective ranges.
+  findingKey       String
+  reason           String
+  overriddenById   String
+  createdAt        DateTime  @default(now())
+  resolvedAt       DateTime?
+
+  @@unique([schoolId, findingKey])
+  @@index([schoolId, code])
+  @@schema("academic")
+}
+
+/// Audit trail for timetable, bell-period and override changes.
+model ScheduleAudit {
+  id         String   @id @default(uuid())
+  schoolId   String
+  actorId    String
+  /// CREATE | UPDATE | DELETE | PERIOD_REPLACE | PUBLISH | OVERRIDE
+  action     String
+  entityType String
+  entityId   String?
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now())
+
+  @@index([schoolId, createdAt])
+  @@schema("academic")
+}
+
+/// Per-teacher rest/workload rules. Missing row = school defaults.
+model TeacherSchedulingProfile {
+  id                 String   @id @default(uuid())
+  schoolId           String
+  teacherId          String
+  maxLessonsPerDay   Int      @default(6)
+  maxLessonsPerWeek  Int      @default(25)
+  maxConsecutive     Int      @default(3)
+  minRestMinutes     Int      @default(10)
+  lunchStartMinute   Int      @default(720)
+  lunchMinutes       Int      @default(30)
+  maxConsecutiveDays Int      @default(5)
+  unavailable        Json?
+  updatedAt          DateTime @updatedAt
+
+  @@unique([schoolId, teacherId])
+  @@schema("academic")
+}
+
+/// Weekly lesson demand used by the auto-scheduler.
+model ClassSubjectRequirement {
+  id             String  @id @default(uuid())
+  schoolId       String
+  classroomId    String
+  subjectId      String
+  teacherId      String?
+  periodsPerWeek Int
+  maxPerDay      Int     @default(2)
+  doublePeriods  Int     @default(0)
+  preferredDays  Json?
+  isActive       Boolean @default(true)
+
+  @@index([schoolId, classroomId])
   @@schema("academic")
 }
 

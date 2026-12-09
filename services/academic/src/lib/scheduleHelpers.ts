@@ -1,4 +1,23 @@
 /** Pure helpers for class timetable (bell periods + weekly entries). */
+import { evaluateScheduleConflicts } from "./scheduling/conflicts";
+import {
+  isEffectiveOn,
+  isoWeekdayFromYmd,
+  isValidHm,
+  isValidIsoWeekday,
+  parseHmToMinutes,
+  timesOverlap,
+} from "./scheduling/time";
+import type { SchedulingEntry } from "./scheduling/types";
+
+export {
+  isEffectiveOn,
+  isoWeekdayFromYmd,
+  isValidHm,
+  isValidIsoWeekday,
+  parseHmToMinutes,
+  timesOverlap,
+};
 
 export type PeriodTime = { id: string; startTime: string; endTime: string };
 
@@ -10,6 +29,8 @@ export type ConflictCandidate = {
   schedulePeriodId: string;
   startTime?: string;
   endTime?: string;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
 };
 
 export type ScheduleConflict = {
@@ -19,101 +40,52 @@ export type ScheduleConflict = {
   bIndex?: number;
 };
 
-const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
-
-/** Convert YYYY-MM-DD → ISO weekday 1=Mon … 7=Sun. */
-export function isoWeekdayFromYmd(ymd: string): number {
-  const [y, m, d] = ymd.split("-").map(Number);
-  const js = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun … 6=Sat
-  return js === 0 ? 7 : js;
-}
-
-export function parseHmToMinutes(hm: string): number | null {
-  if (!TIME_RE.test(hm || "")) return null;
-  const [h, min] = hm.split(":").map(Number);
-  return h * 60 + min;
-}
-
-export function timesOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
-  const as = parseHmToMinutes(aStart);
-  const ae = parseHmToMinutes(aEnd);
-  const bs = parseHmToMinutes(bStart);
-  const be = parseHmToMinutes(bEnd);
-  if (as == null || ae == null || bs == null || be == null) return false;
-  return as < be && bs < ae;
-}
-
-export function isValidHm(hm: string): boolean {
-  return TIME_RE.test(hm || "");
-}
-
-export function isValidIsoWeekday(day: number): boolean {
-  return Number.isInteger(day) && day >= 1 && day <= 7;
-}
-
-/** Entry is effective on ymd when from/to bounds (empty = open) include the day. */
-export function isEffectiveOn(ymd: string, effectiveFrom: string, effectiveTo: string): boolean {
-  if (effectiveFrom && ymd < effectiveFrom) return false;
-  if (effectiveTo && ymd > effectiveTo) return false;
-  return true;
+/** Map engine findings onto the legacy conflict shape used by older callers. */
+export function mapFindingsToLegacy(
+  findings: Array<{ code: string; message: string; aIndex: number; bIndex?: number }>
+): ScheduleConflict[] {
+  const mapped: Record<string, ScheduleConflict["code"] | undefined> = {
+    TEACHER_OVERLAP: "TEACHER_DOUBLE",
+    CLASS_OVERLAP: "CLASSROOM_DOUBLE",
+    DUPLICATE_SLOT: "CLASSROOM_DOUBLE",
+    INVALID_DAY: "INVALID_DAY",
+    INVALID_TIME: "INVALID_TIME",
+  };
+  const out: ScheduleConflict[] = [];
+  const seen = new Set<string>();
+  for (const finding of findings) {
+    const code = mapped[finding.code];
+    if (!code) continue;
+    const key = `${code}:${finding.aIndex}:${finding.bIndex ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      code,
+      message: finding.message,
+      aIndex: finding.aIndex,
+      bIndex: finding.bIndex,
+    });
+  }
+  return out;
 }
 
 /**
- * Detect classroom double-book and teacher time overlaps within a candidate set.
- * Period times should be attached when available (teacher overlap by time).
+ * Legacy-shaped conflict list used by existing callers.
+ * Backed by the shared constraint engine (effective ranges, cross-bell time).
  */
 export function findScheduleConflicts(candidates: ConflictCandidate[]): ScheduleConflict[] {
-  const conflicts: ScheduleConflict[] = [];
-
-  for (let i = 0; i < candidates.length; i++) {
-    const a = candidates[i];
-    if (!isValidIsoWeekday(a.dayOfWeek)) {
-      conflicts.push({
-        code: "INVALID_DAY",
-        message: `Invalid dayOfWeek ${a.dayOfWeek} (use 1=Mon … 7=Sun)`,
-        aIndex: i,
-      });
-    }
-    if (a.startTime && !isValidHm(a.startTime)) {
-      conflicts.push({ code: "INVALID_TIME", message: `Invalid startTime ${a.startTime}`, aIndex: i });
-    }
-    if (a.endTime && !isValidHm(a.endTime)) {
-      conflicts.push({ code: "INVALID_TIME", message: `Invalid endTime ${a.endTime}`, aIndex: i });
-    }
-
-    for (let j = i + 1; j < candidates.length; j++) {
-      const b = candidates[j];
-      if (a.dayOfWeek !== b.dayOfWeek) continue;
-
-      if (a.classroomId && a.classroomId === b.classroomId && a.schedulePeriodId === b.schedulePeriodId) {
-        conflicts.push({
-          code: "CLASSROOM_DOUBLE",
-          message: `Classroom double-booked on day ${a.dayOfWeek} for the same bell period`,
-          aIndex: i,
-          bIndex: j,
-        });
-      }
-
-      if (
-        a.teacherId &&
-        a.teacherId === b.teacherId &&
-        a.startTime &&
-        a.endTime &&
-        b.startTime &&
-        b.endTime &&
-        timesOverlap(a.startTime, a.endTime, b.startTime, b.endTime)
-      ) {
-        conflicts.push({
-          code: "TEACHER_DOUBLE",
-          message: `Teacher double-booked on day ${a.dayOfWeek} (${a.startTime}–${a.endTime} overlaps ${b.startTime}–${b.endTime})`,
-          aIndex: i,
-          bIndex: j,
-        });
-      }
-    }
-  }
-
-  return conflicts;
+  const entries: SchedulingEntry[] = candidates.map((candidate, index) => ({
+    id: candidate.id || `candidate-${index}`,
+    classroomId: candidate.classroomId,
+    teacherId: candidate.teacherId,
+    dayOfWeek: candidate.dayOfWeek,
+    schedulePeriodId: candidate.schedulePeriodId,
+    startTime: candidate.startTime,
+    endTime: candidate.endTime,
+    effectiveFrom: candidate.effectiveFrom,
+    effectiveTo: candidate.effectiveTo,
+  }));
+  return mapFindingsToLegacy(evaluateScheduleConflicts(entries));
 }
 
 export type BellPeriodLike = {

@@ -2,10 +2,13 @@ import { api } from "../../services/api";
 import { academicCalendarApi } from "../academics-shared/calendar/api";
 import { fetchAllItems } from "../../lib/apiEnvelope";
 import type {
+  AutoScheduleProposalDto,
   BellScheduleDto,
   ScheduleHealthDto,
+  ScheduleAuditDto,
   SlotAvailabilityDto,
   SuggestResultDto,
+  TeacherSchedulingProfileDto,
   TimetableEntryDto,
 } from "./types";
 
@@ -14,12 +17,12 @@ export const classScheduleApi = {
     api.get(`/api/schools/${schoolId}/bell-schedules`) as Promise<BellScheduleDto[]>,
 
   ensureBellSchedule: (schoolId: string) =>
-    api.post(`/api/schools/${schoolId}/bell-schedules/ensure`, {}) as Promise<BellScheduleDto>,
+    api.post(`/api/schools/${schoolId}/bell-schedules/ensure`, {}) as Promise<BellScheduleDto | null>,
 
-  createBellSchedule: (schoolId: string, body: { name?: string; withDefaults?: boolean }) =>
+  createBellSchedule: (schoolId: string, body: { name?: string; withDefaults?: boolean; daysOfWeek?: number[] }) =>
     api.post(`/api/schools/${schoolId}/bell-schedules`, body) as Promise<BellScheduleDto>,
 
-  updateBellSchedule: (id: string, body: { name?: string; isActive?: boolean }) =>
+  updateBellSchedule: (id: string, body: { name?: string; isActive?: boolean; daysOfWeek?: number[] }) =>
     api.patch(`/api/bell-schedules/${id}`, body) as Promise<BellScheduleDto>,
 
   replacePeriods: (
@@ -31,12 +34,14 @@ export const classScheduleApi = {
       startTime: string;
       endTime: string;
       orderIndex?: number;
+      periodType?: string;
     }>,
-    opts?: { force?: boolean }
+    opts?: { force?: boolean; daysOfWeek?: number[] }
   ) =>
     api.put(`/api/bell-schedules/${id}/periods`, {
       periods,
       force: Boolean(opts?.force),
+      ...(opts?.daysOfWeek ? { daysOfWeek: opts.daysOfWeek } : {}),
     }) as Promise<BellScheduleDto>,
 
   listTimetable: (schoolId: string, params?: Record<string, string>) => {
@@ -61,6 +66,8 @@ export const classScheduleApi = {
         schedulePeriodId: string;
         locationOverride?: string | null;
       }>;
+      gridRevision?: string;
+      overrides?: Array<{ code: string; findingKey: string; reason: string }>;
     }
   ) => api.put(`/api/schools/${schoolId}/timetable`, body) as Promise<TimetableEntryDto[]>,
 
@@ -80,6 +87,16 @@ export const classScheduleApi = {
     api.post(`/api/schools/${schoolId}/timetable/validate`, body) as Promise<{
       ok: boolean;
       conflicts: Array<{ code: string; message: string }>;
+      findings?: Array<{
+        code: string;
+        severity: "BLOCK" | "WARN" | "INFO";
+        overrideable: boolean;
+        overridden: boolean;
+        message: string;
+        key: string;
+        entryIds: string[];
+      }>;
+      summary?: { block: number; warn: number; info: number };
     }>,
 
   copyClassroom: (
@@ -117,6 +134,70 @@ export const classScheduleApi = {
     schoolId: string,
     body: { bellScheduleId: string; classroomId: string }
   ) => api.post(`/api/schools/${schoolId}/timetable/suggest`, body) as Promise<SuggestResultDto>,
+
+  autoSchedule: (
+    schoolId: string,
+    body: {
+      bellScheduleId: string;
+      classroomIds?: string[];
+      effectiveFrom?: string;
+      effectiveTo?: string;
+      lockedEntries?: Array<{
+        classroomId: string;
+        teacherId: string;
+        dayOfWeek: number;
+        schedulePeriodId: string;
+      }>;
+      requirements?: Array<{
+        classroomId: string;
+        subjectId?: string | null;
+        teacherId?: string | null;
+        periodsPerWeek: number;
+        maxPerDay?: number;
+        doublePeriods?: number;
+        preferredDays?: number[];
+      }>;
+      seed?: number;
+      nodeLimit?: number;
+      timeBudgetMs?: number;
+    }
+  ) => api.post(`/api/schools/${schoolId}/timetable/auto-schedule`, body) as Promise<AutoScheduleProposalDto>,
+
+  repairSchedule: (
+    schoolId: string,
+    body: {
+      bellScheduleId: string;
+      classroomId?: string;
+      effectiveFrom?: string;
+      effectiveTo?: string;
+      seed?: number;
+    }
+  ) => api.post(`/api/schools/${schoolId}/timetable/repair`, body) as Promise<AutoScheduleProposalDto>,
+
+  publishTimetable: (
+    schoolId: string,
+    body: { bellScheduleId: string; classroomId?: string; status?: "DRAFT" | "PUBLISHED" }
+  ) =>
+    api.post(`/api/schools/${schoolId}/timetable/publish`, body) as Promise<{
+      updated: number;
+      status: string;
+    }>,
+
+  listScheduleAudit: (schoolId: string, limit = 50) =>
+    api.get(`/api/schools/${schoolId}/schedule-audit?limit=${limit}`) as Promise<
+      ScheduleAuditDto[]
+    >,
+
+  listSchedulingProfiles: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/scheduling-profiles`) as Promise<
+      TeacherSchedulingProfileDto[]
+    >,
+
+  saveSchedulingProfile: (
+    schoolId: string,
+    teacherId: string,
+    body: Partial<TeacherSchedulingProfileDto>
+  ) => api.put(`/api/schools/${schoolId}/scheduling-profiles/${teacherId}`, body),
 
   deleteEntry: (id: string) => api.delete(`/api/timetable-entries/${id}`),
 

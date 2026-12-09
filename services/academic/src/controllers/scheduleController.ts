@@ -95,11 +95,14 @@ export const scheduleController = {
       if (!user) return res.status(401).json({ error: "Unauthorized" });
       const periods = Array.isArray(req.body) ? req.body : req.body?.periods;
       const force = Boolean(req.body?.force);
+      const daysOfWeek = Array.isArray(req.body?.daysOfWeek)
+        ? (req.body.daysOfWeek as number[])
+        : undefined;
       const row = await scheduleService.replacePeriods(
         user,
         req.params.id,
         periods || [],
-        { force }
+        { force, daysOfWeek }
       );
       return res.json(row);
     } catch (error: any) {
@@ -127,6 +130,9 @@ export const scheduleController = {
         classroomId: req.query.classroomId as string | undefined,
         teacherId: req.query.teacherId as string | undefined,
         studentId: req.query.studentId as string | undefined,
+        date: req.query.date as string | undefined,
+        from: req.query.from as string | undefined,
+        to: req.query.to as string | undefined,
       });
       return res.json(rows);
     } catch (error: any) {
@@ -219,6 +225,78 @@ export const scheduleController = {
       return res.json(rows);
     } catch (error: any) {
       return sendError(res, error, "Failed to copy timetable");
+    }
+  },
+
+  async autoSchedule(req: any, res: Response) {
+    try {
+      const user = userFromReq(req);
+      if (!user) return res.status(401).json({ error: "Unauthorized" });
+      const result = await scheduleService.autoSchedule(user, req.body || {});
+      return res.json(result);
+    } catch (error: any) {
+      return sendError(res, error, "Failed to build schedule suggestions");
+    }
+  },
+
+  async repairSchedule(req: any, res: Response) {
+    try {
+      const user = userFromReq(req);
+      if (!user) return res.status(401).json({ error: "Unauthorized" });
+      const result = await scheduleService.repairSchedule(user, req.body || {});
+      return res.json(result);
+    } catch (error: any) {
+      return sendError(res, error, "Failed to repair schedule");
+    }
+  },
+
+  async publishTimetable(req: any, res: Response) {
+    try {
+      const user = userFromReq(req);
+      if (!user) return res.status(401).json({ error: "Unauthorized" });
+      const result = await scheduleService.publishTimetable(user, req.body || {});
+      return res.json(result);
+    } catch (error: any) {
+      return sendError(res, error, "Failed to publish timetable");
+    }
+  },
+
+  async listScheduleAudit(req: any, res: Response) {
+    try {
+      const user = userFromReq(req);
+      if (!user) return res.status(401).json({ error: "Unauthorized" });
+      const rows = await scheduleService.listScheduleAudit(user, {
+        limit: Number(req.query.limit) || undefined,
+      });
+      return res.json(rows);
+    } catch (error: any) {
+      return sendError(res, error, "Failed to load schedule history");
+    }
+  },
+
+  async listSchedulingProfiles(req: any, res: Response) {
+    try {
+      const user = userFromReq(req);
+      if (!user) return res.status(401).json({ error: "Unauthorized" });
+      const rows = await scheduleService.listSchedulingProfiles(user);
+      return res.json(rows);
+    } catch (error: any) {
+      return sendError(res, error, "Failed to load teacher scheduling limits");
+    }
+  },
+
+  async saveSchedulingProfile(req: any, res: Response) {
+    try {
+      const user = userFromReq(req);
+      if (!user) return res.status(401).json({ error: "Unauthorized" });
+      const row = await scheduleService.upsertSchedulingProfile(
+        user,
+        String(req.params.teacherId || ""),
+        req.body || {}
+      );
+      return res.json(row);
+    } catch (error: any) {
+      return sendError(res, error, "Failed to save teacher scheduling limits");
     }
   },
 

@@ -16,7 +16,15 @@
  *   that subject, already teach it in the bell schedule, or (for the class
  *   being edited) own that classroom.
  */
-import { parseHmToMinutes, timesOverlap } from "./scheduleHelpers";
+import { gapMinutes, parseHmToMinutes, timesOverlap } from "./scheduling/time";
+import {
+  evaluateWorkload,
+  teacherDayProfile as profileTeacherDay,
+  type PeriodLike,
+} from "./scheduling/workload";
+import type { SchedulingEntry } from "./scheduling/types";
+
+export { gapMinutes };
 
 export type PeriodWindow = {
   id: string;
@@ -25,6 +33,8 @@ export type PeriodWindow = {
   startTime: string;
   endTime: string;
   orderIndex: number;
+  /** Breaks/lunch/assembly are not teachable slots. */
+  isInstructional?: boolean;
 };
 
 export type ScheduledItem = {
@@ -70,14 +80,6 @@ function withDefaults(prefs?: Partial<SchedulingPrefs>): SchedulingPrefs {
   return { ...DEFAULT_SCHEDULING_PREFS, ...(prefs || {}) };
 }
 
-/** Minutes of rest between aEnd and bStart; null when times are invalid. */
-export function gapMinutes(aEnd: string, bStart: string): number | null {
-  const a = parseHmToMinutes(aEnd);
-  const b = parseHmToMinutes(bStart);
-  if (a == null || b == null) return null;
-  return Math.max(0, b - a);
-}
-
 function byOrder(periods: PeriodWindow[]) {
   return [...periods].sort((a, b) => a.orderIndex - b.orderIndex);
 }
@@ -96,35 +98,33 @@ export function teacherDayProfile(
   entries: ScheduledItem[],
   periods: PeriodWindow[],
   teacherId: string,
-  dayOfWeek: number
+  dayOfWeek: number,
+  prefs?: Partial<SchedulingPrefs>
 ): TeacherDayProfile {
-  const periodById = new Map(periods.map((p) => [p.id, p]));
-  const mine = entries
-    .filter((e) => e.teacherId === teacherId && e.dayOfWeek === dayOfWeek)
-    .map((e) => periodById.get(e.schedulePeriodId))
-    .filter((p): p is PeriodWindow => Boolean(p))
-    .sort((a, b) => a.orderIndex - b.orderIndex);
-
-  let longest = 0;
-  let run = 0;
-  let prevEnd: string | null = null;
-  const prefs = DEFAULT_SCHEDULING_PREFS;
-  for (const p of mine) {
-    const gap = prevEnd ? gapMinutes(prevEnd, p.startTime) : null;
-    if (gap != null && gap < prefs.restGapMinutes) run += 1;
-    else run = 1;
-    longest = Math.max(longest, run);
-    prevEnd = p.endTime;
-  }
-
+  const merged = { ...DEFAULT_SCHEDULING_PREFS, ...(prefs || {}) };
+  const profile = profileTeacherDay(
+    entries as unknown as SchedulingEntry[],
+    periods as unknown as PeriodLike[],
+    teacherId,
+    dayOfWeek,
+    {
+      restGapMinutes: merged.restGapMinutes,
+      maxConsecutive: merged.maxConsecutive,
+      maxLessonsPerDay: merged.maxLessonsPerDay,
+      maxLessonsPerWeek: 25,
+      lunchStartMinute: 720,
+      lunchMinutes: 30,
+      maxConsecutiveDays: 5,
+    }
+  );
   return {
-    lessons: mine.length,
-    longestStreak: longest,
-    busyPeriodIds: new Set(mine.map((p) => p.id)),
-    lessonsSorted: mine.map((p) => ({
-      schedulePeriodId: p.id,
-      startTime: p.startTime,
-      endTime: p.endTime,
+    lessons: profile.lessons,
+    longestStreak: profile.longestStreak,
+    busyPeriodIds: profile.busyPeriodIds,
+    lessonsSorted: profile.lessonsSorted.map((lesson) => ({
+      schedulePeriodId: lesson.schedulePeriodId,
+      startTime: lesson.startTime,
+      endTime: lesson.endTime,
     })),
   };
 }
@@ -189,7 +189,13 @@ export function computeTeacherSlotAvailability(input: SlotAvailabilityInput): Te
   const out: TeacherSlotAvailability[] = [];
 
   for (const teacher of input.teachers) {
-    const profile = teacherDayProfile(input.entries, input.periods, teacher.id, input.dayOfWeek);
+    const profile = teacherDayProfile(
+      input.entries,
+      input.periods,
+      teacher.id,
+      input.dayOfWeek,
+      prefs
+    );
 
     const overlap = target
       ? input.entries.find(
@@ -296,7 +302,7 @@ export function freePeriodIdsForClassroom(
       .map((e) => e.schedulePeriodId)
   );
   return byOrder(periods)
-    .filter((p) => !taken.has(p.id))
+    .filter((p) => p.isInstructional !== false && !taken.has(p.id))
     .map((p) => p.id);
 }
 
@@ -310,16 +316,6 @@ export type WorkloadWarning = {
   longestStreak: number;
 };
 
-const DAY_SHORT: Record<number, string> = {
-  1: "Mon",
-  2: "Tue",
-  3: "Wed",
-  4: "Thu",
-  5: "Fri",
-  6: "Sat",
-  7: "Sun",
-};
-
 /** Per-teacher/day warnings: back-to-back streaks and overloaded days. */
 export function computeWorkloadWarnings(
   entries: ScheduledItem[],
@@ -327,48 +323,34 @@ export function computeWorkloadWarnings(
   prefs?: Partial<SchedulingPrefs>
 ): WorkloadWarning[] {
   const p = withDefaults(prefs);
-  const pairs = new Map<string, { teacherId: string; teacherName: string; day: number }>();
-  for (const e of entries) {
-    const key = `${e.teacherId}|${e.dayOfWeek}`;
-    if (!pairs.has(key)) {
-      pairs.set(key, {
-        teacherId: e.teacherId,
-        teacherName: e.teacherName || "",
-        day: e.dayOfWeek,
-      });
+  const nameById = new Map(entries.map((entry) => [entry.teacherId, entry.teacherName || ""]));
+  const findings = evaluateWorkload(
+    entries as unknown as SchedulingEntry[],
+    periods as unknown as PeriodLike[],
+    {},
+    {
+      restGapMinutes: p.restGapMinutes,
+      maxConsecutive: p.maxConsecutive,
+      maxLessonsPerDay: p.maxLessonsPerDay,
+      maxLessonsPerWeek: 25,
+      lunchStartMinute: 720,
+      lunchMinutes: 30,
+      maxConsecutiveDays: 5,
     }
-  }
-
+  );
   const warnings: WorkloadWarning[] = [];
-  for (const { teacherId, teacherName, day } of pairs.values()) {
-    const profile = teacherDayProfile(entries, periods, teacherId, day);
-    if (profile.lessons === 0) continue;
-    if (profile.longestStreak > p.maxConsecutive) {
-      warnings.push({
-        teacherId,
-        teacherName,
-        dayOfWeek: day,
-        code: "LONG_STREAK",
-        message: `${teacherName || "Teacher"} teaches ${profile.longestStreak} periods back-to-back on ${
-          DAY_SHORT[day] || `day ${day}`
-        } — add a rest gap`,
-        lessons: profile.lessons,
-        longestStreak: profile.longestStreak,
-      });
-    }
-    if (profile.lessons > p.maxLessonsPerDay) {
-      warnings.push({
-        teacherId,
-        teacherName,
-        dayOfWeek: day,
-        code: "OVERLOADED",
-        message: `${teacherName || "Teacher"} has ${profile.lessons} lessons on ${
-          DAY_SHORT[day] || `day ${day}`
-        } (max ${p.maxLessonsPerDay}) — rebalance the day`,
-        lessons: profile.lessons,
-        longestStreak: profile.longestStreak,
-      });
-    }
+  for (const finding of findings) {
+    if (finding.code !== "LONG_STREAK" && finding.code !== "DAILY_OVERLOAD") continue;
+    const teacherId = finding.teacherIds?.[0] || "";
+    warnings.push({
+      teacherId,
+      teacherName: nameById.get(teacherId) || "",
+      dayOfWeek: finding.dayOfWeek || 0,
+      code: finding.code === "LONG_STREAK" ? "LONG_STREAK" : "OVERLOADED",
+      message: finding.message,
+      lessons: Number(finding.details?.lessons) || 0,
+      longestStreak: Number(finding.details?.longestStreak) || 0,
+    });
   }
   warnings.sort((a, b) => a.dayOfWeek - b.dayOfWeek || b.lessons - a.lessons);
   return warnings;
@@ -389,7 +371,8 @@ export function computeClassroomOccupancy(
   classrooms: Array<{ id: string; name?: string | null }>,
   gridDays: number[]
 ): ClassOccupancy[] {
-  const totalSlots = Math.max(0, periods.length * gridDays.length);
+  const instructionalPeriods = periods.filter((p) => p.isInstructional !== false);
+  const totalSlots = Math.max(0, instructionalPeriods.length * gridDays.length);
   return classrooms
     .map((c) => {
       const lessons = entries.filter(

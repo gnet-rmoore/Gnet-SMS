@@ -5,11 +5,15 @@ import {
   CalendarClock,
   Copy,
   FileDown,
+  Gauge,
+  History,
   Loader2,
   Plus,
   Save,
   Settings2,
+  UploadCloud,
   Wand2,
+  Wrench,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PageShell, PageHeader, Surface, Button, SelectField, TextField, MatrixScrollHint } from "../../components/ui";
@@ -24,14 +28,18 @@ import {
   cellKey,
   DAY_LABELS,
   GRID_DAYS,
+  type AutoScheduleProposalDto,
   type BellScheduleDto,
   type ClassroomOption,
   type DraftCell,
+  type ScheduleAuditDto,
   type ScheduleHealthDto,
   type SchedulePeriodDto,
   type SlotAvailabilityDto,
+  type TeacherSchedulingProfileDto,
   type TeacherSlotAvailabilityDto,
   type TimetableEntryDto,
+  timetableRevision,
 } from "./types";
 
 type StaffRow = { id: string; name: string; role?: string };
@@ -63,6 +71,9 @@ export function ClassSchedulePage() {
   const [teachers, setTeachers] = useState<StaffRow[]>([]);
   const [subjects, setSubjects] = useState<SubjectRow[]>([]);
   const [classroomId, setClassroomId] = useState("");
+  const [lensTeacherId, setLensTeacherId] = useState("");
+  const [lensEntries, setLensEntries] = useState<TimetableEntryDto[]>([]);
+  const [lensLoading, setLensLoading] = useState(false);
   const [draft, setDraft] = useState<Record<string, DraftCell>>({});
   const [dirty, setDirty] = useState(false);
   const [cellModal, setCellModal] = useState<{ day: number; periodId: string } | null>(null);
@@ -70,8 +81,16 @@ export function ClassSchedulePage() {
   const [copyModal, setCopyModal] = useState(false);
   const [copyTargetId, setCopyTargetId] = useState("");
   const [periodDraft, setPeriodDraft] = useState<
-    Array<{ periodNumber: number; label: string; shortCode: string; startTime: string; endTime: string }>
+    Array<{
+      periodNumber: number;
+      label: string;
+      shortCode: string;
+      startTime: string;
+      endTime: string;
+      periodType: string;
+    }>
   >([]);
+  const [bellDaysDraft, setBellDaysDraft] = useState<number[]>([1, 2, 3, 4, 5]);
   const [cellForm, setCellForm] = useState({
     teacherId: "",
     subjectId: "",
@@ -83,7 +102,34 @@ export function ClassSchedulePage() {
   const [loadingSlot, setLoadingSlot] = useState(false);
   const [slotError, setSlotError] = useState("");
   const [health, setHealth] = useState<ScheduleHealthDto | null>(null);
+  const [showAllFindings, setShowAllFindings] = useState(false);
   const [autoFilling, setAutoFilling] = useState(false);
+  const [conflictModal, setConflictModal] = useState<{
+    findings: Array<{
+      code: string;
+      severity: string;
+      overrideable: boolean;
+      overridden?: boolean;
+      message: string;
+      key: string;
+      entryIds?: string[];
+    }>;
+    selected: Set<string>;
+    reasons: Record<string, string>;
+  } | null>(null);
+  const [autoModalOpen, setAutoModalOpen] = useState(false);
+  const [autoMode, setAutoMode] = useState<"fill" | "repair">("fill");
+  const [autoLoading, setAutoLoading] = useState(false);
+  const [autoProposal, setAutoProposal] = useState<AutoScheduleProposalDto | null>(null);
+  const [autoSelected, setAutoSelected] = useState<Set<number>>(new Set());
+  const [autoError, setAutoError] = useState("");
+  const [limitsModal, setLimitsModal] = useState(false);
+  const [profiles, setProfiles] = useState<TeacherSchedulingProfileDto[]>([]);
+  const [profilesLoading, setProfilesLoading] = useState(false);
+  const [profilesSaving, setProfilesSaving] = useState(false);
+  const [auditModal, setAuditModal] = useState(false);
+  const [auditRows, setAuditRows] = useState<ScheduleAuditDto[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
   const slotReqRef = useRef(0);
 
   const selectedClassroom = useMemo(
@@ -103,6 +149,52 @@ export function ClassSchedulePage() {
     [schoolId]
   );
 
+  const openLimits = async () => {
+    if (!schoolId) return;
+    setLimitsModal(true);
+    setProfilesLoading(true);
+    try {
+      setProfiles(await classScheduleApi.listSchedulingProfiles(schoolId));
+    } catch (err: any) {
+      showToast(err?.message || "Failed to load teacher limits", "error");
+    } finally {
+      setProfilesLoading(false);
+    }
+  };
+
+  const openAudit = async () => {
+    if (!schoolId) return;
+    setAuditModal(true);
+    setAuditLoading(true);
+    try {
+      setAuditRows(await classScheduleApi.listScheduleAudit(schoolId));
+    } catch (err: any) {
+      showToast(err?.message || "Failed to load schedule history", "error");
+      setAuditRows([]);
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
+  const saveLimits = async () => {
+    if (!schoolId) return;
+    setProfilesSaving(true);
+    try {
+      await Promise.all(
+        profiles.map((profile) =>
+          classScheduleApi.saveSchedulingProfile(schoolId, profile.teacherId, profile)
+        )
+      );
+      showToast("Teacher limits saved", "success");
+      setLimitsModal(false);
+      if (bell) void loadHealth(bell.id);
+    } catch (err: any) {
+      showToast(err?.message || "Failed to save teacher limits", "error");
+    } finally {
+      setProfilesSaving(false);
+    }
+  };
+
   useEffect(() => {
     void (async () => {
       if (!schoolId) {
@@ -120,14 +212,14 @@ export function ClassSchedulePage() {
         ]);
         setBell(bellRow);
         setYearBounds(extractYearBounds(calendarRaw));
-        void loadHealth(bellRow.id);
+        if (bellRow) void loadHealth(bellRow.id);
         const rooms = asArray<ClassroomOption>(roomsRaw);
         setClassrooms(rooms);
         setTeachers(asArray<StaffRow>(staffRaw).filter((s) => !s.role || s.role === "TEACHER"));
         setSubjects(asArray<SubjectRow>(subjectsRaw));
         const firstId = rooms[0]?.id || "";
         setClassroomId(firstId);
-        if (firstId) {
+        if (firstId && bellRow) {
           const tt = await classScheduleApi.listTimetable(schoolId, {
             bellScheduleId: bellRow.id,
             classroomId: firstId,
@@ -163,6 +255,28 @@ export function ClassSchedulePage() {
     },
     [schoolId, showToast]
   );
+
+  const loadTeacherLens = async (teacherId: string) => {
+    setLensTeacherId(teacherId);
+    if (!teacherId || !schoolId || !bell) {
+      setLensEntries([]);
+      return;
+    }
+    setLensLoading(true);
+    try {
+      setLensEntries(
+        await classScheduleApi.listTimetable(schoolId, {
+          bellScheduleId: bell.id,
+          teacherId,
+        })
+      );
+    } catch (err: any) {
+      showToast(err?.message || "Failed to load the teacher view", "error");
+      setLensEntries([]);
+    } finally {
+      setLensLoading(false);
+    }
+  };
 
   const onClassroomChange = async (id: string) => {
     if (dirty) {
@@ -264,7 +378,55 @@ export function ClassSchedulePage() {
     setCellModal(null);
   };
 
-  const saveGrid = async () => {
+  const exportFindingsCsv = () => {
+    const findings = health?.findings || [];
+    if (!findings.length) {
+      showToast("No schedule findings to export.", "info");
+      return;
+    }
+    const escape = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const csv = [
+      "severity,code,overridden,message",
+      ...findings.map((finding) =>
+        [
+          finding.severity,
+          finding.code,
+          finding.overridden ? "yes" : "no",
+          escape(finding.message),
+        ].join(",")
+      ),
+    ].join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `schedule-findings-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const publishGrid = async () => {
+    if (!bell || !schoolId || !classroomId) return;
+    const ok = await confirmAction({
+      title: "Publish this timetable?",
+      text: "Draft entries become visible to teachers, students and parents.",
+      confirmText: "Publish",
+    });
+    if (!ok) return;
+    try {
+      const result = await classScheduleApi.publishTimetable(schoolId, {
+        bellScheduleId: bell.id,
+        classroomId,
+      });
+      showToast(`${result.updated} entries published`, "success");
+      await loadClassroomTimetable(bell.id, classroomId);
+    } catch (err: any) {
+      showToast(err?.message || "Failed to publish timetable", "error");
+    }
+  };
+
+  const saveGrid = async (
+    overrides?: Array<{ code: string; findingKey: string; reason: string }>
+  ) => {
     if (!canEdit || !bell || !classroomId || !schoolId) return;
     if (effectiveFrom && effectiveTo && effectiveFrom > effectiveTo) {
       showToast(
@@ -301,6 +463,8 @@ export function ClassSchedulePage() {
         effectiveFrom: effectiveFrom || undefined,
         effectiveTo: effectiveTo || undefined,
         entries: payloadEntries,
+        gridRevision: timetableRevision(entries),
+        ...(overrides?.length ? { overrides } : {}),
       });
       setEntries(saved);
       setDraft(entriesToDraft(saved));
@@ -309,60 +473,139 @@ export function ClassSchedulePage() {
       showToast(t("classSchedule.toast.timetableSaved"), "success");
       void loadHealth(bell.id);
     } catch (err: any) {
-      const conflicts = err?.conflicts;
-      if (Array.isArray(conflicts) && conflicts.length) {
-        showToast(conflicts[0]?.message || t("classSchedule.toast.conflicts"), "error");
+      if (err?.code === "STALE_SCHEDULE") {
+        showToast(err?.message || "This timetable changed elsewhere. Reloading…", "error");
+        if (bell) await loadClassroomTimetable(bell.id, classroomId);
       } else {
-        showToast(err?.message || t("classSchedule.toast.saveTimetableFailed"), "error");
+        const data = err?.response?.data;
+        const conflicts = data?.findings ?? data?.conflicts ?? err?.conflicts;
+        if (Array.isArray(conflicts) && conflicts.length) {
+          setConflictModal({
+            findings: conflicts,
+            selected: new Set(
+              conflicts.filter((finding: any) => finding.overrideable).map((finding: any) => finding.key)
+            ),
+            reasons: {},
+          });
+        } else {
+          showToast(err?.message || t("classSchedule.toast.saveTimetableFailed"), "error");
+        }
       }
     } finally {
       setSaving(false);
     }
   };
 
-  const autoFill = async () => {
+  const runAutoFill = async () => {
     if (!canEdit || !bell || !classroomId || !schoolId) return;
+    setAutoMode("fill");
+    setAutoModalOpen(true);
+    setAutoLoading(true);
+    setAutoError("");
+    setAutoProposal(null);
+    setAutoSelected(new Set());
     setAutoFilling(true);
     try {
-      const res = await classScheduleApi.suggestClassSchedule(schoolId, {
+      const proposal = await classScheduleApi.autoSchedule(schoolId, {
         bellScheduleId: bell.id,
-        classroomId,
+        classroomIds: [classroomId],
+        effectiveFrom: effectiveFrom || undefined,
+        effectiveTo: effectiveTo || undefined,
+        lockedEntries: Object.values(draft).map((cell) => ({
+          classroomId: cell.classroomId,
+          teacherId: cell.teacherId,
+          dayOfWeek: cell.dayOfWeek,
+          schedulePeriodId: cell.schedulePeriodId,
+        })),
+        seed: 1,
       });
-      const fresh = res.suggestions.filter(
-        (s) => !draft[cellKey(s.dayOfWeek, s.schedulePeriodId)]
-      );
-      if (fresh.length === 0) {
-        showToast(
-          res.suggestions.length === 0
-            ? "No open slots to fill — every period already has a lesson, or no free teacher was found."
-            : "All suggested slots already have a lesson.",
-          "info"
-        );
-        return;
-      }
-      setDraft((prev) => {
-        const next = { ...prev };
-        for (const s of fresh) {
-          const key = cellKey(s.dayOfWeek, s.schedulePeriodId);
-          next[key] = {
-            classroomId,
-            teacherId: s.teacherId,
-            teacherName: s.teacherName,
-            subjectId: s.subjectId,
-            subjectName: s.subjectName,
-            dayOfWeek: s.dayOfWeek,
-            schedulePeriodId: s.schedulePeriodId,
-          };
-        }
-        return next;
-      });
-      setDirty(true);
-      showToast(`Added ${fresh.length} suggested lessons. Review, then Save.`, "success");
+      setAutoProposal(proposal);
+      setAutoSelected(new Set(proposal.assignments.map((_, index) => index)));
     } catch (err: any) {
-      showToast(err?.message || "Failed to build schedule suggestions", "error");
+      setAutoError(err?.message || "Failed to build schedule suggestions");
     } finally {
+      setAutoLoading(false);
       setAutoFilling(false);
     }
+  };
+
+  const runRepair = async () => {
+    if (!canEdit || !bell || !classroomId || !schoolId) return;
+    setAutoMode("repair");
+    setAutoModalOpen(true);
+    setAutoLoading(true);
+    setAutoError("");
+    setAutoProposal(null);
+    setAutoSelected(new Set());
+    try {
+      const proposal = await classScheduleApi.repairSchedule(schoolId, {
+        bellScheduleId: bell.id,
+        classroomId,
+        effectiveFrom: effectiveFrom || undefined,
+        effectiveTo: effectiveTo || undefined,
+        seed: 1,
+      });
+      setAutoProposal(proposal);
+      setAutoSelected(new Set(proposal.assignments.map((_, index) => index)));
+    } catch (err: any) {
+      setAutoError(err?.message || "Failed to repair the schedule");
+    } finally {
+      setAutoLoading(false);
+    }
+  };
+
+  const toggleAutoSuggestion = (index: number) => {
+    setAutoSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  };
+
+  const applyAutoFill = () => {
+    if (!autoProposal) return;
+    // The draft is one classroom's grid; ignore proposals for other classes if
+    // a whole-school run is ever previewed here.
+    const chosen = autoProposal.assignments.filter(
+      (suggestion, index) =>
+        autoSelected.has(index) && suggestion.classroomId === classroomId
+    );
+    if (!chosen.length) return;
+    setDraft((prev) => {
+      const next = { ...prev };
+      if (autoMode === "repair" && autoProposal.damagedEntryIds?.length) {
+        const damaged = new Set(autoProposal.damagedEntryIds);
+        for (const entry of entries) {
+          if (damaged.has(entry.id)) {
+            delete next[cellKey(entry.dayOfWeek, entry.schedulePeriodId)];
+          }
+        }
+      }
+      for (const suggestion of chosen) {
+        const slots = [
+          suggestion.schedulePeriodId,
+          ...(suggestion.secondPeriodId ? [suggestion.secondPeriodId] : []),
+        ];
+        for (const periodId of slots) {
+          const key = cellKey(suggestion.dayOfWeek, periodId);
+          if (next[key]) continue;
+          next[key] = {
+            classroomId: suggestion.classroomId,
+            teacherId: suggestion.teacherId,
+            teacherName: suggestion.teacherName || "",
+            subjectId: suggestion.subjectId,
+            subjectName: suggestion.subjectName || null,
+            dayOfWeek: suggestion.dayOfWeek,
+            schedulePeriodId: periodId,
+          };
+        }
+      }
+      return next;
+    });
+    setDirty(true);
+    setAutoModalOpen(false);
+    showToast(`Applied ${chosen.length} suggested lesson(s). Review, then Save.`, "success");
   };
 
   const downloadPdf = () => {
@@ -396,19 +639,46 @@ export function ClassSchedulePage() {
         shortCode: p.shortCode,
         startTime: p.startTime,
         endTime: p.endTime,
+        periodType: p.periodType || "LESSON",
       }))
     );
+    setBellDaysDraft(bell.daysOfWeek?.length ? bell.daysOfWeek : [1, 2, 3, 4, 5]);
     setBellModal(true);
   };
 
   const saveBellPeriods = async () => {
     if (!canEdit || !bell) return;
+    if (!bellDaysDraft.length) {
+      showToast("Choose at least one teaching day.", "error");
+      return;
+    }
+    for (let i = 0; i < periodDraft.length; i++) {
+      const period = periodDraft[i];
+      if (!period.startTime || !period.endTime || period.startTime >= period.endTime) {
+        showToast(`${period.label || `Period ${i + 1}`}: start time must be before end time.`, "error");
+        return;
+      }
+      for (let j = i + 1; j < periodDraft.length; j++) {
+        const other = periodDraft[j];
+        if (
+          timeOverlap(period.startTime, period.endTime, other.startTime, other.endTime)
+        ) {
+          showToast(
+            `${period.label || `Period ${i + 1}`} overlaps ${other.label || `Period ${j + 1}`}.`,
+            "error"
+          );
+          return;
+        }
+      }
+    }
     const payload = periodDraft.map((p, i) => ({ ...p, orderIndex: i }));
     setSaving(true);
     try {
       let updated: BellScheduleDto;
       try {
-        updated = await classScheduleApi.replacePeriods(bell.id, payload);
+        updated = await classScheduleApi.replacePeriods(bell.id, payload, {
+          daysOfWeek: bellDaysDraft,
+        });
       } catch (err: any) {
         if (err?.code !== "PERIODS_IN_USE") throw err;
         const ok = await confirmAction({
@@ -426,6 +696,7 @@ export function ClassSchedulePage() {
         if (!ok) return;
         updated = await classScheduleApi.replacePeriods(bell.id, payload, {
           force: true,
+          daysOfWeek: bellDaysDraft,
         });
       }
       setBell(updated);
@@ -483,6 +754,8 @@ export function ClassSchedulePage() {
   }
 
   const periods: SchedulePeriodDto[] = bell?.periods || [];
+  const gridDays =
+    bell?.daysOfWeek && bell.daysOfWeek.length ? bell.daysOfWeek : [...GRID_DAYS];
 
   return (
     <PageShell width="wide" className="print:max-w-none">
@@ -504,6 +777,14 @@ export function ClassSchedulePage() {
                     <Settings2 className="w-4 h-4" />
                     Bell periods
                   </Button>
+                  <Button type="button" variant="secondary" size="compact" onClick={() => void openLimits()}>
+                    <Gauge className="w-4 h-4" />
+                    Teacher limits
+                  </Button>
+                  <Button type="button" variant="secondary" size="compact" onClick={() => void openAudit()}>
+                    <History className="w-4 h-4" />
+                    History
+                  </Button>
                   <Button
                     type="button"
                     variant="secondary"
@@ -521,11 +802,21 @@ export function ClassSchedulePage() {
                     type="button"
                     variant="secondary"
                     size="compact"
-                    onClick={() => void autoFill()}
+                    onClick={() => void runAutoFill()}
                     disabled={!classroomId || autoFilling}
                   >
                     {autoFilling ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
                     Auto-fill
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="compact"
+                    onClick={() => void runRepair()}
+                    disabled={!classroomId || autoFilling}
+                  >
+                    <Wrench className="w-4 h-4" />
+                    Repair
                   </Button>
                 </>
               ) : null}
@@ -540,16 +831,29 @@ export function ClassSchedulePage() {
                 PDF
               </Button>
               {canEdit ? (
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="compact"
-                  onClick={() => void saveGrid()}
-                  disabled={(!dirty && !effectiveRangeDirty(entries, effectiveFrom, effectiveTo)) || saving || !classroomId}
-                >
-                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  Save
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="compact"
+                    onClick={() => void publishGrid()}
+                    disabled={!classroomId || dirty}
+                    title={dirty ? "Save or discard your changes before publishing" : undefined}
+                  >
+                    <UploadCloud className="w-4 h-4" />
+                    Publish
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="compact"
+                    onClick={() => void saveGrid()}
+                    disabled={(!dirty && !effectiveRangeDirty(entries, effectiveFrom, effectiveTo)) || saving || !classroomId}
+                  >
+                    {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                    Save
+                  </Button>
+                </>
               ) : null}
             </>
           }
@@ -575,6 +879,22 @@ export function ClassSchedulePage() {
             {classrooms.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField
+            label={t("classSchedule.teacherView", { defaultValue: "Teacher view" })}
+            density="compact"
+            containerClassName="flex-1 min-w-0"
+            value={lensTeacherId}
+            onChange={(e) => void loadTeacherLens(e.target.value)}
+          >
+            <option value="">
+              {t("classSchedule.allTeachers", { defaultValue: "All teachers" })}
+            </option>
+            {teachers.map((teacher) => (
+              <option key={teacher.id} value={teacher.id}>
+                {teacher.name}
               </option>
             ))}
           </SelectField>
@@ -663,7 +983,7 @@ export function ClassSchedulePage() {
                   <th className="text-left text-xs font-bold uppercase tracking-wider text-slate-500 p-2 w-28">
                     Period
                   </th>
-                  {GRID_DAYS.map((d) => (
+                  {gridDays.map((d) => (
                     <th
                       key={d}
                       className="text-left text-xs font-bold uppercase tracking-wider text-slate-500 p-2"
@@ -674,8 +994,13 @@ export function ClassSchedulePage() {
                 </tr>
               </thead>
               <tbody>
-                {periods.map((period) => (
-                  <tr key={period.id} className="border-t border-slate-100">
+                {periods.map((period) => {
+                  const instructional = period.isInstructional !== false;
+                  return (
+                  <tr
+                    key={period.id}
+                    className={`border-t border-slate-100 ${instructional ? "" : "bg-slate-50/70"}`}
+                  >
                     <td className="p-2 align-top">
                       <div className="text-sm font-extrabold tracking-tight text-slate-900">
                         {period.shortCode}
@@ -683,8 +1008,21 @@ export function ClassSchedulePage() {
                       <div className="text-xs font-mono text-slate-500">
                         {period.startTime}–{period.endTime}
                       </div>
+                      {!instructional && (
+                        <span className="mt-1 inline-flex rounded-md bg-slate-200/70 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-slate-600">
+                          {period.periodType || "BREAK"}
+                        </span>
+                      )}
                     </td>
-                    {GRID_DAYS.map((day) => {
+                    {!instructional ? (
+                      <td
+                        colSpan={gridDays.length}
+                        className="p-2 align-middle text-xs font-bold uppercase tracking-wider text-slate-400"
+                      >
+                        {period.periodType || "BREAK"} · no lessons
+                      </td>
+                    ) : (
+                    gridDays.map((day) => {
                       const key = cellKey(day, period.id);
                       const cell = draft[key];
                       const cellClass = `w-full min-h-[72px] text-left rounded-2xl border p-3 transition-colors print:cursor-default ${
@@ -722,9 +1060,11 @@ export function ClassSchedulePage() {
                           )}
                         </td>
                       );
-                    })}
+                    })
+                    )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -738,33 +1078,194 @@ export function ClassSchedulePage() {
           </p>
         )}
 
-        {canEdit && health && health.warnings.length > 0 && (
-          <div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-4 print:hidden">
-            <div className="flex items-center gap-2 text-sm font-bold text-amber-800">
-              <AlertTriangle className="w-4 h-4" />
-              Workload & rest check · {health.warnings.length} warning
-              {health.warnings.length === 1 ? "" : "s"}
+        {canEdit &&
+          health &&
+          ((health.findings?.length || 0) > 0 || health.warnings.length > 0) && (
+            <div className="rounded-2xl border border-amber-100 bg-amber-50/60 p-4 print:hidden">
+              <div className="flex items-center gap-2 text-sm font-bold text-amber-800">
+                <AlertTriangle className="w-4 h-4" />
+                Schedule check ·{" "}
+                {health.findings?.length || health.warnings.length} issue
+                {(health.findings?.length || health.warnings.length) === 1 ? "" : "s"}
+                {health.summary && health.summary.block > 0
+                  ? ` · ${health.summary.block} blocking`
+                  : ""}
+                <span className="ml-auto flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllFindings((value) => !value)}
+                    className="rounded-lg px-2 py-0.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
+                  >
+                    {showAllFindings ? "Show less" : "Show all"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exportFindingsCsv}
+                    className="rounded-lg px-2 py-0.5 text-xs font-bold text-amber-800 hover:bg-amber-100"
+                  >
+                    CSV
+                  </button>
+                </span>
+              </div>
+              <ul className="mt-2 space-y-1 text-sm text-amber-900/90 font-medium">
+                {(health.findings?.length
+                  ? health.findings
+                  : health.warnings.map((w) => ({
+                      key: `${w.teacherId}-${w.code}-${w.dayOfWeek}`,
+                      message: w.message,
+                      overridden: false,
+                    }))
+                )
+                  .slice(0, showAllFindings ? undefined : 12)
+                  .map((finding: any, i: number) => (
+                    <li key={`${finding.key}-${i}`} className="flex gap-2">
+                      <span aria-hidden>•</span>
+                      <span>
+                        {finding.overridden ? "Overridden · " : ""}
+                        {finding.message}
+                      </span>
+                    </li>
+                  ))}
+                {!showAllFindings &&
+                  (health.findings?.length || health.warnings.length) > 12 && (
+                    <li className="text-amber-800/80">
+                      …and {(health.findings?.length || health.warnings.length) - 12} more
+                    </li>
+                  )}
+              </ul>
             </div>
-            <ul className="mt-2 space-y-1 text-sm text-amber-900/90 font-medium">
-              {health.warnings.slice(0, 8).map((w, i) => (
-                <li key={`${w.teacherId}-${w.dayOfWeek}-${w.code}-${i}`} className="flex gap-2">
-                  <span aria-hidden>•</span>
-                  <span>{w.message}</span>
-                </li>
-              ))}
-              {health.warnings.length > 8 && (
-                <li className="text-amber-800/80">…and {health.warnings.length - 8} more</li>
-              )}
-            </ul>
-          </div>
-        )}
+          )}
 
-        {canEdit && health && health.warnings.length === 0 && classrooms.length > 0 && periods.length > 0 && (
-          <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 px-4 py-3 text-sm font-medium text-emerald-800 print:hidden">
-            Workload & rest check · no back-to-back or overload warnings. Teachers have rest gaps.
-          </div>
-        )}
+        {canEdit &&
+          health &&
+          (health.findings?.length || 0) === 0 &&
+          health.warnings.length === 0 &&
+          classrooms.length > 0 &&
+          periods.length > 0 && (
+            <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 px-4 py-3 text-sm font-medium text-emerald-800 print:hidden">
+              Schedule check · no conflicts, back-to-back or overload warnings.
+            </div>
+          )}
       </Surface>
+
+      {lensTeacherId && (
+        <Surface as="div" className="p-6 sm:p-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                {t("classSchedule.teacherView", { defaultValue: "Teacher view" })}
+              </p>
+              <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
+                {teachers.find((teacher) => teacher.id === lensTeacherId)?.name}
+              </h2>
+            </div>
+            <p className="text-sm font-medium text-slate-500">
+              {lensEntries.length} {t("classSchedule.lessonsThisWeek", { defaultValue: "lessons this week" })}
+            </p>
+          </div>
+          {lensLoading ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+            </div>
+          ) : (
+            <>
+              {(() => {
+                const conflictIds = new Set<string>();
+                for (let i = 0; i < lensEntries.length; i++) {
+                  for (let j = i + 1; j < lensEntries.length; j++) {
+                    const a = lensEntries[i];
+                    const b = lensEntries[j];
+                    if (a.dayOfWeek !== b.dayOfWeek) continue;
+                    if (
+                      a.startTime &&
+                      a.endTime &&
+                      b.startTime &&
+                      b.endTime &&
+                      timeOverlap(a.startTime, a.endTime, b.startTime, b.endTime)
+                    ) {
+                      conflictIds.add(a.id);
+                      conflictIds.add(b.id);
+                    }
+                  }
+                }
+                return (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] border-collapse">
+                      <thead>
+                        <tr>
+                          <th className="w-28 p-2 text-left text-xs font-bold uppercase tracking-wider text-slate-500">
+                            {t("classSchedule.period")}
+                          </th>
+                          {gridDays.map((day) => (
+                            <th
+                              key={day}
+                              className="p-2 text-left text-xs font-bold uppercase tracking-wider text-slate-500"
+                            >
+                              {DAY_LABELS[day]}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {periods.map((period) => (
+                          <tr key={period.id} className="border-t border-slate-100">
+                            <td className="p-2 align-top">
+                              <div className="text-sm font-extrabold text-slate-900">
+                                {period.shortCode}
+                              </div>
+                              <div className="text-xs font-mono text-slate-500">
+                                {period.startTime}–{period.endTime}
+                              </div>
+                            </td>
+                            {gridDays.map((day) => {
+                              const cellEntries = lensEntries.filter(
+                                (entry) =>
+                                  entry.dayOfWeek === day && entry.schedulePeriodId === period.id
+                              );
+                              const hasConflict = cellEntries.some((entry) =>
+                                conflictIds.has(entry.id)
+                              );
+                              return (
+                                <td key={`${day}-${period.id}`} className="p-1.5 align-top">
+                                  <div
+                                    className={`min-h-[56px] rounded-xl border p-2 ${
+                                      hasConflict
+                                        ? "border-rose-200 bg-rose-50"
+                                        : cellEntries.length
+                                          ? "border-indigo-100 bg-indigo-50/60"
+                                          : "border-slate-100 bg-slate-50/40"
+                                    }`}
+                                  >
+                                    {cellEntries.map((entry) => (
+                                      <div key={entry.id} className="mb-1 last:mb-0">
+                                        <p className="text-xs font-bold leading-snug text-slate-900">
+                                          {entry.subjectName || entry.classroomName}
+                                        </p>
+                                        <p className="text-xs text-slate-500">
+                                          {entry.classroomName}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
+              {lensEntries.length > 0 && (
+                <p className="text-xs font-medium text-slate-500">
+                  Overlapping lessons are highlighted in red. Open the class grid to resolve them.
+                </p>
+              )}
+            </>
+          )}
+        </Surface>
+      )}
 
       {cellModal && (
         <FeatureModalShell
@@ -921,6 +1422,7 @@ export function ClassSchedulePage() {
                       shortCode: `P${rows.length + 1}`,
                       startTime: "08:00",
                       endTime: "08:45",
+                      periodType: "LESSON",
                     },
                   ])
                 }
@@ -944,10 +1446,44 @@ export function ClassSchedulePage() {
           }
         >
           <div className="space-y-3 max-h-[50vh] overflow-y-auto">
+            <div className="rounded-2xl border border-slate-100 p-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Teaching days
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {[1, 2, 3, 4, 5, 6, 7].map((day) => {
+                  const on = bellDaysDraft.includes(day);
+                  return (
+                    <label
+                      key={day}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                        on
+                          ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                          : "border-slate-200 text-slate-500"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() =>
+                          setBellDaysDraft((prev) =>
+                            on
+                              ? prev.filter((d) => d !== day)
+                              : [...prev, day].sort((a, b) => a - b)
+                          )
+                        }
+                        className="h-3.5 w-3.5"
+                      />
+                      {DAY_LABELS[day]}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
             {periodDraft.map((p, idx) => (
               <div
                 key={idx}
-                className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-6 gap-2 rounded-2xl border border-slate-100 p-3"
+                className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-7 gap-2 rounded-2xl border border-slate-100 p-3"
               >
                 <input
                   value={p.label}
@@ -989,6 +1525,22 @@ export function ClassSchedulePage() {
                   }
                   className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono"
                 />
+                <select
+                  value={p.periodType}
+                  onChange={(e) =>
+                    setPeriodDraft((rows) =>
+                      rows.map((r, i) => (i === idx ? { ...r, periodType: e.target.value } : r))
+                    )
+                  }
+                  className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                  title="Period type"
+                >
+                  <option value="LESSON">Lesson</option>
+                  <option value="BREAK">Break</option>
+                  <option value="LUNCH">Lunch</option>
+                  <option value="ASSEMBLY">Assembly</option>
+                  <option value="EXAM">Exam</option>
+                </select>
                 <Button
                   type="button"
                   variant="ghost"
@@ -1001,6 +1553,350 @@ export function ClassSchedulePage() {
               </div>
             ))}
           </div>
+        </FeatureModalShell>
+      )}
+
+      {conflictModal && (() => {
+        const mustFix = conflictModal.findings.filter((finding) => !finding.overrideable);
+        const shortReasons = conflictModal.findings.filter(
+          (finding) =>
+            finding.overrideable &&
+            conflictModal.selected.has(finding.key) &&
+            (conflictModal.reasons[finding.key] || "").trim().length < 10
+        );
+        const canOverride = mustFix.length === 0 && shortReasons.length === 0;
+        return (
+          <FeatureModalShell
+            title="Schedule conflicts"
+            subtitle="Fix them, or override deliberately with a reason."
+            eyebrow="Scheduling"
+            wide
+            onClose={() => setConflictModal(null)}
+            footer={
+              <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                <Button type="button" variant="secondary" onClick={() => setConflictModal(null)}>
+                  Go back
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={!canOverride}
+                  onClick={() => {
+                    const overrides = conflictModal.findings
+                      .filter(
+                        (finding) =>
+                          finding.overrideable && conflictModal.selected.has(finding.key)
+                      )
+                      .map((finding) => ({
+                        code: finding.code,
+                        findingKey: finding.key,
+                        reason: (conflictModal.reasons[finding.key] || "").trim(),
+                      }));
+                    setConflictModal(null);
+                    void saveGrid(overrides);
+                  }}
+                >
+                  Save with overrides
+                </Button>
+              </div>
+            }
+          >
+            <div className="space-y-3">
+              {conflictModal.findings.map((finding) => (
+                <div
+                  key={finding.key}
+                  className={`rounded-2xl border p-3 ${
+                    finding.overrideable
+                      ? "border-amber-100 bg-amber-50/50"
+                      : "border-rose-200 bg-rose-50"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        {finding.code}
+                      </p>
+                      <p className="mt-1 text-sm font-medium text-slate-800">
+                        {finding.message}
+                      </p>
+                    </div>
+                    {finding.overrideable ? (
+                      <label className="inline-flex shrink-0 items-center gap-1.5 text-xs font-bold text-slate-600">
+                        <input
+                          type="checkbox"
+                          checked={conflictModal.selected.has(finding.key)}
+                          onChange={() =>
+                            setConflictModal((prev) => {
+                              if (!prev) return prev;
+                              const next = new Set(prev.selected);
+                              if (next.has(finding.key)) next.delete(finding.key);
+                              else next.add(finding.key);
+                              return { ...prev, selected: next };
+                            })
+                          }
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                        />
+                        Override
+                      </label>
+                    ) : (
+                      <span className="shrink-0 text-xs font-bold uppercase text-rose-700">
+                        Must fix
+                      </span>
+                    )}
+                  </div>
+                  {finding.overrideable && conflictModal.selected.has(finding.key) && (
+                    <input
+                      value={conflictModal.reasons[finding.key] || ""}
+                      onChange={(e) =>
+                        setConflictModal((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                reasons: { ...prev.reasons, [finding.key]: e.target.value },
+                              }
+                            : prev
+                        )
+                      }
+                      placeholder="Reason (required, min 10 characters)"
+                      className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          </FeatureModalShell>
+        );
+      })()}
+
+      {auditModal && (
+        <FeatureModalShell
+          title="Schedule history"
+          subtitle="Recent timetable, bell-period and override changes."
+          eyebrow="Scheduling"
+          wide
+          onClose={() => setAuditModal(false)}
+          footer={
+            <div className="flex justify-end">
+              <Button type="button" variant="secondary" onClick={() => setAuditModal(false)}>
+                Close
+              </Button>
+            </div>
+          }
+        >
+          {auditLoading ? (
+            <div className="flex items-center gap-2 py-10 text-sm text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading history…
+            </div>
+          ) : auditRows.length === 0 ? (
+            <p className="py-8 text-center text-sm text-slate-500">No schedule changes recorded yet.</p>
+          ) : (
+            <div className="max-h-[50vh] divide-y divide-slate-50 overflow-y-auto rounded-2xl border border-slate-100">
+              {auditRows.map((row) => (
+                <div key={row.id} className="px-3 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-slate-600">
+                      {row.action}
+                    </span>
+                    <span className="text-xs font-bold text-slate-700">{row.entityType}</span>
+                    <span className="text-xs text-slate-400">
+                      {new Date(row.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  {row.entityId && (
+                    <p className="mt-1 truncate font-mono text-xs text-slate-500">{row.entityId}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </FeatureModalShell>
+      )}
+
+      {autoModalOpen && (
+        <FeatureModalShell
+          title={autoMode === "repair" ? "Repair preview" : "Auto-fill preview"}
+          subtitle={
+            autoMode === "repair"
+              ? "Conflicting lessons are moved to free slots. Nothing is saved until you click Save."
+              : "Suggestions respect teacher, class and rest rules. Nothing is saved until you click Save."
+          }
+          eyebrow="Scheduling"
+          wide
+          onClose={() => setAutoModalOpen(false)}
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setAutoModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={applyAutoFill}
+                disabled={autoLoading || !autoProposal || autoSelected.size === 0}
+              >
+                Apply {autoSelected.size} to draft
+              </Button>
+            </div>
+          }
+        >
+          {autoLoading ? (
+            <div className="flex items-center gap-2 py-10 text-sm text-slate-500">
+              <Loader2 className="w-4 h-4 animate-spin" /> Building suggestions…
+            </div>
+          ) : autoError ? (
+            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+              {autoError}
+            </p>
+          ) : autoProposal ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(
+                  [
+                    ["Placed", `${autoProposal.metrics.placed}/${autoProposal.metrics.demanded}`],
+                    [
+                      "Unplaced",
+                      String(
+                        autoProposal.unplaced.reduce((sum, item) => sum + item.remaining, 0)
+                      ),
+                    ],
+                    ["Max streak", String(autoProposal.metrics.maxStreak)],
+                    [
+                      "Min rest",
+                      autoProposal.metrics.minRestMinutes == null
+                        ? "—"
+                        : `${autoProposal.metrics.minRestMinutes} min`,
+                    ],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-400">{label}</p>
+                    <p className="mt-1 font-mono text-lg font-extrabold text-slate-900">{value}</p>
+                  </div>
+                ))}
+              </div>
+              {autoProposal.derivedRequirements && (
+                <p className="rounded-xl bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-800">
+                  No weekly demand was configured, so it was derived from the class subjects and
+                  free slots. Review the rows before applying.
+                </p>
+              )}
+              {autoProposal.stoppedBy !== "COMPLETE" && (
+                <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                  Search stopped early ({autoProposal.stoppedBy}); the proposal may be partial.
+                </p>
+              )}
+              <div className="max-h-[42vh] divide-y divide-slate-50 overflow-y-auto rounded-2xl border border-slate-100">
+                {autoProposal.assignments.length === 0 ? (
+                  <p className="p-4 text-sm text-slate-500">No lessons could be placed.</p>
+                ) : (
+                  autoProposal.assignments.map((assignment, index) => (
+                    <label
+                      key={`${assignment.requirementId}-${index}`}
+                      className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-slate-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={autoSelected.has(index)}
+                        onChange={() => toggleAutoSuggestion(index)}
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      />
+                      <span className="w-10 text-xs font-bold uppercase text-slate-500">
+                        {DAY_LABELS[assignment.dayOfWeek]}
+                      </span>
+                      <span className="w-12 font-mono text-xs font-bold text-slate-700">
+                        {assignment.periodLabel || assignment.schedulePeriodId}
+                        {assignment.secondPeriodId ? "+" : ""}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-slate-900">
+                        {assignment.subjectName || "Class"}
+                      </span>
+                      <span className="max-w-[10rem] truncate text-xs font-medium text-slate-500">
+                        {assignment.teacherName}
+                      </span>
+                    </label>
+                  ))
+                )}
+              </div>
+              {autoProposal.unplaced.length > 0 && (
+                <div className="rounded-xl border border-amber-100 bg-amber-50 p-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                    Could not place
+                  </p>
+                  {autoProposal.unplaced.map((item, index) => (
+                    <p key={index} className="mt-1 text-xs font-medium text-amber-900">
+                      {item.remaining} lesson(s) · {item.reason}
+                      {item.subjectId ? ` · ${item.subjectId}` : ""}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+        </FeatureModalShell>
+      )}
+
+      {limitsModal && (
+        <FeatureModalShell
+          title="Teacher limits"
+          subtitle="Rest and workload rules used by conflicts, health checks and Auto-fill."
+          eyebrow="Scheduling"
+          wide
+          onClose={() => setLimitsModal(false)}
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setLimitsModal(false)}>
+                Cancel
+              </Button>
+              <Button type="button" variant="primary" onClick={() => void saveLimits()} disabled={profilesSaving}>
+                {profilesSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                Save limits
+              </Button>
+            </div>
+          }
+        >
+          {profilesLoading ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-slate-500">
+              <Loader2 className="w-4 h-4 animate-spin" /> Loading teachers…
+            </div>
+          ) : (
+            <div className="max-h-[50vh] space-y-2 overflow-y-auto">
+              {profiles.map((profile, index) => (
+                <div
+                  key={profile.teacherId}
+                  className="grid grid-cols-1 items-end gap-2 rounded-2xl border border-slate-100 p-3 sm:grid-cols-6"
+                >
+                  <p className="truncate text-sm font-bold text-slate-900 sm:col-span-2">
+                    {profile.teacherName}
+                  </p>
+                  {(
+                    [
+                      ["maxLessonsPerDay", "Max/day"],
+                      ["maxLessonsPerWeek", "Max/week"],
+                      ["maxConsecutive", "Max streak"],
+                      ["minRestMinutes", "Min rest (min)"],
+                    ] as const
+                  ).map(([field, label]) => (
+                    <label key={field} className="text-xs font-bold text-slate-500">
+                      {label}
+                      <input
+                        type="number"
+                        min={0}
+                        value={profile[field]}
+                        onChange={(e) =>
+                          setProfiles((prev) =>
+                            prev.map((row, i) =>
+                              i === index ? { ...row, [field]: Number(e.target.value) } : row
+                            )
+                          )
+                        }
+                        className="mt-1 w-full rounded-xl border border-slate-200 px-2 py-1.5 font-mono text-sm"
+                      />
+                    </label>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
         </FeatureModalShell>
       )}
 
@@ -1148,6 +2044,19 @@ function effectiveRangeDirty(
 ): boolean {
   if (!rows.length) return Boolean(from || to);
   return (rows[0].effectiveFrom || "") !== from || (rows[0].effectiveTo || "") !== to;
+}
+
+function timeOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
+  const toMinutes = (hm: string) => {
+    const [h, m] = String(hm || "").split(":").map(Number);
+    return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+  };
+  const as = toMinutes(aStart);
+  const ae = toMinutes(aEnd);
+  const bs = toMinutes(bStart);
+  const be = toMinutes(bEnd);
+  if (as == null || ae == null || bs == null || be == null) return false;
+  return as < be && bs < ae;
 }
 
 function extractYearBounds(calendarRaw: unknown): { start: string; end: string } | null {
