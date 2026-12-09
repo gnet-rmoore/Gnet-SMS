@@ -83,6 +83,7 @@ const SCHOOL_SUFFIX_TO_SERVICE: Record<string, ServiceKey> = {
   "identity-number-rules": "identity",
   subjects: "academic",
   "subject-offerings": "academic",
+  "subject-class-scopes": "academic",
   "my-applications": "lifecycle",
   "grade-levels": "academic",
   divisions: "academic",

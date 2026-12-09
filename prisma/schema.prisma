@@ -435,6 +435,7 @@ model Classroom {
   gradeLevelId   String?
   schoolYearId   String?
   stream         String?
+  streamPolicy   String             @default("INHERIT")
   ownerTeacherId String
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt

@@ -44,6 +44,13 @@ export type AssessmentGradesPayload = {
     streamEnforcement?: boolean;
     /** Per-stream column sets present in this class. */
     streamStructures?: Record<string, AssessmentStructureColumn[]>;
+    /** Effective subject scope for this class-subject pair. */
+    subjectStreamScope?: string;
+    subjectStreamScopeApplies?: boolean;
+    subjectStreamScopeReason?: string;
+    classStream?: string | null;
+    classStreamPolicy?: string | null;
+    excludedStudents?: { count: number; byStream: Record<string, number> };
     gradeSubmissionDeadline: string | null;
   };
   rows: AssessmentGradeRow[];

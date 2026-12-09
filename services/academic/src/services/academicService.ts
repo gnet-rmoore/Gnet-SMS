@@ -580,6 +580,80 @@ export const academicService = {
     }
   },
 
+  /**
+   * Per-class subject stream assignments (Quick Assign). The subject default is
+   * only a seed - these rows are the enforced rule and no row means ALL.
+   */
+  async saveSubjectClassScopes(
+    schoolId: string,
+    assignments: Array<{
+      subjectId: string;
+      classroomId: string;
+      classGroupId?: string | null;
+      scope: string;
+      source?: string;
+    }>,
+    actorId?: string | null
+  ) {
+    if (!Array.isArray(assignments) || assignments.length === 0) return { saved: 0 };
+    const subjectIds = [...new Set(assignments.map((item) => item.subjectId))];
+    const owned = await prisma.subject.count({
+      where: { schoolId, id: { in: subjectIds } },
+    });
+    if (owned !== subjectIds.length) {
+      throw Object.assign(new Error("Subject not found for this school"), {
+        status: 400,
+        code: "INVALID_SUBJECT",
+      });
+    }
+    const normalized = assignments.map((item) => {
+      const scope = String(item.scope || "").toUpperCase();
+      if (!["ALL", "ARTS", "SCIENCE"].includes(scope)) {
+        throw Object.assign(new Error("Scope must be ALL, ARTS or SCIENCE"), {
+          status: 400,
+          code: "SUBJECT_STREAM_SCOPE_INVALID",
+        });
+      }
+      return { ...item, scope };
+    });
+    await prisma.$transaction(
+      normalized.map((item) =>
+        prisma.subjectClassStreamScope.upsert({
+          where: {
+            subjectId_classroomId: {
+              subjectId: item.subjectId,
+              classroomId: item.classroomId,
+            },
+          },
+          update: {
+            streamScope: item.scope,
+            classGroupId: item.classGroupId || null,
+            source: item.source || "QUICK_ASSIGN",
+            updatedById: actorId || null,
+          },
+          create: {
+            schoolId,
+            subjectId: item.subjectId,
+            classroomId: item.classroomId,
+            classGroupId: item.classGroupId || null,
+            streamScope: item.scope,
+            source: item.source || "QUICK_ASSIGN",
+            createdById: actorId || null,
+            updatedById: actorId || null,
+          },
+        })
+      )
+    );
+    return { saved: normalized.length };
+  },
+
+  async listSubjectClassScopes(schoolId: string, subjectId?: string) {
+    return prisma.subjectClassStreamScope.findMany({
+      where: { schoolId, ...(subjectId ? { subjectId } : {}) },
+      orderBy: [{ subjectId: "asc" }, { classroomId: "asc" }],
+    });
+  },
+
   async updateSubject(id: string, data: any) {
     const { name, code, description } = data;
     const trimmedName = name?.trim();

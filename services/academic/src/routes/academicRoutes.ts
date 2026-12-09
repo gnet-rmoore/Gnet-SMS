@@ -13,6 +13,8 @@ import { promotionController } from "../controllers/promotionController";
 import { academicYearsController } from "../controllers/academicYearsController";
 import { auditController } from "../controllers/auditController";
 import { YEAR_TRANSITION_ROLES, YEAR_START_ROLES } from "../domain/yearTransition";
+import { validateBody } from "../middleware/validate";
+import { subjectClassScopeBatchSchema } from "../validation/schemas";
 
 /** Same paths as monolith src/server/routes/academicRoutes.ts. */
 const router = express.Router();
@@ -272,6 +274,23 @@ router.post(
   requireTenant,
   requireRoles(ACADEMIC_ADMIN),
   academicController.createSubjectOffering
+);
+
+router.get(
+  "/api/schools/:schoolId/subject-class-scopes",
+  authenticate,
+  requireTenant,
+  requireRoles([...ACADEMIC_ADMIN, "REGISTRAR", "TEACHER"]),
+  academicController.listSubjectClassScopes
+);
+
+router.put(
+  "/api/schools/:schoolId/subject-class-scopes",
+  authenticate,
+  requireTenant,
+  requireRoles(ACADEMIC_ADMIN),
+  validateBody(subjectClassScopeBatchSchema),
+  academicController.saveSubjectClassScopes
 );
 
 router.post(

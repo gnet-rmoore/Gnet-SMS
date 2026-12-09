@@ -28,6 +28,11 @@ import {
   createStreamStructureCache,
   type StreamStructureCache,
 } from "../lib/streamStructure";
+import {
+  assertStudentEligibleForSubject,
+  resolveClassroomSubjectScope,
+} from "../lib/subjectEligibility";
+import { isStreamAllowedByScope } from "../lib/subjectStreamScope";
 import { planForkEntries, type ForkGradeRow } from "../lib/columnFork";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
@@ -1943,10 +1948,34 @@ export const examService = {
       ])
     );
 
+    const classroom = await getClassroomById(classroomId);
+    const subjectScope = await resolveClassroomSubjectScope({
+      schoolId,
+      subjectId,
+      classroomId,
+      classGroupId: classroom?.parentClassroomId ?? null,
+      classroomStream: classroom?.stream ?? null,
+      classroomPolicy: (classroom as any)?.streamPolicy ?? null,
+    });
+    const excludedByStream: Record<string, number> = {};
+
     const rows = members.map((m) => {
       const user = users.get(m.userId);
       const rowStream = streamOf(m.userId);
       const rowStructure = streamSettings.enforcement ? structureFor(rowStream) : structure;
+      const needsStream =
+        subjectScope.applies &&
+        subjectScope.allowedStreams !== "BOTH" &&
+        !rowStream;
+      if (
+        subjectScope.applies &&
+        subjectScope.allowedStreams !== "BOTH" &&
+        rowStream &&
+        !isStreamAllowedByScope(subjectScope, rowStream)
+      ) {
+        excludedByStream[rowStream] = (excludedByStream[rowStream] || 0) + 1;
+        return null;
+      }
       const cells: Record<
         string,
         {
@@ -1993,7 +2022,7 @@ export const examService = {
       return {
         studentId: m.userId,
         stream: rowStream,
-        needsStream: streamSettings.enforcement && !rowStream,
+        needsStream,
         structureColumnIds: rowStructure.columns
           .filter((c) => c.isActive !== false)
           .map((c) => c.id),
@@ -2005,7 +2034,7 @@ export const examService = {
         },
         cells,
       };
-    });
+    }).filter((row): row is NonNullable<typeof row> => row !== null);
 
     const presentStreams = [...new Set(rows.map((r) => r.stream).filter(Boolean))] as string[];
     const streamStructures: Record<string, AssessmentStructureColumn[]> = {};
@@ -2031,6 +2060,15 @@ export const examService = {
         structureSource: structure.source,
         streamEnforcement: streamSettings.enforcement,
         streamStructures,
+        subjectStreamScope: subjectScope.scope,
+        subjectStreamScopeApplies: subjectScope.applies,
+        subjectStreamScopeReason: subjectScope.reason,
+        classStream: classroom?.stream ?? null,
+        classStreamPolicy: (classroom as any)?.streamPolicy ?? null,
+        excludedStudents: {
+          count: Object.values(excludedByStream).reduce((sum, value) => sum + value, 0),
+          byStream: excludedByStream,
+        },
         gradeSubmissionDeadline: component.gradeSubmissionDeadline?.toISOString?.() || null,
       },
       rows,
@@ -2175,6 +2213,13 @@ export const examService = {
       studentId,
       examComponentId,
       structureColumnId: resolvedStructureColumnId,
+      cache: opts?.streamCache,
+    });
+    await assertStudentEligibleForSubject({
+      schoolId,
+      studentId,
+      subjectId,
+      classroomId: classId,
       cache: opts?.streamCache,
     });
 

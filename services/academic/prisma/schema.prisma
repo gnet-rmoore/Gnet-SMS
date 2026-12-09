@@ -761,14 +761,42 @@ model Subject {
   code         String
   description  String?
   schoolId     String // Identity.School.id (no FK)
-  /// ALL | ARTS | SCIENCE - which students may be enrolled
+  /// DEFAULT label + Quick Assign seed: ALL | ARTS | SCIENCE.
+  /// Not an enforcement filter - see SubjectClassStreamScope.
   streamScope  String       @default("ALL")
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
   gradeEntries GradeEntry[]
   offerings    SubjectOffering[]
+  classScopes  SubjectClassStreamScope[]
 
   @@unique([schoolId, code])
+  @@schema("academic")
+}
+
+/// Effective per-class subject stream rule, written by Quick Assign.
+/// No row means ALL (access preserved).
+model SubjectClassStreamScope {
+  id          String   @id @default(uuid())
+  schoolId    String
+  subjectId   String
+  /// Subject room id when it exists, otherwise the class group id.
+  classroomId String
+  /// Homeroom this assignment belongs to (so class-group lookups resolve it).
+  classGroupId String?
+  /// ALL | ARTS | SCIENCE (explicit; absence is the inherit state)
+  streamScope String   @default("ALL")
+  /// QUICK_ASSIGN | CURRICULUM | MIGRATION
+  source      String   @default("QUICK_ASSIGN")
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  subject     Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([subjectId, classroomId])
+  @@index([schoolId, classroomId])
+  @@index([schoolId, classGroupId])
   @@schema("academic")
 }
 
@@ -865,6 +893,8 @@ model SubjectOffering {
   schoolId     String // Identity.School.id (no FK)
   subjectId    String
   gradeLevelId String
+  /// Quick Assign seed by grade level: INHERIT | ALL | ARTS | SCIENCE
+  streamScope  String     @default("INHERIT")
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   subject      Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)

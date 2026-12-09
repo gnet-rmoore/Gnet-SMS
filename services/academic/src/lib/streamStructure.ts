@@ -28,10 +28,16 @@ export type StreamStructureCache = {
   settings?: Awaited<ReturnType<typeof getSchoolStreamSettings>>;
   studentStreams: Map<string, StudentStream | null>;
   structures: Map<string, AssessmentStructureColumn[]>;
+  /** key: `${subjectId}|${classroomId}` -> stored assignment scope (null = none) */
+  subjectAssignments: Map<string, string | null>;
 };
 
 export function createStreamStructureCache(): StreamStructureCache {
-  return { studentStreams: new Map(), structures: new Map() };
+  return {
+    studentStreams: new Map(),
+    structures: new Map(),
+    subjectAssignments: new Map(),
+  };
 }
 
 /**
@@ -60,7 +66,8 @@ async function settingsFor(
   return settings;
 }
 
-async function studentStreamFor(
+/** The student's stream, reusing a request cache when available. */
+export async function studentStreamFor(
   studentId: string,
   cache?: StreamStructureCache
 ): Promise<StudentStream | null> {

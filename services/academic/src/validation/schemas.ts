@@ -199,6 +199,21 @@ export const examScheduleConflictPreviewSchema = examScheduleBaseSchema.extend({
     .optional(),
 });
 
+export const subjectClassScopeBatchSchema = z.object({
+  assignments: z
+    .array(
+      z.object({
+        subjectId: z.string().min(1),
+        classroomId: z.string().min(1),
+        classGroupId: z.string().min(1).optional(),
+        scope: z.enum(["ALL", "ARTS", "SCIENCE"]),
+        source: z.string().max(40).optional(),
+      })
+    )
+    .min(1)
+    .max(200),
+});
+
 export const examVenueCreateSchema = z.object({
   name: z.string().trim().min(1).max(120),
   capacity: z.coerce.number().int().min(1).max(10000),

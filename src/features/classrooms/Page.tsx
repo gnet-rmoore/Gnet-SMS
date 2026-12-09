@@ -22,6 +22,7 @@ import { StandaloneSubjectsSection } from "./components/StandaloneSubjectsSectio
 import { enrichClassrooms } from "../academics-shared/enrichClassrooms";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { confirmAction } from "../../lib/swal";
+import { suggestAssignmentScope } from "../../lib/studentStreams";
 import { useTranslation } from "react-i18next";
 import { ListFilterBar } from "../../components/ui";
 import { useListFilters, type FilterFieldDef } from "../list-filters";
@@ -70,6 +71,7 @@ export const Classrooms = () => {
   const [wizardClassGroupId, setWizardClassGroupId] = useState("");
   const [wizardSelectedSubjectIds, setWizardSelectedSubjectIds] = useState<string[]>([]);
   const [wizardSubjectTeachers, setWizardSubjectTeachers] = useState<Record<string, string>>({});
+  const [wizardStreamScopes, setWizardStreamScopes] = useState<Record<string, string>>({});
 
   const [formData, setFormData] = useState<CreateClassroomFormData>({
     name: "",
@@ -82,6 +84,7 @@ export const Classrooms = () => {
     capacity: "",
     allowOverfill: false,
     stream: "",
+    streamPolicy: "INHERIT",
   });
   const [subjectAssignment, setSubjectAssignment] = useState({ subjectId: "", teacherId: "" });
   const [showEditModal, setShowEditModal] = useState(false);
@@ -131,6 +134,35 @@ export const Classrooms = () => {
     refetchClassrooms();
   };
 
+  const saveAssignmentScopes = async (
+    assignments: Array<{ subjectId: string; classroomId: string; scope: string }>
+  ) => {
+    if (!school?.id || assignments.length === 0) return;
+    try {
+      const response = await fetch(`/api/schools/${school.id}/subject-class-scopes`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ assignments }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to save stream availability");
+      }
+    } catch (err: any) {
+      // Subject rooms exist; the scope stays unset (= All), which is safe.
+      showToast(
+        `${err?.message || "Failed to save stream availability"} ${t(
+          "classrooms.toast.streamScopeFailed",
+          { defaultValue: "Subject rooms were created; stream settings were not saved." }
+        )}`,
+        "error"
+      );
+    }
+  };
+
   const handleWizardSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!school?.id) return;
@@ -147,52 +179,99 @@ export const Classrooms = () => {
         }
 
         const subject = subjects.find((s) => s.id === wizardSubjectId);
-        const requests = wizardSelectedClassIds.map(async (classId) => {
-          const classGroup = classrooms.find((c) => c.id === classId);
-          if (!classGroup) return null;
-          const teacherId = resolveSubjectTeacherId(
-            classGroup,
-            classrooms,
-            wizardClassTeachers[classId]
-          );
-          if (!teacherId) {
-            throw new Error(t("classrooms.toast.assignTeacherFor", { name: classGroup.name }));
-          }
-          return fetch(`/api/schools/${school.id}/classrooms`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${accessToken}`,
-            },
-            body: JSON.stringify({
-              name: `${classGroup.name} - ${subject?.name}`,
-              subjectId: wizardSubjectId,
-              gradeLevelId: classGroup.gradeLevelId,
-              ownerTeacherId: teacherId,
-              bannerColor: classGroup.bannerColor || "bg-indigo-600",
-              sourceClassroomId: classGroup.id,
-            }),
-          });
-        });
+        type AssignResult = {
+          ok: boolean;
+          classId: string;
+          error?: string;
+          roomId?: string;
+          classStream: string | null;
+        };
+        const results: AssignResult[] = await Promise.all(
+          wizardSelectedClassIds.map(async (classId) => {
+            const classGroup = classrooms.find((c) => c.id === classId);
+            if (!classGroup) {
+              return { ok: false, classId, error: t("classrooms.toast.classFailed"), classStream: null };
+            }
+            const teacherId = resolveSubjectTeacherId(
+              classGroup,
+              classrooms,
+              wizardClassTeachers[classId]
+            );
+            if (!teacherId) {
+              return {
+                ok: false,
+                classId,
+                error: t("classrooms.toast.assignTeacherFor", { name: classGroup.name }),
+                classStream: classGroup.stream || null,
+              };
+            }
+            const res = await fetch(`/api/schools/${school.id}/classrooms`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify({
+                name: `${classGroup.name} - ${subject?.name}`,
+                subjectId: wizardSubjectId,
+                gradeLevelId: classGroup.gradeLevelId,
+                ownerTeacherId: teacherId,
+                bannerColor: classGroup.bannerColor || "bg-indigo-600",
+                sourceClassroomId: classGroup.id,
+              }),
+            });
+            if (!res.ok) {
+              const data = await res.json().catch(() => ({}));
+              return {
+                ok: false,
+                classId,
+                error: data.error || t("classrooms.toast.classFailed"),
+                classStream: classGroup.stream || null,
+              };
+            }
+            const created = await res.json().catch(() => ({}));
+            return {
+              ok: true,
+              classId,
+              roomId: created.id as string | undefined,
+              classStream: classGroup.stream || null,
+            };
+          })
+        );
 
-        const responses = await Promise.all(requests);
-        const errors: string[] = [];
-        for (let i = 0; i < responses.length; i++) {
-          const res = responses[i];
-          if (res && !res.ok) {
-            const data = await res.json();
-            const classGroup = classrooms.find((c) => c.id === wizardSelectedClassIds[i]);
-            errors.push(`${classGroup?.name || t("classrooms.toast.classLabel")}: ${data.error || t("classrooms.toast.classFailed")}`);
-          }
-        }
+        const errors = results
+          .filter((result) => !result.ok)
+          .map(
+            (result) =>
+              `${classrooms.find((c) => c.id === result.classId)?.name || t("classrooms.toast.classLabel")}: ${result.error}`
+          );
 
         if (errors.length > 0) {
           showToast(errors[0], "error");
         } else {
+          await saveAssignmentScopes(
+            results
+              .filter((result) => result.roomId)
+              .map((result) => {
+                const key = `${result.classId}:${wizardSubjectId}`;
+                return {
+                  subjectId: wizardSubjectId,
+                  classroomId: result.roomId!,
+                  classGroupId: result.classId,
+                  scope:
+                    wizardStreamScopes[key] ||
+                    suggestAssignmentScope({
+                      subjectDefault: (subject as any)?.streamScope,
+                      classroomStream: result.classStream,
+                    }).scope,
+                };
+              })
+          );
           setShowWizardModal(false);
           setWizardSubjectId("");
           setWizardSelectedClassIds([]);
           setWizardClassTeachers({});
+          setWizardStreamScopes({});
           showToast(t("classrooms.toast.subjectsAssignedGroups"));
         }
         fetchData();
@@ -209,51 +288,91 @@ export const Classrooms = () => {
         const classGroup = classrooms.find((c) => c.id === wizardClassGroupId);
         if (!classGroup) return;
 
-        const requests = wizardSelectedSubjectIds.map(async (subId) => {
-          const subject = subjects.find((s) => s.id === subId);
-          const teacherId = resolveSubjectTeacherId(
-            classGroup,
-            classrooms,
-            wizardSubjectTeachers[subId]
-          );
-          if (!teacherId) {
-            throw new Error(t("classrooms.toast.assignTeacherFor", { name: subject?.name || t("classrooms.toast.subjectLabel") }));
-          }
-          return fetch(`/api/schools/${school.id}/classrooms`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${accessToken}`,
-            },
-            body: JSON.stringify({
-              name: `${classGroup.name} - ${subject?.name}`,
-              subjectId: subId,
-              gradeLevelId: classGroup.gradeLevelId,
-              ownerTeacherId: teacherId,
-              bannerColor: classGroup.bannerColor || "bg-indigo-600",
-              sourceClassroomId: classGroup.id,
-            }),
-          });
-        });
+        type AssignResult = {
+          ok: boolean;
+          subjectId: string;
+          error?: string;
+          roomId?: string;
+        };
+        const results: AssignResult[] = await Promise.all(
+          wizardSelectedSubjectIds.map(async (subId) => {
+            const subject = subjects.find((s) => s.id === subId);
+            const teacherId = resolveSubjectTeacherId(
+              classGroup,
+              classrooms,
+              wizardSubjectTeachers[subId]
+            );
+            if (!teacherId) {
+              return {
+                ok: false,
+                subjectId: subId,
+                error: t("classrooms.toast.assignTeacherFor", {
+                  name: subject?.name || t("classrooms.toast.subjectLabel"),
+                }),
+              };
+            }
+            const res = await fetch(`/api/schools/${school.id}/classrooms`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify({
+                name: `${classGroup.name} - ${subject?.name}`,
+                subjectId: subId,
+                gradeLevelId: classGroup.gradeLevelId,
+                ownerTeacherId: teacherId,
+                bannerColor: classGroup.bannerColor || "bg-indigo-600",
+                sourceClassroomId: classGroup.id,
+              }),
+            });
+            if (!res.ok) {
+              const data = await res.json().catch(() => ({}));
+              return {
+                ok: false,
+                subjectId: subId,
+                error: data.error || t("classrooms.toast.classFailed"),
+              };
+            }
+            const created = await res.json().catch(() => ({}));
+            return { ok: true, subjectId: subId, roomId: created.id as string | undefined };
+          })
+        );
 
-        const responses = await Promise.all(requests);
-        const errors: string[] = [];
-        for (let i = 0; i < responses.length; i++) {
-          const res = responses[i];
-          if (res && !res.ok) {
-            const data = await res.json();
-            const subject = subjects.find((s) => s.id === wizardSelectedSubjectIds[i]);
-            errors.push(`${subject?.name || t("classrooms.toast.subjectLabel")}: ${data.error || t("classrooms.toast.classFailed")}`);
-          }
-        }
+        const errors = results
+          .filter((result) => !result.ok)
+          .map(
+            (result) =>
+              `${subjects.find((s) => s.id === result.subjectId)?.name || t("classrooms.toast.subjectLabel")}: ${result.error}`
+          );
 
         if (errors.length > 0) {
           showToast(errors[0], "error");
         } else {
+          await saveAssignmentScopes(
+            results
+              .filter((result) => result.roomId)
+              .map((result) => {
+                const key = `${wizardClassGroupId}:${result.subjectId}`;
+                const subject = subjects.find((s) => s.id === result.subjectId);
+                return {
+                  subjectId: result.subjectId,
+                  classroomId: result.roomId!,
+                  classGroupId: wizardClassGroupId,
+                  scope:
+                    wizardStreamScopes[key] ||
+                    suggestAssignmentScope({
+                      subjectDefault: (subject as any)?.streamScope,
+                      classroomStream: classGroup.stream,
+                    }).scope,
+                };
+              })
+          );
           setShowWizardModal(false);
           setWizardClassGroupId("");
           setWizardSelectedSubjectIds([]);
           setWizardSubjectTeachers({});
+          setWizardStreamScopes({});
           showToast(t("classrooms.toast.subjectsAssignedGroup"));
         }
         fetchData();
@@ -403,6 +522,7 @@ export const Classrooms = () => {
       capacity: classroom.capacity ?? "",
       allowOverfill: Boolean(classroom.allowOverfill),
       stream: classroom.stream || "",
+      streamPolicy: classroom.streamPolicy || "INHERIT",
     });
     setShowEditModal(true);
     setActiveDropdown(null);
@@ -590,6 +710,7 @@ export const Classrooms = () => {
           capacity: "",
           allowOverfill: false,
           stream: "",
+          streamPolicy: "INHERIT",
         });
         fetchData();
         showToast(t("classrooms.toast.classGroupCreated"));
@@ -673,6 +794,7 @@ export const Classrooms = () => {
             <button
               type="button"
               onClick={() => {
+                setWizardStreamScopes({});
                 setShowWizardModal(true);
                 const defaultClassGroup = classrooms.find((c) => !c.subjectId);
                 if (defaultClassGroup) setWizardClassGroupId(defaultClassGroup.id);
@@ -803,6 +925,8 @@ export const Classrooms = () => {
             wizardSelectedSubjectIds={wizardSelectedSubjectIds}
             wizardSubjectId={wizardSubjectId}
             wizardSubjectTeachers={wizardSubjectTeachers}
+            wizardStreamScopes={wizardStreamScopes}
+            setWizardStreamScopes={setWizardStreamScopes}
           />
         )}
       </AnimatePresence>

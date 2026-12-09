@@ -28,6 +28,8 @@ export type CreateClassroomFormData = {
   allowOverfill?: boolean;
   /** ARTS | SCIENCE | "" (mixed) */
   stream?: string;
+  /** INHERIT | ON | OFF */
+  streamPolicy?: string;
 };
 
 export type CreateClassroomModalProps = {
@@ -190,6 +192,24 @@ export function CreateClassroomModal({
                   defaultValue: "When set, only students of that stream can join this class.",
                 })}
               </p>
+              <label className="block pt-1 text-xs font-bold uppercase tracking-wider text-slate-500">
+                {t("classroomModals.streamPolicy", { defaultValue: "Stream rules" })}
+              </label>
+              <select
+                value={formData.streamPolicy || "INHERIT"}
+                onChange={(e) => setFormData({ ...formData, streamPolicy: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="INHERIT">
+                  {t("classroomModals.streamPolicyInherit", { defaultValue: "Inherit school setting" })}
+                </option>
+                <option value="ON">
+                  {t("classroomModals.streamPolicyOn", { defaultValue: "Enforce streams in this class" })}
+                </option>
+                <option value="OFF">
+                  {t("classroomModals.streamPolicyOff", { defaultValue: "Do not use streams in this class" })}
+                </option>
+              </select>
             </div>
           ) : null}
 

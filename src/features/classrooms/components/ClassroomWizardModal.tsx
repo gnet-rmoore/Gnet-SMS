@@ -12,6 +12,8 @@ import {
   canonicalGradeName,
   canonicalSubjectName,
 } from "../../academics-shared/gradeSubjectLabels";
+import { useAuthStore } from "../../../store/authStore";
+import { suggestAssignmentScope } from "../../../lib/studentStreams";
 
 export type ClassroomWizardModalProps = {
   classrooms: any[];
@@ -38,6 +40,11 @@ export type ClassroomWizardModalProps = {
   wizardSelectedSubjectIds: string[];
   wizardSubjectId: string;
   wizardSubjectTeachers: Record<string, string>;
+  /** key `${classGroupId}:${subjectId}` -> ALL | ARTS | SCIENCE */
+  wizardStreamScopes: Record<string, string>;
+  setWizardStreamScopes: (
+    v: Record<string, string> | ((p: Record<string, string>) => Record<string, string>)
+  ) => void;
 };
 
 export function ClassroomWizardModal({
@@ -61,9 +68,14 @@ export function ClassroomWizardModal({
   wizardSelectedSubjectIds,
   wizardSubjectId,
   wizardSubjectTeachers,
+  wizardStreamScopes,
+  setWizardStreamScopes,
 }: ClassroomWizardModalProps) {
   const { t } = useTranslation(["pages", "common"]);
   const { slug } = useParams();
+  const streamEnforcement = useAuthStore((state) =>
+    Boolean(state.school?.streamEnforcement)
+  );
   const teachers = (staff || []).filter((s) => s.role === "TEACHER");
   const allClassGroups = (classrooms || []).filter((c) => !c.subjectId);
   const subjectRooms = (classrooms || []).filter((c) => c.subjectId);
@@ -99,6 +111,150 @@ export function ClassroomWizardModal({
   }, [selectedClassGroup, subjectRooms]);
 
   const assignableSubjects = subjects.filter((s) => !alreadyAssignedSubjectIds.has(s.id));
+
+  type ScopePair = {
+    key: string;
+    label: string;
+    hint: string;
+    classStream: string | null;
+    suggested: string;
+    needsReview: boolean;
+    scope: string;
+  };
+  const scopePairs: ScopePair[] = (() => {
+    if (!streamEnforcement) return [];
+    const subjectById = (id: string) => subjects.find((s) => s.id === id) as any;
+    if (wizardMode === "SUBJECT_TO_CLASSES") {
+      if (!wizardSubjectId) return [];
+      const subject = subjectById(wizardSubjectId);
+      return wizardSelectedClassIds.map((classId) => {
+        const classGroup = allClassGroups.find((c) => c.id === classId);
+        const key = `${classId}:${wizardSubjectId}`;
+        const suggestion = suggestAssignmentScope({
+          subjectDefault: subject?.streamScope,
+          classroomStream: classGroup?.stream,
+        });
+        return {
+          key,
+          label: classGroup?.name || classId,
+          hint: classGroup?.stream
+            ? `${t("pages:students.stream", { defaultValue: "Stream" })}: ${classGroup.stream}`
+            : t("classrooms.wizard.noClassStream", { defaultValue: "Class does not use streams" }),
+          classStream: classGroup?.stream || null,
+          suggested: suggestion.scope,
+          needsReview: suggestion.needsReview,
+          scope: wizardStreamScopes[key] || suggestion.scope,
+        };
+      });
+    }
+    if (!wizardClassGroupId) return [];
+    return wizardSelectedSubjectIds.map((subjectId) => {
+      const subject = subjectById(subjectId);
+      const key = `${wizardClassGroupId}:${subjectId}`;
+      const suggestion = suggestAssignmentScope({
+        subjectDefault: subject?.streamScope,
+        classroomStream: selectedClassGroup?.stream,
+      });
+      return {
+        key,
+        label: canonicalSubjectName(subject?.name || ""),
+        hint: selectedClassGroup?.stream
+          ? `${t("pages:students.stream", { defaultValue: "Stream" })}: ${selectedClassGroup.stream}`
+          : t("classrooms.wizard.noClassStream", { defaultValue: "Class does not use streams" }),
+        classStream: selectedClassGroup?.stream || null,
+        suggested: suggestion.scope,
+        needsReview: suggestion.needsReview,
+        scope: wizardStreamScopes[key] || suggestion.scope,
+      };
+    });
+  })();
+
+  const setAllScopes = (scope: string) =>
+    setWizardStreamScopes((prev) => {
+      const next = { ...prev };
+      for (const pair of scopePairs) next[pair.key] = scope;
+      return next;
+    });
+
+  const streamScopeSection =
+    streamEnforcement && scopePairs.length > 0 ? (
+      <div className="rounded-2xl border border-violet-100 bg-violet-50/40 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-violet-700">
+              {t("classrooms.wizard.streamScopeTitle", {
+                defaultValue: "Stream availability",
+              })}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              {t("classrooms.wizard.streamScopeHint", {
+                defaultValue:
+                  "Decides who can take each subject in this class. “All students” keeps everyone.",
+              })}
+            </p>
+          </div>
+          <div className="flex gap-1 text-[11px] font-bold">
+            {(
+              [
+                ["ALL", t("classrooms.wizard.streamAllShort", { defaultValue: "All" })],
+                ["ARTS", "Arts"],
+                ["SCIENCE", "Science"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setAllScopes(value)}
+                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 hover:border-violet-300"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {scopePairs.map((pair) => (
+          <div
+            key={pair.key}
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-slate-800 truncate">{pair.label}</p>
+              <p className="text-[11px] text-slate-500">
+                {pair.hint}
+                {pair.needsReview
+                  ? ` · ${t("classrooms.wizard.needsReview", {
+                      defaultValue: "subject default needs review",
+                    })}`
+                  : ""}
+              </p>
+            </div>
+            <select
+              value={pair.scope}
+              onChange={(e) =>
+                setWizardStreamScopes((prev) => ({ ...prev, [pair.key]: e.target.value }))
+              }
+              className="sm:w-48 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-violet-500"
+            >
+              <option value="ALL">
+                {t("classrooms.wizard.streamAll", { defaultValue: "All students" })}
+              </option>
+              <option value="ARTS">Arts</option>
+              <option value="SCIENCE">Science</option>
+            </select>
+          </div>
+        ))}
+        {scopePairs.some(
+          (pair) => pair.classStream && pair.scope !== "ALL" && pair.scope !== pair.classStream
+        ) ? (
+          <p className="text-xs font-semibold text-rose-600">
+            {t("classrooms.wizard.streamMismatch", {
+              defaultValue:
+                "A class stream contradicts the chosen scope. Choose All or the class's own stream.",
+            })}
+          </p>
+        ) : null}
+      </div>
+    ) : null;
 
   const selectionCount =
     wizardMode === "SUBJECT_TO_CLASSES"
@@ -423,6 +579,7 @@ export function ClassroomWizardModal({
                   )}
                 </div>
               </div>
+              {streamScopeSection}
             </>
           ) : (
             <>
@@ -552,6 +709,7 @@ export function ClassroomWizardModal({
                   )}
                 </div>
               </div>
+              {streamScopeSection}
             </>
           )}
         </form>

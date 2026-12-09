@@ -20,6 +20,7 @@ import {
   getSchoolStreamSettings,
 } from "../lib/identityClient";
 import { normalizeStream } from "../lib/streamStructure";
+import { assertStudentEligibleForSubject } from "../lib/subjectEligibility";
 import { mapLimit } from "../lib/concurrency";
 import {
   computeScorePercent,
@@ -2002,6 +2003,16 @@ export const onlineExamService = {
       if (!member) {
         throw httpError("You are not enrolled in this exam's class", 403, "NOT_IN_AUDIENCE");
       }
+    }
+
+    // Subject stream eligibility (no-op unless an explicit class assignment exists).
+    if (exam.subjectId && exam.classId) {
+      await assertStudentEligibleForSubject({
+        schoolId: exam.schoolId,
+        studentId,
+        subjectId: exam.subjectId,
+        classroomId: exam.classId,
+      });
     }
 
     // Per-student sitting window: a class-scoped schedule limits access to that

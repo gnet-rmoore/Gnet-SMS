@@ -355,6 +355,35 @@ export const academicController = {
     }
   },
 
+  async listSubjectClassScopes(req: any, res: Response) {
+    try {
+      const subjectId = req.query?.subjectId ? String(req.query.subjectId) : undefined;
+      res.json(
+        await academicService.listSubjectClassScopes(req.params.schoolId, subjectId)
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to list scopes" });
+    }
+  },
+
+  async saveSubjectClassScopes(req: any, res: Response) {
+    try {
+      const user = (req as any).user;
+      const assignments = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
+      const result = await academicService.saveSubjectClassScopes(
+        req.params.schoolId,
+        assignments,
+        user?.id || null
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to save scopes",
+        ...(err.code ? { code: err.code } : {}),
+      });
+    }
+  },
+
   async createSubjectOffering(req: any, res: Response) {
     const { schoolId } = req.params;
     try {

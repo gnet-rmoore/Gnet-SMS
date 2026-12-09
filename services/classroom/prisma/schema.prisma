@@ -37,6 +37,8 @@ model Classroom {
   schoolYearId   String?
   /// ARTS | SCIENCE | null (mixed). When set, members must match.
   stream         String?
+  /// INHERIT | ON | OFF - whether stream rules apply in this class.
+  streamPolicy   String         @default("INHERIT")
   /// Identity.User.id (no FK). Nullable so a year-transition can auto-create
   /// unassigned homeroom class groups; a teacher is assigned manually later.
   ownerTeacherId String?

@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-09T11:04:07.665Z",
-  "total": 688,
-  "publicOrSchool": 616,
+  "generatedAt": "2026-12-09T20:05:30.596Z",
+  "total": 699,
+  "publicOrSchool": 627,
   "internal": 72,
   "byService": {
-    "academic": 228,
+    "academic": 239,
     "campus": 33,
     "classroom": 50,
     "comms": 33,
@@ -1129,6 +1129,27 @@
       "internal": false
     },
     {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/gradebook/column-fork",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/gradebook/column-fork/preview",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/gradebook/column-usage",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
+      "internal": false
+    },
+    {
       "method": "GET",
       "path": "/api/schools/:schoolId/gradebook/component-grades",
       "service": "academic",
@@ -1389,6 +1410,41 @@
     },
     {
       "method": "GET",
+      "path": "/api/schools/:schoolId/schedule-audit",
+      "service": "academic",
+      "file": "services/academic/src/routes/scheduleRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/scheduling-profiles",
+      "service": "academic",
+      "file": "services/academic/src/routes/scheduleRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "PUT",
+      "path": "/api/schools/:schoolId/scheduling-profiles/:teacherId",
+      "service": "academic",
+      "file": "services/academic/src/routes/scheduleRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/schools/:schoolId/subject-class-scopes",
+      "service": "academic",
+      "file": "services/academic/src/routes/academicRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "PUT",
+      "path": "/api/schools/:schoolId/subject-class-scopes",
+      "service": "academic",
+      "file": "services/academic/src/routes/academicRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
       "path": "/api/schools/:schoolId/subject-offerings",
       "service": "academic",
       "file": "services/academic/src/routes/academicRoutes.ts",
@@ -1458,6 +1514,13 @@
       "internal": false
     },
     {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/timetable/auto-schedule",
+      "service": "academic",
+      "file": "services/academic/src/routes/scheduleRoutes.ts",
+      "internal": false
+    },
+    {
       "method": "GET",
       "path": "/api/schools/:schoolId/timetable/availability",
       "service": "academic",
@@ -1481,6 +1544,20 @@
     {
       "method": "GET",
       "path": "/api/schools/:schoolId/timetable/health",
+      "service": "academic",
+      "file": "services/academic/src/routes/scheduleRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/timetable/publish",
+      "service": "academic",
+      "file": "services/academic/src/routes/scheduleRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/timetable/repair",
       "service": "academic",
       "file": "services/academic/src/routes/scheduleRoutes.ts",
       "internal": false

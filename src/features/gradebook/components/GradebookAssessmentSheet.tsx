@@ -48,6 +48,12 @@ export type GradebookAssessmentSheetProps = {
   /** Stream tab from the URL (?stream=ARTS). */
   initialStream?: string | null;
   onStreamChange?: (stream: "ARTS" | "SCIENCE" | null) => void;
+  /** The class's own stream (single-stream rooms). */
+  classStream?: string | null;
+  /** Effective subject scope for this class-subject pair. */
+  subjectStreamScope?: string;
+  subjectStreamScopeApplies?: boolean;
+  excludedStudents?: { count: number; byStream: Record<string, number> };
   showLetterPreview?: boolean;
   onChangeGrade: (
     studentId: string,
@@ -125,6 +131,10 @@ export function GradebookAssessmentSheet({
   onAssignMissing,
   initialStream,
   onStreamChange,
+  classStream,
+  subjectStreamScope,
+  subjectStreamScopeApplies,
+  excludedStudents,
   showLetterPreview = true,
   onChangeGrade,
   onToggleIncomplete,
@@ -150,9 +160,11 @@ export function GradebookAssessmentSheet({
   const [showMissingOnly, setShowMissingOnly] = useState(false);
 
   // --- Arts/Science stream tabs (only when the school enforces streams) ---
-  type StreamTab = "ALL" | "ARTS" | "SCIENCE" | "NEEDS_STREAM";
+  type StreamTab = "ARTS" | "SCIENCE";
+  const normalizeTab = (value?: string | null): StreamTab | null =>
+    value === "ARTS" || value === "SCIENCE" ? value : null;
   const [streamTabChoice, setStreamTabChoice] = useState<StreamTab | null>(
-    initialStream === "ARTS" || initialStream === "SCIENCE" ? initialStream : null
+    normalizeTab(initialStream)
   );
 
   const streamCounts = useMemo(() => {
@@ -166,29 +178,23 @@ export function GradebookAssessmentSheet({
   }, [rows]);
 
   const defaultStreamTab: StreamTab =
-    streamCounts.ARTS > 0 && streamCounts.SCIENCE === 0
+    normalizeTab(classStream) ||
+    (streamCounts.ARTS > 0 && streamCounts.SCIENCE === 0
       ? "ARTS"
       : streamCounts.SCIENCE > 0 && streamCounts.ARTS === 0
         ? "SCIENCE"
-        : "ALL";
+        : "ARTS");
   const activeStreamTab: StreamTab = streamTabChoice ?? defaultStreamTab;
-  const readOnlyAllTab = Boolean(streamEnforcement) && activeStreamTab === "ALL";
 
   const streamRows = useMemo(() => {
     if (!streamEnforcement) return rows;
-    if (activeStreamTab === "NEEDS_STREAM") return rows.filter((row) => row.needsStream);
-    if (activeStreamTab === "ARTS" || activeStreamTab === "SCIENCE") {
-      return rows.filter((row) => !row.needsStream && row.stream === activeStreamTab);
-    }
-    return rows;
+    return rows.filter((row) => !row.needsStream && row.stream === activeStreamTab);
   }, [rows, streamEnforcement, activeStreamTab]);
 
   const tabColumns = useMemo(() => {
     if (!streamEnforcement) return columns;
-    if (activeStreamTab === "ARTS" || activeStreamTab === "SCIENCE") {
-      const track = streamStructures?.[activeStreamTab];
-      if (track?.length) return track;
-    }
+    const track = streamStructures?.[activeStreamTab];
+    if (track?.length) return track;
     return columns;
   }, [columns, streamEnforcement, activeStreamTab, streamStructures]);
 
@@ -204,15 +210,10 @@ export function GradebookAssessmentSheet({
     [streamEnforcement, streamStructures, activeColumns]
   );
 
-  const weightTotal = useMemo(() => {
-    // The All tab is a union of both streams; show the weight of one
-    // representative student so it never reads as 200%.
-    const cols =
-      streamEnforcement && activeStreamTab === "ALL" && rows[0]
-        ? columnsForRow(rows[0])
-        : activeColumns;
-    return cols.reduce((s, c) => s + Number(c.weightPct || 0), 0);
-  }, [activeColumns, streamEnforcement, activeStreamTab, rows, columnsForRow]);
+  const weightTotal = useMemo(
+    () => activeColumns.reduce((s, c) => s + Number(c.weightPct || 0), 0),
+    [activeColumns]
+  );
 
   const rowTotals = useMemo(() => {
     return rows.map((row) => {
@@ -361,7 +362,7 @@ export function GradebookAssessmentSheet({
         ? columnsForRow(row).find((c) => c.id === col.id)
         : undefined) ?? col;
     const editable =
-      !readOnlyAllTab && !row.needsStream
+      !row.needsStream
         ? cellEditable
           ? cellEditable(row.studentId, col.id, cell)
           : canEdit(cell)
@@ -497,83 +498,77 @@ export function GradebookAssessmentSheet({
       />
 
       {streamEnforcement && rows.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { key: "ALL" as const, label: t("gradebook.streamAll", { defaultValue: "All" }), count: rows.length },
-              { key: "ARTS" as const, label: "Arts", count: streamCounts.ARTS },
-              { key: "SCIENCE" as const, label: "Science", count: streamCounts.SCIENCE },
-              ...(streamCounts.NEEDS > 0
-                ? [{ key: "NEEDS_STREAM" as const, label: t("gradebook.streamNeedsStream", { defaultValue: "Needs stream" }), count: streamCounts.NEEDS }]
-                : []),
-            ] as { key: StreamTab; label: string; count: number }[]
-          )
-            .filter((tab) => tab.key === "ALL" || tab.count > 0)
-            .map((tab) => {
-              const selected = activeStreamTab === tab.key;
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {(["ARTS", "SCIENCE"] as const).map((key) => {
+              const selected = activeStreamTab === key;
+              const count = key === "ARTS" ? streamCounts.ARTS : streamCounts.SCIENCE;
               const tone =
-                tab.key === "ARTS"
+                key === "ARTS"
                   ? selected
                     ? "bg-violet-600 text-white border-violet-600"
                     : "bg-violet-50 text-violet-700 border-violet-100 hover:border-violet-300"
-                  : tab.key === "SCIENCE"
-                    ? selected
-                      ? "bg-teal-600 text-white border-teal-600"
-                      : "bg-teal-50 text-teal-700 border-teal-100 hover:border-teal-300"
-                    : tab.key === "NEEDS_STREAM"
-                      ? selected
-                        ? "bg-amber-500 text-white border-amber-500"
-                        : "bg-amber-50 text-amber-800 border-amber-100 hover:border-amber-300"
-                      : selected
-                        ? "bg-slate-900 text-white border-slate-900"
-                        : "bg-white text-slate-600 border-slate-200 hover:border-slate-300";
+                  : selected
+                    ? "bg-teal-600 text-white border-teal-600"
+                    : "bg-teal-50 text-teal-700 border-teal-100 hover:border-teal-300";
               return (
                 <button
-                  key={tab.key}
+                  key={key}
                   type="button"
                   onClick={() => {
-                    setStreamTabChoice(tab.key);
+                    setStreamTabChoice(key);
                     setActiveColumnId("");
-                    onStreamChange?.(
-                      tab.key === "ARTS" || tab.key === "SCIENCE" ? tab.key : null
-                    );
+                    onStreamChange?.(key);
                   }}
                   className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-colors ${tone}`}
                 >
-                  {tab.label}
-                  <span className="ml-1.5 font-mono opacity-80">{tab.count}</span>
+                  {key === "ARTS" ? "Arts" : "Science"}
+                  <span className="ml-1.5 font-mono opacity-80">{count}</span>
                 </button>
               );
             })}
-          <span className="flex-1" />
-          {streamCounts.NEEDS > 0 && onAssignMissing ? (
-            <button
-              type="button"
-              onClick={onAssignMissing}
-              className="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-white border border-amber-200 text-amber-800 hover:bg-amber-50 transition-colors"
-            >
-              {t("gradebook.assignMissingStream", { defaultValue: "Assign missing stream" })}
-            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold">
+              {t("gradebook.subjectScope", { defaultValue: "Subject" })}:{" "}
+              {!subjectStreamScopeApplies
+                ? t("gradebook.subjectScopeAll", { defaultValue: "All students" })
+                : subjectStreamScope === "ARTS"
+                  ? t("gradebook.subjectScopeArts", { defaultValue: "Arts only" })
+                  : subjectStreamScope === "SCIENCE"
+                    ? t("gradebook.subjectScopeScience", { defaultValue: "Science only" })
+                    : t("gradebook.subjectScopeAll", { defaultValue: "All students" })}
+            </span>
+            {excludedStudents?.count ? (
+              <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-bold">
+                {t("gradebook.excludedByStream", {
+                  count: excludedStudents.count,
+                  defaultValue: "{{count}} student(s) excluded by stream",
+                })}
+              </span>
+            ) : null}
+          </div>
+          {streamCounts.NEEDS > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
+              <p className="text-xs font-medium text-amber-800">
+                {t("gradebook.needsStreamHint", {
+                  count: streamCounts.NEEDS,
+                  defaultValue:
+                    "{{count}} student(s) have no stream yet and are not shown in either table. Assign a stream to start grading them.",
+                })}
+              </p>
+              {onAssignMissing ? (
+                <button
+                  type="button"
+                  onClick={onAssignMissing}
+                  className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-white border border-amber-200 text-amber-800 hover:bg-amber-100 transition-colors"
+                >
+                  {t("gradebook.assignMissingStream", { defaultValue: "Assign missing stream" })}
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
-      ) : null}
-
-      {readOnlyAllTab ? (
-        <p className="text-xs font-medium text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-          {t("gradebook.allStreamsReadOnly", {
-            defaultValue:
-              "All streams is a read-only roster. Pick Arts or Science to enter grades.",
-          })}
-        </p>
-      ) : null}
-
-      {streamEnforcement && activeStreamTab === "NEEDS_STREAM" ? (
-        <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-          {t("gradebook.needsStreamHint", {
-            defaultValue:
-              "These students have no stream yet, so their cells are locked. Assign a stream to start grading.",
-          })}
-        </p>
       ) : null}
 
       {/* Executive context band */}
@@ -703,6 +698,23 @@ export function GradebookAssessmentSheet({
           {t("gradebook.missingScoresOnly", { defaultValue: "Missing scores" })}
         </button>
       </div>
+
+      {streamEnforcement && streamRows.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-8 text-center">
+          <p className="text-sm font-bold text-slate-700">
+            {t("gradebook.noStreamStudents", {
+              stream: activeStreamTab === "ARTS" ? "Arts" : "Science",
+              defaultValue: "No {{stream}} students in this class.",
+            })}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {t("gradebook.noStreamStudentsHint", {
+              defaultValue:
+                "Students from the other stream appear in their own tab; unassigned students appear in the banner above.",
+            })}
+          </p>
+        </div>
+      ) : null}
 
       {/* Mobile: student cards */}
       <div className={`md:hidden space-y-3 ${gradebookPanelClass} p-4`}>

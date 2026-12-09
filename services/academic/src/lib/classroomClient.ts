@@ -25,6 +25,8 @@ export type ClassroomRef = {
   parentClassroomId?: string | null;
   /** ARTS | SCIENCE | null (mixed) */
   stream?: string | null;
+  /** INHERIT | ON | OFF */
+  streamPolicy?: string | null;
   ownerTeacherId: string | null;
   _count?: { members: number };
 };

@@ -904,6 +904,12 @@ export const Gradebook = () => {
           structureSource={assessmentMeta?.structureSource}
           streamEnforcement={Boolean(assessmentMeta?.streamEnforcement)}
           streamStructures={assessmentMeta?.streamStructures || {}}
+          classStream={
+            myClassrooms.find((c) => c.id === assessmentClassId)?.stream || null
+          }
+          subjectStreamScope={assessmentMeta?.subjectStreamScope}
+          subjectStreamScopeApplies={assessmentMeta?.subjectStreamScopeApplies}
+          excludedStudents={assessmentMeta?.excludedStudents}
           initialStream={searchParams.get("stream")}
           onStreamChange={(stream) => {
             const next = new URLSearchParams(searchParams);

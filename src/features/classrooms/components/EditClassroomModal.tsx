@@ -31,6 +31,8 @@ export type EditClassroomModalProps = {
     allowOverfill?: boolean;
     /** ARTS | SCIENCE | "" (mixed) */
     stream?: string;
+    /** INHERIT | ON | OFF */
+    streamPolicy?: string;
   };
   gradeLevels: any[];
   handleUpdateClassroom: (e: React.FormEvent) => void;
@@ -158,6 +160,24 @@ export function EditClassroomModal({
                 defaultValue: "When set, only students of that stream can join this class.",
               })}
             </p>
+            <label className={fieldLabel}>
+              {t("classroomModals.streamPolicy", { defaultValue: "Stream rules" })}
+            </label>
+            <select
+              value={formData.streamPolicy || "INHERIT"}
+              onChange={(e) => setFormData({ ...formData, streamPolicy: e.target.value })}
+              className={fieldInput}
+            >
+              <option value="INHERIT">
+                {t("classroomModals.streamPolicyInherit", { defaultValue: "Inherit school setting" })}
+              </option>
+              <option value="ON">
+                {t("classroomModals.streamPolicyOn", { defaultValue: "Enforce streams in this class" })}
+              </option>
+              <option value="OFF">
+                {t("classroomModals.streamPolicyOff", { defaultValue: "Do not use streams in this class" })}
+              </option>
+            </select>
           </div>
         ) : null}
 

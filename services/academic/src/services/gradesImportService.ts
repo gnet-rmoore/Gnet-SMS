@@ -14,6 +14,8 @@ import {
 } from "../lib/identityClient";
 import { assertTeacherClassAccess } from "../lib/gradeAccess";
 import { createStreamStructureCache } from "../lib/streamStructure";
+import { resolveClassroomSubjectScope } from "../lib/subjectEligibility";
+import { isStreamAllowedByScope } from "../lib/subjectStreamScope";
 import { gradeEditGrantService } from "./gradeEditGrantService";
 import { examService } from "./examService";
 import {
@@ -60,6 +62,9 @@ type SubjectScope = {
   needsSubject: boolean;
   /** True when the school enforces Arts/Science streams. */
   streamEnforcement: boolean;
+  /** Effective subject scope for this class-subject pair. */
+  subjectStreamScope?: string;
+  subjectStreamScopeApplies?: boolean;
 };
 
 type ImportColumn = {
@@ -281,7 +286,20 @@ async function resolveSubjectScope(
   await assertTeacherClassAccess(actor.id, gradingClassroom.id, actor.role);
 
   const subject = await subjectInfo(schoolId, subjectId);
-  const subjectStreamScope = String(subject?.streamScope || "ALL").toUpperCase();
+  // The stored class-subject assignment is the rule; the subject default is
+  // only a label. No assignment = ALL, so classes never lose a subject.
+  const subjectScope = await resolveClassroomSubjectScope({
+    schoolId,
+    subjectId,
+    classroomId: gradingClassroom.id,
+    classGroupId: classRoom.id,
+    classroomStream: gradingClassroom.stream ?? classRoom.stream ?? null,
+    // INHERIT on the subject room must fall through to the class group.
+    classroomPolicy:
+      [gradingClassroom.streamPolicy, classRoom.streamPolicy].find(
+        (policy) => policy && String(policy).toUpperCase() !== "INHERIT"
+      ) ?? "INHERIT",
+  });
 
   const members = await getClassroomMembers(gradingClassroom.id, "STUDENT");
   const users = await getIdentityUsersByIds(members.map((m) => m.userId));
@@ -304,8 +322,11 @@ async function resolveSubjectScope(
     })
     .filter((student) => !streamFilter || student.stream === streamFilter)
     .filter((student) => {
-      if (!streamSettings.enforcement || subjectStreamScope === "ALL") return true;
-      return String(student.stream || "").toUpperCase() === subjectStreamScope;
+      if (!subjectScope.applies || subjectScope.allowedStreams === "BOTH") return true;
+      // Keep unassigned students visible so the import can tell the school
+      // to assign a stream instead of silently dropping them.
+      if (!student.stream) return true;
+      return isStreamAllowedByScope(subjectScope, student.stream);
     })
     .sort(
       (a, b) =>
@@ -326,6 +347,8 @@ async function resolveSubjectScope(
     rosterIds: new Set(students.map((student) => student.studentId)),
     needsSubject: false,
     streamEnforcement: streamSettings.enforcement,
+    subjectStreamScope: subjectScope.scope,
+    subjectStreamScopeApplies: subjectScope.applies,
   };
 }
 

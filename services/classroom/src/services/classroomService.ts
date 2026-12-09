@@ -156,8 +156,18 @@ export const classroomService = {
       capacity,
       allowOverfill,
       stream: rawStream,
+      streamPolicy: rawStreamPolicy,
     } = data;
     const isClassGroup = !subjectId;
+    const streamPolicy = rawStreamPolicy === undefined
+      ? undefined
+      : ["INHERIT", "ON", "OFF"].includes(String(rawStreamPolicy).toUpperCase())
+        ? String(rawStreamPolicy).toUpperCase()
+        : (() => {
+            throw Object.assign(new Error("streamPolicy must be INHERIT, ON or OFF"), {
+              status: 400,
+            });
+          })();
     const explicitStream =
       rawStream === undefined
         ? undefined
@@ -191,6 +201,7 @@ export const classroomService = {
     }
 
     let inheritedStream: string | null = null;
+    let inheritedStreamPolicy: string | null = null;
     if (subjectId && (sourceClassroomId || parentClassroomId)) {
       const sourceGroupId = sourceClassroomId || parentClassroomId;
       const sourceGroup = await prisma.classroom.findFirst({
@@ -202,9 +213,11 @@ export const classroomService = {
           ownerTeacherId: true,
           organizationType: true,
           stream: true,
+          streamPolicy: true,
         },
       });
       inheritedStream = sourceGroup?.stream ?? null;
+      inheritedStreamPolicy = sourceGroup?.streamPolicy ?? null;
       if (
         sourceGroup &&
         requiresDistinctSpecialist(
@@ -240,6 +253,11 @@ export const classroomService = {
             capacity: normalizedCapacity ?? null,
             allowOverfill: Boolean(allowOverfill),
             stream: explicitStream !== undefined ? explicitStream : inheritedStream,
+            ...(streamPolicy !== undefined
+              ? { streamPolicy }
+              : inheritedStreamPolicy
+                ? { streamPolicy: inheritedStreamPolicy }
+                : {}),
           } as any,
         });
 
@@ -366,6 +384,7 @@ export const classroomService = {
       capacity,
       allowOverfill,
       stream: rawStream,
+      streamPolicy: rawStreamPolicy,
     } = data;
 
     const existing = await prisma.classroom.findUnique({ where: { id } });
@@ -436,6 +455,15 @@ export const classroomService = {
       }
       patch.stream = stream;
     }
+    if (rawStreamPolicy !== undefined) {
+      const policy = String(rawStreamPolicy ?? "INHERIT").trim().toUpperCase();
+      if (!["INHERIT", "ON", "OFF"].includes(policy)) {
+        throw Object.assign(new Error("streamPolicy must be INHERIT, ON or OFF"), {
+          status: 400,
+        });
+      }
+      patch.streamPolicy = policy;
+    }
     if (requestedOrganizationType !== undefined) {
       patch.organizationType = requestedOrganizationType;
     }
@@ -481,11 +509,16 @@ export const classroomService = {
       data: patch,
     });
 
-    // Keep subject rooms aligned when a class group's stream changes.
-    if (rawStream !== undefined && !existing.subjectId) {
+    // Keep subject rooms aligned when a class group's stream/policy changes.
+    if ((rawStream !== undefined || rawStreamPolicy !== undefined) && !existing.subjectId) {
       await prisma.classroom.updateMany({
         where: { parentClassroomId: id, subjectId: { not: null } },
-        data: { stream: updatedClassroom.stream } as any,
+        data: {
+          ...(rawStream !== undefined ? { stream: updatedClassroom.stream } : {}),
+          ...(rawStreamPolicy !== undefined
+            ? { streamPolicy: updatedClassroom.streamPolicy }
+            : {}),
+        } as any,
       });
     }
 
@@ -561,7 +594,10 @@ export const classroomService = {
       });
       if (existingMember) return { ok: true, alreadyMember: true };
 
-      if ((classroom as any).stream) {
+      if (
+        (classroom as any).stream &&
+        String((classroom as any).streamPolicy || "INHERIT").toUpperCase() !== "OFF"
+      ) {
         const memberUser = await getIdentityUser(userId);
         const memberStream = String(memberUser?.stream || "").toUpperCase();
         if (memberStream !== String((classroom as any).stream).toUpperCase()) {
@@ -704,6 +740,7 @@ export const classroomService = {
           name: roomName,
           sectionSubjectCode,
           stream: classGroup.stream ?? null,
+          streamPolicy: classGroup.streamPolicy || "INHERIT",
         });
         updated.push(patched);
         continue;
@@ -719,6 +756,7 @@ export const classroomService = {
         parentClassroomId: classGroupId,
         sectionSubjectCode,
         stream: classGroup.stream ?? null,
+        streamPolicy: classGroup.streamPolicy || "INHERIT",
       });
       created.push(room);
     }
@@ -998,7 +1036,7 @@ export const classroomService = {
         subjectId: { not: null },
         status: "ACTIVE",
       },
-      select: { id: true, stream: true },
+      select: { id: true, stream: true, streamPolicy: true },
     });
 
     let touched = 0;
@@ -1009,7 +1047,11 @@ export const classroomService = {
     for (const child of children) {
       if (action === "add") {
         // Never leak a student into a subject room of the other stream.
-        if (child.stream && String(child.stream).toUpperCase() !== memberStream) {
+        if (
+          child.stream &&
+          String(child.streamPolicy || "INHERIT").toUpperCase() !== "OFF" &&
+          String(child.stream).toUpperCase() !== memberStream
+        ) {
           continue;
         }
         await prisma.classroomMember
