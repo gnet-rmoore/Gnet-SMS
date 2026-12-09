@@ -618,7 +618,7 @@ export const examController = {
         req.params.id,
         user.schoolId,
         user.id,
-        req.body || {}
+        { ...(req.body || {}), actorRole: user.role }
       );
       res.status(201).json(row);
     } catch (err: any) {
@@ -691,7 +691,11 @@ export const examController = {
     try {
       const user = (req as any).user;
       const { examScheduleService } = await import("../services/examScheduleService");
-      const row = await examScheduleService.updateFor(req.params.scheduleId, user.schoolId, req.body || {});
+      const row = await examScheduleService.updateFor(req.params.scheduleId, user.schoolId, {
+        ...(req.body || {}),
+        actorRole: user.role,
+        actorId: user.id,
+      });
       res.json(row);
     } catch (err: any) {
       res.status(err.status || 500).json({

@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { CalendarDays, Loader2, Plus, Trash2, Clock, Users, Save, Ticket } from "lucide-react";
+import { CalendarDays, Loader2, Plus, Trash2, Clock, Users, Save, Ticket, Pencil } from "lucide-react";
 import { DetailDrawerShell } from "../../../components/ui/DetailDrawerShell";
 import { fieldInput, fieldLabel } from "../../academics-shared/FeatureModalShell";
 import { FriendlyDateTimeField } from "../../academic-calendar/components/FriendlyDateTimeField";
@@ -76,9 +76,9 @@ export function ExamScheduleModal({
   onManageSeating,
 }: Props) {
   const { t } = useTranslation(["pages", "common"]);
-  const { school, user } = useAuthStore();
+  const { school, user, capabilities } = useAuthStore();
   const canManageVenues = hasCapabilityOrRole(
-    (user as any)?.capabilities,
+    capabilities,
     "action.exam_venues.manage",
     ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"],
     user?.role
@@ -91,6 +91,25 @@ export function ExamScheduleModal({
     () => staff.filter((member) => String(member.role || "").toUpperCase() === "TEACHER"),
     [staff]
   );
+  const [proctorDraft, setProctorDraft] = React.useState<Proctor[]>([]);
+  // Offer teachers plus anyone already assigned (VPI, IT support, ...) so
+  // saving the editor can never silently drop an existing proctor.
+  const proctorOptions = React.useMemo(() => {
+    const byId = new Map<string, StaffMember>();
+    for (const member of teacherStaff) byId.set(member.id, member);
+    for (const p of proctorDraft) {
+      if (!byId.has(p.userId)) {
+        byId.set(p.userId, {
+          id: p.userId,
+          name: p.name || p.email || p.userId,
+          role: "ASSIGNED",
+        });
+      }
+    }
+    return [...byId.values()].sort((a, b) =>
+      String(a.name || a.email || a.id).localeCompare(String(b.name || b.email || b.id))
+    );
+  }, [teacherStaff, proctorDraft]);
   const [venues, setVenues] = React.useState<Venue[]>([]);
   const [selectedVenueIds, setSelectedVenueIds] = React.useState<string[]>([]);
   const [venueName, setVenueName] = React.useState("");
@@ -102,7 +121,6 @@ export function ExamScheduleModal({
   const [expandedScheduleId, setExpandedScheduleId] = React.useState<string | null>(
     null
   );
-  const [proctorDraft, setProctorDraft] = React.useState<Proctor[]>([]);
   const [proctorLoading, setProctorLoading] = React.useState(false);
   const [proctorSaving, setProctorSaving] = React.useState(false);
   const [autoRangeStart, setAutoRangeStart] = React.useState("");
@@ -116,6 +134,12 @@ export function ExamScheduleModal({
   const [autoLoading, setAutoLoading] = React.useState(false);
   const [conflictPreview, setConflictPreview] = React.useState<{ ok: boolean; conflicts: any[]; totalCapacity?: number; rosterSize?: number } | null>(null);
   const [conflictLoading, setConflictLoading] = React.useState(false);
+  const previewTokenRef = React.useRef(0);
+  const [editingScheduleId, setEditingScheduleId] = React.useState<string | null>(null);
+  const [overrideReason, setOverrideReason] = React.useState("");
+  const canOverrideConflicts = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "SUPER_ADMIN"].includes(
+    user?.role || ""
+  );
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -183,6 +207,7 @@ export function ExamScheduleModal({
       return;
     }
     const handle = window.setTimeout(async () => {
+      const token = ++previewTokenRef.current;
       setConflictLoading(true);
       try {
         const result = await examsApi.previewScheduleConflicts(examId, {
@@ -192,19 +217,32 @@ export function ExamScheduleModal({
           venueIds: selectedVenueIds,
           startAt: form.startAt,
           endAt: form.endAt,
+          ...(editingScheduleId ? { ignoreScheduleId: editingScheduleId } : {}),
         });
+        // Discard a stale response from an older set of inputs.
+        if (previewTokenRef.current !== token) return;
         setConflictPreview(result as any);
       } catch (err: any) {
-        setConflictPreview({ ok: false, conflicts: err?.conflicts || [{ reasons: ["PREVIEW_FAILED"] }] });
+        if (previewTokenRef.current !== token) return;
+        setConflictPreview({
+          ok: false,
+          conflicts: err?.conflicts || [{ reasons: ["PREVIEW_FAILED"], message: err?.message }],
+        });
       } finally {
-        setConflictLoading(false);
+        if (previewTokenRef.current === token) setConflictLoading(false);
       }
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [examId, form.classId, form.room, form.session, form.startAt, form.endAt, selectedVenueIds]);
+  }, [examId, form.classId, form.room, form.session, form.startAt, form.endAt, selectedVenueIds, editingScheduleId]);
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Auto-fill proposals belong to the exact inputs that produced them.
+  React.useEffect(() => {
+    setAutoProposals([]);
+    setSelectedAutoProposals([]);
+    setAutoSkipped([]);
+  }, [form.classId, autoRangeStart, autoRangeEnd, autoDuration, selectedVenueIds]);
+
+  const submitSitting = async (overrideReasonText?: string) => {
     if (!form.startAt || !form.endAt) {
       showToast(t("exams.schedule.setWindow"), "error");
       return;
@@ -213,13 +251,29 @@ export function ExamScheduleModal({
       showToast(t("exams.schedule.windowInvalid"), "error");
       return;
     }
-    if (conflictPreview && !conflictPreview.ok) {
+    const overrideCodes = [
+      ...new Set(
+        (conflictPreview?.conflicts || []).flatMap((conflict: any) =>
+          Array.isArray(conflict.reasons) ? conflict.reasons : []
+        )
+      ),
+    ] as string[];
+    if (conflictPreview && !conflictPreview.ok && !overrideReasonText) {
       showToast(t("exams.schedule.conflictBlocked", { defaultValue: "Resolve schedule conflicts before saving." }), "error");
+      return;
+    }
+    if (overrideReasonText && overrideReasonText.trim().length < 10) {
+      showToast(
+        t("exams.schedule.overrideReasonShort", {
+          defaultValue: "Enter a reason of at least 10 characters to override.",
+        }),
+        "error"
+      );
       return;
     }
     setSaving(true);
     try {
-      await examsApi.createSchedule(examId, {
+      const payload = {
         classId: form.classId || null,
         room: form.room.trim() || null,
         session: form.session.trim() || null,
@@ -227,11 +281,30 @@ export function ExamScheduleModal({
         startAt: form.startAt,
         endAt: form.endAt,
         note: form.note.trim() || null,
-      });
+        ...(overrideReasonText
+          ? {
+              overrides: overrideCodes.map((code) => ({
+                code,
+                reason: overrideReasonText.trim(),
+              })),
+            }
+          : {}),
+      };
+      if (editingScheduleId) {
+        await examsApi.updateSchedule(editingScheduleId, payload);
+        showToast(
+          t("exams.schedule.updated", { defaultValue: "Sitting updated." }),
+          "success"
+        );
+      } else {
+        await examsApi.createSchedule(examId, payload);
+        showToast(t("exams.schedule.created"), "success");
+      }
+      setEditingScheduleId(null);
       setForm(emptyForm());
       setSelectedVenueIds([]);
       setConflictPreview(null);
-      showToast(t("exams.schedule.created"), "success");
+      setOverrideReason("");
       await load();
       onChanged?.();
     } catch (err: any) {
@@ -240,6 +313,34 @@ export function ExamScheduleModal({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitSitting();
+  };
+
+  const beginEdit = (row: ScheduleRow) => {
+    setEditingScheduleId(row.id);
+    setForm({
+      classId: row.classId || "",
+      room: row.room || "",
+      session: row.session || "",
+      startAt: datetimeLocal(row.startAt),
+      endAt: datetimeLocal(row.endAt),
+      note: row.note || "",
+    });
+    setSelectedVenueIds((row.venues || []).map((venue) => venue.venueId));
+    setConflictPreview(null);
+    setOverrideReason("");
+  };
+
+  const cancelEdit = () => {
+    setEditingScheduleId(null);
+    setForm(emptyForm());
+    setSelectedVenueIds([]);
+    setConflictPreview(null);
+    setOverrideReason("");
   };
 
   const toggleProctors = async (row: ScheduleRow) => {
@@ -252,16 +353,13 @@ export function ExamScheduleModal({
     setProctorLoading(true);
     try {
       const rows = await examsApi.listScheduleProctors(row.id);
-      const teacherIdSet = new Set(teacherStaff.map((m) => m.id));
       setProctorDraft(
-        (Array.isArray(rows) ? rows : [])
-          .filter((p) => teacherIdSet.has(p.userId))
-          .map((p) => ({
-            userId: p.userId,
-            role: p.role,
-            name: p.name,
-            email: p.email,
-          }))
+        (Array.isArray(rows) ? rows : []).map((p) => ({
+          userId: p.userId,
+          role: p.role,
+          name: p.name,
+          email: p.email,
+        }))
       );
     } catch (err: any) {
       showToast(err?.message || t("exams.schedule.proctors.loadFailed"), "error");
@@ -379,13 +477,35 @@ export function ExamScheduleModal({
     }
   };
 
-  const saveProctors = async (scheduleId: string) => {
+  const saveProctors = async (row: ScheduleRow) => {
     setProctorSaving(true);
     try {
+      // Preview the proctor set against the sitting before writing it.
+      const preview = await examsApi.previewScheduleConflicts(examId, {
+        classId: row.classId,
+        room: row.room,
+        session: row.session,
+        venueIds: (row.venues || []).map((venue) => venue.venueId),
+        startAt: row.startAt,
+        endAt: row.endAt,
+        ignoreScheduleId: row.id,
+        proctors: proctorDraft.map((p) => ({ userId: p.userId, role: p.role })),
+      });
+      if (preview && !preview.ok) {
+        setConflictPreview(preview as any);
+        showToast(
+          t("exams.schedule.proctors.conflict", {
+            defaultValue: "Some proctors are unavailable or double-booked. Resolve the conflicts before saving.",
+          }),
+          "error"
+        );
+        return;
+      }
       await examsApi.setScheduleProctors(
-        scheduleId,
+        row.id,
         proctorDraft.map((p) => ({ userId: p.userId, role: p.role }))
       );
+      setConflictPreview(null);
       showToast(t("exams.schedule.proctors.saved"), "success");
       setExpandedScheduleId(null);
     } catch (err: any) {
@@ -405,6 +525,7 @@ export function ExamScheduleModal({
     if (!ok) return;
     try {
       await examsApi.deleteSchedule(row.id);
+      if (editingScheduleId === row.id) cancelEdit();
       showToast(t("exams.schedule.deleted"), "success");
       await load();
       onChanged?.();
@@ -502,6 +623,20 @@ export function ExamScheduleModal({
                     {!row.synthetic && (
                       <button
                         type="button"
+                        onClick={() => beginEdit(row)}
+                        className={`p-2 rounded-xl transition-colors ${
+                          editingScheduleId === row.id
+                            ? "bg-indigo-600 text-white"
+                            : "text-indigo-500 hover:bg-indigo-50"
+                        }`}
+                        aria-label={t("exams.schedule.edit", { defaultValue: "Edit sitting" })}
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
+                    {!row.synthetic && (
+                      <button
+                        type="button"
                         onClick={() => handleDelete(row)}
                         className="p-2 rounded-xl text-rose-500 hover:bg-rose-50 transition-colors"
                         aria-label={t("exams.schedule.delete")}
@@ -526,7 +661,7 @@ export function ExamScheduleModal({
                         <Loader2 className="w-4 h-4 animate-spin" />
                         {t("common:loading")}
                       </div>
-                    ) : teacherStaff.length === 0 ? (
+                    ) : proctorOptions.length === 0 ? (
                       <p className="text-sm text-slate-500">
                         {t("exams.schedule.proctors.noTeachers", {
                           defaultValue: "No teachers available for this school.",
@@ -534,7 +669,7 @@ export function ExamScheduleModal({
                       </p>
                     ) : (
                       <div className="grid sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-                        {teacherStaff.map((member) => {
+                        {proctorOptions.map((member) => {
                           const selected = proctorDraft.find(
                             (p) => p.userId === member.id
                           );
@@ -584,7 +719,7 @@ export function ExamScheduleModal({
                       </span>
                       <button
                         type="button"
-                        onClick={() => void saveProctors(row.id)}
+                        onClick={() => void saveProctors(row)}
                         disabled={proctorSaving || proctorLoading}
                         className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl transition-colors disabled:opacity-50"
                       >
@@ -792,6 +927,20 @@ export function ExamScheduleModal({
         </section>
 
         <form onSubmit={handleAdd} className="space-y-4 border-t border-slate-100 pt-6">
+          {editingScheduleId ? (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2">
+              <span className="text-xs font-extrabold text-indigo-800">
+                {t("exams.schedule.editing", { defaultValue: "Editing this sitting" })}
+              </span>
+              <button
+                type="button"
+                onClick={cancelEdit}
+                className="text-xs font-bold text-indigo-700 underline underline-offset-2"
+              >
+                {t("common:cancel")}
+              </button>
+            </div>
+          ) : null}
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
               <label htmlFor="sched-class" className={fieldLabel}>
@@ -869,21 +1018,67 @@ export function ExamScheduleModal({
                 {t("exams.schedule.conflicts.checking", { defaultValue: "Checking conflicts..." })}
               </p>
             ) : conflictPreview ? (
-              <div className={`rounded-xl border p-3 text-xs ${conflictPreview.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-800"}`}>
-                <p className="font-bold">
-                  {conflictPreview.ok
-                    ? t("exams.schedule.conflicts.none", { defaultValue: "No conflicts detected for this sitting." })
-                    : t("exams.schedule.conflicts.found", { defaultValue: "Conflicts detected. Save is blocked until resolved." })}
+              (() => {
+                const hasAny = Array.isArray(conflictPreview.conflicts) && conflictPreview.conflicts.length > 0;
+                const tone = !conflictPreview.ok
+                  ? "border-rose-200 bg-rose-50 text-rose-800"
+                  : hasAny
+                    ? "border-amber-200 bg-amber-50 text-amber-800"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-800";
+                return (
+                  <div className={`rounded-xl border p-3 text-xs ${tone}`}>
+                    <p className="font-bold">
+                      {!conflictPreview.ok
+                        ? t("exams.schedule.conflicts.found", { defaultValue: "Conflicts detected. Save is blocked until resolved or overridden." })
+                        : hasAny
+                          ? t("exams.schedule.conflicts.warningsOnly", { defaultValue: "Warnings only — you can still save." })
+                          : t("exams.schedule.conflicts.none", { defaultValue: "No conflicts detected for this sitting." })}
+                    </p>
+                    {hasAny ? (
+                      <ul className="mt-2 space-y-1">
+                        {conflictPreview.conflicts.slice(0, 8).map((conflict: any, index: number) => (
+                          <li key={`${conflict.id || "conflict"}-${index}`}>
+                            {conflict.message
+                              ? `${conflict.reasons?.join(", ")} — ${conflict.message}`
+                              : (conflict.reasons || []).join(", ")}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                );
+              })()
+            ) : null}
+            {conflictPreview &&
+            !conflictPreview.ok &&
+            canOverrideConflicts &&
+            !(conflictPreview.conflicts || []).some((conflict: any) =>
+              (conflict.reasons || []).includes("CAPACITY_EXCEEDED")
+            ) ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
+                <p className="text-xs font-bold text-amber-900">
+                  {t("exams.schedule.overrideHint", {
+                    defaultValue:
+                      "You may override these conflicts with a reason. The override is recorded on this sitting.",
+                  })}
                 </p>
-                {!conflictPreview.ok && Array.isArray(conflictPreview.conflicts) ? (
-                  <ul className="mt-2 space-y-1">
-                    {conflictPreview.conflicts.slice(0, 4).map((conflict: any, index: number) => (
-                      <li key={`${conflict.id || "conflict"}-${index}`}>
-                        {(conflict.reasons || []).join(", ")}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+                <textarea
+                  value={overrideReason}
+                  onChange={(event) => setOverrideReason(event.target.value)}
+                  placeholder={t("exams.schedule.overrideReason", {
+                    defaultValue: "Why is this sitting acceptable? (required, min 10 characters)",
+                  })}
+                  className={`${fieldInput} min-h-16`}
+                />
+                <button
+                  type="button"
+                  disabled={saving || overrideReason.trim().length < 10}
+                  onClick={() => void submitSitting(overrideReason)}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  {t("exams.schedule.overrideSave", { defaultValue: "Override and save" })}
+                </button>
               </div>
             ) : null}
             <button
@@ -891,8 +1086,18 @@ export function ExamScheduleModal({
               disabled={saving || conflictLoading || Boolean(conflictPreview && !conflictPreview.ok)}
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-colors disabled:opacity-50"
             >
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-              {saving ? t("exams.schedule.saving") : t("exams.schedule.add")}
+              {saving ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : editingScheduleId ? (
+                <Save className="w-4 h-4" />
+              ) : (
+                <Plus className="w-4 h-4" />
+              )}
+              {saving
+                ? t("exams.schedule.saving")
+                : editingScheduleId
+                  ? t("common:save")
+                  : t("exams.schedule.add")}
             </button>
           </div>
         </form>

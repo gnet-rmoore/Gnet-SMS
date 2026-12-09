@@ -14,6 +14,138 @@ export type ScheduleConflictReason =
   | "CAPACITY_EXCEEDED"
   | "OUTSIDE_AVAILABILITY_WINDOW";
 
+export type ExamSlotCandidate = {
+  startAt: Date;
+  endAt: Date;
+  /** Local YYYY-MM-DD used for spreading proposals across days. */
+  dayKey: string;
+  periodId?: string;
+  periodLabel?: string;
+};
+
+function localDayKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function parseClock(day: Date, value: string): Date | null {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(value || "").trim());
+  if (!match) return null;
+  const result = new Date(day);
+  result.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  return result;
+}
+
+/**
+ * Candidate sitting windows inside a range.
+ *
+ * Prefers real bell-period starts (so proposals land on school hours), and
+ * skips weekends. Without a bell schedule it falls back to a bounded
+ * school-hour grid instead of scanning the whole clock.
+ */
+export function generateExamSlotCandidates(input: {
+  rangeStart: Date;
+  rangeEnd: Date;
+  durationMinutes: number;
+  periods?: Array<{
+    id: string;
+    startTime: string;
+    endTime?: string | null;
+    orderIndex?: number | null;
+  }>;
+  fallbackStartHour?: number;
+  fallbackEndHour?: number;
+  stepMinutes?: number;
+  includeWeekends?: boolean;
+}): ExamSlotCandidate[] {
+  const durationMs = Math.max(1, input.durationMinutes) * 60_000;
+  const stepMs = Math.max(5, input.stepMinutes ?? 15) * 60_000;
+  const periods = [...(input.periods || [])].sort(
+    (a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
+  );
+  const candidates = new Map<number, ExamSlotCandidate>();
+
+  const day = new Date(input.rangeStart);
+  day.setHours(0, 0, 0, 0);
+  while (day.getTime() < input.rangeEnd.getTime()) {
+    const weekday = day.getDay();
+    const isWeekend = weekday === 0 || weekday === 6;
+    if (!isWeekend || input.includeWeekends) {
+      if (periods.length) {
+        for (const period of periods) {
+          const start = parseClock(day, period.startTime);
+          if (!start) continue;
+          const end = new Date(start.getTime() + durationMs);
+          if (start.getTime() < input.rangeStart.getTime()) continue;
+          if (end.getTime() > input.rangeEnd.getTime()) continue;
+          candidates.set(start.getTime(), {
+            startAt: start,
+            endAt: end,
+            dayKey: localDayKey(start),
+            periodId: period.id,
+            periodLabel: period.startTime,
+          });
+        }
+      } else {
+        const open = new Date(day);
+        open.setHours(input.fallbackStartHour ?? 7, 0, 0, 0);
+        const close = new Date(day);
+        close.setHours(input.fallbackEndHour ?? 18, 0, 0, 0);
+        for (
+          let start = open.getTime();
+          start + durationMs <= close.getTime();
+          start += stepMs
+        ) {
+          if (start < input.rangeStart.getTime()) continue;
+          if (start + durationMs > input.rangeEnd.getTime()) continue;
+          const startAt = new Date(start);
+          candidates.set(start, {
+            startAt,
+            endAt: new Date(start + durationMs),
+            dayKey: localDayKey(startAt),
+          });
+        }
+      }
+    }
+    day.setDate(day.getDate() + 1);
+  }
+
+  return [...candidates.values()].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+}
+
+/**
+ * Pick up to `max` valid candidates, one per day first, then fill remaining
+ * slots. Prevents the old behavior of returning five near-identical times.
+ */
+export function spreadExamSlotProposals<T extends { dayKey: string }>(
+  candidates: T[],
+  isValid: (candidate: T) => boolean,
+  max = 5
+): T[] {
+  const picked: T[] = [];
+  const usedDays = new Set<string>();
+  for (const candidate of candidates) {
+    if (picked.length >= max) break;
+    if (usedDays.has(candidate.dayKey)) continue;
+    if (isValid(candidate)) {
+      picked.push(candidate);
+      usedDays.add(candidate.dayKey);
+    }
+  }
+  if (picked.length < max) {
+    const already = new Set(picked.map((item) => `${item.dayKey}:${(item as any).startAt?.getTime?.()}`));
+    for (const candidate of candidates) {
+      if (picked.length >= max) break;
+      const key = `${candidate.dayKey}:${(candidate as any).startAt?.getTime?.()}`;
+      if (already.has(key)) continue;
+      if (isValid(candidate)) {
+        picked.push(candidate);
+        already.add(key);
+      }
+    }
+  }
+  return picked;
+}
+
 export function getScheduleConflictReasons(
   requested: {
     classId: string | null;
@@ -21,6 +153,7 @@ export function getScheduleConflictReasons(
     startAt: Date;
     endAt: Date;
     venueIds?: string[];
+    venueNames?: string[];
     proctorIds?: string[];
   },
   existing: {
@@ -29,6 +162,7 @@ export function getScheduleConflictReasons(
     startAt: Date;
     endAt: Date;
     venueIds?: string[];
+    venueNames?: string[];
     proctorIds?: string[];
   }
 ): ScheduleConflictReason[] {
@@ -36,8 +170,6 @@ export function getScheduleConflictReasons(
     return [];
   }
   const reasons: ScheduleConflictReason[] = [];
-  const requestedRoom = requested.room?.trim().toLocaleLowerCase();
-  const existingRoom = existing.room?.trim().toLocaleLowerCase();
   const requestedVenues = new Set(requested.venueIds || []);
   const existingProctors = new Set(existing.proctorIds || []);
 
@@ -47,7 +179,16 @@ export function getScheduleConflictReasons(
   if (requested.classId && existing.classId && requested.classId === existing.classId) {
     reasons.push("CLASS_OVERLAP");
   }
-  if (requestedRoom && existingRoom && requestedRoom === existingRoom) {
+  // One physical space may be named by a legacy free-text room or a canonical
+  // venue - compare the union of both so they cannot double-book each other.
+  const normalizeName = (value?: string | null) => String(value || "").trim().toLocaleLowerCase();
+  const requestedSpaceNames = new Set(
+    [normalizeName(requested.room), ...(requested.venueNames || []).map(normalizeName)].filter(Boolean)
+  );
+  const existingSpaceNames = new Set(
+    [normalizeName(existing.room), ...(existing.venueNames || []).map(normalizeName)].filter(Boolean)
+  );
+  if ([...requestedSpaceNames].some((name) => existingSpaceNames.has(name))) {
     reasons.push("VENUE_OVERLAP");
   }
   if ((existing.venueIds || []).some((id) => requestedVenues.has(id))) {
@@ -221,25 +362,47 @@ export function windowsOverlap(
  * Effective sitting window for one student. Schedules with no classId apply to
  * everyone; class-scoped schedules apply only to students in that class.
  * Falls back to the exam window when no schedule matches.
+ *
+ * When several sittings match the same student (e.g. Arts and Science cohorts),
+ * the window is NEVER the union of them - that would let a student sit in
+ * another cohort's window. A known seat/allocation sitting is preferred; if
+ * more than one distinct window remains the result is `ambiguous` and callers
+ * must block instead of guessing.
  */
 export function resolveStudentWindow(
-  schedules: { classId?: string | null; startAt: Date; endAt: Date }[],
+  schedules: { id?: string; classId?: string | null; startAt: Date; endAt: Date }[],
   examWindow: { startDate: Date; endDate: Date },
-  studentClassIds: Set<string> | null | undefined
-): { startAt: Date; endAt: Date } {
+  studentClassIds: Set<string> | null | undefined,
+  opts: { preferredScheduleId?: string | null } = {}
+): { startAt: Date; endAt: Date; ambiguous?: boolean; scheduleIds?: string[] } {
   const matching = schedules.filter(
     (s) => !s.classId || (studentClassIds ? studentClassIds.has(s.classId) : false)
   );
   if (!matching.length) {
     return { startAt: examWindow.startDate, endAt: examWindow.endDate };
   }
-  let start = matching[0].startAt.getTime();
-  let end = matching[0].endAt.getTime();
-  for (const s of matching) {
-    start = Math.min(start, s.startAt.getTime());
-    end = Math.max(end, s.endAt.getTime());
+  const preferred = opts.preferredScheduleId
+    ? matching.find((s) => s.id === opts.preferredScheduleId)
+    : undefined;
+  if (preferred) {
+    return { startAt: preferred.startAt, endAt: preferred.endAt, scheduleIds: preferred.id ? [preferred.id] : [] };
   }
-  return { startAt: new Date(start), endAt: new Date(end) };
+  const distinct = new Map<string, { startAt: Date; endAt: Date }>();
+  for (const s of matching) {
+    const key = `${s.startAt.getTime()}:${s.endAt.getTime()}`;
+    if (!distinct.has(key)) distinct.set(key, { startAt: s.startAt, endAt: s.endAt });
+  }
+  if (distinct.size === 1) {
+    const only = [...distinct.values()][0];
+    return { startAt: only.startAt, endAt: only.endAt, scheduleIds: matching.map((s) => s.id).filter((id): id is string => Boolean(id)) };
+  }
+  const windows = [...distinct.values()];
+  return {
+    startAt: new Date(Math.min(...windows.map((w) => w.startAt.getTime()))),
+    endAt: new Date(Math.max(...windows.map((w) => w.endAt.getTime()))),
+    ambiguous: true,
+    scheduleIds: matching.map((s) => s.id).filter((id): id is string => Boolean(id)),
+  };
 }
 
 /** A synthetic, non-persisted schedule derived from the exam window (legacy fallback). */

@@ -1,10 +1,10 @@
 {
   "generatedAt": "2026-12-09T11:04:07.665Z",
-  "total": 689,
-  "publicOrSchool": 617,
+  "total": 688,
+  "publicOrSchool": 616,
   "internal": 72,
   "byService": {
-    "academic": 229,
+    "academic": 228,
     "campus": 33,
     "classroom": 50,
     "comms": 33,
@@ -389,13 +389,6 @@
     {
       "method": "GET",
       "path": "/api/exams/:id/live-attempts",
-      "service": "academic",
-      "file": "services/academic/src/routes/onlineExamRoutes.ts",
-      "internal": false
-    },
-    {
-      "method": "GET",
-      "path": "/api/exams/:id/live-stream",
       "service": "academic",
       "file": "services/academic/src/routes/onlineExamRoutes.ts",
       "internal": false

@@ -163,17 +163,37 @@ model ExamSchedule {
   createdById   String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  /// Last reasoned override of a blocking conflict on this sitting.
+  overrideReason String?
+  overriddenById String?
+  overriddenAt   DateTime?
   exam          Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
   proctorAssignments ExamProctorAssignment[]
   venues        ExamScheduleVenue[]
   seatAllocations ExamSeatAllocation[]
   admissionAudits ExamAdmissionAudit[]
+  overrides     ExamScheduleOverride[]
 
   @@index([examId])
   @@index([schoolId, startAt])
   @@index([schoolId, room, startAt])
   @@index([schoolId, invigilatorId, startAt])
   @@index([classId])
+  @@schema("academic")
+}
+
+/// Immutable record of a reasoned override of one conflict on one sitting.
+model ExamScheduleOverride {
+  id             String       @id @default(uuid())
+  schoolId       String
+  examScheduleId String
+  conflictCode   String
+  reason         String
+  createdById    String
+  createdAt      DateTime     @default(now())
+  schedule       ExamSchedule @relation(fields: [examScheduleId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, examScheduleId])
   @@schema("academic")
 }
 
@@ -477,6 +497,11 @@ model ExamAttempt {
   screenShareConsentedAt DateTime?
   /// Last heartbeat seen from the client (used for proctor connection state)
   lastSeenAt            DateTime?
+  /// Persisted proctor warnings (survives console refreshes)
+  warningCount          Int             @default(0)
+  /// Proctor flag shown on the live board and kept for the record
+  flagged               Boolean         @default(false)
+  flagNote              String?
   /// Link to GradeEntry created when results are pushed to gradebook
   gradeEntryId          String?
   createdAt             DateTime        @default(now())

@@ -3,8 +3,11 @@
 import {
   allocateExamSeats,
   computeExamEnvelope,
+  generateExamSlotCandidates,
   getScheduleConflictReasons,
   isOutsideAvailabilityWindow,
+  resolveStudentWindow,
+  spreadExamSlotProposals,
   synthesizeScheduleFromExam,
   validateScheduleWindow,
 } from "../services/academic/src/lib/examSchedule";
@@ -136,6 +139,23 @@ const assert = (cond: boolean, msg: string) => {
     { ...base, startAt: endAt, endAt: new Date("2026-03-01T11:00:00Z") }
   );
   assert(adjacent.length === 0, "back-to-back sittings are allowed");
+
+  const roomVsVenue = getScheduleConflictReasons(
+    { classId: "class-a", room: "Main Hall", startAt, endAt, venueIds: [], proctorIds: [] },
+    {
+      classId: "class-b",
+      room: null,
+      startAt,
+      endAt,
+      venueIds: ["venue-1"],
+      venueNames: ["main hall"],
+      proctorIds: [],
+    }
+  );
+  assert(
+    roomVsVenue.includes("VENUE_OVERLAP"),
+    "a free-text room conflicts with a venue of the same name"
+  );
 }
 
 {
@@ -176,6 +196,113 @@ const assert = (cond: boolean, msg: string) => {
   const deduped = reasons.filter((reason) => reason === "VENUE_OVERLAP");
   assert(deduped.length === 1, "duplicate venue reasons are deduped");
   assert(!reasons.includes("OUTSIDE_AVAILABILITY_WINDOW"), "outside-window not emitted by pure overlap checker");
+}
+
+// Auto-fill candidates follow bell periods and skip weekends.
+{
+  const monday = new Date("2026-03-02T00:00:00"); // a Monday, local time
+  const rangeEnd = new Date(monday);
+  rangeEnd.setDate(rangeEnd.getDate() + 3); // Mon-Wed
+
+  const fromPeriods = generateExamSlotCandidates({
+    rangeStart: monday,
+    rangeEnd,
+    durationMinutes: 60,
+    periods: [
+      { id: "p1", startTime: "08:00", orderIndex: 0 },
+      { id: "p2", startTime: "09:00", orderIndex: 1 },
+      { id: "p3", startTime: "10:00", orderIndex: 2 },
+    ],
+  });
+  assert(
+    fromPeriods.length === 9,
+    `three school days x three periods produces nine candidates (got ${fromPeriods.length})`
+  );
+  assert(
+    fromPeriods.every((candidate) => candidate.startAt.getDay() !== 0 && candidate.startAt.getDay() !== 6),
+    "weekends are excluded"
+  );
+  assert(
+    fromPeriods.every((candidate) => candidate.endAt.getTime() - candidate.startAt.getTime() === 3600_000),
+    "candidates use the requested duration"
+  );
+  assert(new Set(fromPeriods.map((c) => c.startAt.getTime())).size === fromPeriods.length, "no duplicate candidates");
+
+  const fallback = generateExamSlotCandidates({
+    rangeStart: monday,
+    rangeEnd,
+    durationMinutes: 60,
+  });
+  assert(
+    fallback.length > 0 &&
+      fallback.every((c) => c.startAt.getHours() >= 7 && c.endAt.getHours() <= 18),
+    "fallback grid stays inside school hours"
+  );
+
+  const picked = spreadExamSlotProposals(fromPeriods, () => true, 3);
+  assert(picked.length === 3, "spread returns the requested number of proposals");
+  assert(new Set(picked.map((c) => c.dayKey)).size === 3, "spread takes one slot per day first");
+
+  const filtered = spreadExamSlotProposals(
+    fromPeriods,
+    (c) => c.startAt.getHours() >= 9,
+    5
+  );
+  assert(filtered.every((c) => c.startAt.getHours() >= 9), "invalid candidates are skipped");
+}
+
+// resolveStudentWindow: never union two different sittings.
+{
+  const window = {
+    startDate: new Date("2026-03-02T08:00:00Z"),
+    endDate: new Date("2026-03-02T12:00:00Z"),
+  };
+  const classes = new Set(["class-a"]);
+  const arts = {
+    id: "s-arts",
+    classId: "class-a",
+    startAt: new Date("2026-03-02T08:00:00Z"),
+    endAt: new Date("2026-03-02T10:00:00Z"),
+  };
+  const science = {
+    id: "s-sci",
+    classId: "class-a",
+    startAt: new Date("2026-03-02T10:00:00Z"),
+    endAt: new Date("2026-03-02T12:00:00Z"),
+  };
+
+  const single = resolveStudentWindow([arts], window, classes);
+  assert(
+    single.startAt.getTime() === arts.startAt.getTime() &&
+      single.endAt.getTime() === arts.endAt.getTime(),
+    "a single matching sitting is used as-is"
+  );
+
+  const ambiguous = resolveStudentWindow([arts, science], window, classes);
+  assert(ambiguous.ambiguous === true, "two distinct sittings for one student are ambiguous, not unioned");
+
+  const preferred = resolveStudentWindow([arts, science], window, classes, {
+    preferredScheduleId: "s-sci",
+  });
+  assert(
+    preferred.startAt.getTime() === science.startAt.getTime() &&
+      preferred.endAt.getTime() === science.endAt.getTime() &&
+      !preferred.ambiguous,
+    "the seat allocation's sitting wins when known"
+  );
+
+  const duplicates = resolveStudentWindow(
+    [arts, { ...arts, id: "s-duplicate" }],
+    window,
+    classes
+  );
+  assert(!duplicates.ambiguous, "identical windows are not ambiguous");
+
+  const none = resolveStudentWindow([], window, classes);
+  assert(
+    none.startAt.getTime() === window.startDate.getTime(),
+    "no matching sitting falls back to the exam window"
+  );
 }
 
 if (failures) {

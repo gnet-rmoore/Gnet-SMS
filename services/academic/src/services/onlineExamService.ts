@@ -1262,8 +1262,15 @@ export const onlineExamService = {
         { startDate: fresh.startDate, endDate: fresh.endDate },
         studentClassIds
       );
-      const availability: "OPEN" | "UPCOMING" | "ENDED" =
-        now < win.startAt ? "UPCOMING" : now > win.endAt ? "ENDED" : "OPEN";
+      // Multiple matching sittings without a discriminator: keep the card
+      // locked instead of opening someone else's window.
+      const availability: "OPEN" | "UPCOMING" | "ENDED" = win.ambiguous
+        ? "UPCOMING"
+        : now < win.startAt
+          ? "UPCOMING"
+          : now > win.endAt
+            ? "ENDED"
+            : "OPEN";
       if (availability === "ENDED") continue;
 
       const canBeginOnline = leg === "ONLINE" && availability === "OPEN";
@@ -1397,6 +1404,9 @@ export const onlineExamService = {
       startedAt: true,
       endsAt: true,
       violationCount: true,
+      warningCount: true,
+      flagged: true,
+      flagNote: true,
       lastSeenAt: true,
     },
   });
@@ -1432,6 +1442,9 @@ export const onlineExamService = {
         startedAt: a.startedAt,
         endsAt: a.endsAt,
         violationCount: a.violationCount,
+        warningCount: a.warningCount,
+        flagged: a.flagged,
+        flagNote: a.flagNote,
         answeredCount: acMap.get(a.id) || 0,
         totalQuestions,
         lastSeenAt: a.lastSeenAt,
@@ -1483,9 +1496,19 @@ export const onlineExamService = {
     if (!attempt || attempt.schoolId !== schoolId) throw httpError("Attempt not found", 404);
     if (attempt.status !== "IN_PROGRESS") throw httpError("Attempt is not in progress", 409);
     const text = String(message || "").slice(0, 300) || "Proctor warning: please follow exam rules.";
+    const updated = await prisma.examAttempt.update({
+      where: { id: attemptId },
+      data: { warningCount: { increment: 1 } },
+    });
     emitLiveExamEvent({
       type: "attempt.warning",
-      payload: { examId: attempt.examId, attemptId, message: text, at: new Date() },
+      payload: {
+        examId: attempt.examId,
+        attemptId,
+        message: text,
+        warningCount: updated.warningCount,
+        at: new Date(),
+      },
     });
     return { ok: true, message: text };
   },
@@ -1493,6 +1516,13 @@ export const onlineExamService = {
   async flagAttempt(attemptId: string, schoolId: string, flagged: boolean, note?: string) {
     const attempt = await prisma.examAttempt.findUnique({ where: { id: attemptId } });
     if (!attempt || attempt.schoolId !== schoolId) throw httpError("Attempt not found", 404);
+    await prisma.examAttempt.update({
+      where: { id: attemptId },
+      data: {
+        flagged: Boolean(flagged),
+        flagNote: flagged ? String(note || attempt.flagNote || "").slice(0, 300) || null : null,
+      },
+    });
     emitLiveExamEvent({
       type: "attempt.flagged",
       payload: {
@@ -1882,7 +1912,7 @@ export const onlineExamService = {
     // classes (via Exam.classId and/or its ExamSchedule rows). No target = school-wide.
     const scheduleClasses = await prisma.examSchedule.findMany({
       where: { examId, schoolId },
-      select: { classId: true, startAt: true, endAt: true },
+      select: { id: true, classId: true, startAt: true, endAt: true },
     });
     const audienceClassIds = new Set<string>();
     if (exam.classId) audienceClassIds.add(exam.classId);
@@ -1905,8 +1935,26 @@ export const onlineExamService = {
     }
 
     // Per-student sitting window: a class-scoped schedule limits access to that
-    // sitting. Fall back to the exam envelope when no schedule matches.
-    const win = resolveStudentWindow(scheduleClasses, { startDate: exam.startDate, endDate: exam.endDate }, studentClasses);
+    // sitting. A seat allocation identifies the exact sitting; never union
+    // several sittings into one longer window.
+    const seatAllocation = await prisma.examSeatAllocation.findFirst({
+      where: { examId, studentId, examScheduleId: { not: null } },
+      select: { examScheduleId: true },
+      orderBy: { updatedAt: "desc" },
+    });
+    const win = resolveStudentWindow(
+      scheduleClasses,
+      { startDate: exam.startDate, endDate: exam.endDate },
+      studentClasses,
+      { preferredScheduleId: seatAllocation?.examScheduleId || null }
+    );
+    if (win.ambiguous) {
+      throw httpError(
+        "Your exam has more than one sitting and we could not match you to one. Contact the exam office.",
+        409,
+        "SITTING_AMBIGUOUS"
+      );
+    }
     if (now < win.startAt) {
       throw httpError("Your exam sitting has not started yet", 403, "SITTING_NOT_OPENED");
     }

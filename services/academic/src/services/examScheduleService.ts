@@ -1,18 +1,40 @@
 import prisma from "../lib/prisma";
 import { getClassroomById, getClassroomMembers } from "../lib/classroomClient";
-import { getIdentityUsersByIds } from "../lib/identityClient";
+import { getIdentityUsersByIds, getSchoolLocality } from "../lib/identityClient";
+import { getHolidaysForRange } from "../lib/holidayProvider";
+import { normalizeCountryCode } from "../lib/countryCode";
+import { holidayWorkKind } from "../lib/holidayPolicy";
 import { getExamDueDateClearance } from "../lib/financeClient";
 import {
   allocateExamSeats,
   computeExamEnvelope,
+  generateExamSlotCandidates,
   getScheduleConflictReasons,
   isOutsideAvailabilityWindow,
+  spreadExamSlotProposals,
   synthesizeScheduleFromExam,
-  type ScheduleConflictReason,
   validateScheduleWindow,
+  type ExamSlotCandidate,
 } from "../lib/examSchedule";
+import {
+  DEFAULT_EXAM_SCHEDULING_PREFS,
+  evaluateCalendarConflicts,
+  evaluateProctorCommitments,
+  type ProctorCommitment,
+} from "../lib/examSchedulingRules";
 import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
+
+/** Conflicts nobody can override, even with the override capability. */
+const NON_OVERRIDABLE_CONFLICT_CODES = new Set([
+  "CAPACITY_EXCEEDED",
+  "INVALID_WINDOW",
+  "INVALID_SCHEDULE_WINDOW",
+  "INVALID_CLASS",
+  "INVALID_VENUES",
+  "INVALID_VENUE",
+  "INVALID_PROCTORS",
+]);
 
 function httpError(message: string, status: number, code?: string) {
   const err: any = new Error(message);
@@ -139,10 +161,116 @@ type ConflictRow = {
   invigilatorId: string | null;
   startAt: Date;
   endAt: Date;
-  reasons: ScheduleConflictReason[];
+  reasons: string[];
+  /** Rule-engine details (rest, load, holiday...). */
+  message?: string;
+  severity?: "BLOCK" | "WARN" | "INFO";
+  overridable?: boolean;
   venueIds: string[];
   proctorIds: string[];
 };
+
+function isoDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/** "HH:mm" / "HH:mm:ss" on the given day (server timezone). */
+function parseClockOnDay(day: Date, value: string | null | undefined): Date | null {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(value || "").trim());
+  if (!match) return null;
+  const result = new Date(day);
+  result.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  return result;
+}
+
+type CalendarHolidayEntry = {
+  date: string;
+  title: string;
+  type: string;
+  locality?: string;
+};
+
+/** Short-lived cache: holiday data changes rarely and identity is remote. */
+const holidayDayCache = new Map<
+  string,
+  { value: CalendarHolidayEntry[]; expiresAt: number }
+>();
+const localityCache = new Map<
+  string,
+  { value: Awaited<ReturnType<typeof getSchoolLocality>>; expiresAt: number }
+>();
+async function cachedLocality(schoolId: string) {
+  const cached = localityCache.get(schoolId);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const value = await getSchoolLocality(schoolId).catch(() => null);
+  localityCache.set(schoolId, { value, expiresAt: Date.now() + 60_000 });
+  return value;
+}
+
+/**
+ * Holidays for one school day.
+ * - provider holidays (public / bank / school / observance) filtered by the
+ *   school's holiday settings;
+ * - manual calendar events, where a "Working Holiday" label marks a working
+ *   holiday and any other holiday category closes the school.
+ */
+async function loadHolidaysForDay(
+  schoolId: string,
+  day: Date
+): Promise<CalendarHolidayEntry[]> {
+  const isoDate = isoDateKey(day);
+  const cacheKey = `${schoolId}|${isoDate}`;
+  const cached = holidayDayCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  const [locality, events] = await Promise.all([
+    cachedLocality(schoolId),
+    prisma.schoolCalendarEvent.findMany({
+      where: { schoolId, date: isoDate },
+      select: { title: true, category: true, date: true },
+    }),
+  ]);
+
+  const entries: CalendarHolidayEntry[] = [];
+  const countryCode =
+    locality?.country && locality.holidayEnabled !== false
+      ? normalizeCountryCode(locality.country)
+      : null;
+  if (countryCode) {
+    const types =
+      locality?.holidayTypes && locality.holidayTypes.length
+        ? new Set(locality.holidayTypes)
+        : null;
+    for (const holiday of getHolidaysForRange({
+      country: countryCode,
+      region: locality?.region,
+      from: isoDate,
+      to: isoDate,
+    })) {
+      if (types && !types.has(holiday.locality) && !types.has(holiday.type)) continue;
+      entries.push({
+        date: holiday.date,
+        title: holiday.name,
+        type: holiday.type,
+        locality: holiday.locality,
+      });
+    }
+  }
+  for (const event of events) {
+    const label = `${event.category} ${event.title}`;
+    if (!/holiday/i.test(label)) continue;
+    entries.push({
+      date: event.date,
+      title: event.title,
+      // "Working holiday" stays open; a plain holiday closes the school.
+      type: /working/i.test(label) ? "observance" : "public",
+      locality: "school",
+    });
+  }
+
+  holidayDayCache.set(cacheKey, { value: entries, expiresAt: Date.now() + 60_000 });
+  return entries;
+}
 
 async function getRosterIds(classId: string | null): Promise<Set<string> | null> {
   if (!classId) return null;
@@ -184,10 +312,18 @@ async function findScheduleConflicts(
   const rows = await db.examSchedule.findMany({
     where: { schoolId, ...overlap, ...ignore },
     include: {
-      venues: { select: { venueId: true } },
+      venues: { select: { venueId: true, venue: { select: { name: true } } } },
       proctorAssignments: { select: { userId: true } },
     },
   });
+  const requestedVenueNames = opts.venueIds?.length
+    ? (
+        await db.examVenue.findMany({
+          where: { schoolId, id: { in: opts.venueIds } },
+          select: { name: true },
+        })
+      ).map((venue) => venue.name)
+    : [];
   const requestedRosterIds =
     opts.requestedRosterIds === undefined ? await getRosterIds(classId) : opts.requestedRosterIds;
   const rosterCache = new Map<string, Set<string> | null>();
@@ -207,13 +343,24 @@ async function findScheduleConflicts(
       ...row.proctorAssignments.map((assignment) => assignment.userId),
     ].filter((id): id is string => Boolean(id));
     const reasons = getScheduleConflictReasons(
-      { classId, room: opts.room, startAt, endAt, venueIds: opts.venueIds, proctorIds: requestedProctors },
+      {
+        classId,
+        room: opts.room,
+        startAt,
+        endAt,
+        venueIds: opts.venueIds,
+        venueNames: requestedVenueNames,
+        proctorIds: requestedProctors,
+      },
       {
         classId: row.classId,
         room: row.room,
         startAt: row.startAt,
         endAt: row.endAt,
         venueIds: existingVenueIds,
+        venueNames: row.venues
+          .map((allocation: any) => allocation.venue?.name)
+          .filter((name: unknown): name is string => Boolean(name)),
         proctorIds: existingProctors,
       }
     );
@@ -253,6 +400,119 @@ async function findScheduleConflicts(
       proctorIds: [...existingProctors],
     });
   }
+
+  // --- Rule engine: proctor rest/load/teaching + calendar -------------------
+  const ruleProctorIds = [...new Set(requestedProctors)].filter(Boolean);
+  if (ruleProctorIds.length) {
+    const dayStart = new Date(startAt);
+    dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+    const isoWeekday = dayStart.getDay() === 0 ? 7 : dayStart.getDay();
+    const isoDate = isoDateKey(dayStart);
+
+    const [daySittings, timetable, holidays] = await Promise.all([
+      db.examSchedule.findMany({
+        where: {
+          schoolId,
+          startAt: { lt: dayEnd },
+          endAt: { gt: dayStart },
+          ...(opts.ignoreId ? { id: { not: opts.ignoreId } } : {}),
+        },
+        select: {
+          id: true,
+          startAt: true,
+          endAt: true,
+          invigilatorId: true,
+          proctorAssignments: { select: { userId: true } },
+        },
+      }),
+      db.timetableEntry.findMany({
+        where: {
+          schoolId,
+          teacherId: { in: ruleProctorIds },
+          dayOfWeek: isoWeekday,
+          // Only lessons that are actually effective on this date.
+          AND: [
+            { OR: [{ effectiveFrom: "" }, { effectiveFrom: { lte: isoDate } }] },
+            { OR: [{ effectiveTo: "" }, { effectiveTo: { gte: isoDate } }] },
+          ],
+        },
+        select: {
+          teacherId: true,
+          subjectName: true,
+          classroomName: true,
+          schedulePeriod: { select: { startTime: true, endTime: true } },
+        },
+      }),
+      loadHolidaysForDay(schoolId, dayStart),
+    ]);
+
+    const commitments: ProctorCommitment[] = [];
+    for (const sitting of daySittings) {
+      const assigned = [sitting.invigilatorId, ...sitting.proctorAssignments.map((p) => p.userId)]
+        .filter((id): id is string => Boolean(id))
+        .filter((id) => ruleProctorIds.includes(id));
+      for (const userId of assigned) {
+        commitments.push({
+          userId,
+          startAt: sitting.startAt,
+          endAt: sitting.endAt,
+          kind: "EXAM",
+          scheduleId: sitting.id,
+        });
+      }
+    }
+    for (const entry of timetable) {
+      const start = parseClockOnDay(dayStart, entry.schedulePeriod.startTime);
+      const end = parseClockOnDay(dayStart, entry.schedulePeriod.endTime);
+      if (!start || !end || end <= start) continue;
+      commitments.push({
+        userId: entry.teacherId,
+        startAt: start,
+        endAt: end,
+        kind: "TIMETABLE",
+        label: [entry.subjectName, entry.classroomName].filter(Boolean).join(" · ") || "class",
+      });
+    }
+
+    const ruleConflicts = [
+      ...evaluateProctorCommitments({
+        proposed: {
+          startAt,
+          endAt,
+          proctorIds: ruleProctorIds,
+          scheduleId: opts.ignoreId,
+        },
+        commitments,
+        prefs: DEFAULT_EXAM_SCHEDULING_PREFS,
+      }),
+      ...evaluateCalendarConflicts({
+        startAt,
+        endAt,
+        holidays,
+      }),
+    ];
+
+    for (const ruleConflict of ruleConflicts) {
+      conflicts.push({
+        id: `rule:${ruleConflict.code}:${ruleConflict.userId || ""}`,
+        examId: "",
+        classId,
+        room: opts.room ?? null,
+        session: null,
+        invigilatorId: null,
+        startAt,
+        endAt,
+        reasons: [ruleConflict.code],
+        message: ruleConflict.message,
+        severity: ruleConflict.severity,
+        overridable: ruleConflict.overridable,
+        venueIds: opts.venueIds || [],
+        proctorIds: ruleConflict.userId ? [ruleConflict.userId] : ruleProctorIds,
+      });
+    }
+  }
   return conflicts;
 }
 
@@ -270,8 +530,13 @@ async function assertNoScheduleConflict(
     ignoreId?: string;
     requestedRosterIds?: Set<string> | null;
   } = {},
-  db: typeof prisma | Prisma.TransactionClient = prisma
-) {
+  db: typeof prisma | Prisma.TransactionClient = prisma,
+  override?: {
+    actorId?: string | null;
+    actorRole?: string | null;
+    overrides?: Array<{ code: string; reason: string }>;
+  }
+): Promise<Array<{ code: string; reason: string }>> {
   const conflicts = await findScheduleConflicts(
     examId,
     schoolId,
@@ -281,15 +546,44 @@ async function assertNoScheduleConflict(
     opts,
     db
   );
-  if (conflicts.length) {
-    const err: any = httpError(
-      "Schedule overlaps an existing exam sitting, venue, proctor, or student cohort",
-      409,
-      "SCHEDULE_CONFLICT"
-    );
-    err.conflicts = conflicts;
+  // Warnings and info never block.
+  const blocking = conflicts.filter(
+    (conflict) => !conflict.severity || conflict.severity === "BLOCK"
+  );
+  if (!blocking.length) return [];
+
+  const codes = [...new Set(blocking.flatMap((conflict) => conflict.reasons))];
+  const nonOverridable = blocking.filter(
+    (conflict) =>
+      conflict.overridable === false ||
+      conflict.reasons.some((reason) => NON_OVERRIDABLE_CONFLICT_CODES.has(reason))
+  );
+  const err: any = httpError(
+    "Schedule overlaps an existing exam sitting, venue, proctor, or student cohort",
+    409,
+    "SCHEDULE_CONFLICT"
+  );
+  err.conflicts = conflicts;
+  if (nonOverridable.length) {
+    err.message = "This conflict cannot be overridden (capacity or invalid data).";
     throw err;
   }
+  const overrideRoles = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "SUPER_ADMIN"];
+  if (!override?.actorRole || !overrideRoles.includes(override.actorRole)) {
+    err.code = "OVERRIDE_NOT_PERMITTED";
+    err.message = "You do not have permission to override schedule conflicts.";
+    throw err;
+  }
+  const provided = new Map(
+    (override.overrides || []).map((item) => [item.code, String(item.reason || "").trim()])
+  );
+  const missing = codes.filter((code) => (provided.get(code) || "").length < 10);
+  if (missing.length) {
+    err.code = "OVERRIDE_REASON_REQUIRED";
+    err.message = `A reason of at least 10 characters is required for: ${missing.join(", ")}`;
+    throw err;
+  }
+  return codes.map((code) => ({ code, reason: provided.get(code)! }));
 }
 
 function toDto(row: any, synthetic = false) {
@@ -321,7 +615,16 @@ export const examScheduleService = {
   async syncExamWindow(examId: string, schoolId: string) {
     const exam = await prisma.exam.findFirst({
       where: { id: examId, schoolId },
-      select: { id: true, startDate: true, endDate: true, deliveryMode: true, schedulingWindowStartAt: true, schedulingWindowEndAt: true } as any,
+      select: {
+        id: true,
+        startDate: true,
+        endDate: true,
+        gradeSubmissionDeadline: true,
+        isGradesReleased: true,
+        deliveryMode: true,
+        schedulingWindowStartAt: true,
+        schedulingWindowEndAt: true,
+      } as any,
     });
     if (!exam) return;
     const schedules = await prisma.examSchedule.findMany({
@@ -336,9 +639,26 @@ export const examScheduleService = {
       env.startDate.getTime() !== exam.startDate.getTime() ||
       env.endDate.getTime() !== exam.endDate.getTime()
     ) {
+      if (exam.isGradesReleased) {
+        throw httpError(
+          "Grades are released; un-release before moving the exam window",
+          409,
+          "GRADES_RELEASED"
+        );
+      }
+      // Moving the exam later must not leave the grade deadline in the past.
+      const deadline = new Date(exam.gradeSubmissionDeadline);
+      const nextDeadline =
+        env.endDate.getTime() > deadline.getTime()
+          ? new Date(env.endDate.getTime() + 24 * 60 * 60 * 1000)
+          : deadline;
       await prisma.exam.update({
         where: { id: examId },
-        data: { startDate: env.startDate, endDate: env.endDate },
+        data: {
+          startDate: env.startDate,
+          endDate: env.endDate,
+          gradeSubmissionDeadline: nextDeadline,
+        },
       });
     }
   },
@@ -467,6 +787,7 @@ export const examScheduleService = {
       session?: string | null;
       invigilatorId?: string | null;
       venueIds?: string[];
+      proctors?: Array<{ userId: string; role?: string }>;
       startAt: Date | string;
       endAt: Date | string;
       ignoreScheduleId?: string;
@@ -490,6 +811,10 @@ export const examScheduleService = {
     const rosterIds = await getRosterIds(classId);
     const rosterSize = rosterIds ? rosterIds.size : 0;
     const totalCapacity = venues.reduce((sum, venue) => sum + venue.capacity, 0);
+    const requestedProctorIds = [
+      ...(input.invigilatorId ? [input.invigilatorId] : []),
+      ...(input.proctors || []).map((proctor) => proctor.userId),
+    ].filter(Boolean);
     const conflicts = await findScheduleConflicts(
       examId,
       schoolId,
@@ -500,7 +825,7 @@ export const examScheduleService = {
         room: input.room,
         invigilatorId: input.invigilatorId,
         venueIds: venues.map((venue) => venue.id),
-        proctorIds: input.invigilatorId ? [input.invigilatorId] : [],
+        proctorIds: requestedProctorIds,
         ignoreId: input.ignoreScheduleId,
         requestedRosterIds: rosterIds,
       }
@@ -517,7 +842,7 @@ export const examScheduleService = {
         endAt: win.endAt,
         reasons: ["CAPACITY_EXCEEDED"],
         venueIds: venues.map((venue) => venue.id),
-        proctorIds: input.invigilatorId ? [input.invigilatorId] : [],
+        proctorIds: requestedProctorIds,
       });
     }
     if (
@@ -539,12 +864,20 @@ export const examScheduleService = {
         endAt: win.endAt,
         reasons: ["OUTSIDE_AVAILABILITY_WINDOW"],
         venueIds: venues.map((venue) => venue.id),
-        proctorIds: input.invigilatorId ? [input.invigilatorId] : [],
+        proctorIds: requestedProctorIds,
       });
     }
+    // Warnings (rest gap, holiday, outside hours) are advisory; only BLOCK
+    // level conflicts - or overlap rows without a severity - stop a save.
+    const blocking = conflicts.filter(
+      (conflict: any) => !conflict.severity || conflict.severity === "BLOCK"
+    );
     return {
-      ok: conflicts.length === 0,
+      ok: blocking.length === 0,
       conflicts,
+      warnings: conflicts.filter(
+        (conflict: any) => conflict.severity === "WARN" || conflict.severity === "INFO"
+      ),
       rosterSize,
       totalCapacity,
       checkedAt: new Date().toISOString(),
@@ -605,16 +938,47 @@ export const examScheduleService = {
     if (venues.length && totalCapacity < rosterSize) {
       throw httpError("Selected venue capacity is below the class roster size", 409, "INSUFFICIENT_CAPACITY");
     }
-    const durationMs = input.durationMinutes * 60_000;
-    const stepMs = 15 * 60_000;
-    const firstCandidate = Math.ceil(rangeStart.getTime() / stepMs) * stepMs;
-    const proposals: Array<{
-      classId: string;
-      startAt: Date;
-      endAt: Date;
-      venueIds: string[];
-      proctors: Array<{ userId: string; role: string }>;
-    }> = [];
+    // Candidates follow real school hours (bell periods) and skip weekends.
+    const bell = await prisma.bellSchedule.findFirst({
+      where: { schoolId, isActive: true },
+      include: { periods: true },
+      orderBy: { createdAt: "asc" },
+    });
+    const rawCandidates = generateExamSlotCandidates({
+      rangeStart,
+      rangeEnd,
+      durationMinutes: input.durationMinutes,
+      periods: bell?.periods,
+    });
+    // Only non-working holidays remove a day; working holidays stay schedulable.
+    const closedDays = new Set<string>();
+    await Promise.all(
+      [...new Set(rawCandidates.map((candidate) => candidate.dayKey))].map(async (dayKey) => {
+        const [year, month, dateOfMonth] = dayKey.split("-").map(Number);
+        const entries = await loadHolidaysForDay(
+          schoolId,
+          new Date(year, month - 1, dateOfMonth)
+        );
+        if (entries.some((entry) => holidayWorkKind(entry.type) === "NON_WORKING")) {
+          closedDays.add(dayKey);
+        }
+      })
+    );
+    const candidates = rawCandidates.filter(
+      (candidate) => !closedDays.has(candidate.dayKey)
+    );
+    if (!candidates.length) {
+      return {
+        examId,
+        durationMinutes: input.durationMinutes,
+        rangeStart,
+        rangeEnd,
+        proposals: [],
+        skipped: [{ classId: input.classId, reason: "NO_CANDIDATE_SLOT" }],
+        noSlotFound: true,
+      };
+    }
+
     const busy = await prisma.examSchedule.findMany({
       where: {
         schoolId,
@@ -627,25 +991,48 @@ export const examScheduleService = {
       },
     });
     const requestedRosterIds = new Set(classMembers.map((member) => member.userId));
+    // One Classroom call per class, not per busy sitting.
+    const rosterCache = new Map<string, Set<string> | null>();
+    const rosterFor = async (classId: string | null) => {
+      const key = classId || "__school__";
+      if (!rosterCache.has(key)) rosterCache.set(key, await getRosterIds(classId));
+      return rosterCache.get(key) ?? null;
+    };
     const busyRosterIds = new Map<string, Set<string> | null>();
     for (const row of busy) {
-      busyRosterIds.set(row.id, await getRosterIds(row.classId));
+      busyRosterIds.set(row.id, await rosterFor(row.classId));
     }
-    for (
-      let candidate = firstCandidate;
-      candidate + durationMs <= rangeEnd.getTime() && proposals.length < 5;
-      candidate += stepMs
-    ) {
-      const startAt = new Date(candidate);
-      const endAt = new Date(candidate + durationMs);
-      const hasConflict = busy.some((row) => {
+
+    const venueIds = venues.map((venue) => venue.id);
+    const proctorIds = [...proctors.keys()];
+    const proctorTimetable = proctorIds.length
+      ? await prisma.timetableEntry.findMany({
+          where: {
+            schoolId,
+            teacherId: { in: proctorIds },
+            AND: [
+              { OR: [{ effectiveFrom: "" }, { effectiveFrom: { lte: isoDateKey(rangeEnd) } }] },
+              { OR: [{ effectiveTo: "" }, { effectiveTo: { gte: isoDateKey(rangeStart) } }] },
+            ],
+          },
+          select: {
+            teacherId: true,
+            dayOfWeek: true,
+            subjectName: true,
+            classroomName: true,
+            schedulePeriod: { select: { startTime: true, endTime: true } },
+          },
+        })
+      : [];
+    const isValid = (candidate: ExamSlotCandidate) => {
+      const busyConflict = busy.some((row) => {
         const reasons = getScheduleConflictReasons(
           {
             classId: input.classId,
-            startAt,
-            endAt,
-            venueIds: venues.map((venue) => venue.id),
-            proctorIds: [...proctors.keys()],
+            startAt: candidate.startAt,
+            endAt: candidate.endAt,
+            venueIds,
+            proctorIds,
           },
           {
             classId: row.classId,
@@ -671,16 +1058,57 @@ export const examScheduleService = {
         if (studentOverlap) reasons.push("STUDENT_OVERLAP");
         return reasons.length > 0;
       });
-      if (!hasConflict) {
-        proposals.push({
-          classId: input.classId,
-          startAt,
-          endAt,
-          venueIds: venues.map((venue) => venue.id),
-          proctors: [...proctors].map(([userId, role]) => ({ userId, role })),
+      if (busyConflict) return false;
+
+      // Same staff rules as manual scheduling: teaching overlap, rest, load.
+      if (!proctorIds.length) return true;
+      const day = new Date(candidate.startAt);
+      day.setHours(0, 0, 0, 0);
+      const weekday = day.getDay() === 0 ? 7 : day.getDay();
+      const commitments: ProctorCommitment[] = [];
+      for (const row of busy) {
+        const assigned = [row.invigilatorId, ...row.proctorAssignments.map((a) => a.userId)]
+          .filter((id): id is string => Boolean(id))
+          .filter((id) => proctorIds.includes(id));
+        for (const userId of assigned) {
+          commitments.push({
+            userId,
+            startAt: row.startAt,
+            endAt: row.endAt,
+            kind: "EXAM",
+            scheduleId: row.id,
+          });
+        }
+      }
+      for (const entry of proctorTimetable) {
+        if (entry.dayOfWeek !== weekday) continue;
+        const start = parseClockOnDay(day, entry.schedulePeriod.startTime);
+        const end = parseClockOnDay(day, entry.schedulePeriod.endTime);
+        if (!start || !end || end <= start) continue;
+        commitments.push({
+          userId: entry.teacherId,
+          startAt: start,
+          endAt: end,
+          kind: "TIMETABLE",
+          label: [entry.subjectName, entry.classroomName].filter(Boolean).join(" · ") || "class",
         });
       }
-    }
+      const ruleConflicts = evaluateProctorCommitments({
+        proposed: { startAt: candidate.startAt, endAt: candidate.endAt, proctorIds },
+        commitments,
+        prefs: DEFAULT_EXAM_SCHEDULING_PREFS,
+      });
+      return !ruleConflicts.some((conflict) => conflict.severity === "BLOCK");
+    };
+
+    const picked = spreadExamSlotProposals(candidates, isValid, 5);
+    const proposals = picked.map((candidate) => ({
+      classId: input.classId,
+      startAt: candidate.startAt,
+      endAt: candidate.endAt,
+      venueIds,
+      proctors: [...proctors].map(([userId, role]) => ({ userId, role })),
+    }));
     return {
       examId,
       durationMinutes: input.durationMinutes,
@@ -709,14 +1137,48 @@ export const examScheduleService = {
     }
     const exam = await prisma.exam.findFirst({
       where: { id: examId, schoolId },
-      select: { id: true, deliveryMode: true, schedulingWindowStartAt: true, schedulingWindowEndAt: true } as any,
+      select: {
+        id: true,
+        title: true,
+        paperStatus: true,
+        duration: true,
+        isGradesReleased: true,
+        deliveryMode: true,
+        schedulingWindowStartAt: true,
+        schedulingWindowEndAt: true,
+      } as any,
     });
     if (!exam) throw httpError("Exam not found", 404);
+    if (exam.isGradesReleased) {
+      throw httpError(
+        "Grades are released; un-release before scheduling another sitting",
+        409,
+        "GRADES_RELEASED"
+      );
+    }
+    if (exam.paperStatus !== "APPROVED") {
+      throw httpError(
+        "The exam paper must be approved before sittings can be scheduled",
+        409,
+        "PAPER_NOT_APPROVED"
+      );
+    }
 
     const prepared = await Promise.all(
       proposals.map(async (proposal) => {
         const window = validateScheduleWindow(proposal.startAt, proposal.endAt);
         if (!window.ok) throw httpError(window.error, 400, "INVALID_SCHEDULE_WINDOW");
+        if (
+          ["ONLINE", "HYBRID"].includes(exam.deliveryMode) &&
+          exam.duration &&
+          window.endAt.getTime() - window.startAt.getTime() < exam.duration * 60 * 1000
+        ) {
+          throw httpError(
+            `A proposed sitting is shorter than the exam duration (${exam.duration} minutes)`,
+            400,
+            "SITTING_TOO_SHORT"
+          );
+        }
         if (
           isOutsideAvailabilityWindow(
             window.startAt,
@@ -885,16 +1347,53 @@ export const examScheduleService = {
       startAt: string | Date;
       endAt: string | Date;
       note?: string | null;
+      /** Reasoned overrides for blocking conflicts (capability enforced server-side). */
+      overrides?: Array<{ code: string; reason: string }>;
+      actorRole?: string;
     }
   ) {
     const exam = await prisma.exam.findFirst({
       where: { id: examId, schoolId },
-      select: { id: true, deliveryMode: true, schedulingWindowStartAt: true, schedulingWindowEndAt: true } as any,
+      select: {
+        id: true,
+        title: true,
+        paperStatus: true,
+        duration: true,
+        isGradesReleased: true,
+        deliveryMode: true,
+        schedulingWindowStartAt: true,
+        schedulingWindowEndAt: true,
+      } as any,
     });
     if (!exam) throw httpError("Exam not found", 404);
+    if (exam.isGradesReleased) {
+      throw httpError(
+        "Grades are released; un-release before scheduling another sitting",
+        409,
+        "GRADES_RELEASED"
+      );
+    }
+    if (exam.paperStatus !== "APPROVED") {
+      throw httpError(
+        "The exam paper must be approved before sittings can be scheduled",
+        409,
+        "PAPER_NOT_APPROVED"
+      );
+    }
 
     const win = validateScheduleWindow(input.startAt, input.endAt);
     if (!win.ok) throw httpError(win.error, 400, "INVALID_SCHEDULE_WINDOW");
+    if (
+      ["ONLINE", "HYBRID"].includes(exam.deliveryMode) &&
+      exam.duration &&
+      win.endAt.getTime() - win.startAt.getTime() < exam.duration * 60 * 1000
+    ) {
+      throw httpError(
+        `The sitting is shorter than the exam duration (${exam.duration} minutes)`,
+        400,
+        "SITTING_TOO_SHORT"
+      );
+    }
     if (
       isOutsideAvailabilityWindow(
         win.startAt,
@@ -944,7 +1443,7 @@ export const examScheduleService = {
             }];
             throw err;
           }
-          await assertNoScheduleConflict(
+          const confirmedOverrides = await assertNoScheduleConflict(
             examId,
             schoolId,
             classId,
@@ -956,7 +1455,12 @@ export const examScheduleService = {
               venueIds: venues.map((venue) => venue.id),
               requestedRosterIds: rosterIds,
             },
-            tx
+            tx,
+            {
+              actorId: userId,
+              actorRole: input.actorRole,
+              overrides: input.overrides,
+            }
           );
           const schedule = await tx.examSchedule.create({
             data: {
@@ -970,8 +1474,28 @@ export const examScheduleService = {
               endAt: win.endAt,
               note: input.note?.trim() || null,
               createdById: userId,
+              ...(confirmedOverrides.length
+                ? {
+                    overrideReason: confirmedOverrides
+                      .map((item) => `${item.code}: ${item.reason}`)
+                      .join("; "),
+                    overriddenById: userId,
+                    overriddenAt: new Date(),
+                  }
+                : {}),
             },
           });
+          if (confirmedOverrides.length) {
+            await tx.examScheduleOverride.createMany({
+              data: confirmedOverrides.map((item) => ({
+                schoolId,
+                examScheduleId: schedule.id,
+                conflictCode: item.code,
+                reason: item.reason,
+                createdById: userId,
+              })),
+            });
+          }
           if (venues.length) {
             await tx.examScheduleVenue.createMany({
               data: venues.map((venue) => ({
@@ -1012,12 +1536,23 @@ export const examScheduleService = {
       startAt?: string | Date;
       endAt?: string | Date;
       note?: string | null;
+      overrides?: Array<{ code: string; reason: string }>;
+      actorRole?: string;
+      actorId?: string;
     }
   ) {
     const existing = await prisma.examSchedule.findFirst({
       where: { id: scheduleId, schoolId },
       include: {
-        exam: { select: { deliveryMode: true, schedulingWindowStartAt: true, schedulingWindowEndAt: true } as any },
+        exam: {
+          select: {
+            deliveryMode: true,
+            duration: true,
+            isGradesReleased: true,
+            schedulingWindowStartAt: true,
+            schedulingWindowEndAt: true,
+          } as any,
+        },
         venues: true,
         seatAllocations: { select: { id: true } },
       },
@@ -1028,6 +1563,17 @@ export const examScheduleService = {
     const endAt = input.endAt ?? existing.endAt;
     const win = validateScheduleWindow(startAt, endAt);
     if (!win.ok) throw httpError(win.error, 400, "INVALID_SCHEDULE_WINDOW");
+    if (
+      ["ONLINE", "HYBRID"].includes(existing.exam.deliveryMode) &&
+      existing.exam.duration &&
+      win.endAt.getTime() - win.startAt.getTime() < existing.exam.duration * 60 * 1000
+    ) {
+      throw httpError(
+        `The sitting is shorter than the exam duration (${existing.exam.duration} minutes)`,
+        400,
+        "SITTING_TOO_SHORT"
+      );
+    }
 
     const classId = input.classId === undefined ? existing.classId : input.classId || null;
     const room = input.room === undefined ? existing.room : input.room?.trim() || null;
@@ -1047,6 +1593,13 @@ export const examScheduleService = {
         "A sitting with allocated seats cannot change class, time, or venues",
         409,
         "SITTING_HAS_SEATS"
+      );
+    }
+    if (sittingChanged && existing.exam.isGradesReleased) {
+      throw httpError(
+        "Grades are released; un-release before moving this sitting",
+        409,
+        "GRADES_RELEASED"
       );
     }
     await assertClassBelongsToSchool(classId, schoolId);
@@ -1094,7 +1647,7 @@ export const examScheduleService = {
             }];
             throw err;
           }
-          await assertNoScheduleConflict(
+          const confirmedOverrides = await assertNoScheduleConflict(
             existing.examId,
             schoolId,
             classId,
@@ -1107,7 +1660,12 @@ export const examScheduleService = {
               ignoreId: existing.id,
               requestedRosterIds: rosterIds,
             },
-            tx
+            tx,
+            {
+              actorId: input.actorId,
+              actorRole: input.actorRole,
+              overrides: input.overrides,
+            }
           );
           const schedule = await tx.examSchedule.update({
             where: { id: existing.id },
@@ -1119,8 +1677,28 @@ export const examScheduleService = {
               startAt: win.startAt,
               endAt: win.endAt,
               note: input.note === undefined ? existing.note : input.note?.trim() || null,
+              ...(confirmedOverrides.length
+                ? {
+                    overrideReason: confirmedOverrides
+                      .map((item) => `${item.code}: ${item.reason}`)
+                      .join("; "),
+                    overriddenById: input.actorId ?? null,
+                    overriddenAt: new Date(),
+                  }
+                : {}),
             },
           });
+          if (confirmedOverrides.length) {
+            await tx.examScheduleOverride.createMany({
+              data: confirmedOverrides.map((item) => ({
+                schoolId,
+                examScheduleId: schedule.id,
+                conflictCode: item.code,
+                reason: item.reason,
+                createdById: input.actorId ?? "system",
+              })),
+            });
+          }
           if (input.venueIds !== undefined) {
             await tx.examScheduleVenue.deleteMany({
               where: { examScheduleId: existing.id, schoolId },

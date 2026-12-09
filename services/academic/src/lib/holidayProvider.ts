@@ -19,6 +19,7 @@ export type HolidayDay = {
   /** YYYY-MM-DD (school-local date) */
   date: string;
   name: string;
+  /** date-holidays type: public | bank | school | observance | optional */
   type: string;
   locality: HolidayLocality;
 };

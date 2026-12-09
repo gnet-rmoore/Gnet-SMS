@@ -382,6 +382,14 @@ export default function TakeOnlineExamPage() {
         if (cancelled) return;
         heartbeatFailsRef.current = 0;
         setOffline(false);
+        if (res?.endsAt) {
+          // A proctor may extend (or shorten) the attempt; reflect it in the
+          // running timer without waiting for a reload.
+          const serverEnd = new Date(res.endsAt).getTime();
+          if (Number.isFinite(serverEnd)) {
+            setEndsAtMs((current) => (serverEnd !== current ? serverEnd : current));
+          }
+        }
         if (res?.expired) {
           goResults(attemptId);
         }

@@ -91,17 +91,6 @@ router.get(
   onlineExamController.listOnlineExams
 );
 
-// SSE live-stream deprecated in favour of Socket.IO (see liveExamEvents.ts).
-router.get(
-  "/api/exams/:id/live-stream",
-  authenticate,
-  requireTenant,
-  requireRoles(EXAM_WRITE_ROLES),
-  (req, res) => {
-    res.status(410).json({ error: "SSE deprecated; use Socket.IO" });
-  }
-);
-
 router.get(
   "/api/students/:studentId/exam-attempts",
   authenticate,

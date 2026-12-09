@@ -149,6 +149,15 @@ const examScheduleBaseSchema = z.object({
   startAt: z.coerce.date(),
   endAt: z.coerce.date(),
   note: z.string().max(1000).nullable().optional(),
+  overrides: z
+    .array(
+      z.object({
+        code: z.string().min(1).max(80),
+        reason: z.string().trim().min(10).max(500),
+      })
+    )
+    .max(20)
+    .optional(),
 });
 
 export const examScheduleCreateSchema = examScheduleBaseSchema;
@@ -157,6 +166,15 @@ export const examScheduleUpdateSchema = examScheduleBaseSchema.partial();
 
 export const examScheduleConflictPreviewSchema = examScheduleBaseSchema.extend({
   ignoreScheduleId: z.string().uuid().optional(),
+  proctors: z
+    .array(
+      z.object({
+        userId: z.string().min(1),
+        role: z.string().max(40).optional(),
+      })
+    )
+    .max(50)
+    .optional(),
 });
 
 export const examVenueCreateSchema = z.object({

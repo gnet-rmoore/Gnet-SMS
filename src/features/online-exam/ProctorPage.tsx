@@ -36,6 +36,8 @@ type LiveAttempt = {
   startedAt: string;
   endsAt: string;
   violationCount: number;
+  warningCount?: number;
+  flagNote?: string | null;
   answeredCount: number;
   totalQuestions: number;
   lastSeenAt: string | null;
@@ -178,6 +180,7 @@ export default function OnlineExamProctorPage() {
         pushFeed(t("onlineExams.proctor.events.reconnected"), "info");
         break;
       case "attempt.warning":
+        update({ warningCount: (p as any).warningCount });
         pushFeed(t("onlineExams.proctor.events.warning"), "warn");
         break;
       case "attempt.flagged":
@@ -452,9 +455,16 @@ export default function OnlineExamProctorPage() {
                           </p>
                         </td>
                         <td className="px-4 py-3">
-                          <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-bold ${a.violationCount > 0 ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-700"}`}>
-                            <AlertTriangle className="w-3 h-3" /> {a.violationCount}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-bold ${a.violationCount > 0 ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-700"}`}>
+                              <AlertTriangle className="w-3 h-3" /> {a.violationCount}
+                            </span>
+                            {a.warningCount ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-700">
+                                <Bell className="w-3 h-3" /> {a.warningCount}
+                              </span>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="px-4 py-3">
                           {done ? (
