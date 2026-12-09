@@ -41,15 +41,17 @@ const payload = buildAdmissionApiPayload({
   form: { ...base, stream: "SCIENCE" },
   gradeLevelName: "Grade 1",
 });
+assert(payload.stream === "SCIENCE", "the stream is sent as a first-class field");
 assert(
   JSON.parse(payload.notes).stream === "SCIENCE",
-  "the stream is carried in application notes"
+  "the stream is also carried in application notes for legacy readers"
 );
 
 const legacyPayload = buildAdmissionApiPayload({ form: base, gradeLevelName: "Grade 1" });
+assert(legacyPayload.stream === null, "no stream is sent when the school does not use streams");
 assert(
   JSON.parse(legacyPayload.notes).stream === undefined,
-  "no stream is written when the school does not use streams"
+  "no stream is written to notes when the school does not use streams"
 );
 
 const prefilled = studentToAdmissionApplicationForm({ name: "Ada L", stream: "ARTS" });

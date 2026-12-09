@@ -345,6 +345,9 @@ export function buildAdmissionApiPayload({
     parentPhone: parentPhone || null,
     gradeLevelId: form.gradeLevelId || "pending-assignment",
     gradeLevelName,
+    // First-class column (lifecycle AdmissionApplication.stream). The notes
+    // copy stays for older deployments / legacy readers.
+    stream: form.stream ? String(form.stream).toUpperCase() : null,
     classroomId: form.classroomId || null,
     previousSchool: form.previousSchool || null,
     applicantType,

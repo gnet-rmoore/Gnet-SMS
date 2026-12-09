@@ -13,6 +13,7 @@ import {
   Copy,
   RotateCcw,
   Users,
+  GitBranch,
 } from "lucide-react";
 import { settingsApi } from "../api";
 import { DataTable, dataTableClass } from "../../../components/ui";
@@ -25,7 +26,9 @@ import {
 } from "../../../lib/gradeLegend";
 import {
   GRADEBOOK_STREAMS,
+  gradebookColumnFingerprint,
   serializeGradebookDocument,
+  sharedGradebookIdConflicts,
   type GradebookCategory,
   type GradebookDocument,
   type GradebookStream,
@@ -103,17 +106,6 @@ const STREAM_TONE: Record<GradebookStream, string> = {
   SCIENCE: "data-[active=true]:text-teal-700 data-[active=true]:border-teal-600 bg-teal-50 text-teal-700",
 };
 
-function columnFingerprint(col: GradebookCategory): string {
-  return JSON.stringify({
-    id: col.id || col.shortCode || col.code || "",
-    code: String(col.shortCode || col.code || "").toUpperCase(),
-    label: col.label || col.name || "",
-    weightPct: Number(col.weightPct) || 0,
-    maxScore: Number(col.maxScore) || 0,
-    componentType: String(col.componentType || "").toUpperCase(),
-  });
-}
-
 function columnsWeightTotal(columns: GradebookCategory[]): number {
   return columns.reduce(
     (sum, col) => sum + (col.isActive !== false ? Number(col.weightPct || 0) : 0),
@@ -148,7 +140,7 @@ function crossTrackConflicts(document: GradebookDocument): string[] {
       const id = String(col.id || col.shortCode || col.code || "").trim();
       if (!id) continue;
       const list = byId.get(id) || [];
-      list.push({ track, fingerprint: columnFingerprint(col) });
+      list.push({ track, fingerprint: gradebookColumnFingerprint(col) });
       byId.set(id, list);
     }
   }
@@ -200,6 +192,8 @@ export function GradingSettingsTab({
     t(`settings.grading.${key}`, opts);
 
   const [activeTrack, setActiveTrack] = React.useState<GradebookTrackKey>("DEFAULT");
+  /** GradeEntry counts per column id, fetched when a column is about to be removed. */
+  const [columnUsage, setColumnUsage] = React.useState<Record<string, number>>({});
 
   React.useEffect(() => {
     if (!streamEnforcement && activeTrack !== "DEFAULT") setActiveTrack("DEFAULT");
@@ -229,6 +223,7 @@ export function GradingSettingsTab({
   const weightIsValid = totalWeight <= 100.01;
   const maxPointsAreValid = totalMaxPoints <= 100;
   const conflicts = crossTrackConflicts(gradebookDocument);
+  const forkableIds = sharedGradebookIdConflicts(gradebookDocument, activeTrack);
 
   const copyFrom = (source: "DEFAULT" | GradebookStream) => {
     const sourceColumns =
@@ -260,6 +255,132 @@ export function GradingSettingsTab({
     }
   };
 
+  /**
+   * Shared ids that mean something different in another track. Forking creates
+   * a stream-specific id, saves the structure, then moves this stream's grades.
+   */
+  const forkSharedColumn = async (index: number) => {
+    if (activeTrack === "DEFAULT" || !schoolId) return;
+    const column = trackColumns[index];
+    const fromColumnId = String(column?.id || "").trim();
+    if (!fromColumnId) return;
+
+    const usedIds = new Set<string>();
+    for (const list of [
+      gradebookDocument.default,
+      ...GRADEBOOK_STREAMS.map((stream) => gradebookDocument.tracks[stream] || []),
+    ]) {
+      for (const item of list) {
+        usedIds.add(String(item.id || item.shortCode || item.code || "").trim());
+      }
+    }
+    const suffix = `-${activeTrack.toLowerCase()}`;
+    let toColumnId = `${fromColumnId}${suffix}`;
+    let n = 2;
+    while (usedIds.has(toColumnId)) toColumnId = `${fromColumnId}${suffix}-${n++}`;
+
+    let preview;
+    try {
+      preview = await settingsApi.previewColumnFork(schoolId, {
+        fromColumnId,
+        toColumnId,
+        stream: activeTrack,
+      });
+    } catch (err: any) {
+      showToast(err?.message || "Failed to preview the column fork", "error");
+      return;
+    }
+    const ok = window.confirm(
+      g("forkColumnConfirm", {
+        defaultValue:
+          "Fork \"{{column}}\" for {{stream}}?\n\n{{migratable}} grade entrie(s) will move to \"{{to}}\". {{conflicts}} entrie(s) will be skipped because the target already has a grade. {{untouched}} entrie(s) from the other stream or unassigned students stay untouched.\n\nThe structure is saved first.",
+        column: fromColumnId,
+        to: toColumnId,
+        stream: activeTrack,
+        migratable: preview.migratable,
+        conflicts: preview.conflicts,
+        untouched: preview.otherStream + preview.unassigned,
+      })
+    );
+    if (!ok) return;
+
+    const nextDocument: GradebookDocument = {
+      ...gradebookDocument,
+      tracks: {
+        ...gradebookDocument.tracks,
+        [activeTrack]: trackColumns.map((item, i) =>
+          i === index ? { ...item, id: toColumnId } : item
+        ),
+      },
+    };
+    if (!validateStructures(nextDocument)) return;
+    // Persist the new id before moving grades so they can never point at a
+    // column that does not exist.
+    try {
+      const updatedSchool = await settingsApi.updateSchool(schoolId, {
+        gradebookConfig: serializeGradebookDocument(nextDocument),
+      });
+      setSchool(updatedSchool);
+      setGradebookDocument(nextDocument);
+    } catch (err: any) {
+      showToast(err?.message || "Failed to save the structure", "error");
+      return;
+    }
+    try {
+      const result = await settingsApi.forkColumn(schoolId, {
+        fromColumnId,
+        toColumnId,
+        stream: activeTrack,
+      });
+      showToast(
+        g("forkColumnDone", {
+          defaultValue: "Moved {{count}} grade entrie(s) to {{column}}.",
+          count: result?.migrated ?? 0,
+          column: toColumnId,
+        }),
+        "success"
+      );
+    } catch (err: any) {
+      showToast(
+        g("forkColumnGradesFailed", {
+          defaultValue:
+            "Structure saved, but grade entries were not moved: {{error}}. Retry the fork before entering grades.",
+          error: err?.message || "",
+        }),
+        "error"
+      );
+    }
+  };
+
+  const columnUsageCount = async (columnId: string): Promise<number> => {
+    if (!schoolId || !columnId) return 0;
+    if (columnUsage[columnId] !== undefined) return columnUsage[columnId];
+    try {
+      const result = await settingsApi.getStructureColumnUsage(schoolId, [columnId]);
+      const count = Number(result?.usage?.[columnId] || 0);
+      setColumnUsage((prev) => ({ ...prev, [columnId]: count }));
+      return count;
+    } catch {
+      // The count is a warning only; never block removal on the API.
+      return 0;
+    }
+  };
+
+  const removeColumn = async (index: number) => {
+    const column = trackColumns[index];
+    const columnId = String(column?.id || column?.shortCode || column?.code || "");
+    const count = await columnUsageCount(columnId);
+    const ok = window.confirm(
+      g("removeColumnConfirm", {
+        defaultValue:
+          "Remove this column?\n\n{{count}} grade entrie(s) reference it. They stay readable in history but stop contributing to totals.",
+        count,
+      })
+    );
+    if (!ok) return;
+    setTrackColumns(trackColumns.filter((_, i) => i !== index));
+  };
+
   const handleToggleStreams = (next: boolean) => {
     if (next && !streamEnforcement) {
       const unassigned = streamSummary?.UNASSIGNED ?? 0;
@@ -280,12 +401,11 @@ export function GradingSettingsTab({
     setStreamEnforcement(next);
   };
 
-  const handleSaveStructure = async () => {
-    if (!schoolId) return;
+  const validateStructures = (document: GradebookDocument): boolean => {
     for (const [track, columns] of [
-      ["Default", gradebookDocument.default],
+      ["Default", document.default],
       ...GRADEBOOK_STREAMS.map(
-        (stream) => [stream, gradebookDocument.tracks[stream] || []] as [string, GradebookCategory[]]
+        (stream) => [stream, document.tracks[stream] || []] as [string, GradebookCategory[]]
       ),
     ] as [string, GradebookCategory[]][]) {
       if (!columns.length) continue;
@@ -299,7 +419,7 @@ export function GradingSettingsTab({
           }),
           "error"
         );
-        return;
+        return false;
       }
       if (maxPoints > 100) {
         showToast(
@@ -310,9 +430,15 @@ export function GradingSettingsTab({
           }),
           "error"
         );
-        return;
+        return false;
       }
     }
+    return true;
+  };
+
+  const handleSaveStructure = async () => {
+    if (!schoolId) return;
+    if (!validateStructures(gradebookDocument)) return;
 
     const summary = [
       `Default: ${gradebookDocument.default.length} columns`,
@@ -852,19 +978,26 @@ export function GradingSettingsTab({
                             className="w-4 h-4 text-indigo-600 accent-indigo-600 rounded"
                           />
                         </td>
-                        <td className={`${dataTableClass.td} text-center`}>
+                        <td className={`${dataTableClass.td} text-center whitespace-nowrap`}>
+                          {activeTrack !== "DEFAULT" &&
+                            forkableIds.has(
+                              String(col.id || col.shortCode || col.code || "")
+                            ) && (
+                              <button
+                                type="button"
+                                title={g("forkColumnHint", {
+                                  defaultValue:
+                                    "This id is shared with another stream with different settings. Fork it for this stream (moves this stream's grades).",
+                                })}
+                                onClick={() => void forkSharedColumn(idx)}
+                                className="p-2 text-amber-500 hover:text-amber-700 hover:bg-amber-50 rounded-xl transition-colors"
+                              >
+                                <GitBranch className="w-4 h-4" />
+                              </button>
+                            )}
                           <button
                             type="button"
-                            onClick={() => {
-                              const ok = window.confirm(
-                                g("removeColumnConfirm", {
-                                  defaultValue:
-                                    "Remove this column?\n\nExisting grade entries stay readable in history but stop contributing to totals.",
-                                })
-                              );
-                              if (!ok) return;
-                              setTrackColumns(trackColumns.filter((_, i) => i !== idx));
-                            }}
+                            onClick={() => void removeColumn(idx)}
                             className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
                           >
                             <Trash2 className="w-4 h-4" />

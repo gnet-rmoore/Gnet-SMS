@@ -27,6 +27,8 @@ model AdmissionApplication {
   parentPhone       String
   gradeLevelId      String
   gradeLevelName    String?
+  /// ARTS | SCIENCE | null - first-class stream; legacy rows may only have it in notes.
+  stream            String?
   /// PENDING | UNDER_REVIEW | APPROVED | REJECTED | WAITLISTED | FEE_PENDING | DOCS_PENDING | ENROLLED | WITHDRAWN
   status            String    @default("PENDING")
   source            String    @default("STAFF_DIRECT")

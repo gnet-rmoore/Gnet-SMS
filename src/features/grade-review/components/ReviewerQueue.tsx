@@ -19,11 +19,15 @@ import {
 } from "../../academics-shared/FeatureModalShell";
 import { confirmAction } from "../../../lib/swal";
 import { UserAvatar } from "../../../components/UserAvatar";
+import { StudentStreamBadge } from "../../../components/StudentStreamBadge";
 import { gradeReviewApi } from "../api";
 import {
   displayScore,
+  filterByStreamTab,
+  groupGradesByColumn,
   groupIntoBundles,
   gradebookHref,
+  reviewStreamTabs,
   type ReviewGrade,
   type SubmissionBundle,
 } from "../types";
@@ -49,6 +53,8 @@ export function ReviewerQueue({
 }: Props) {
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
+  /** Active stream tab per submission bundle (defaults to ALL). */
+  const [streamTab, setStreamTab] = React.useState<Record<string, string>>({});
   const [busy, setBusy] = React.useState(false);
   const [rejectModal, setRejectModal] = React.useState<{
     ids: string[];
@@ -219,9 +225,14 @@ export function ReviewerQueue({
   };
 
   const avgScore = (bundle: SubmissionBundle) => {
-    const scores = bundle.grades
-      .map((g) => g.score)
-      .filter((s): s is number => s != null && !Number.isNaN(s));
+    // Compare percentages, not raw points from columns with different maxes.
+    const scores = bundle.grades.flatMap((g) => {
+      if (g.score == null || Number.isNaN(g.score)) return [];
+      if (g.structureColumn && g.structureColumn.maxScore > 0) {
+        return [(g.score / g.structureColumn.maxScore) * 100];
+      }
+      return [g.score];
+    });
     if (!scores.length) return null;
     return scores.reduce((a, b) => a + b, 0) / scores.length;
   };
@@ -359,6 +370,11 @@ export function ReviewerQueue({
             const ids = bundle.grades.map((g) => g.id);
             const allSelected = ids.every((id) => selected.has(id));
             const avg = avgScore(bundle);
+            const tabs = reviewStreamTabs(bundle.grades);
+            const activeTab = streamTab[bundle.key] || "ALL";
+            const columnGroups = groupGradesByColumn(
+              filterByStreamTab(bundle.grades, activeTab)
+            );
             return (
               <motion.div
                 key={bundle.key}
@@ -475,70 +491,124 @@ export function ReviewerQueue({
                       transition={{ duration: 0.2 }}
                       className="border-t border-slate-50 overflow-hidden"
                     >
-                      <div className="divide-y divide-slate-50">
-                        {bundle.grades.map((grade) => {
-                          const name = grade.student?.name || "Student";
-                          return (
-                            <div
-                              key={grade.id}
-                              className="px-5 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80"
-                            >
-                              <div className="flex items-center gap-3 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  checked={selected.has(grade.id)}
-                                  onChange={() => toggleSelect([grade.id])}
-                                  className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                                />
-                                <UserAvatar
-                                  name={name}
-                                  userId={grade.student?.id}
-                                  size="sm"
-                                />
-                                <div className="min-w-0">
-                                  <p className="font-extrabold tracking-tight text-slate-900 text-sm truncate">
-                                    {name}
-                                  </p>
-                                  <p className="text-xs text-slate-500 truncate">
-                                    {grade.student?.email || "—"}
-                                  </p>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-3 sm:pl-0 pl-8">
-                                <span className="font-mono text-lg font-extrabold tracking-tight text-indigo-600">
-                                  {displayScore(grade)}
+                      <div>
+                        {tabs.length > 1 && (
+                          <div className="flex flex-wrap gap-1.5 px-5 sm:px-6 pt-4">
+                            {tabs.map((tab) => (
+                              <button
+                                key={tab.key}
+                                type="button"
+                                onClick={() =>
+                                  setStreamTab((prev) => ({
+                                    ...prev,
+                                    [bundle.key]: tab.key,
+                                  }))
+                                }
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
+                                  activeTab === tab.key
+                                    ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                                    : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                                }`}
+                              >
+                                {tab.label}
+                                <span className="font-mono opacity-70">{tab.count}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {columnGroups.map((group) => (
+                          <div key={group.key}>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-slate-100 bg-slate-50/80 px-5 py-2 sm:px-6">
+                              <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                                {group.column?.shortCode || group.columnId}
+                              </span>
+                              {group.column?.label && (
+                                <span className="text-xs font-medium text-slate-500">
+                                  {group.column.label}
                                 </span>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    approveIds(
-                                      [grade.id],
-                                      `${name} — ${displayScore(grade)}`
-                                    )
-                                  }
-                                  className="px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-xl hover:bg-emerald-100 disabled:opacity-50"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    setRejectModal({
-                                      ids: [grade.id],
-                                      feedback: "",
-                                      label: `${name} — ${displayScore(grade)}`,
-                                    })
-                                  }
-                                  className="px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 rounded-xl hover:bg-rose-100 disabled:opacity-50"
-                                >
-                                  Return
-                                </button>
-                              </div>
+                              )}
+                              {group.column && (
+                                <span className="font-mono text-xs text-slate-400">
+                                  /{group.column.maxScore} · {group.column.weightPct}%
+                                </span>
+                              )}
+                              <span className="text-xs text-slate-400">
+                                {group.grades.length}{" "}
+                                {group.grades.length === 1 ? "student" : "students"}
+                              </span>
                             </div>
-                          );
-                        })}
+                            <div className="divide-y divide-slate-50">
+                              {group.grades.map((grade) => {
+                                const name = grade.student?.name || "Student";
+                                return (
+                                  <div
+                                    key={grade.id}
+                                    className="px-5 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80"
+                                  >
+                                    <div className="flex items-center gap-3 min-w-0">
+                                      <input
+                                        type="checkbox"
+                                        checked={selected.has(grade.id)}
+                                        onChange={() => toggleSelect([grade.id])}
+                                        className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                      />
+                                      <UserAvatar
+                                        name={name}
+                                        userId={grade.student?.id}
+                                        size="sm"
+                                      />
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-2">
+                                          <p className="font-extrabold tracking-tight text-slate-900 text-sm truncate">
+                                            {name}
+                                          </p>
+                                          <StudentStreamBadge
+                                            stream={grade.student?.stream}
+                                          />
+                                        </div>
+                                        <p className="text-xs text-slate-500 truncate">
+                                          {grade.student?.email || "—"}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-3 sm:pl-0 pl-8">
+                                      <span className="font-mono text-lg font-extrabold tracking-tight text-indigo-600">
+                                        {displayScore(grade)}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          approveIds(
+                                            [grade.id],
+                                            `${name} — ${displayScore(grade)}`
+                                          )
+                                        }
+                                        className="px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-xl hover:bg-emerald-100 disabled:opacity-50"
+                                      >
+                                        Approve
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          setRejectModal({
+                                            ids: [grade.id],
+                                            feedback: "",
+                                            label: `${name} — ${displayScore(grade)}`,
+                                          })
+                                        }
+                                        className="px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 rounded-xl hover:bg-rose-100 disabled:opacity-50"
+                                      >
+                                        Return
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </motion.div>
                   )}

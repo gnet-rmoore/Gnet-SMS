@@ -59,4 +59,30 @@ export const settingsApi = {
     api.get(`/api/schools/${schoolId}/stream-summary`),
   syncGradebookStructureTemplate: (schoolId: string) =>
     api.post(`/api/schools/${schoolId}/gradebook/sync-structure-template`, {}),
+  getStructureColumnUsage: (schoolId: string, columnIds: string[]) =>
+    api.get(
+      `/api/schools/${schoolId}/gradebook/column-usage?columnIds=${encodeURIComponent(
+        columnIds.join(",")
+      )}`
+    ) as Promise<{ usage: Record<string, number> }>,
+  previewColumnFork: (
+    schoolId: string,
+    data: { fromColumnId: string; toColumnId: string; stream: string }
+  ) =>
+    api.post(`/api/schools/${schoolId}/gradebook/column-fork/preview`, data) as Promise<{
+      total: number;
+      inStream: number;
+      migratable: number;
+      conflicts: number;
+      unassigned: number;
+      otherStream: number;
+    }>,
+  forkColumn: (
+    schoolId: string,
+    data: { fromColumnId: string; toColumnId: string; stream: string }
+  ) =>
+    api.post(`/api/schools/${schoolId}/gradebook/column-fork`, data) as Promise<{
+      migrated: number;
+      conflicts: number;
+    }>,
 };

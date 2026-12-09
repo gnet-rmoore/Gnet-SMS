@@ -76,6 +76,7 @@ model AdmissionApplication {
   parentEmail    String?
   parentPhone    String
   gradeLevelId   String
+  stream         String?
   status         String     @default("PENDING")
   previousSchool String?
   documents      String?

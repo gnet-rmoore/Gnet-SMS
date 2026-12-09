@@ -31,6 +31,29 @@ export function studentStreamLabel(value: unknown): string {
 }
 
 /**
+ * Stream of an admission application. Prefers the first-class column and
+ * falls back to the JSON notes used by legacy rows.
+ */
+export function admissionStream(app: {
+  stream?: unknown;
+  notes?: unknown;
+} | null | undefined): StudentStream | null {
+  const direct = normalizeStudentStream(app?.stream);
+  if (direct) return direct;
+  try {
+    const notes =
+      typeof app?.notes === "string" ? JSON.parse(app.notes) : app?.notes;
+    return normalizeStudentStream(
+      notes && typeof notes === "object"
+        ? (notes as Record<string, unknown>).stream
+        : null
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Subject availability rule (`Subject.streamScope`): ALL, ARTS, or SCIENCE.
  * Invalid scopes are treated as unavailable rather than guessing.
  */

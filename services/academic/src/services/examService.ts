@@ -15,6 +15,7 @@ import {
 } from "../lib/gradeAccess";
 import { gradeEditGrantService } from "./gradeEditGrantService";
 import {
+  defaultMaxScoreForColumn,
   mergeStructureColumns,
   parseAssessmentStructure,
   resolveEffectiveAssessmentStructure,
@@ -26,6 +27,7 @@ import {
   createStreamStructureCache,
   type StreamStructureCache,
 } from "../lib/streamStructure";
+import { planForkEntries, type ForkGradeRow } from "../lib/columnFork";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
 
@@ -45,7 +47,109 @@ function deriveExamDisplayStatus(exam: {
   return "SCHEDULED";
 }
 
-async function enrichGradeRows(rows: any[]) {
+type ReviewEnrichContext = {
+  /** Loaded once per request so each row can resolve its own stream structure. */
+  streamSettings?: Awaited<ReturnType<typeof getSchoolStreamSettings>>;
+};
+
+function normalizeReviewStream(value: unknown): "ARTS" | "SCIENCE" | null {
+  const stream = String(value ?? "").trim().toUpperCase();
+  return stream === "ARTS" || stream === "SCIENCE" ? stream : null;
+}
+
+async function streamsForStudentIds(studentIds: string[]) {
+  const unique = [...new Set(studentIds.filter(Boolean))];
+  const map = new Map<string, "ARTS" | "SCIENCE" | null>();
+  for (let i = 0; i < unique.length; i += 400) {
+    const users = await getIdentityUsersByIds(unique.slice(i, i + 400));
+    for (const [id, user] of users) map.set(id, normalizeReviewStream(user.stream));
+  }
+  return map;
+}
+
+function normalizeForkParams(params: {
+  fromColumnId?: unknown;
+  toColumnId?: unknown;
+  stream?: unknown;
+}) {
+  const fromColumnId = String(params.fromColumnId || "").trim();
+  const toColumnId = String(params.toColumnId || "").trim();
+  const stream = normalizeReviewStream(params.stream);
+  if (!fromColumnId || !toColumnId || fromColumnId === toColumnId) {
+    throw Object.assign(
+      new Error("fromColumnId and toColumnId are required and must differ"),
+      { status: 400, code: "INVALID_FORK_COLUMNS" }
+    );
+  }
+  if (!stream) {
+    throw Object.assign(new Error("stream must be ARTS or SCIENCE"), {
+      status: 400,
+      code: "INVALID_FORK_STREAM",
+    });
+  }
+  return { fromColumnId, toColumnId, stream };
+}
+
+/**
+ * Work out which GradeEntry rows a fork would move. Rows are attributed to a
+ * stream through their student (GradeEntry has no stream of its own), and a
+ * row is skipped when the target column already has an entry in the same slot
+ * (the DB unique constraint would reject the move).
+ */
+async function planColumnFork(
+  schoolId: string,
+  fromColumnId: string,
+  toColumnId: string,
+  stream: "ARTS" | "SCIENCE"
+) {
+  const entries = (await prisma.gradeEntry.findMany({
+    where: { schoolId, structureColumnId: fromColumnId },
+    select: {
+      id: true,
+      studentId: true,
+      examId: true,
+      subjectId: true,
+      classId: true,
+      examComponentId: true,
+      structureColumnId: true,
+      score: true,
+      status: true,
+    },
+  })) as ForkGradeRow[];
+
+  const studentStreams = await streamsForStudentIds(
+    entries.map((entry) => entry.studentId)
+  );
+  const studentIds = [...new Set(entries.map((entry) => entry.studentId))];
+  const targetRows = studentIds.length
+    ? await prisma.gradeEntry.findMany({
+        where: {
+          schoolId,
+          structureColumnId: toColumnId,
+          studentId: { in: studentIds },
+        },
+        select: {
+          id: true,
+          studentId: true,
+          examId: true,
+          subjectId: true,
+          classId: true,
+          examComponentId: true,
+          structureColumnId: true,
+        },
+      })
+    : [];
+
+  return planForkEntries({
+    entries,
+    studentStreams,
+    targetRows,
+    fromColumnId,
+    stream,
+  });
+}
+
+async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
   if (!rows.length) return [];
 
   const userIds = [
@@ -57,6 +161,28 @@ async function enrichGradeRows(rows: any[]) {
   const classroomMap = new Map(
     classrooms.filter(Boolean).map((c) => [c!.id, c!])
   );
+  const streamSettings = context.streamSettings;
+
+  // One structure per (assessment, stream); a review batch can mix both.
+  const structureCache = new Map<
+    string,
+    ReturnType<typeof resolveEffectiveAssessmentStructure>
+  >();
+  const structureFor = (row: any, stream: "ARTS" | "SCIENCE" | null) => {
+    const component = row.examComponent;
+    const key = `${component?.id || "none"}:${stream || "default"}`;
+    let resolved = structureCache.get(key);
+    if (!resolved) {
+      resolved = resolveEffectiveAssessmentStructure({
+        componentStructureRaw: component?.gradebookStructure ?? null,
+        schoolGradebookConfigRaw: streamSettings?.gradebookConfig ?? null,
+        structureCustom: component?.gradebookStructureCustom === true,
+        stream: streamSettings?.enforcement ? stream : null,
+      });
+      structureCache.set(key, resolved);
+    }
+    return resolved;
+  };
 
   return rows.map((row) => {
     const student = users.get(row.studentId);
@@ -68,9 +194,24 @@ async function enrichGradeRows(rows: any[]) {
       row.examComponent?.label ||
       row.subject?.name ||
       "Assessment";
+    const stream = normalizeReviewStream(student?.stream);
+    const structureColumn = streamSettings
+      ? structureFor(row, stream).columns.find(
+          (column) => column.id === row.structureColumnId
+        ) || null
+      : null;
     return {
       ...row,
       assessmentTitle,
+      structureColumn: structureColumn
+        ? {
+            id: structureColumn.id,
+            shortCode: structureColumn.shortCode || structureColumn.code || "",
+            label: structureColumn.label || structureColumn.name || "",
+            maxScore: defaultMaxScoreForColumn(structureColumn),
+            weightPct: Number(structureColumn.weightPct) || 0,
+          }
+        : null,
       classroom: cls
         ? { id: cls.id, name: cls.name }
         : { id: row.classId, name: "Classroom" },
@@ -80,8 +221,9 @@ async function enrichGradeRows(rows: any[]) {
             name: student.name,
             email: student.email,
             photoUrl: student.photoUrl || null,
+            stream,
           }
-        : { id: row.studentId, name: "Unknown student", email: "", photoUrl: null },
+        : { id: row.studentId, name: "Unknown student", email: "", photoUrl: null, stream: null },
       teacher: teacher
         ? {
             id: teacher.id,
@@ -163,7 +305,14 @@ async function createSubmissionBatch(opts: {
 const gradeReviewInclude = {
   exam: { select: { id: true, title: true } },
   examComponent: {
-    select: { id: true, label: true, shortCode: true, periodId: true },
+    select: {
+      id: true,
+      label: true,
+      shortCode: true,
+      periodId: true,
+      gradebookStructure: true,
+      gradebookStructureCustom: true,
+    },
   },
   subject: { select: { id: true, name: true, code: true } },
 } as const;
@@ -227,9 +376,12 @@ export const examService = {
           })
         : [];
 
+    const reviewStreamSettings = await getSchoolStreamSettings(schoolId);
     const enrichedBatches = [];
     for (const b of batches) {
-      const grades = await enrichGradeRows(b.entries);
+      const grades = await enrichGradeRows(b.entries, {
+        streamSettings: reviewStreamSettings,
+      });
       if (!grades.length) continue;
       const sample = grades[0];
       enrichedBatches.push({
@@ -257,7 +409,9 @@ export const examService = {
     }
 
     if (orphanRows.length) {
-      const grades = await enrichGradeRows(orphanRows);
+      const grades = await enrichGradeRows(orphanRows, {
+        streamSettings: reviewStreamSettings,
+      });
       // Group orphans client-compat as synthetic batches
       const map = new Map<string, any[]>();
       for (const g of grades) {
@@ -332,7 +486,9 @@ export const examService = {
       }),
     ]);
 
-    const grades = await enrichGradeRows(rows);
+    const grades = await enrichGradeRows(rows, {
+      streamSettings: await getSchoolStreamSettings(schoolId),
+    });
     return { page, limit, total, grades };
   },
 
@@ -1429,6 +1585,79 @@ export const examService = {
     );
 
     return { updated: ids.length };
+  },
+
+  /** GradeEntry counts per structure column (removal / fork warnings). */
+  async getStructureColumnUsage(schoolId: string, columnIds: string[]) {
+    const ids = [
+      ...new Set(
+        (columnIds || []).map((id) => String(id || "").trim()).filter(Boolean)
+      ),
+    ].slice(0, 100);
+    if (!ids.length) return {} as Record<string, number>;
+    const rows = await prisma.gradeEntry.groupBy({
+      by: ["structureColumnId"],
+      where: { schoolId, structureColumnId: { in: ids } },
+      _count: { _all: true },
+    });
+    const usage: Record<string, number> = {};
+    for (const id of ids) usage[id] = 0;
+    for (const row of rows) {
+      if (row.structureColumnId) usage[row.structureColumnId] = row._count._all;
+    }
+    return usage;
+  },
+
+  /** Dry run for forking a shared column id into a stream-specific one. */
+  async previewColumnFork(
+    schoolId: string,
+    params: { fromColumnId?: unknown; toColumnId?: unknown; stream?: unknown }
+  ) {
+    const { fromColumnId, toColumnId, stream } = normalizeForkParams(params);
+    const plan = await planColumnFork(schoolId, fromColumnId, toColumnId, stream);
+    return {
+      fromColumnId,
+      toColumnId,
+      stream,
+      total: plan.total,
+      inStream: plan.inStream.length,
+      migratable: plan.migratable.length,
+      conflicts: plan.conflicts,
+      unassigned: plan.unassigned,
+      otherStream: plan.otherStream,
+    };
+  },
+
+  /**
+   * Move one stream's GradeEntry rows from a shared column id to a new id.
+   * Other streams and students without a stream are never touched, and each
+   * moved row leaves a GradeHistory record for reversibility.
+   */
+  async forkStructureColumn(
+    schoolId: string,
+    actorId: string,
+    params: { fromColumnId?: unknown; toColumnId?: unknown; stream?: unknown }
+  ) {
+    const { fromColumnId, toColumnId, stream } = normalizeForkParams(params);
+    const plan = await planColumnFork(schoolId, fromColumnId, toColumnId, stream);
+    const ids = plan.migratable.map((entry) => entry.id);
+    if (!ids.length) return { migrated: 0, conflicts: plan.conflicts };
+    await prisma.$transaction(async (tx) => {
+      await tx.gradeEntry.updateMany({
+        where: { id: { in: ids }, structureColumnId: fromColumnId },
+        data: { structureColumnId: toColumnId },
+      });
+      await tx.gradeHistory.createMany({
+        data: plan.migratable.map((entry) => ({
+          gradeEntryId: entry.id,
+          score: entry.score,
+          status: entry.status,
+          feedback: `Forked column ${fromColumnId} -> ${toColumnId} (${stream})`,
+          changedBy: actorId,
+        })),
+      });
+    });
+    return { migrated: ids.length, conflicts: plan.conflicts };
   },
 
   /** Assessment gradebook: roster + all structure column scores for one exam component. */

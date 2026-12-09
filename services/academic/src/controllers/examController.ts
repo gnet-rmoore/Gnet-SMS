@@ -307,6 +307,51 @@ export const examController = {
     }
   },
 
+  async getStructureColumnUsage(req: Request, res: Response) {
+    const { schoolId } = req.params;
+    const columnIds = String(req.query.columnIds || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean);
+    try {
+      const usage = await examService.getStructureColumnUsage(schoolId, columnIds);
+      res.json({ usage });
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to count grade entries",
+      });
+    }
+  },
+
+  async previewColumnFork(req: Request, res: Response) {
+    const { schoolId } = req.params;
+    try {
+      const preview = await examService.previewColumnFork(schoolId, req.body || {});
+      res.json(preview);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to preview column fork",
+      });
+    }
+  },
+
+  async forkStructureColumn(req: Request, res: Response) {
+    const { schoolId } = req.params;
+    const user = (req as any).user;
+    try {
+      const result = await examService.forkStructureColumn(schoolId, user.id, req.body || {});
+      res.json(result);
+    } catch (err: any) {
+      const status = err?.code === "P2002" ? 409 : err.status || 500;
+      res.status(status).json({
+        error:
+          err?.code === "P2002"
+            ? "A grade already exists in the target column for one of these students. Nothing was moved."
+            : err.message || "Failed to fork column",
+      });
+    }
+  },
+
   async bulkUpsertComponentGrades(req: Request, res: Response) {
     const user = (req as any).user;
     try {

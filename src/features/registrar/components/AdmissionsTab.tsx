@@ -2,6 +2,8 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, Download, HelpCircle } from "lucide-react";
 import { Button, ListFilterBar, ListPagination } from "../../../components/ui";
+import { StudentStreamBadge } from "../../../components/StudentStreamBadge";
+import { admissionStream } from "../../../lib/studentStreams";
 import type { FilterFieldDef, UseListFiltersResult } from "../../list-filters";
 import { StatusBadge } from "./StatusBadge";
 
@@ -157,6 +159,7 @@ export function AdmissionsTab({
                 <div className="flex items-center gap-3 flex-wrap">
                   <p className="font-extrabold text-slate-900 text-sm">{app.studentName}</p>
                   <StatusBadge status={app.status} />
+                  <StudentStreamBadge stream={admissionStream(app)} />
                   {notes.applicantType === "RETURNING" ? (
                     <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-100">
                       {t("admissions.admissionsTab.returning")}

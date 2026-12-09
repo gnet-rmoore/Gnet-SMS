@@ -2,6 +2,17 @@ export type GradePerson = {
   id: string;
   name: string;
   email?: string;
+  photoUrl?: string | null;
+  /** ARTS | SCIENCE | null (students only). */
+  stream?: string | null;
+};
+
+export type StructureColumnInfo = {
+  id: string;
+  shortCode: string;
+  label: string;
+  maxScore: number;
+  weightPct: number;
 };
 
 export type ReviewGrade = {
@@ -17,6 +28,8 @@ export type ReviewGrade = {
   examId?: string | null;
   examComponentId?: string | null;
   structureColumnId?: string | null;
+  /** Resolved column (label, max, weight) for this student's stream. */
+  structureColumn?: StructureColumnInfo | null;
   enteredBy?: string;
   assessmentTitle?: string;
   classroom?: { id: string; name: string };
@@ -48,11 +61,80 @@ export type SubmissionBundle = {
 };
 
 export function displayScore(g: ReviewGrade) {
-  if (g.score != null && g.score !== undefined) {
-    const suffix = g.structureColumnId ? ` · ${g.structureColumnId}` : "";
-    return `${g.score}%${suffix}`;
+  if (g.score == null) return "—";
+  if (g.structureColumn) {
+    const max = g.structureColumn.maxScore;
+    const pct = max > 0 ? Math.round((g.score / max) * 1000) / 10 : null;
+    return `${g.score}/${max}${pct != null ? ` (${pct}%)` : ""}`;
   }
-  return "—";
+  // Legacy entries without a structure column are already percentages.
+  const suffix = g.structureColumnId ? ` · ${g.structureColumnId}` : "";
+  return `${g.score}%${suffix}`;
+}
+
+export type ReviewStreamTab = {
+  key: "ALL" | "ARTS" | "SCIENCE" | "UNASSIGNED";
+  label: string;
+  count: number;
+};
+
+/** Stream tabs for one review batch; ALL is always first. */
+export function reviewStreamTabs(grades: ReviewGrade[]): ReviewStreamTab[] {
+  const counts = { ARTS: 0, SCIENCE: 0, UNASSIGNED: 0 };
+  for (const g of grades) {
+    const stream = String(g.student?.stream || "").toUpperCase();
+    if (stream === "ARTS") counts.ARTS++;
+    else if (stream === "SCIENCE") counts.SCIENCE++;
+    else counts.UNASSIGNED++;
+  }
+  const tabs: ReviewStreamTab[] = [
+    { key: "ALL", label: "All", count: grades.length },
+  ];
+  if (counts.ARTS) tabs.push({ key: "ARTS", label: "Arts", count: counts.ARTS });
+  if (counts.SCIENCE) tabs.push({ key: "SCIENCE", label: "Science", count: counts.SCIENCE });
+  if (counts.UNASSIGNED) tabs.push({ key: "UNASSIGNED", label: "No stream", count: counts.UNASSIGNED });
+  return tabs;
+}
+
+export function filterByStreamTab(grades: ReviewGrade[], tab: string): ReviewGrade[] {
+  if (tab === "ALL") return grades;
+  return grades.filter((g) => {
+    const stream = String(g.student?.stream || "").toUpperCase();
+    if (tab === "UNASSIGNED") return stream !== "ARTS" && stream !== "SCIENCE";
+    return stream === tab;
+  });
+}
+
+export type ReviewColumnGroup = {
+  /** React key; includes stream/max so shared ids with different meaning split. */
+  key: string;
+  /** Raw structure column id (display fallback). */
+  columnId: string;
+  column: StructureColumnInfo | null;
+  grades: ReviewGrade[];
+};
+
+/** Group rows by structure column (and stream semantics), first-seen order. */
+export function groupGradesByColumn(grades: ReviewGrade[]): ReviewColumnGroup[] {
+  const map = new Map<string, ReviewColumnGroup>();
+  for (const g of grades) {
+    const columnId = g.structureColumnId || "none";
+    const stream = String(g.student?.stream || "").toUpperCase();
+    const key = [
+      columnId,
+      stream,
+      g.structureColumn?.maxScore ?? "",
+      g.structureColumn?.weightPct ?? "",
+    ].join(":");
+    let group = map.get(key);
+    if (!group) {
+      group = { key, columnId, column: g.structureColumn || null, grades: [] };
+      map.set(key, group);
+    }
+    if (!group.column && g.structureColumn) group.column = g.structureColumn;
+    group.grades.push(g);
+  }
+  return [...map.values()];
 }
 
 export function bundleKey(g: ReviewGrade) {

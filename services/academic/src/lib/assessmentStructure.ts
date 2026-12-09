@@ -235,6 +235,16 @@ export function scoreToPercent(score: number, maxScore: number): number {
   return Math.min(100, Math.max(0, Math.round(pct * 10) / 10));
 }
 
+/**
+ * Parse one cell value. Empty strings and non-numeric values mean "no score"
+ * instead of being coerced to 0.
+ */
+function toFiniteScore(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
 /** Weighted average across structure columns; scores are points earned (normalized to %). */
 export function computeAssessmentTotal(
   scores: Record<string, number | null | undefined>,
@@ -244,11 +254,11 @@ export function computeAssessmentTotal(
   let weightTotal = 0;
   for (const col of columns) {
     if (col.isActive === false) continue;
-    const score = scores[col.id];
-    if (score === null || score === undefined || Number.isNaN(score)) continue;
+    const score = toFiniteScore(scores[col.id]);
+    if (score === null) continue;
     const w = Number(col.weightPct) || 0;
     if (w <= 0) continue;
-    const pct = scoreToPercent(Number(score), defaultMaxScoreForColumn(col));
+    const pct = scoreToPercent(score, defaultMaxScoreForColumn(col));
     weightedSum += pct * (w / 100);
     weightTotal += w;
   }

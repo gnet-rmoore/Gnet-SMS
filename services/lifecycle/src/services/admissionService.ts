@@ -48,6 +48,12 @@ function parseParentContacts(value: unknown) {
   return normalizeParentEmails(value);
 }
 
+/** ARTS | SCIENCE | null - the only values the stream field accepts. */
+function normalizeStream(value: unknown): "ARTS" | "SCIENCE" | null {
+  const stream = String(value ?? "").trim().toUpperCase();
+  return stream === "ARTS" || stream === "SCIENCE" ? stream : null;
+}
+
 function entranceFeeContext(app: { notes?: string | null }) {
   const notes = parseApplicationNotes(app.notes);
   return {
@@ -138,6 +144,7 @@ function appendStatusReason(notes: string | null, to: string, reason: string): s
 
 function buildReviewPatch(currentNotes: string | null, data: any): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
+  if (data.stream !== undefined) patch.stream = normalizeStream(data.stream);
   if (data.notes !== undefined) {
     const preserved = parseApplicationNotes(currentNotes);
     const incoming =
@@ -626,6 +633,7 @@ export const admissionService = {
           parentPhone,
           gradeLevelId: gradeLevelId || "pending-assignment",
           gradeLevelName,
+          stream: normalizeStream(data.stream ?? notesPayload.stream),
           previousSchool: data.previousSchool || null,
           notes: JSON.stringify(notesPayload),
           source,
@@ -871,10 +879,9 @@ export const admissionService = {
     const feeCohort = applicantTypeFromNotes(app.notes) === "RETURNING" ? "RETURNING" : "NEW";
     const isReturning = feeCohort === "RETURNING";
     const applicationNotes = parseApplicationNotes(app.notes);
+    // First-class column wins; legacy applications only have it in notes.
     const stream =
-      typeof applicationNotes.stream === "string" && applicationNotes.stream.trim()
-        ? applicationNotes.stream.trim().toUpperCase()
-        : null;
+      normalizeStream(app.stream) ?? normalizeStream(applicationNotes.stream);
     const studentUser = await findOrCreateIdentityUser({
       email: studentEmail,
       name: app.studentName,

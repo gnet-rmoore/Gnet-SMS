@@ -15,8 +15,6 @@ import type { SyncStatus } from "../hooks/useGradebookAutosave";
 import { MatrixScrollHint, SMS_SHADOW_SURFACE } from "../../../components/ui";
 import { UserAvatar } from "../../../components/UserAvatar";
 import {
-  computeAssessmentPoints,
-  computeAssessmentTotal,
   defaultMaxScoreForColumn,
   type AssessmentStructureColumn,
   type AssessmentStructureSource,
@@ -24,6 +22,7 @@ import {
 import { letterFromScore, type GradeLegendLike } from "../../../lib/gradeLegend";
 import type { AssessmentGradeCell, AssessmentGradeRow } from "../api";
 import { columnsForStudentRow } from "../lib/rowColumns";
+import { computeRowRollup } from "../lib/rowRollup";
 import { GradebookToolbar } from "./GradebookToolbar";
 import { GradebookScoreInput } from "./GradebookScoreInput";
 import {
@@ -217,28 +216,11 @@ export function GradebookAssessmentSheet({
 
   const rowTotals = useMemo(() => {
     return rows.map((row) => {
-      const rowColumns = columnsForRow(row);
-      const scores: Record<string, number | null> = {};
-      let entered = 0;
-      for (const col of rowColumns) {
-        const grade = row.cells[col.id]?.grade ?? null;
-        scores[col.id] = grade;
-        if (grade !== null && grade !== undefined) entered++;
-      }
       const blocked = Boolean(streamEnforcement && row.needsStream);
-      const total = blocked ? null : computeAssessmentTotal(scores, rowColumns);
-      const points = blocked
-        ? { earned: 0, possible: 0 }
-        : computeAssessmentPoints(scores, rowColumns);
-      const letter = total != null ? letterFromScore(total, legends, "CLASS") : "—";
-      return {
-        studentId: row.studentId,
-        total,
-        letter,
-        ...points,
-        entered,
-        columnCount: rowColumns.length,
-      };
+      const rollup = computeRowRollup(row.cells, columnsForRow(row), blocked);
+      const letter =
+        rollup.total != null ? letterFromScore(rollup.total, legends, "CLASS") : "—";
+      return { studentId: row.studentId, ...rollup, letter };
     });
   }, [rows, columnsForRow, streamEnforcement, legends]);
 

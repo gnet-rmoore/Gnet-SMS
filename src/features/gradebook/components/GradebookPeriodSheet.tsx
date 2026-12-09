@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { SyncStatusChip } from "./SyncStatusChip";
 import type { SyncStatus } from "../hooks/useGradebookAutosave";
 import { clampScore } from "../lib/gradebookLocalStore";
+import { defaultMaxScoreForColumn, scoreToPercent } from "../../../lib/assessmentStructure";
 import { cardShell } from "../../academics-shared/FeatureModalShell";
 import { UserAvatar } from "../../../components/UserAvatar";
 import { MatrixScrollHint } from "../../../components/ui";
@@ -14,6 +15,7 @@ export type PeriodColumn = {
   label: string;
   shortCode: string;
   weightPct?: number;
+  maxScore?: number;
   componentType?: string;
 };
 
@@ -92,7 +94,16 @@ export function GradebookPeriodSheet({
         if (cell?.grade === null || cell?.grade === undefined) continue;
         const w = Number(col.weightPct) || 0;
         if (w <= 0) continue;
-        wSum += Number(cell.grade) * (w / 100);
+        // Same normalization as the assessment sheet: raw points out of the
+        // column max, weighted into a 0–100 preview.
+        const max = defaultMaxScoreForColumn({
+          id: col.id,
+          shortCode: col.shortCode,
+          componentType: col.componentType,
+          maxScore: col.maxScore,
+          weightPct: col.weightPct ?? 0,
+        });
+        wSum += scoreToPercent(Number(cell.grade), max) * (w / 100);
         wTot += w;
       }
       const avg = wTot > 0 ? (wSum / wTot) * 100 : null;

@@ -156,6 +156,50 @@ export function resolveGradebookCategories(
 }
 
 /** Serialize the v2 document. Always writes version 2. */
+/** Stable fingerprint of a column's meaning (id, code, label, weight, max, type). */
+export function gradebookColumnFingerprint(col: GradebookCategory): string {
+  return JSON.stringify({
+    id: col.id || col.shortCode || col.code || "",
+    code: String(col.shortCode || col.code || "").toUpperCase(),
+    label: col.label || col.name || "",
+    weightPct: Number(col.weightPct) || 0,
+    maxScore: Number(col.maxScore) || 0,
+    componentType: String(col.componentType || "").toUpperCase(),
+  });
+}
+
+/**
+ * Shared column ids in `track` whose meaning differs in at least one other
+ * track. These need a "fork for this stream" before grades can be trusted.
+ */
+export function sharedGradebookIdConflicts(
+  document: GradebookDocument,
+  track: "DEFAULT" | GradebookStream
+): Set<string> {
+  const own = track === "DEFAULT" ? document.default : document.tracks[track] || [];
+  const others: GradebookCategory[][] = [];
+  if (track !== "DEFAULT") others.push(document.default);
+  for (const stream of GRADEBOOK_STREAMS) {
+    if (stream !== track) others.push(document.tracks[stream] || []);
+  }
+  const idOf = (column: GradebookCategory) =>
+    String(column.id || column.shortCode || column.code || "").trim();
+  const result = new Set<string>();
+  for (const column of own) {
+    const id = idOf(column);
+    if (!id) continue;
+    const fingerprint = gradebookColumnFingerprint(column);
+    const differs = others.some((list) =>
+      list.some(
+        (other) =>
+          idOf(other) === id && gradebookColumnFingerprint(other) !== fingerprint
+      )
+    );
+    if (differs) result.add(id);
+  }
+  return result;
+}
+
 export function serializeGradebookDocument(document: GradebookDocument): string {
   const tracks: Record<string, GradebookCategory[]> = {};
   for (const stream of GRADEBOOK_STREAMS) {

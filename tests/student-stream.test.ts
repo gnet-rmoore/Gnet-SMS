@@ -1,5 +1,6 @@
 import { assertStudentStream } from "../services/identity/src/lib/studentStreams.ts";
 import { validateStudentRows } from "../services/identity/src/domain/bulkImport.ts";
+import { admissionStream } from "../src/lib/studentStreams.ts";
 import { createAssert } from "./helpers/assert.ts";
 
 const { assert, summary } = createAssert();
@@ -86,5 +87,16 @@ const disabled = validateStudentRows({
 });
 assert(disabled.canImport, "schools without streams are unaffected");
 assert(disabled.prepared[0]?.stream === null, "no stream is stored when none was supplied");
+
+assert(
+  admissionStream({ stream: "ARTS", notes: JSON.stringify({ stream: "SCIENCE" }) }) === "ARTS",
+  "the admission stream column wins over notes"
+);
+assert(
+  admissionStream({ notes: JSON.stringify({ stream: "science" }) }) === "SCIENCE",
+  "legacy admission notes are a fallback"
+);
+assert(admissionStream({ notes: "not json" }) === null, "broken notes do not throw");
+assert(admissionStream({ stream: "general" }) === null, "invalid streams are ignored");
 
 summary("student-stream");

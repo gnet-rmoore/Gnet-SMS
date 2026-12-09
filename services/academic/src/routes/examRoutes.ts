@@ -374,6 +374,30 @@ router.post(
   examController.syncGradebookStructureTemplate
 );
 
+router.get(
+  "/api/schools/:schoolId/gradebook/column-usage",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "IT_ADMIN"]),
+  examController.getStructureColumnUsage
+);
+
+router.post(
+  "/api/schools/:schoolId/gradebook/column-fork/preview",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "IT_ADMIN"]),
+  examController.previewColumnFork
+);
+
+router.post(
+  "/api/schools/:schoolId/gradebook/column-fork",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "IT_ADMIN"]),
+  examController.forkStructureColumn
+);
+
 router.post(
   "/api/schools/:schoolId/gradebook/component-grades/bulk",
   authenticate,

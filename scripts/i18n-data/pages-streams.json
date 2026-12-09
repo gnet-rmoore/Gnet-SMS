@@ -1,0 +1,14 @@
+[
+  ["Stream", "Filière", "Rama", "Zweig", "المسار", "方向", "धारा"],
+  ["Arts", "Lettres", "Artes", "Künste", "الآداب", "文科", "कला"],
+  ["Science", "Sciences", "Ciencias", "Naturwissenschaften", "العلوم", "理科", "विज्ञान"],
+  ["Unassigned", "Non attribué", "Sin asignar", "Nicht zugewiesen", "غير معيّن", "未分配", "अनिर्धारित"],
+  ["Choose Arts or Science", "Choisissez Lettres ou Sciences", "Elige Artes o Ciencias", "Künste oder Naturwissenschaften wählen", "اختر الآداب أو العلوم", "选择文科或理科", "कला या विज्ञान चुनें"],
+  ["Streams are enabled. Choose Arts or Science.", "Les filières sont activées. Choisissez Lettres ou Sciences.", "Las ramas están activadas. Elige Artes o Ciencias.", "Zweige sind aktiviert. Künste oder Naturwissenschaften wählen.", "تم تفعيل المسارات. اختر الآداب أو العلوم.", "已启用方向。请选择文科或理科。", "धाराएँ सक्षम हैं। कला या विज्ञान चुनें।"],
+  ["Needs stream", "Filière requise", "Falta la rama", "Zweig fehlt", "المسار مطلوب", "需要方向", "धारा आवश्यक"],
+  ["All streams is a read-only roster. Pick Arts or Science to enter grades.", "Toutes les filières affichent la liste en lecture seule. Choisissez Lettres ou Sciences pour saisir des notes.", "Todas las ramas muestran la lista en solo lectura. Elige Artes o Ciencias para introducir calificaciones.", "Alle Zweige werden schreibgeschützt angezeigt. Wähle Künste oder Naturwissenschaften, um Noten einzugeben.", "كل المسارات قائمة للقراءة فقط. اختر الآداب أو العلوم لإدخال الدرجات.", "全部方向仅供查看。请选择文科或理科以录入成绩。", "सभी धाराएँ केवल पढ़ने के लिए सूची हैं। अंक दर्ज करने के लिए कला या विज्ञान चुनें।"],
+  ["Assign missing stream", "Attribuer la filière manquante", "Asignar rama faltante", "Fehlenden Zweig zuweisen", "تعيين المسار المفقود", "分配缺失的方向", "गुम धारा निर्धारित करें"],
+  ["These students have no stream yet, so their cells are locked. Assign a stream to start grading.", "Ces élèves n'ont pas encore de filière, leurs cases sont donc verrouillées. Attribuez une filière pour commencer la notation.", "Estos estudiantes aún no tienen rama, por eso sus celdas están bloqueadas. Asigna una rama para empezar a calificar.", "Diese Schüler haben noch keinen Zweig, daher sind ihre Zellen gesperrt. Weise einen Zweig zu, um mit der Bewertung zu beginnen.", "هؤلاء الطلاب ليس لديهم مسار بعد، لذا خاناتهم مقفلة. عيّن مسارًا لبدء التصحيح.", "这些学生还没有方向，因此单元格已锁定。分配方向后即可评分。", "इन छात्रों की धारा अभी नहीं है, इसलिए उनके खाने बंद हैं। ग्रेडिंग शुरू करने के लिए धारा निर्धारित करें।"],
+  ["This column is not part of the student's stream", "Cette colonne ne fait pas partie de la filière de l'élève", "Esta columna no forma parte de la rama del estudiante", "Diese Spalte gehört nicht zum Zweig des Schülers", "هذا العمود ليس جزءًا من مسار الطالب", "此列不属于该学生的方向。", "यह स्तंभ छात्र की धारा का हिस्सा नहीं है"],
+  ["All", "Tous", "Todo", "Alle", "الكل", "全部", "सभी"]
+]

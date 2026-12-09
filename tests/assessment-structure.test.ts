@@ -15,6 +15,7 @@ import {
 } from "../src/lib/assessmentStructure.ts";
 import { DEFAULT_GRADEBOOK_CONFIG, serializeGradebookConfig } from "../src/lib/gradebookConfig.ts";
 import { letterFromScore } from "../src/lib/gradeLegend.ts";
+import { computeAssessmentTotal as computeServerAssessmentTotal } from "../services/academic/src/lib/assessmentStructure.ts";
 
 let failed = 0;
 function assert(cond: boolean, msg: string) {
@@ -95,6 +96,19 @@ assert(
 assert(
   computeAssessmentPoints({ hw: -5, qz: 99 }, DEFAULT_ASSESSMENT_STRUCTURE).earned === 10,
   "points are clamped to the column max"
+);
+
+// SPA and academic service must produce the same weighted total.
+assert(
+  computeServerAssessmentTotal(threeScores, DEFAULT_ASSESSMENT_STRUCTURE as never) === 56,
+  "server weighted total matches the SPA for 5,6,6"
+);
+assert(
+  computeServerAssessmentTotal(
+    { hw: "" as unknown as number, qz: 10 },
+    DEFAULT_ASSESSMENT_STRUCTURE as never
+  ) === 100,
+  "server ignores an empty string like the SPA"
 );
 
 const custom = parseAssessmentStructure(

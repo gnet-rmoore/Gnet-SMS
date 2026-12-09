@@ -53,12 +53,31 @@ node node_modules/tsx/dist/cli.mjs tests/grades-import.test.ts
 node node_modules/vite/bin/vite.js build
 ```
 
-## Known follow-ups (not blocking the toggle-off legacy path)
+## Follow-ups
 
-- Column “fork” migration tool and affected-grade counts on removal are not built;
-  removal already warns and never deletes grade entries.
-- Grade Review batches show rows, not per-stream column tabs.
-- Translations: new stream labels fall back to English defaults (i18n gate already
-  has unrelated pre-existing missing leaves).
-- Admission stream is stored in application notes and applied at enrollment; it is
-  not yet a first-class column on `AdmissionApplication`.
+Completed in the 2026-12-09 continuation:
+
+- **Column fork migration tool** - `GET /gradebook/column-usage` and
+  `POST /gradebook/column-fork[/preview]`. Entries are attributed to a stream
+  through their student, other streams and unassigned students are never
+  moved, target-slot conflicts are skipped, and every move writes a
+  `GradeHistory` record. The Settings → Grading stream editor shows a Fork
+  button on shared ids with different semantics and includes the affected
+  grade count in the removal confirmation.
+- **Grade Review stream tabs** - review rows carry the student's stream and
+  the column resolved from their own stream structure; each submission batch
+  has All/Arts/Science/No stream tabs grouped by column.
+- **Admission stream is first-class** - `AdmissionApplication.stream` (with
+  an additive manual SQL migration) is written by the admission forms,
+  editable through the review update, and used at enrollment. JSON notes are
+  still read as a fallback for legacy rows. The admissions list and review
+  stage show the stream badge.
+- **Core stream labels translated** in all six complete locales (Stream,
+  Arts, Science, Unassigned, choose/required hints, gradebook stream hints).
+
+Still open:
+
+- Some secondary stream labels (curriculum subject scope, classroom stream
+  hints, grading track names) still use English defaults.
+- Grade Review column metadata falls back to the raw column id when the
+  academic service cannot resolve a structure (e.g. offline identity).
