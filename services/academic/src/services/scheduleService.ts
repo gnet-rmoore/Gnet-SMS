@@ -1986,7 +1986,7 @@ export const scheduleService = {
     ]);
     const roomName = new Map(classrooms.map((room) => [room.id, room.name]));
     const subjectName = new Map(subjects.map((subject) => [subject.id, subject.name]));
-    const teacherName = new Map(teachers.map((teacher) => [teacher.id, teacher.name || ""));
+    const teacherName = new Map(teachers.map((teacher) => [teacher.id, teacher.name || ""]));
     const periodLabel = new Map(
       bell.periods.map((period) => [period.id, period.shortCode || period.label])
     );
