@@ -78,8 +78,8 @@ export function FeatureModalShell({
         transition={{ duration: 0.2 }}
         className={`relative w-full ${
           fullscreen
-            ? "max-w-none h-[100dvh] max-h-[100dvh] rounded-none border-0"
-            : `${width} rounded-[32px] border border-slate-200 max-h-[90dvh]`
+            ? "max-w-none h-screen-safe max-h-screen-safe rounded-none border-0"
+            : `${width} rounded-[32px] border border-slate-200 max-h-90-screen-safe`
         } bg-white border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden flex flex-col`}
       >
         <div className="bg-gradient-to-br from-slate-950 to-slate-900 px-6 py-5 text-white flex items-start justify-between gap-4 shrink-0 sm:px-8 sm:py-6">

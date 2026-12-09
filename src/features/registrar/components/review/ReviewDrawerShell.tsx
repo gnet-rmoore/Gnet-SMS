@@ -30,7 +30,7 @@ export function ReviewDrawerShell({ panelRef, closeRef, onClose, titleId, descri
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="relative z-10 flex h-[100dvh] w-full max-w-[720px] xl:max-w-[880px] flex-col overflow-hidden border-l border-slate-200 bg-white shadow-[-20px_0_60px_rgb(15,23,42,0.18)]"
+        className="relative z-10 flex h-screen-safe w-full max-w-[720px] xl:max-w-[880px] flex-col overflow-hidden border-l border-slate-200 bg-white shadow-[-20px_0_60px_rgb(15,23,42,0.18)]"
       >
         {descriptionId ? <p id={descriptionId} className="sr-only">{description}</p> : null}
         <div className="flex shrink-0 items-start justify-between gap-5 border-b border-slate-800 bg-gradient-to-br from-slate-950 to-slate-900 px-5 py-5 text-white sm:px-8 sm:py-6">

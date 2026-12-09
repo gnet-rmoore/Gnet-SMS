@@ -44,9 +44,149 @@
       href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
+    <!-- Certificate templates (src/features/certificates/styles/fonts.css) -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Allura&family=Bodoni+Moda:ital,wght@0,400;1,400&family=Cinzel:wght@400;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&family=Instrument+Serif&family=Italiana&family=Josefin+Sans:wght@300;400;600&family=Manrope:wght@400;500;600;700&family=Marcellus&family=Playfair+Display:ital,wght@0,400;1,400&display=swap"
+      rel="stylesheet"
+    />
+    <!--
+      Keep this check in plain, old-school JS/CSS: it runs on browsers that are
+      too old to parse the application bundle. It only checks features the app
+      cannot emulate; everything else has a fallback.
+    -->
+    <script>
+      (function () {
+        var supported = true;
+        try {
+          supported =
+            !!window.CSS &&
+            !!CSS.supports &&
+            CSS.supports('selector(:where(a))') &&
+            CSS.supports('selector(:is(a))') &&
+            'fetch' in window &&
+            'Promise' in window &&
+            'Symbol' in window;
+        } catch (error) {
+          supported = false;
+        }
+        if (!supported) {
+          document.documentElement.className += ' unsupported-browser';
+        }
+      })();
+    </script>
+    <style>
+      .browser-support {
+        display: none;
+      }
+      html.unsupported-browser #root {
+        display: none;
+      }
+      html.unsupported-browser .browser-support {
+        display: flex;
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 2147483647;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #f1f5f9;
+        color: #0f172a;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      .browser-support-card {
+        width: 100%;
+        max-width: 560px;
+        padding: 28px 30px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+        line-height: 1.55;
+      }
+      .browser-support-card h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+        font-weight: 700;
+        color: #0f172a;
+      }
+      .browser-support-card p {
+        margin: 0 0 10px;
+        font-size: 14px;
+        color: #475569;
+      }
+      .browser-support-card ul {
+        margin: 10px 0;
+        padding-left: 20px;
+        font-size: 14px;
+        color: #475569;
+      }
+      .browser-support-card li {
+        margin: 4px 0;
+      }
+      .browser-support-card strong {
+        color: #0f172a;
+      }
+      .browser-support-card a {
+        color: #2563eb;
+        font-weight: 600;
+      }
+      .browser-support-card .browser-support-note {
+        margin: 14px 0 0;
+        padding-top: 12px;
+        border-top: 1px solid #f1f5f9;
+        font-size: 13px;
+        color: #64748b;
+      }
+    </style>
+    <noscript>
+      <style>
+        .browser-support {
+          display: flex !important;
+          position: fixed;
+          top: 0;
+          right: 0;
+          bottom: 0;
+          left: 0;
+          z-index: 2147483647;
+          align-items: center;
+          justify-content: center;
+          padding: 24px;
+          background: #f1f5f9;
+          font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        }
+      </style>
+    </noscript>
   </head>
   <body>
     <div id="root"></div>
+    <div class="browser-support" role="alert" aria-live="assertive">
+      <div class="browser-support-card">
+        <h1>Update your browser to use Gnet SMS</h1>
+        <p>
+          This browser is too old to display Gnet SMS correctly. The app needs a
+          browser with modern CSS support.
+        </p>
+        <ul>
+          <li><strong>Chrome or Edge</strong> 88 or newer</li>
+          <li><strong>Firefox</strong> 78 or newer</li>
+          <li><strong>Safari</strong> 14 or newer</li>
+        </ul>
+        <p>
+          <strong>On a Chromebook:</strong> open
+          <strong>Settings → About ChromeOS → Check for updates</strong> and
+          restart. If this device no longer receives ChromeOS updates, open the
+          app in the latest Chrome on another computer, or ask your school IT
+          administrator for help.
+        </p>
+        <p class="browser-support-note">
+          JavaScript may also be disabled. Enable it in your browser settings and
+          reload this page.
+        </p>
+      </div>
+    </div>
     <script>
       // Clear any leftover service worker from another app on this origin
       // (localhost:8080) so it cannot serve stale HTML for JS/API requests.

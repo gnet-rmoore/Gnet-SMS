@@ -1,6 +1,7 @@
 import React from "react";
 import type { CertificateData } from "../types";
 import { getCertificatePrimaryColor } from "../registry";
+import { mixHex } from "../lib/color";
 import {
   Canvas,
   DateBlock,
@@ -27,12 +28,12 @@ export function NoirCert({ data, compact }: Props) {
   const paper = "#ECE6D8";
   const sealId = React.useId().replace(/:/g, "");
   const goldText: React.CSSProperties = {
-    background: `linear-gradient(100deg, color-mix(in srgb, ${gold} 70%, black) 0%, color-mix(in srgb, ${gold} 55%, white) 38%, ${gold} 55%, color-mix(in srgb, ${gold} 50%, white) 78%, color-mix(in srgb, ${gold} 75%, black) 100%)`,
+    background: `linear-gradient(100deg, ${mixHex(gold, "#000000", 70)} 0%, ${mixHex(gold, "#ffffff", 55)} 38%, ${gold} 55%, ${mixHex(gold, "#ffffff", 50)} 78%, ${mixHex(gold, "#000000", 75)} 100%)`,
     WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent",
   };
   const bracket = (pos: React.CSSProperties, b: React.CSSProperties): React.CSSProperties => ({ position: "absolute", width: 70, height: 70, borderColor: gold, borderStyle: "solid", borderWidth: 0, ...pos, ...b });
   return (
-    <Canvas scale={compact ? 0.68 : 1} background={`radial-gradient(ellipse at 50% 40%, color-mix(in srgb, ${base} 84%, white) 0%, ${base} 75%)`} backgroundClassName="cert-noir-bg">
+    <Canvas scale={compact ? 0.68 : 1} background={`radial-gradient(ellipse at 50% 40%, ${mixHex(base, "#ffffff", 84)} 0%, ${base} 75%)`} backgroundClassName="cert-noir-bg">
       <Texture color={gold} grainRgb={255} grainOpacity={0.07} rosette={0.12} />
       <div style={{ position: "absolute", inset: 24, border: `1px solid ${gold}`, opacity: 0.55 }} />
       <div style={{ position: "absolute", inset: 34, border: `1px solid ${gold}`, opacity: 0.3 }} />

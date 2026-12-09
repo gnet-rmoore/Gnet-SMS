@@ -382,7 +382,7 @@ export function GuideHost() {
       ref={dialogRef}
       {...motionProps}
       className={cn(
-        "z-[80] flex max-h-[calc(100dvh-1.5rem)] w-[min(100vw-1.5rem,24rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_24px_60px_-12px_rgb(15,23,42,0.35)] outline-none",
+        "z-[80] flex max-h-screen-safe-minus-nav w-[min(100vw-1.5rem,24rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_24px_60px_-12px_rgb(15,23,42,0.35)] outline-none",
         isMobile ? "fixed inset-x-3 bottom-3" : "fixed"
       )}
       style={placementStyle}

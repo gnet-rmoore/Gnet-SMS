@@ -61,7 +61,7 @@ const drawer = fs.readFileSync(
 );
 assert(
   drawer.includes("w-full max-w-[960px]") &&
-    drawer.includes("h-[100dvh]") &&
+    drawer.includes("h-screen-safe") &&
     drawer.includes("grid grid-cols-1 gap-3 sm:grid-cols-2") &&
     drawer.includes("overflow-y-auto overscroll-contain"),
   "enrollment drawer is full-screen on phones and scrolls independently"
@@ -73,7 +73,7 @@ const reviewDrawer = fs.readFileSync(
 );
 assert(
   reviewDrawer.includes('role="dialog"') &&
-    reviewDrawer.includes("h-[100dvh]") &&
+    reviewDrawer.includes("h-screen-safe") &&
     reviewDrawer.includes("w-full max-w-[720px] xl:max-w-[880px]") &&
     reviewDrawer.includes("min-h-0 flex-1 overflow-y-auto overscroll-contain"),
   "application review is a full-height right-side drawer"

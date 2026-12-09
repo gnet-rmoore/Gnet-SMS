@@ -454,3 +454,85 @@
   font-family: var(--font-dashboard);
 }
 
+/* ── Legacy viewport units ───────────────────────────────────────────
+   Chrome < 108 / Safari < 15.4 do not understand dvh/svh and drop the
+   whole declaration, which collapses full-height drawers and pages.
+   Each rule keeps a 100vh fallback behind @supports. Prefer these
+   classes over raw dvh/svh viewport utilities in new code. */
+.h-screen-safe {
+  height: 100dvh;
+}
+
+.min-h-screen-safe {
+  min-height: 100svh;
+}
+
+.max-h-screen-safe {
+  max-height: 100dvh;
+}
+
+.max-h-90-screen-safe {
+  max-height: 90dvh;
+}
+
+.max-h-screen-safe-minus-nav {
+  max-height: calc(100dvh - 1.5rem);
+}
+
+@supports not (height: 100dvh) {
+  .h-screen-safe {
+    height: 100vh;
+  }
+  .max-h-screen-safe {
+    max-height: 100vh;
+  }
+  .max-h-90-screen-safe {
+    max-height: 90vh;
+  }
+  .max-h-screen-safe-minus-nav {
+    max-height: calc(100vh - 1.5rem);
+  }
+}
+
+@supports not (min-height: 100svh) {
+  .min-h-screen-safe {
+    min-height: 100vh;
+  }
+}
+
+/* Landing hero: svh-based height only from the sm breakpoint up. */
+@media (min-width: 40rem) {
+  .hero-min-h {
+    min-height: 100svh;
+  }
+  .hero-inner-min-h {
+    min-height: calc(100svh - 4.75rem);
+  }
+}
+
+@supports not (min-height: 100svh) {
+  @media (min-width: 40rem) {
+    .hero-min-h {
+      min-height: 100vh;
+    }
+    .hero-inner-min-h {
+      min-height: calc(100vh - 4.75rem);
+    }
+  }
+}
+
+/* Tailwind uses text-wrap: nowrap (Chrome 114+); older browsers need
+   white-space instead or the text will wrap unexpectedly. */
+@supports not (text-wrap: nowrap) {
+  .text-nowrap {
+    white-space: nowrap;
+  }
+}
+
+/* overflow: clip is Chrome 90+; hide overflow instead of showing it. */
+@supports not (overflow: clip) {
+  .overflow-clip {
+    overflow: hidden;
+  }
+}
+

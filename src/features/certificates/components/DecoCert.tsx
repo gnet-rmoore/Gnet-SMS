@@ -1,6 +1,7 @@
 import React from "react";
 import type { CertificateData } from "../types";
 import { getCertificatePrimaryColor } from "../registry";
+import { mixHex } from "../lib/color";
 import {
   Canvas,
   CERT_H,
@@ -44,7 +45,7 @@ export function DecoCert({ data, compact }: Props) {
   const title = data.title || "Certificate of Excellence";
   const rays = Array.from({ length: 21 }, (_, i) => 15 + i * 7.5);
   return (
-    <Canvas scale={compact ? 0.68 : 1} background={`radial-gradient(ellipse at 50% 35%, color-mix(in srgb, ${base} 80%, white) 0%, ${base} 80%)`} backgroundClassName="cert-deco-bg">
+    <Canvas scale={compact ? 0.68 : 1} background={`radial-gradient(ellipse at 50% 35%, ${mixHex(base, "#ffffff", 80)} 0%, ${base} 80%)`} backgroundClassName="cert-deco-bg">
       <Texture color={gold} grainRgb={255} grainOpacity={0.06} rosette={0.1} />
       <svg width={CERT_W} height={CERT_H} style={{ position: "absolute", inset: 0 }} aria-hidden="true">
         <polygon points={stepped(26, 12)} fill="none" stroke={gold} strokeWidth="2.5" />

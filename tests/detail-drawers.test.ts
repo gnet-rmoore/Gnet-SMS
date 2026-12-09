@@ -45,7 +45,7 @@ assert(shell.includes("<AnimatePresence onExitComplete=") && shell.includes("set
 assert(shell.includes("const [a11yActive, setA11yActive] = React.useState(open)") && shell.includes("open: a11yActive && !suspendA11y"), "a11y stays active during the exit animation");
 assert(shell.includes("if (!openRef.current) setA11yActive(false)"), "exit cleanup checks the latest open state");
 assert(shell.includes('role="dialog"') && shell.includes('aria-modal="true"') && shell.includes("aria-labelledby={titleId}"), "drawer exposes dialog semantics");
-assert(shell.includes("h-[100dvh]") && shell.includes("max-w-[720px]") && shell.includes("xl:max-w-[880px]"), "drawer uses admissions width and full viewport height");
+assert(shell.includes("h-screen-safe") && shell.includes("max-w-[720px]") && shell.includes("xl:max-w-[880px]"), "drawer uses admissions width and full viewport height");
 assert(shell.includes("min-h-0 flex-1 overflow-y-auto overscroll-contain"), "drawer has one scrolling body");
 assert(shell.includes('transition={{ type: "spring", stiffness: 420, damping: 38 }}'), "drawer uses the admissions spring transition");
 assert(shell.includes("fixed inset-0") && shell.includes("z-[100]"), "drawer layer defaults above page content");

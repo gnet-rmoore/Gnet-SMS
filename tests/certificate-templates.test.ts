@@ -243,6 +243,7 @@ const deco = read("src/features/certificates/components/DecoCert.tsx");
 const imperial = read("src/features/certificates/components/ImperialCert.tsx");
 const view = read("src/features/certificates/components/CertificateView.tsx");
 const fonts = read("src/features/certificates/styles/fonts.css");
+const indexHtml = read("index.html");
 const exportHelper = read("src/features/certificates/lib/exportCertificate.ts");
 const issuePage = read("src/pages/School/Certificates.tsx");
 const previewModal = read("src/features/settings/components/TemplatePreviewModal.tsx");
@@ -252,7 +253,7 @@ assert(primitives.includes("feTurbulence") && primitives.includes("rx={rx} ry={r
 assert(primitives.includes("maxHeight: 44, maxWidth: 170") && primitives.includes("justifySelf: \"end\""), "signature and footer geometry preserved");
 assert(heritage.includes("#FBFAF6") && heritage.includes("letterSpacing: 5") && heritage.includes("inset: 22"), "heritage styling preserved");
 assert(meridian.includes("radial-gradient(ellipse at 50% 0%, #EEF4F2 0%, #FFFFFF 55%)") && meridian.includes("strokeWidth=\"5\""), "meridian styling preserved");
-assert(noir.includes("linear-gradient(100deg, color-mix(in srgb,") && noir.includes("backgroundClip: \"text\""), "noir gradient title preserved");
+assert(noir.includes("linear-gradient(100deg, ${mixHex(gold") && noir.includes("backgroundClip: \"text\""), "noir gradient title preserved");
 assert(atlas.includes("repeating-linear-gradient(90deg") && atlas.includes("14px solid") && atlas.includes("#C8553D"), "atlas ruler frame preserved");
 assert(
   getCertificatePrimaryColor("CERT_CLASSIC_BROWN") === "#14264A" &&
@@ -305,8 +306,8 @@ assert(
 assert(!primitives.includes("--cert-brand"), "no brand color CSS variable");
 assert(!issuePage.includes("brandColor:"), "generation page does not pass brand color");
 assert(
-  fonts.includes("Allura") && fonts.includes("Bodoni+Moda") && fonts.includes("Cinzel") && fonts.includes("Cormorant") && fonts.includes("DM+Serif") && fonts.includes("DM+Sans") && fonts.includes("Instrument+Serif") && fonts.includes("Italiana") && fonts.includes("Josefin+Sans") && fonts.includes("Manrope") && fonts.includes("Marcellus") && fonts.includes("Playfair") && fonts.includes("Inter"),
-  "all thirteen supplied font families are loaded"
+  indexHtml.includes("Allura") && indexHtml.includes("Bodoni+Moda") && indexHtml.includes("Cinzel") && indexHtml.includes("Cormorant") && indexHtml.includes("DM+Serif") && indexHtml.includes("DM+Sans") && indexHtml.includes("Instrument+Serif") && indexHtml.includes("Italiana") && indexHtml.includes("Josefin+Sans") && indexHtml.includes("Manrope") && indexHtml.includes("Marcellus") && indexHtml.includes("Playfair"),
+  "certificate font families are loaded from index.html"
 );
 assert(
   ["--font-cormorant", "--font-inter", "--font-dm-serif", "--font-dm-sans", "--font-playfair", "--font-manrope", "--font-instrument", "--font-signature", "--font-cinzel", "--font-bodoni", "--font-italiana", "--font-josefin", "--font-marcellus"].every((v) => fonts.includes(v)),

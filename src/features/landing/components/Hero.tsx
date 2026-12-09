@@ -36,7 +36,7 @@ export function Hero() {
   return (
     <section
       id="product"
-      className="relative isolate overflow-hidden bg-slate-950 pt-[4.25rem] sm:min-h-[100svh] sm:pt-[4.75rem]"
+      className="relative isolate overflow-hidden bg-slate-950 pt-[4.25rem] hero-min-h sm:pt-[4.75rem]"
     >
       <div className="pointer-events-none absolute inset-0" aria-hidden>
         {!imageLoaded ? (
@@ -61,7 +61,7 @@ export function Hero() {
         <div className="absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-white/50 to-transparent sm:h-6" />
       </div>
 
-      <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center px-5 pb-16 pt-8 sm:min-h-[calc(100svh-4.75rem)] sm:px-8 sm:pb-24 sm:pt-10">
+      <div className="relative mx-auto flex w-full max-w-6xl flex-col items-center px-5 pb-16 pt-8 hero-inner-min-h sm:px-8 sm:pb-24 sm:pt-10">
         <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center justify-center px-2 text-center sm:flex-1">
           <motion.p
             initial={{ opacity: 0, y: 14 }}

@@ -183,7 +183,7 @@ export const MustChangePassword = () => {
 
   if (!accessToken || !user || !requiresPasswordChange(user)) {
     return (
-      <div className="flex min-h-[100svh] items-center justify-center bg-slate-100 text-sm text-slate-500">
+      <div className="flex min-h-screen-safe items-center justify-center bg-slate-100 text-sm text-slate-500">
         {t("common:loading")}
       </div>
     );
@@ -227,7 +227,7 @@ export const MustChangePassword = () => {
   );
 
   return (
-    <div className="relative flex min-h-[100svh] items-center justify-center overflow-hidden px-4 py-10 sm:px-6">
+    <div className="relative flex min-h-screen-safe items-center justify-center overflow-hidden px-4 py-10 sm:px-6">
       <PageToast toast={toast} />
       <LoginBackground className="pointer-events-none absolute inset-0" />
 

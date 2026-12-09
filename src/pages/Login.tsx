@@ -337,7 +337,7 @@ export const Login = () => {
   };
 
   return (
-    <div className="relative flex min-h-[100svh] items-center justify-center overflow-hidden px-4 py-16 sm:px-6 sm:py-14">
+    <div className="relative flex min-h-screen-safe items-center justify-center overflow-hidden px-4 py-16 sm:px-6 sm:py-14">
       <PageToast toast={toast} />
       <LoginBackground className="pointer-events-none absolute inset-0" />
 

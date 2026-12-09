@@ -81,7 +81,7 @@ export function DetailDrawerShell({
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", stiffness: 420, damping: 38 }}
-            className="relative z-10 flex h-[100dvh] w-full max-w-[720px] flex-col overflow-hidden border-l border-slate-200 bg-white shadow-[-20px_0_60px_rgb(15,23,42,0.18)] xl:max-w-[880px]"
+            className="relative z-10 flex h-screen-safe w-full max-w-[720px] flex-col overflow-hidden border-l border-slate-200 bg-white shadow-[-20px_0_60px_rgb(15,23,42,0.18)] xl:max-w-[880px]"
           >
             <header className="shrink-0 border-b border-slate-800 bg-gradient-to-br from-slate-950 to-slate-900 px-5 py-5 text-white sm:px-8 sm:py-6">
               <div className="flex flex-wrap items-start justify-between gap-5">

@@ -1,0 +1,7 @@
+# Minimum browser versions supported by Gnet SMS.
+# Keep in sync with CSS_TARGETS / JS_TARGETS in vite.config.ts and the
+# unsupported-browser notice in index.html.
+chrome >= 88
+edge >= 88
+firefox >= 78
+safari >= 14

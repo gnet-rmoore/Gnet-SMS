@@ -95,7 +95,7 @@ assert(
     entranceStage.includes("entranceResult") &&
     reviewShell.includes('role="dialog"') &&
     reviewShell.includes('aria-modal="true"') &&
-    reviewShell.includes("h-[100dvh]") &&
+    reviewShell.includes("h-screen-safe") &&
     reviewShell.includes("max-w-[720px]") &&
     reviewShell.includes("xl:max-w-[880px]") &&
     applicationReviewModal.includes("StageFrame") &&
@@ -109,7 +109,7 @@ assert(
 assert(
   manualAdmissionTab.includes("NewEnrollmentDrawer") &&
     newEnrollmentDrawer.includes("w-full max-w-[960px]") &&
-    newEnrollmentDrawer.includes("h-[100dvh]") &&
+    newEnrollmentDrawer.includes("h-screen-safe") &&
     newEnrollmentDrawer.includes("AdmissionFormWizard"),
   "direct admission uses a wide full-height enrollment drawer"
 );

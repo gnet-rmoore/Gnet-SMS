@@ -1,3 +1,5 @@
+// Must be the first import: polyfills have to run before any dependency code.
+import "./lib/polyfills";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
