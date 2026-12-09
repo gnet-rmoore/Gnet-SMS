@@ -221,6 +221,23 @@ export const academicService = {
     } = data;
 
     const isCustom = Boolean(gradebookStructureCustom);
+    const componentStart = examStartDate ? new Date(examStartDate) : null;
+    const componentEnd = examEndDate ? new Date(examEndDate) : null;
+    const componentDeadline = gradeSubmissionDeadline
+      ? new Date(gradeSubmissionDeadline)
+      : null;
+    if (componentStart && componentEnd && componentEnd < componentStart) {
+      throw Object.assign(
+        new Error("Assessment end must be on or after its start"),
+        { status: 400, code: "INVALID_WINDOW" }
+      );
+    }
+    if (componentEnd && componentDeadline && componentDeadline < componentEnd) {
+      throw Object.assign(
+        new Error("Grade submission deadline must be on or after the assessment end"),
+        { status: 400, code: "INVALID_DEADLINE" }
+      );
+    }
     const streamSettings = isCustom
       ? null
       : await getSchoolStreamSettings(period.schoolId);
@@ -277,37 +294,71 @@ export const academicService = {
       gradebookStructure,
       gradebookStructureCustom,
     } = data;
-    const updateData: Record<string, unknown> = {
-      label,
-      shortCode,
-      componentType,
-      maxScore,
-      weightPct,
-      examStartDate: examStartDate ? new Date(examStartDate) : null,
-      examEndDate: examEndDate ? new Date(examEndDate) : null,
-      gradeSubmissionDeadline: gradeSubmissionDeadline
+    const existing = await prisma.examComponent.findUnique({ where: { id } });
+    if (!existing) {
+      throw Object.assign(new Error("Assessment component not found"), { status: 404 });
+    }
+
+    // PATCH semantics: only touch fields that were actually sent. The old
+    // code wrote `null` for omitted dates/deadline, silently wiping them.
+    const updateData: Record<string, unknown> = {};
+    if (label !== undefined) updateData.label = label;
+    if (shortCode !== undefined) updateData.shortCode = shortCode;
+    if (componentType !== undefined) updateData.componentType = componentType;
+    if (maxScore !== undefined) updateData.maxScore = maxScore;
+    if (weightPct !== undefined) updateData.weightPct = weightPct;
+    if (examStartDate !== undefined) {
+      updateData.examStartDate = examStartDate ? new Date(examStartDate) : null;
+    }
+    if (examEndDate !== undefined) {
+      updateData.examEndDate = examEndDate ? new Date(examEndDate) : null;
+    }
+    if (gradeSubmissionDeadline !== undefined) {
+      updateData.gradeSubmissionDeadline = gradeSubmissionDeadline
         ? new Date(gradeSubmissionDeadline)
-        : null,
-      isGraded,
-    };
+        : null;
+    }
+    if (isGraded !== undefined) updateData.isGraded = isGraded;
+
+    const effectiveEnd =
+      (updateData.examEndDate as Date | null | undefined) ?? existing.examEndDate;
+    const effectiveDeadline =
+      (updateData.gradeSubmissionDeadline as Date | null | undefined) ??
+      existing.gradeSubmissionDeadline;
+    if (
+      effectiveEnd &&
+      effectiveDeadline &&
+      new Date(effectiveDeadline) < new Date(effectiveEnd)
+    ) {
+      throw Object.assign(
+        new Error("Grade submission deadline must be on or after the assessment end"),
+        { status: 400, code: "INVALID_DEADLINE" }
+      );
+    }
+    const effectiveStart =
+      (updateData.examStartDate as Date | null | undefined) ?? existing.examStartDate;
+    if (
+      effectiveStart &&
+      effectiveEnd &&
+      new Date(effectiveEnd) < new Date(effectiveStart)
+    ) {
+      throw Object.assign(
+        new Error("Assessment end must be on or after its start"),
+        { status: 400, code: "INVALID_WINDOW" }
+      );
+    }
 
     if (gradebookStructureCustom !== undefined) {
       updateData.gradebookStructureCustom = Boolean(gradebookStructureCustom);
       if (gradebookStructureCustom === false) {
-        const existing = await prisma.examComponent.findUnique({
-          where: { id },
-          select: { schoolId: true },
-        });
-        if (existing) {
-          const streamSettings = await getSchoolStreamSettings(existing.schoolId);
-          if (!streamSettings.enforcement) {
-            const { columns } = resolveEffectiveAssessmentStructure({
-              schoolGradebookConfigRaw: streamSettings.gradebookConfig,
-              structureCustom: false,
-            });
-            if (columns.length) {
-              updateData.gradebookStructure = serializeAssessmentStructure(columns);
-            }
+        const streamSettings = await getSchoolStreamSettings(existing.schoolId);
+        if (!streamSettings.enforcement) {
+          const { columns } = resolveEffectiveAssessmentStructure({
+            schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+            structureCustom: false,
+          });
+          if (columns.length) {
+            updateData.gradebookStructure = serializeAssessmentStructure(columns);
           }
         }
       }

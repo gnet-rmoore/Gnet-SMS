@@ -125,7 +125,12 @@ export async function buildSnapshot(
     where: {
       schoolId,
       studentId,
-      OR: [{ status: "ACCEPTED" }, { exam: { isGradesReleased: true } }],
+      // Approved marks only; exam marks additionally require the explicit
+      // school release so a transcript can never include unreleased grades.
+      OR: [
+        { examId: null, status: { in: ["ACCEPTED", "RELEASED"] } },
+        { exam: { isGradesReleased: true }, status: { in: ["ACCEPTED", "RELEASED"] } },
+      ],
     },
     include: {
       subject: { select: { id: true, name: true, code: true } },

@@ -106,6 +106,7 @@ router.get(
   authenticate,
   requireRoles(WRITE),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   examPaperController.pdfDownload
 );
 
@@ -124,6 +125,7 @@ router.get(
   authenticate,
   requireRoles(WRITE),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   examPaperController.listRevisions
 );
 

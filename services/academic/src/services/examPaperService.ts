@@ -32,6 +32,7 @@ async function syncExamDenorm(examId: string, schoolId: string, patch: {
   paperStatus?: string;
   deliveryMode?: string;
   isOnline?: boolean;
+  duration?: number;
 }) {
   await prisma.exam.update({
     where: { id: examId },
@@ -39,6 +40,7 @@ async function syncExamDenorm(examId: string, schoolId: string, patch: {
       ...(patch.paperStatus !== undefined ? { paperStatus: patch.paperStatus } : {}),
       ...(patch.deliveryMode !== undefined ? { deliveryMode: patch.deliveryMode } : {}),
       ...(patch.isOnline !== undefined ? { isOnline: patch.isOnline } : {}),
+      ...(patch.duration !== undefined ? { duration: patch.duration } : {}),
     },
   });
 }
@@ -183,9 +185,12 @@ async function validateContentForMode(
 }
 
 /**
- * Bootstrap: existing online exams with questions but no package → APPROVED.
+ * Migration escape hatch: auto-approve a pre-existing online exam that has
+ * questions but no paper package. Disabled by default because it bypasses the
+ * school review step; enable it only for a controlled legacy backfill.
  */
 export async function ensureLegacyPaperApproved(examId: string, schoolId: string) {
+  if (process.env.EXAM_LEGACY_PAPER_AUTO_APPROVE !== "true") return null;
   const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
   if (!exam) return null;
   const existing = await latestPackage(examId);
@@ -219,29 +224,54 @@ export async function ensureLegacyPaperApproved(examId: string, schoolId: string
 }
 
 export const examPaperService = {
-  async getOrCreateDraft(examId: string, schoolId: string, authorId: string) {
+  async getOrCreateDraft(
+    examId: string,
+    schoolId: string,
+    authorId: string,
+    actor?: PaperActor
+  ) {
     const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!exam) throw httpError("Exam not found", 404);
+    // Creating the package assigns authorId, and later writes are author-only:
+    // never let an unrelated teacher open the page and claim the paper.
+    if (actor?.role === "TEACHER") {
+      await assertTeacherCanAuthorExam({
+        userId: actor.id,
+        schoolId,
+        role: actor.role,
+        exam,
+      });
+    }
 
     await ensureLegacyPaperApproved(examId, schoolId);
     let pkg = await latestPackage(examId);
 
     if (!pkg) {
-      pkg = await prisma.examPaperPackage.create({
-        data: {
-          examId,
-          schoolId,
-          authorId,
-          status: "DRAFT",
-          revision: 1,
-          deliveryMode: exam.deliveryMode || "ONLINE",
-        },
-      });
-      await syncExamDenorm(examId, schoolId, {
-        paperStatus: "DRAFT",
-        deliveryMode: pkg.deliveryMode,
-      });
-      await recordRevision(toSnapshot(pkg, { examId, schoolId }), "CREATE", authorId);
+      try {
+        pkg = await prisma.examPaperPackage.create({
+          data: {
+            examId,
+            schoolId,
+            authorId,
+            status: "DRAFT",
+            revision: 1,
+            deliveryMode: exam.deliveryMode || "ONLINE",
+          },
+        });
+      } catch (err: any) {
+        // Concurrent open of the same paper: the unique (examId, revision)
+        // index lets exactly one create win; the loser reads the winner.
+        if (err?.code !== "P2002") throw err;
+        pkg = await latestPackage(examId);
+        if (!pkg) throw err;
+      }
+      if (pkg.authorId === authorId) {
+        await syncExamDenorm(examId, schoolId, {
+          paperStatus: "DRAFT",
+          deliveryMode: pkg.deliveryMode,
+        });
+        await recordRevision(toSnapshot(pkg, { examId, schoolId }), "CREATE", authorId);
+      }
     } else if (pkg.status === "APPROVED") {
       // Read-only view of approved head
     } else if (pkg.status === "RETURNED" || pkg.status === "DRAFT") {
@@ -494,8 +524,19 @@ export const examPaperService = {
     schoolId: string,
     authorId: string,
     fileName: string,
-    mimeType: string
+    mimeType: string,
+    actor?: PaperActor
   ) {
+    const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
+    if (!exam) throw httpError("Exam not found", 404);
+    if (actor?.role === "TEACHER") {
+      await assertTeacherCanAuthorExam({
+        userId: actor.id,
+        schoolId,
+        role: actor.role,
+        exam,
+      });
+    }
     let pkg = (await latestPackage(examId)) || null;
     if (!pkg) {
       const created = await this.getOrCreateDraft(examId, schoolId, authorId);
@@ -514,8 +555,19 @@ export const examPaperService = {
     examId: string,
     schoolId: string,
     authorId: string,
-    body: { storageKey: string; fileUrl: string; fileName: string }
+    body: { storageKey: string; fileUrl: string; fileName: string },
+    actor?: PaperActor
   ) {
+    const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
+    if (!exam) throw httpError("Exam not found", 404);
+    if (actor?.role === "TEACHER") {
+      await assertTeacherCanAuthorExam({
+        userId: actor.id,
+        schoolId,
+        role: actor.role,
+        exam,
+      });
+    }
     let pkg = await latestPackage(examId);
     if (!pkg) {
       const created = await this.getOrCreateDraft(examId, schoolId, authorId);
@@ -597,6 +649,7 @@ export const examPaperService = {
         status: "SUBMITTED",
         submittedAt: new Date(),
         feedback: null,
+        revision: { increment: 1 },
         authorId: pkg!.authorId === "system-migration" ? authorId : pkg!.authorId,
       },
     });
@@ -666,7 +719,12 @@ export const examPaperService = {
     packageId: string,
     schoolId: string,
     reviewerId: string,
-    body: { action: "APPROVE" | "RETURN"; feedback?: string; deliveryMode?: string }
+    body: {
+      action: "APPROVE" | "RETURN";
+      feedback?: string;
+      deliveryMode?: string;
+      duration?: number;
+    }
   ) {
     const pkg = await prisma.examPaperPackage.findFirst({
       where: { id: packageId, schoolId },
@@ -676,19 +734,33 @@ export const examPaperService = {
     if (pkg.status !== "SUBMITTED") {
       throw httpError("Only submitted papers can be reviewed", 409);
     }
+    const head = await latestPackage(pkg.examId);
+    if (!head || head.id !== pkg.id) {
+      throw httpError(
+        "This paper revision is no longer the current one",
+        409,
+        "PAPER_NOT_CURRENT"
+      );
+    }
 
     const action = String(body.action || "").toUpperCase();
     if (action === "RETURN") {
       const feedback = String(body.feedback || "").trim();
       if (!feedback) throw httpError("Feedback is required when returning a paper", 400);
-      const updated = await prisma.examPaperPackage.update({
-        where: { id: packageId },
+      const claimed = await prisma.examPaperPackage.updateMany({
+        where: { id: packageId, status: "SUBMITTED" },
         data: {
           status: "RETURNED",
           feedback: feedback.slice(0, 5000),
           reviewedBy: reviewerId,
           reviewedAt: new Date(),
         },
+      });
+      if (claimed.count !== 1) {
+        throw httpError("This paper was already reviewed", 409, "ALREADY_REVIEWED");
+      }
+      const updated = await prisma.examPaperPackage.findUniqueOrThrow({
+        where: { id: packageId },
       });
       await syncExamDenorm(pkg.examId, schoolId, { paperStatus: "RETURNED" });
       await recordRevision(toSnapshot(updated, { examId: pkg.examId, schoolId }), "RETURN", reviewerId);
@@ -712,9 +784,13 @@ export const examPaperService = {
       ? normalizeMode(body.deliveryMode, pkg.deliveryMode)
       : pkg.deliveryMode;
     await validateContentForMode(pkg.examId, schoolId, deliveryMode, pkg);
+    const duration =
+      body.duration === undefined
+        ? undefined
+        : Math.max(1, Math.min(600, Math.round(Number(body.duration))));
 
-    const updated = await prisma.examPaperPackage.update({
-      where: { id: packageId },
+    const claimed = await prisma.examPaperPackage.updateMany({
+      where: { id: packageId, status: "SUBMITTED" },
       data: {
         status: "APPROVED",
         deliveryMode,
@@ -723,10 +799,17 @@ export const examPaperService = {
         reviewedAt: new Date(),
       },
     });
+    if (claimed.count !== 1) {
+      throw httpError("This paper was already reviewed", 409, "ALREADY_REVIEWED");
+    }
+    const updated = await prisma.examPaperPackage.findUniqueOrThrow({
+      where: { id: packageId },
+    });
     await syncExamDenorm(pkg.examId, schoolId, {
       paperStatus: "APPROVED",
       deliveryMode,
       isOnline: deliveryMode === "ONLINE" || deliveryMode === "HYBRID",
+      ...(duration !== undefined ? { duration } : {}),
     });
     await recordRevision(toSnapshot(updated, { examId: pkg.examId, schoolId }), "APPROVE", reviewerId);
 
@@ -748,12 +831,6 @@ export const examPaperService = {
     const pkg = await latestPackage(examId);
     if (!pkg || pkg.schoolId !== schoolId) throw httpError("Paper not found", 404);
     if (!pkg.pdfObjectKey) throw httpError("No PDF attached", 404);
-    if (!["SUBMITTED", "APPROVED"].includes(pkg.status)) {
-      // Teachers can also download their draft PDF
-      if (!["DRAFT", "RETURNED"].includes(pkg.status)) {
-        throw httpError("PDF not available", 403);
-      }
-    }
     const signed = await createExamPaperDownloadUrl(pkg.pdfObjectKey);
     return {
       downloadUrl: signed || pkg.pdfFileUrl,
@@ -764,12 +841,18 @@ export const examPaperService = {
   async setRoster(
     examId: string,
     schoolId: string,
-    entries: { studentId: string; leg: string }[]
+    entries: { studentId: string; leg: string }[],
+    actor?: PaperActor
   ) {
     const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!exam) throw httpError("Exam not found", 404);
-    if (exam.deliveryMode !== "HYBRID" && exam.paperStatus === "APPROVED") {
-      // allow setting while drafting hybrid too
+    if (actor?.role === "TEACHER") {
+      await assertTeacherCanAuthorExam({
+        userId: actor.id,
+        schoolId,
+        role: actor.role,
+        exam,
+      });
     }
     const mode = exam.deliveryMode;
     if (mode !== "HYBRID") {
@@ -779,6 +862,9 @@ export const examPaperService = {
     if (!Array.isArray(entries) || entries.length > 2000) {
       throw httpError("Invalid roster payload", 400);
     }
+    const keepStudentIds = new Set(
+      entries.map((row) => String(row.studentId || "")).filter(Boolean)
+    );
 
     for (const row of entries) {
       const leg = String(row.leg || "").toUpperCase();
@@ -786,8 +872,9 @@ export const examPaperService = {
       const studentId = String(row.studentId || "");
       if (!studentId) continue;
 
-      const attempt = await prisma.examAttempt.findUnique({
-        where: { examId_studentId: { examId, studentId } },
+      const attempt = await prisma.examAttempt.findFirst({
+        where: { examId, studentId },
+        orderBy: { attemptNumber: "desc" },
       });
       if (attempt && attempt.status !== "IN_PROGRESS") {
         // already finished online — cannot flip
@@ -814,6 +901,31 @@ export const examPaperService = {
       });
     }
 
+    // Roster is a full replacement, not an upsert-only merge: students removed
+    // from the list must lose their leg flag. Never pull the leg out from under
+    // a student who is currently sitting the exam.
+    const inProgress = await prisma.examAttempt.findMany({
+      where: { examId, status: "IN_PROGRESS" },
+      select: { studentId: true },
+    });
+    const blocked = inProgress.find((row) => !keepStudentIds.has(row.studentId));
+    if (blocked) {
+      throw httpError(
+        `Student ${blocked.studentId} has an in-progress attempt and cannot be removed from the roster`,
+        409,
+        "ATTEMPT_IN_PROGRESS"
+      );
+    }
+    await prisma.examPaperRosterFlag.deleteMany({
+      where: {
+        examId,
+        schoolId,
+        ...(keepStudentIds.size
+          ? { studentId: { notIn: [...keepStudentIds] } }
+          : {}),
+      },
+    });
+
     return prisma.examPaperRosterFlag.findMany({
       where: { examId, schoolId },
       orderBy: { createdAt: "asc" },
@@ -828,8 +940,9 @@ export const examPaperService = {
     const flag = await prisma.examPaperRosterFlag.findUnique({
       where: { examId_studentId: { examId, studentId } },
     });
-    // Hybrid default: ONLINE if no flag (plan: explicit flags preferred; default online for unset)
-    return flag?.leg || "ONLINE";
+    // No flag = leg not assigned yet. Do not guess: a hybrid student must not
+    // accidentally sit the online paper when the school meant the offline one.
+    return flag?.leg || null;
   },
 
   async assertCanStartOnline(examId: string, schoolId: string, studentId: string) {

@@ -24,7 +24,7 @@ const router = express.Router();
 
 const EXAM_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT"];
 const EXAM_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
-const EXAM_AUTHOR_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
+const EXAM_AUTHOR_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
 
 const RL_ENABLED = process.env.EXAM_RATE_LIMIT_ENABLED === "true";
 async function rlOrPass(key: string, limit: number, windowSec: number, req: any, res: any) {
@@ -110,7 +110,7 @@ router.patch(
 router.get(
   "/api/exams/:id/questions",
   authenticate,
-  requireRoles(EXAM_READ_ROLES),
+  requireRoles(EXAM_WRITE_ROLES),
   requireResourceTenant(resourceLoaders.exam),
   onlineExamController.getQuestions
 );

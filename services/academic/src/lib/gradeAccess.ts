@@ -1,4 +1,5 @@
 import {
+  getClassroomById,
   getClassroomsByMember,
   getClassroomMembers,
 } from "./classroomClient";
@@ -34,6 +35,92 @@ export async function assertStudentInClass(classId: string, studentId: string) {
       new Error("Student is not on this classroom roster"),
       { status: 400, code: "STUDENT_NOT_IN_CLASS" }
     );
+  }
+}
+
+/**
+ * Confirm a classroom exists and belongs to the caller's school. Admin roles
+ * bypass `assertTeacherClassAccess`, so without this an admin (or a teacher who
+ * belongs to a foreign classroom) could attach grades to another school's class.
+ */
+export async function assertClassroomInSchool(classId: string, schoolId: string) {
+  if (!classId) {
+    throw Object.assign(new Error("classId is required"), { status: 400 });
+  }
+  const classroom = await getClassroomById(classId);
+  if (!classroom || classroom.schoolId !== schoolId) {
+    throw Object.assign(new Error("Classroom not found for this school"), {
+      status: 400,
+      code: "INVALID_CLASSROOM",
+    });
+  }
+  return classroom;
+}
+
+/**
+ * Enforce the full grade-submission window, not just its end:
+ * - grades may not be submitted before the exam (or assessment) has ended;
+ * - grades may not be submitted after the configured deadline;
+ * - a released exam is frozen until it is explicitly un-released.
+ */
+export async function assertWithinSubmissionWindow(opts: {
+  examId?: string | null;
+  examComponentId?: string | null;
+  prisma: any;
+}) {
+  const now = new Date();
+  if (opts.examId) {
+    const exam = await opts.prisma.exam.findUnique({
+      where: { id: opts.examId },
+      select: {
+        gradeSubmissionDeadline: true,
+        title: true,
+        endDate: true,
+        isGradesReleased: true,
+      },
+    });
+    if (exam) {
+      const label = exam.title || "this exam";
+      if (exam.isGradesReleased) {
+        throw Object.assign(
+          new Error(`Grades for ${label} have been released and can no longer be changed`),
+          { status: 409, code: "GRADES_RELEASED" }
+        );
+      }
+      if (exam.endDate && now < new Date(exam.endDate)) {
+        throw Object.assign(
+          new Error(`Grade submission for ${label} opens after the exam ends`),
+          { status: 409, code: "WINDOW_NOT_OPEN" }
+        );
+      }
+      if (exam.gradeSubmissionDeadline && now > new Date(exam.gradeSubmissionDeadline)) {
+        throw Object.assign(
+          new Error(`Grade submission deadline has passed for ${label}`),
+          { status: 409, code: "DEADLINE_PASSED" }
+        );
+      }
+    }
+  }
+  if (opts.examComponentId) {
+    const comp = await opts.prisma.examComponent.findUnique({
+      where: { id: opts.examComponentId },
+      select: { gradeSubmissionDeadline: true, label: true, examEndDate: true },
+    });
+    if (comp) {
+      const label = comp.label || "this assessment";
+      if (comp.examEndDate && now < new Date(comp.examEndDate)) {
+        throw Object.assign(
+          new Error(`Grade submission for ${label} opens after the assessment ends`),
+          { status: 409, code: "WINDOW_NOT_OPEN" }
+        );
+      }
+      if (comp.gradeSubmissionDeadline && now > new Date(comp.gradeSubmissionDeadline)) {
+        throw Object.assign(
+          new Error(`Grade submission deadline has passed for ${label}`),
+          { status: 409, code: "DEADLINE_PASSED" }
+        );
+      }
+    }
   }
 }
 

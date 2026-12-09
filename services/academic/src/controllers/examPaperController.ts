@@ -22,7 +22,8 @@ export const examPaperController = {
       const data = await examPaperService.getOrCreateDraft(
         req.params.id,
         user.schoolId,
-        user.id
+        user.id,
+        { id: user.id, role: user.role }
       );
       res.json(data);
     } catch (err: any) {
@@ -62,7 +63,8 @@ export const examPaperController = {
         user.schoolId,
         user.id,
         String(req.body?.fileName || "paper.pdf"),
-        String(req.body?.mimeType || "application/pdf")
+        String(req.body?.mimeType || "application/pdf"),
+        { id: user.id, role: user.role }
       );
       res.json(data);
     } catch (err: any) {
@@ -80,7 +82,8 @@ export const examPaperController = {
         req.params.id,
         user.schoolId,
         user.id,
-        req.body
+        req.body,
+        { id: user.id, role: user.role }
       );
       res.json(data);
     } catch (err: any) {
@@ -194,7 +197,8 @@ export const examPaperController = {
       const rows = await examPaperService.setRoster(
         req.params.id,
         user.schoolId,
-        req.body?.entries || []
+        req.body?.entries || [],
+        { id: user.id, role: user.role }
       );
       res.json(rows);
     } catch (err: any) {

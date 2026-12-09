@@ -1,5 +1,5 @@
 import express from "express";
-import { authenticate, requireTenant, requireRoles, requireResourceTenant } from "../middleware/auth";
+import { authenticate, requireTenant, requireRoles, requireResourceTenant, requireSchoolMembership } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { examController } from "../controllers/examController";
@@ -20,6 +20,7 @@ import {
   examAdmitCardRevokeSchema,
   examAutoScheduleProposalSchema,
   examAutoScheduleApplySchema,
+  releaseGradesSchema,
 } from "../validation/schemas";
 
 /** Same paths as monolith src/server/routes/examRoutes.ts. */
@@ -40,6 +41,7 @@ const GRADE_IMPORT_ROLES = [...DOMAIN_GRADE_IMPORT_ROLES];
 router.get(
   "/api/students/:studentId/grades",
   authenticate,
+  requireSchoolMembership,
   requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT", "REGISTRAR"]),
   examController.getStudentGrades
 );
@@ -412,6 +414,7 @@ router.patch(
   authenticate,
   requireRoles(EXAM_ADMIN_ROLES),
   requireResourceTenant(resourceLoaders.exam),
+  validateBody(releaseGradesSchema),
   examController.releaseGrades
 );
 

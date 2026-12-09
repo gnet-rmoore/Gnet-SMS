@@ -31,6 +31,13 @@ export function evaluatePaperStart(input: {
   if (input.deliveryMode === "OFFLINE") {
     return { ok: false, code: "OFFLINE_ONLY", message: "This exam is offline-only" };
   }
+  if (input.deliveryMode === "HYBRID" && input.leg == null) {
+    return {
+      ok: false,
+      code: "HYBRID_LEG_UNASSIGNED",
+      message: "Your online/offline leg for this hybrid exam has not been assigned yet",
+    };
+  }
   if (input.deliveryMode === "HYBRID" && input.leg !== "ONLINE") {
     return {
       ok: false,

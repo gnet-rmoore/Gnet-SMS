@@ -5,6 +5,25 @@ import { isGradeImportRole } from "../domain/gradeImport";
 import { assertParentLinked } from "../lib/identityClient";
 
 /** Ported verbatim from src/server/controllers/examController.ts */
+const FAMILY_ROLES = ["STUDENT", "PARENT"];
+
+/** Strip exam configuration that families must never see. */
+function familySafeExam<T extends Record<string, any>>(exam: T, role: string): T {
+  if (!FAMILY_ROLES.includes(role) || !exam) return exam;
+  const {
+    kioskConfig: _kioskConfig,
+    retakePolicy: _retakePolicy,
+    paperStatus: _paperStatus,
+    paperDueAt: _paperDueAt,
+    proctorLevel: _proctorLevel,
+    maxViolations: _maxViolations,
+    schedulingWindowStartAt: _windowStart,
+    schedulingWindowEndAt: _windowEnd,
+    ...safe
+  } = exam as any;
+  return safe as T;
+}
+
 export const examController = {
   async getPendingGrades(req: Request, res: Response) {
     const { schoolId } = req.params;
@@ -89,10 +108,18 @@ export const examController = {
         status: req.query.status as string | undefined,
         periodId: req.query.periodId as string | undefined,
       });
+      const role = (req as any).user?.role || "";
       if (hasPaging && exams && typeof exams === "object" && "items" in exams) {
-        return res.json(exams);
+        return res.json({
+          ...exams,
+          items: (exams as any).items.map((exam: any) => familySafeExam(exam, role)),
+        });
       }
-      res.json(exams);
+      res.json(
+        Array.isArray(exams)
+          ? exams.map((exam: any) => familySafeExam(exam, role))
+          : familySafeExam(exams as any, role)
+      );
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch exams" });
     }
@@ -154,7 +181,8 @@ export const examController = {
     try {
       const exam = await examService.getExamById(id);
       if (!exam) return res.status(404).json({ error: "Exam not found" });
-      res.json(exam);
+      const user = (req as any).user;
+      res.json(familySafeExam(exam as any, user?.role || ""));
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch exam" });
     }
@@ -258,15 +286,17 @@ export const examController = {
         .json({ error: "classId and examComponentId are required" });
     }
     try {
+      const user = (req as any).user;
       const grades = await examService.getComponentGrades(
         schoolId,
         classId,
         examComponentId,
-        subjectId
+        subjectId,
+        { id: user.id, role: user.role }
       );
       res.json(grades);
     } catch (err: any) {
-      res.status(500).json({ error: err.message || "Failed to fetch grades" });
+      res.status(err.status || 500).json({ error: err.message || "Failed to fetch grades" });
     }
   },
 
@@ -283,11 +313,13 @@ export const examController = {
         .json({ error: "classId and examComponentId are required" });
     }
     try {
+      const user = (req as any).user;
       const payload = await examService.getAssessmentGrades(
         schoolId,
         classId,
         examComponentId,
-        subjectId
+        subjectId,
+        { id: user.id, role: user.role }
       );
       res.json(payload);
     } catch (err: any) {
@@ -437,10 +469,15 @@ export const examController = {
       if (user.role === "PARENT" && !(await assertParentLinked(user.id, studentId))) {
         return res.status(403).json({ error: "Unauthorized" });
       }
-      const grades = await examService.getStudentGrades(studentId);
+      // Families may read their linked student's grades across a school link;
+      // staff are always confined to their own tenant.
+      const scopeSchoolId = ["STUDENT", "PARENT"].includes(user.role)
+        ? undefined
+        : user.schoolId || undefined;
+      const grades = await examService.getStudentGrades(studentId, scopeSchoolId);
       res.json(grades);
     } catch (err: any) {
-      res.status(500).json({ error: err.message || "Failed to fetch grades" });
+      res.status(err.status || 500).json({ error: err.message || "Failed to fetch grades" });
     }
   },
 
@@ -485,7 +522,7 @@ export const examController = {
 
   async releaseGrades(req: Request, res: Response) {
     const { id: examId } = req.params;
-    const { isGradesReleased } = req.body;
+    const { isGradesReleased, force } = req.body;
     const user = (req as any).user;
 
     if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
@@ -493,10 +530,15 @@ export const examController = {
     }
 
     try {
-      const updated = await examService.releaseGrades(examId, isGradesReleased);
+      const updated = await examService.releaseGrades(examId, isGradesReleased, {
+        force: force === true,
+      });
       res.json(updated);
-    } catch (err) {
-      res.status(500).json({ error: "Failed to release grades" });
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to release grades",
+        ...(err.code ? { code: err.code } : {}),
+      });
     }
   },
 

@@ -23,18 +23,20 @@ export type LocalGradebookDraft = {
 function key(parts: {
   schoolId: string;
   classId: string;
+  subjectId?: string | null;
   examId?: string | null;
   examComponentId?: string | null;
 }): string {
   const scope = parts.examId
     ? `exam:${parts.examId}`
     : `comp:${parts.examComponentId || "none"}`;
-  return `gb:v1:${parts.schoolId}:${scope}:${parts.classId}`;
+  return `gb:v1:${parts.schoolId}:${scope}:${parts.classId}:${parts.subjectId || "none"}`;
 }
 
 export function readGradebookDraft(parts: {
   schoolId: string;
   classId: string;
+  subjectId?: string | null;
   examId?: string | null;
   examComponentId?: string | null;
 }): LocalGradebookDraft | null {
@@ -55,6 +57,7 @@ export function writeGradebookDraft(draft: LocalGradebookDraft): void {
       key({
         schoolId: draft.schoolId,
         classId: draft.classId,
+        subjectId: draft.subjectId,
         examId: draft.examId,
         examComponentId: draft.examComponentId,
       }),
@@ -69,6 +72,7 @@ export function writeGradebookDraft(draft: LocalGradebookDraft): void {
 export function clearGradebookDraft(parts: {
   schoolId: string;
   classId: string;
+  subjectId?: string | null;
   examId?: string | null;
   examComponentId?: string | null;
 }): void {

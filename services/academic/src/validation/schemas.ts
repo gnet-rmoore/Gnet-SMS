@@ -1,26 +1,41 @@
 import { z } from "zod";
 import { VIOLATION_TYPES } from "../lib/onlineExamKiosk";
 
+/**
+ * A grade is either a finite, non-negative number or an explicit blank.
+ * Empty strings and nulls must stay blank: `z.coerce.number()` would turn
+ * both into 0 and silently record a zero instead of clearing the cell.
+ */
+const gradeValueSchema = z.preprocess(
+  (value) => (value === "" || value === null || value === undefined ? null : value),
+  z.union([z.coerce.number().finite().nonnegative(), z.null()])
+);
+
+/** Only the two statuses a teacher may write directly; review is a separate endpoint. */
+const gradeWriteStatusSchema = z.enum(["DRAFT", "SUBMITTED"]);
+
 /** Ported from src/server/validation/schemas.ts (exam grade subset only). */
 export const gradeEntryUpsertSchema = z.object({
   studentId: z.string().min(1),
-  grade: z.union([z.coerce.number(), z.null()]),
-  status: z.string().min(1),
+  grade: gradeValueSchema,
+  status: gradeWriteStatusSchema,
   classId: z.string().min(1),
   subjectId: z.string().min(1),
   examComponentId: z.string().optional().nullable(),
+  isIncomplete: z.boolean().optional(),
+  incompleteNote: z.string().max(500).nullable().optional(),
 });
 
 export const gradeEntryBulkSchema = z.object({
   classId: z.string().min(1),
   subjectId: z.string().min(1),
-  status: z.enum(["DRAFT", "SUBMITTED"]),
+  status: gradeWriteStatusSchema,
   examComponentId: z.string().optional().nullable(),
   entries: z
     .array(
       z.object({
         studentId: z.string().min(1),
-        grade: z.union([z.coerce.number(), z.null()]),
+        grade: gradeValueSchema,
       })
     )
     .min(1)
@@ -31,12 +46,12 @@ export const componentGradeBulkSchema = z.object({
   classId: z.string().min(1),
   subjectId: z.string().min(1),
   examComponentId: z.string().min(1),
-  status: z.enum(["DRAFT", "SUBMITTED"]),
+  status: gradeWriteStatusSchema,
   entries: z
     .array(
       z.object({
         studentId: z.string().min(1),
-        grade: z.union([z.coerce.number(), z.null()]),
+        grade: gradeValueSchema,
         structureColumnId: z.string().min(1).optional().nullable(),
         isIncomplete: z.boolean().optional(),
         incompleteNote: z.string().max(500).nullable().optional(),
@@ -44,6 +59,13 @@ export const componentGradeBulkSchema = z.object({
     )
     .min(1)
     .max(2000),
+});
+
+/** Release is an explicit boolean toggle; never trust a truthy string. */
+export const releaseGradesSchema = z.object({
+  isGradesReleased: z.boolean(),
+  /** Allow releasing approved grades while other marks are still under review. */
+  force: z.boolean().optional(),
 });
 
 export const gradeImportRowsSchema = z.object({

@@ -67,7 +67,7 @@ export const resourceLoaders = {
   },
   exam: async (req: any) => {
     const row = await prisma.exam.findUnique({
-      where: { id: req.params.id },
+      where: { id: req.params.examId || req.params.id },
       select: { schoolId: true },
     });
     return row?.schoolId;

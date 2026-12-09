@@ -187,13 +187,22 @@ async function getGradeSheetData(examId: string, studentId: string, schoolId: st
 
   const student = await prisma.user.findUnique({ where: { id: studentId } });
   if (!student) throw new Error("Student not found");
+  if ((student as any).schoolId && (student as any).schoolId !== schoolId) {
+    throw Object.assign(new Error("Student does not belong to this school"), { status: 403 });
+  }
 
   const school = await prisma.school.findUnique({ where: { id: schoolId } });
   if (!school) throw new Error("School not found");
 
-  // Get grades for this student and exam
+  // Official sheets only ever show approved marks (never drafts, submitted
+  // marks awaiting review, or rejected marks).
   const gradeEntries = await prisma.gradeEntry.findMany({
-    where: { examId, studentId, schoolId },
+    where: {
+      examId,
+      studentId,
+      schoolId,
+      status: { in: ["ACCEPTED", "RELEASED"] },
+    },
     include: {
       subject: true,
       exam: true,
@@ -278,6 +287,15 @@ export const pdfController = {
       const ok = await assertParentLinked(user.id, studentId);
       if (!ok) return res.status(403).json({ error: "Unauthorized" });
     }
+    if (["STUDENT", "PARENT"].includes(user.role)) {
+      const exam = await prisma.exam.findUnique({
+        where: { id: examId },
+        select: { isGradesReleased: true, title: true },
+      });
+      if (!exam?.isGradesReleased) {
+        return res.status(403).json({ error: "Grades for this exam have not been released yet" });
+      }
+    }
 
     try {
       const schoolId = user.schoolId;
@@ -343,10 +361,22 @@ export const pdfController = {
       const ok = await assertParentLinked(user.id, studentId);
       if (!ok) return res.status(403).json({ error: "Unauthorized" });
     }
+    const isFamily = ["STUDENT", "PARENT"].includes(user.role);
+    if (isFamily) {
+      const exam = await prisma.exam.findUnique({
+        where: { id: examId },
+        select: { isGradesReleased: true },
+      });
+      if (!exam?.isGradesReleased) {
+        return res.status(403).json({ error: "Grades for this exam have not been released yet" });
+      }
+    }
 
     try {
       const schoolId = user.schoolId;
-      const payload = await buildReportCardContext(examId, studentId, schoolId);
+      const payload = await buildReportCardContext(examId, studentId, schoolId, {
+        includeUnreleased: !isFamily,
+      });
       const templateId = resolveReportCardTemplateKey(payload.templateKey);
       const html = renderReportCardHtml(templateId, payload);
 
@@ -388,6 +418,17 @@ export const pdfController = {
       // Get all students in the class
       const classroom = await prisma.classroom.findUnique({ where: { id: classId } });
       if (!classroom) throw new Error("Classroom not found");
+      if ((classroom as any).schoolId && (classroom as any).schoolId !== schoolId) {
+        return res.status(403).json({ error: "Unauthorized" });
+      }
+      if (user.role === "TEACHER") {
+        const { assertTeacherClassAccess } = await import("../lib/identityClient");
+        try {
+          await assertTeacherClassAccess(user.id, classId, user.role);
+        } catch {
+          return res.status(403).json({ error: "Unauthorized" });
+        }
+      }
 
       const members = await prisma.classroomMember.findMany({
         where: { classroomId: classId, role: "STUDENT" },
@@ -396,6 +437,9 @@ export const pdfController = {
 
       const exam = await prisma.exam.findUnique({ where: { id: examId } });
       if (!exam) throw new Error("Exam not found");
+      if (exam.schoolId !== schoolId) {
+        return res.status(403).json({ error: "Unauthorized" });
+      }
 
       // For bulk, we'd typically generate a ZIP file with multiple PDFs
       // For now, return a simple response

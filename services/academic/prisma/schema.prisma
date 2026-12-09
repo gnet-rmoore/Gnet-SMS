@@ -354,7 +354,7 @@ model ExamPaperPackage {
   updatedAt     DateTime  @updatedAt
   exam          Exam      @relation(fields: [examId], references: [id], onDelete: Cascade)
 
-  @@index([examId, revision])
+  @@unique([examId, revision])
   @@index([schoolId, status])
   @@index([authorId])
   @@schema("academic")

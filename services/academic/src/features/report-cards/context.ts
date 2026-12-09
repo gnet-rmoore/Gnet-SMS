@@ -200,7 +200,8 @@ async function resolveSignatories(
 export async function buildReportCardContext(
   examId: string,
   studentId: string,
-  schoolId: string
+  schoolId: string,
+  opts: { includeUnreleased?: boolean } = {}
 ): Promise<ReportCardPayload> {
   const [exam, student, school] = await Promise.all([
     prisma.exam.findUnique({ where: { id: examId } }),
@@ -225,6 +226,10 @@ export async function buildReportCardContext(
         schoolId,
         status: { in: ["RELEASED", "ACCEPTED"] },
         ...(useIprep ? {} : { examId }),
+        // Family-facing cards may only include exams the school released.
+        ...(opts.includeUnreleased === false
+          ? { OR: [{ examId: null }, { exam: { isGradesReleased: true } }] }
+          : {}),
       },
       include: { subject: true, examComponent: true, classroom: true },
       orderBy: [{ subject: { name: "asc" } }],

@@ -149,6 +149,7 @@ export async function flushAllPendingGradebookDrafts(
         readGradebookDraft({
           schoolId: draft.schoolId,
           classId: draft.classId,
+          subjectId: draft.subjectId,
           examId: draft.examId,
           examComponentId: draft.examComponentId,
         }) || draft;

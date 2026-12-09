@@ -1,4 +1,5 @@
 import prisma from "../lib/prisma";
+import { getIdentityUser } from "../lib/identityClient";
 import {
   clampGrantExpiry,
   defaultExpiresAt,
@@ -64,6 +65,31 @@ export const gradeEditGrantService = {
     const reason = String(body.reason || "").trim();
     if (!teacherId) throw httpError("teacherId is required", 400);
     if (reason.length < 5) throw httpError("reason required (min 5 chars)", 400);
+
+    // A grant to a non-teacher or a user from another school is a silent
+    // no-op at best and misleading access at worst.
+    const teacher = await getIdentityUser(teacherId);
+    if (!teacher) throw httpError("Teacher not found", 404, "TEACHER_NOT_FOUND");
+    if ((teacher as any).schoolId && (teacher as any).schoolId !== schoolId) {
+      throw httpError("Teacher does not belong to this school", 403, "CROSS_TENANT");
+    }
+    if (String((teacher as any).role || "").toUpperCase() !== "TEACHER") {
+      throw httpError("Edit grants can only be issued to teachers", 400, "INVALID_TEACHER");
+    }
+    if (body.examComponentId) {
+      const component = await prisma.examComponent.findFirst({
+        where: { id: String(body.examComponentId), schoolId },
+        select: { id: true },
+      });
+      if (!component) throw httpError("Assessment component not found for this school", 400);
+    }
+    if (body.subjectId) {
+      const subject = await prisma.subject.findFirst({
+        where: { id: String(body.subjectId), schoolId },
+        select: { id: true },
+      });
+      if (!subject) throw httpError("Subject not found for this school", 400);
+    }
 
     const startsAt = body.startsAt ? new Date(body.startsAt) : new Date();
     const rawExpiry = body.expiresAt ? new Date(body.expiresAt) : defaultExpiresAt(startsAt);

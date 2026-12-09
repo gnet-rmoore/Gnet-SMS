@@ -287,7 +287,24 @@ async function finalizeAttempt(
     )
   );
 
-  await prisma.$transaction(async (tx) => {
+  const finalized = await prisma.$transaction(async (tx) => {
+    // Claim the attempt atomically: the sweep and a student submit (or two
+    // proctor actions) must not both finalize it and duplicate side effects.
+    const claimed = await tx.examAttempt.updateMany({
+      where: { id: attemptId, status: "IN_PROGRESS" },
+      data: {
+        status,
+        submittedAt: new Date(),
+        submitReason: reason,
+        score: summary.score,
+        maxScore: summary.maxScore,
+        passedCount: summary.passedCount,
+        missedCount: summary.missedCount,
+        pendingCount: summary.pendingCount,
+      },
+    });
+    if (claimed.count === 0) return false;
+
     for (const row of summary.perQuestion) {
       await tx.examAnswer.updateMany({
         where: {
@@ -301,21 +318,14 @@ async function finalizeAttempt(
         },
       });
     }
-
-await tx.examAttempt.update({
-        where: { id: attemptId },
-        data: {
-          status,
-          submittedAt: new Date(),
-          submitReason: reason,
-          score: summary.score,
-          maxScore: summary.maxScore,
-          passedCount: summary.passedCount,
-          missedCount: summary.missedCount,
-          pendingCount: summary.pendingCount,
-        },
-      });
+    return true;
+  });
+  if (!finalized) {
+    return prisma.examAttempt.findUnique({
+      where: { id: attemptId },
+      include: { exam: true, answers: true, violations: true },
     });
+  }
 
     emitLiveExamEvent({
       type: "attempt.submitted",
@@ -559,6 +569,29 @@ async function pushAttemptToGradebook(
   if (shouldSkipManualEntry(existing, opts)) {
     return { skipped: true, reason: "MANUAL_ENTRY_EXISTS", gradeEntryId: existing!.id };
   }
+  // Approved/locked marks are final until a reviewer reopens them.
+  if (existing?.isLocked) {
+    if (opts.force) {
+      throw httpError(
+        "Grade is locked. Reopen it before pushing a new score.",
+        409,
+        "GRADE_LOCKED"
+      );
+    }
+    return { skipped: true, reason: "GRADE_LOCKED", gradeEntryId: existing.id };
+  }
+
+  // Manual pushes happen after the exam and must respect the submission
+  // window. Auto-posts are provisional SUBMITTED rows created at attempt
+  // finalization, so they are not blocked by the window.
+  if (!opts.auto) {
+    const { assertWithinSubmissionWindow } = await import("../lib/gradeAccess");
+    await assertWithinSubmissionWindow({
+      examId: exam.id,
+      examComponentId: exam.examComponentId,
+      prisma: db,
+    });
+  }
 
   const provenance = {
     source: "ONLINE_EXAM",
@@ -697,7 +730,13 @@ async function recomputeAttemptTotals(attemptId: string) {
   for (const q of questions) {
     maxScore += Number(q.points) || 0;
     const a = answerByQ.get(q.id);
-    if (!a || a.pointsAwarded === null || a.pointsAwarded === undefined) {
+    if (!a) {
+      // No answer row means the student skipped it: that is a miss, not a
+      // pending essay, otherwise the attempt could never become final.
+      missedCount += 1;
+      continue;
+    }
+    if (a.pointsAwarded === null || a.pointsAwarded === undefined) {
       pendingCount += 1;
       continue;
     }
@@ -1249,6 +1288,13 @@ export const onlineExamService = {
       await ensureLegacyPaperApproved(e.id, schoolId);
       const fresh = await prisma.exam.findUnique({ where: { id: e.id } });
       if (!fresh || fresh.paperStatus !== "APPROVED") continue;
+      // Guard against denormalization drift: the current package must also be approved.
+      const head = await prisma.examPaperPackage.findFirst({
+        where: { examId: e.id },
+        orderBy: { revision: "desc" },
+        select: { status: true },
+      });
+      if (head && head.status !== "APPROVED") continue;
       if (fresh.deliveryMode === "OFFLINE") continue;
       if (e._count.questions < 1) continue;
 
@@ -1557,7 +1603,28 @@ export const onlineExamService = {
     if (attempt.status !== "IN_PROGRESS") throw httpError("Attempt is not in progress", 409);
     const minutes = Math.max(1, Math.min(180, Math.trunc(Number(extraMinutes) || 0)));
     const base = attempt.endsAt > new Date() ? attempt.endsAt : new Date();
-    const endsAt = new Date(base.getTime() + minutes * 60 * 1000);
+
+    // Never extend past the student's sitting or the exam window: the extra
+    // time must not let answers continue after the exam is over.
+    const [exam, seat] = await Promise.all([
+      prisma.exam.findUnique({
+        where: { id: attempt.examId },
+        select: { endDate: true },
+      }),
+      prisma.examSeatAllocation.findFirst({
+        where: { examId: attempt.examId, studentId: attempt.studentId, examScheduleId: { not: null } },
+        select: { schedule: { select: { endAt: true } } },
+        orderBy: { updatedAt: "desc" },
+      }),
+    ]);
+    const caps = [exam?.endDate, seat?.schedule?.endAt]
+      .filter((value): value is Date => Boolean(value))
+      .map((value) => new Date(value).getTime());
+    const requested = base.getTime() + minutes * 60 * 1000;
+    const endsAt = new Date(caps.length ? Math.min(requested, ...caps) : requested);
+    if (endsAt <= base) {
+      throw httpError("The sitting window has no time left to extend", 409, "WINDOW_CLOSED");
+    }
     await prisma.examAttempt.update({ where: { id: attemptId }, data: { endsAt } });
     emitLiveExamEvent({
       type: "attempt.extended",
@@ -1807,6 +1874,25 @@ export const onlineExamService = {
   /** Check if student is eligible for a retake based on exam's retakePolicy. */
   async getRetakeEligibility(examId: string, studentId: string) {
     const exam = await loadExamOrThrow(examId);
+
+    const attempts = await prisma.examAttempt.findMany({
+      where: { examId, studentId },
+      orderBy: { attemptNumber: "asc" },
+      select: {
+        id: true,
+        attemptNumber: true,
+        status: true,
+        submittedAt: true,
+        score: true,
+        maxScore: true,
+      },
+    });
+
+    // The first attempt is not a retake: it must never depend on a retake policy.
+    if (attempts.length === 0) {
+      return { eligible: true, nextAttemptNumber: 1, reason: "FIRST_ATTEMPT", isFirstAttempt: true };
+    }
+
     if (!exam.retakePolicy) {
       return { eligible: false, reason: "NO_RETAKE_POLICY" };
     }
@@ -1823,31 +1909,15 @@ export const onlineExamService = {
       return { eligible: false, reason: "RETAKES_DISABLED" };
     }
 
-    const attempts = await prisma.examAttempt.findMany({
-      where: { examId, studentId },
-      orderBy: { attemptNumber: "asc" },
-      select: {
-        id: true,
-        attemptNumber: true,
-        status: true,
-        submittedAt: true,
-        score: true,
-        maxScore: true,
-      },
-    });
-
-    if (attempts.length === 0) {
-      return { eligible: true, nextAttemptNumber: 1, reason: "FIRST_ATTEMPT", isFirstAttempt: true };
-    }
-
     const completedAttempts = attempts.filter((a) => a.status !== "IN_PROGRESS");
-    if (completedAttempts.length >= maxRetakes) {
+    // maxRetakes counts attempts AFTER the first one.
+    if (completedAttempts.length > maxRetakes) {
       return { eligible: false, reason: "MAX_RETAKES_REACHED", attemptsUsed: completedAttempts.length, maxRetakes };
     }
 
     const lastAttempt = completedAttempts[completedAttempts.length - 1];
     const waitingPeriodHours = policy.waitingPeriodHours ?? 0;
-    if (waitingPeriodHours > 0 && lastAttempt.submittedAt) {
+    if (waitingPeriodHours > 0 && lastAttempt?.submittedAt) {
       const waitUntil = new Date(lastAttempt.submittedAt.getTime() + waitingPeriodHours * 60 * 60 * 1000);
       if (new Date() < waitUntil) {
         return { eligible: false, reason: "WAITING_PERIOD", waitUntil: waitUntil.toISOString() };
@@ -1986,20 +2056,34 @@ export const onlineExamService = {
     }
 
     const endsAt = computeEndsAt(now, exam.duration, win.endAt);
-    const attempt = await prisma.examAttempt.create({
-      data: {
-        examId,
-        studentId,
-        schoolId,
-        attemptNumber: eligibility.nextAttemptNumber || 1,
-        status: "IN_PROGRESS",
-        startedAt: now,
-        endsAt,
-        instructionsAcceptedAt: now,
-        screenShareConsentedAt: needsScreenConsent ? now : null,
-        lastSeenAt: now,
-      },
-    });
+    let attempt;
+    try {
+      attempt = await prisma.examAttempt.create({
+        data: {
+          examId,
+          studentId,
+          schoolId,
+          attemptNumber: eligibility.nextAttemptNumber || 1,
+          status: "IN_PROGRESS",
+          startedAt: now,
+          endsAt,
+          instructionsAcceptedAt: now,
+          screenShareConsentedAt: needsScreenConsent ? now : null,
+          lastSeenAt: now,
+        },
+      });
+    } catch (err: any) {
+      // Two concurrent starts can compute the same attempt number; the unique
+      // constraint rejects one. Return the winner instead of a 500.
+      if (err?.code === "P2002") {
+        const existing = await prisma.examAttempt.findFirst({
+          where: { examId, studentId, status: "IN_PROGRESS" },
+          orderBy: { attemptNumber: "desc" },
+        });
+        if (existing) return this.getAttemptForStudent(existing.id, studentId);
+      }
+      throw err;
+    }
 
     emitLiveExamEvent({
       type: "attempt.started",

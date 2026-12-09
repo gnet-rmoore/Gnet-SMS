@@ -28,6 +28,23 @@ export const gradesheetVerificationController = {
       if (user.role === "PARENT" && !(await assertParentLinked(user.id, studentId))) {
         return res.status(403).json({ error: "Unauthorized" });
       }
+      if (["STUDENT", "PARENT"].includes(user.role)) {
+        const exam = await prisma.exam.findUnique({
+          where: { id: examId },
+          select: { isGradesReleased: true },
+        });
+        if (!exam?.isGradesReleased) {
+          return res.status(403).json({ error: "Grades for this exam have not been released yet" });
+        }
+      } else {
+        const student = await prisma.user.findUnique({
+          where: { id: studentId },
+          select: { schoolId: true },
+        });
+        if (!student || ((student as any).schoolId && (student as any).schoolId !== user.schoolId)) {
+          return res.status(403).json({ error: "Unauthorized" });
+        }
+      }
 
       const ids = Array.isArray(assessmentIds)
         ? [

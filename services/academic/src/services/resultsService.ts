@@ -47,6 +47,8 @@ export const resultsService = {
         schoolId,
         schoolYearId: { in: yearIds },
         isIncomplete: false,
+        // Unreviewed drafts and returned grades must never drive promotion.
+        status: { notIn: ["DRAFT", "REJECTED"] },
       },
     });
 
