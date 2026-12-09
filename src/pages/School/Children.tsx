@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../store/authStore";
 import { ChildSwitcher } from "../../components/ChildSwitcher";
 import { UserAvatar } from "../../components/UserAvatar";
+import { StudentStreamBadge } from "../../components/StudentStreamBadge";
 import { useParentChild } from "../../context/ParentChildContext";
 import { FamilyApplicationsPanel, useFamilyApplications } from "../../features/parent/FamilyApplicationsPanel";
 
@@ -107,6 +108,7 @@ export const Children = () => {
                     <p className="truncate text-sm font-medium text-slate-500">
                       {child.email || t("children.profileFallback")}
                     </p>
+                    <StudentStreamBadge stream={child.stream} className="mt-1.5" />
                   </div>
                 </div>
                 <p className="mt-6 text-sm text-slate-500">{t("children.cardHint")}</p>

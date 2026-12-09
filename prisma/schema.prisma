@@ -33,6 +33,7 @@ model School {
   documentSignatories String?
   brandColor         String                    @default("#2563eb")
   gradebookConfig    String?
+  streamEnforcement  Boolean                   @default(false)
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
   calendarPatterns   AcademicCalendarPattern[]
@@ -267,6 +268,7 @@ model User {
   updatedAt             DateTime           @updatedAt
   dob                   DateTime?
   gender                String?
+  stream                String?
   phone                 String?
   address               String?
   joiningDate           DateTime?
@@ -395,6 +397,7 @@ model Subject {
   code         String
   description  String?
   schoolId     String
+  streamScope  String       @default("ALL")
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
   classrooms   Classroom[]
@@ -430,6 +433,7 @@ model Classroom {
   subjectId      String?
   gradeLevelId   String?
   schoolYearId   String?
+  stream         String?
   ownerTeacherId String
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt

@@ -55,6 +55,8 @@ export const settingsApi = {
     api.delete(`/api/schools/${schoolId}/api-keys/${keyId}`),
   fetchSubscription: (schoolId: string) =>
     api.get(`/api/schools/${schoolId}/subscription`),
+  fetchStreamSummary: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/stream-summary`),
   syncGradebookStructureTemplate: (schoolId: string) =>
     api.post(`/api/schools/${schoolId}/gradebook/sync-structure-template`, {}),
 };

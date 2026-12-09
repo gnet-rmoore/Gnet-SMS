@@ -67,3 +67,104 @@ export function serializeGradebookConfig(config: GradebookConfig): string {
   const categories = normalizeCategories(config);
   return JSON.stringify(categories);
 }
+
+/* ---------------------------------------------------------------------------
+ * Stream-aware (Arts/Science) gradebook documents.
+ * Legacy arrays and { categories } keep working unchanged.
+ * ------------------------------------------------------------------------- */
+
+export const GRADEBOOK_STREAMS = ["ARTS", "SCIENCE"] as const;
+export type GradebookStream = (typeof GRADEBOOK_STREAMS)[number];
+
+export type GradebookDocument = {
+  default: GradebookCategory[];
+  tracks: Partial<Record<GradebookStream, GradebookCategory[]>>;
+};
+
+export const DEFAULT_GRADEBOOK_DOCUMENT: GradebookDocument = {
+  default: DEFAULT_GRADEBOOK_CONFIG.categories,
+  tracks: {},
+};
+
+function normalizeList(list: GradebookCategory[]): GradebookCategory[] {
+  return normalizeCategories({ categories: list });
+}
+
+function isStreamKey(value: string): value is GradebookStream {
+  return (GRADEBOOK_STREAMS as readonly string[]).includes(value);
+}
+
+/** Parse any stored shape into { default, tracks }. Never throws. */
+export function parseGradebookDocument(
+  raw: string | null | undefined
+): GradebookDocument {
+  if (!raw) return { default: [], tracks: {} };
+  try {
+    const parsed: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (Array.isArray(parsed)) {
+      const result = z.array(gradebookCategorySchema).min(1).safeParse(parsed);
+      return result.success
+        ? { default: normalizeList(result.data), tracks: {} }
+        : { default: [], tracks: {} };
+    }
+    if (!parsed || typeof parsed !== "object") return { default: [], tracks: {} };
+    const obj = parsed as Record<string, unknown>;
+
+    // Legacy { categories: [...] }
+    if (Array.isArray(obj.categories) && !Array.isArray(obj.default)) {
+      const result = z.array(gradebookCategorySchema).min(1).safeParse(obj.categories);
+      return result.success
+        ? { default: normalizeList(result.data), tracks: {} }
+        : { default: [], tracks: {} };
+    }
+
+    const defaultResult = Array.isArray(obj.default)
+      ? z.array(gradebookCategorySchema).min(1).safeParse(obj.default)
+      : null;
+    const tracks: GradebookDocument["tracks"] = {};
+    if (obj.tracks && typeof obj.tracks === "object" && !Array.isArray(obj.tracks)) {
+      for (const [key, value] of Object.entries(obj.tracks as Record<string, unknown>)) {
+        const streamKey = key.toUpperCase();
+        if (!isStreamKey(streamKey) || !Array.isArray(value)) continue;
+        const result = z.array(gradebookCategorySchema).min(1).safeParse(value);
+        if (result.success) tracks[streamKey] = normalizeList(result.data);
+      }
+    }
+    if (!defaultResult?.success && !Object.keys(tracks).length) {
+      return { default: [], tracks: {} };
+    }
+    return {
+      default: defaultResult?.success ? normalizeList(defaultResult.data) : [],
+      tracks,
+    };
+  } catch {
+    return { default: [], tracks: {} };
+  }
+}
+
+/** Resolve the columns for a student's stream (track wins, then default). */
+export function resolveGradebookCategories(
+  raw: string | null | undefined,
+  stream?: string | null
+): GradebookCategory[] {
+  const document = parseGradebookDocument(raw);
+  if (stream && isStreamKey(stream)) {
+    const track = document.tracks[stream];
+    if (track?.length) return track;
+  }
+  return document.default;
+}
+
+/** Serialize the v2 document. Always writes version 2. */
+export function serializeGradebookDocument(document: GradebookDocument): string {
+  const tracks: Record<string, GradebookCategory[]> = {};
+  for (const stream of GRADEBOOK_STREAMS) {
+    const track = document.tracks[stream];
+    if (track?.length) tracks[stream] = normalizeList(track);
+  }
+  return JSON.stringify({
+    version: 2,
+    default: normalizeList(document.default),
+    tracks,
+  });
+}

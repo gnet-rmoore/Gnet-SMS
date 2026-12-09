@@ -35,6 +35,8 @@ model Classroom {
   /// Homeroom Classroom.id when this is a subject classroom (no Prisma self-FK — soft UUID).
   parentClassroomId String?
   schoolYearId   String?
+  /// ARTS | SCIENCE | null (mixed). When set, members must match.
+  stream         String?
   /// Identity.User.id (no FK). Nullable so a year-transition can auto-create
   /// unassigned homeroom class groups; a teacher is assigned manually later.
   ownerTeacherId String?

@@ -155,8 +155,18 @@ export const classroomService = {
       sectionSubjectCode,
       capacity,
       allowOverfill,
+      stream: rawStream,
     } = data;
     const isClassGroup = !subjectId;
+    const explicitStream =
+      rawStream === undefined
+        ? undefined
+        : rawStream === null || String(rawStream).trim() === ""
+          ? null
+          : String(rawStream).trim().toUpperCase();
+    if (explicitStream !== undefined && explicitStream !== null && !["ARTS", "SCIENCE"].includes(explicitStream)) {
+      throw Object.assign(new Error("Stream must be ARTS or SCIENCE"), { status: 400 });
+    }
 
     if (!name) throw new Error("Class name is required");
     if (!schoolId) throw new Error("School ID is required");
@@ -180,6 +190,7 @@ export const classroomService = {
       }
     }
 
+    let inheritedStream: string | null = null;
     if (subjectId && (sourceClassroomId || parentClassroomId)) {
       const sourceGroupId = sourceClassroomId || parentClassroomId;
       const sourceGroup = await prisma.classroom.findFirst({
@@ -190,8 +201,10 @@ export const classroomService = {
           gradeLevelId: true,
           ownerTeacherId: true,
           organizationType: true,
+          stream: true,
         },
       });
+      inheritedStream = sourceGroup?.stream ?? null;
       if (
         sourceGroup &&
         requiresDistinctSpecialist(
@@ -226,6 +239,7 @@ export const classroomService = {
             sectionSubjectCode: sectionSubjectCode || null,
             capacity: normalizedCapacity ?? null,
             allowOverfill: Boolean(allowOverfill),
+            stream: explicitStream !== undefined ? explicitStream : inheritedStream,
           } as any,
         });
 
@@ -351,6 +365,7 @@ export const classroomService = {
       sectionSubjectCode,
       capacity,
       allowOverfill,
+      stream: rawStream,
     } = data;
 
     const existing = await prisma.classroom.findUnique({ where: { id } });
@@ -411,6 +426,16 @@ export const classroomService = {
     if (sectionSubjectCode !== undefined) {
       patch.sectionSubjectCode = sectionSubjectCode || null;
     }
+    if (rawStream !== undefined) {
+      const stream =
+        rawStream === null || String(rawStream).trim() === ""
+          ? null
+          : String(rawStream).trim().toUpperCase();
+      if (stream !== null && !["ARTS", "SCIENCE"].includes(stream)) {
+        throw Object.assign(new Error("Stream must be ARTS or SCIENCE"), { status: 400 });
+      }
+      patch.stream = stream;
+    }
     if (requestedOrganizationType !== undefined) {
       patch.organizationType = requestedOrganizationType;
     }
@@ -455,6 +480,14 @@ export const classroomService = {
       where: { id },
       data: patch,
     });
+
+    // Keep subject rooms aligned when a class group's stream changes.
+    if (rawStream !== undefined && !existing.subjectId) {
+      await prisma.classroom.updateMany({
+        where: { parentClassroomId: id, subjectId: { not: null } },
+        data: { stream: updatedClassroom.stream } as any,
+      });
+    }
 
     if (isDepartmentalizedGroup) {
       await prisma.classroomMember.deleteMany({
@@ -527,6 +560,19 @@ export const classroomService = {
         where: { classroomId_userId: { classroomId, userId } },
       });
       if (existingMember) return { ok: true, alreadyMember: true };
+
+      if ((classroom as any).stream) {
+        const memberUser = await getIdentityUser(userId);
+        const memberStream = String(memberUser?.stream || "").toUpperCase();
+        if (memberStream !== String((classroom as any).stream).toUpperCase()) {
+          throw Object.assign(
+            new Error(
+              `Student stream ${memberStream || "(none)"} does not match this classroom's ${(classroom as any).stream} stream`
+            ),
+            { status: 409, code: "CLASSROOM_STREAM_MISMATCH" }
+          );
+        }
+      }
 
       const count = await tx.classroomMember.count({
         where: { classroomId, role: "STUDENT" },
@@ -657,6 +703,7 @@ export const classroomService = {
           gradeLevelId,
           name: roomName,
           sectionSubjectCode,
+          stream: classGroup.stream ?? null,
         });
         updated.push(patched);
         continue;
@@ -671,6 +718,7 @@ export const classroomService = {
         sourceClassroomId: classGroupId,
         parentClassroomId: classGroupId,
         sectionSubjectCode,
+        stream: classGroup.stream ?? null,
       });
       created.push(room);
     }
@@ -950,12 +998,20 @@ export const classroomService = {
         subjectId: { not: null },
         status: "ACTIVE",
       },
-      select: { id: true },
+      select: { id: true, stream: true },
     });
 
     let touched = 0;
+    const memberStream =
+      action === "add" && children.some((child) => child.stream)
+        ? String((await getIdentityUser(userId))?.stream || "").toUpperCase()
+        : null;
     for (const child of children) {
       if (action === "add") {
+        // Never leak a student into a subject room of the other stream.
+        if (child.stream && String(child.stream).toUpperCase() !== memberStream) {
+          continue;
+        }
         await prisma.classroomMember
           .upsert({
             where: { classroomId_userId: { classroomId: child.id, userId } },

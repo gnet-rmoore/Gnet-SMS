@@ -1,5 +1,5 @@
 import prisma from "../lib/prisma";
-import { serializeGradebookConfig, parseGradebookConfig } from "../lib/gradebookConfig";
+import { serializeGradebookDocument, parseGradebookDocument } from "../lib/gradebookConfig";
 import {
   fetchAdmissionStats,
   fetchClassroomCount,
@@ -65,6 +65,7 @@ export const schoolService = {
       brandColor: school.brandColor,
       logoUrl: school.logoUrl,
       status: school.status,
+      streamEnforcement: school.streamEnforcement,
       admissionPolicy: policy,
       // Registrar-set public-apply background wins over the platform default.
       backgroundImageUrl: (policy.applyBackgroundUrl || school.backgroundImageUrl || "").trim() || null,
@@ -323,16 +324,28 @@ export const schoolService = {
             }
           : {}),
         brandColor: data.brandColor,
-        gradebookConfig:
-          data.gradebookConfig != null
-            ? typeof data.gradebookConfig === "string"
-              ? JSON.stringify(parseGradebookConfig(data.gradebookConfig).categories)
-              : serializeGradebookConfig({
-                  categories: Array.isArray(data.gradebookConfig)
-                    ? data.gradebookConfig
-                    : data.gradebookConfig.categories || [],
-                })
-            : data.gradebookConfig,
+        ...(data.streamEnforcement !== undefined
+          ? { streamEnforcement: Boolean(data.streamEnforcement) }
+          : {}),
+        ...(data.gradebookConfig !== undefined
+          ? {
+              gradebookConfig:
+                data.gradebookConfig == null
+                  ? null
+                  : typeof data.gradebookConfig === "string"
+                    ? serializeGradebookDocument(parseGradebookDocument(data.gradebookConfig))
+                    : serializeGradebookDocument({
+                        default: Array.isArray(data.gradebookConfig)
+                          ? data.gradebookConfig
+                          : data.gradebookConfig.default ||
+                            data.gradebookConfig.categories ||
+                            [],
+                        tracks: Array.isArray(data.gradebookConfig)
+                          ? {}
+                          : data.gradebookConfig.tracks || {},
+                      }),
+            }
+          : {}),
         ...(data.payrollAttendanceRules !== undefined
           ? {
               payrollAttendanceRules: serializePayrollAttendanceRules(

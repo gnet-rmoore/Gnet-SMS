@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   normalizeCategories,
-  parseGradebookConfig,
+  resolveGradebookCategories,
   type GradebookCategory,
 } from "./gradebookConfig";
 
@@ -141,6 +141,8 @@ export type ResolveStructureOpts = {
   schoolGradebookConfigRaw?: string | null;
   /** When true, stored component structure wins over the live school template. */
   structureCustom?: boolean;
+  /** ARTS | SCIENCE - selects the stream track when streams are enforced. */
+  stream?: string | null;
 };
 
 /** Stable fingerprint for comparing column sets (order-sensitive). */
@@ -197,7 +199,9 @@ export function resolveEffectiveAssessmentStructure(
         };
 
   const { componentStructureRaw, structureCustom = false } = opts;
-  const schoolConfig = parseGradebookConfig(opts.schoolGradebookConfigRaw);
+  const schoolConfig = {
+    categories: resolveGradebookCategories(opts.schoolGradebookConfigRaw, opts.stream),
+  };
   const schoolColumns = ensureUniqueStructureColumnIds(
     structureFromGradebookTemplate(
       schoolConfig.categories.filter((c) => c.isActive !== false)
@@ -242,9 +246,13 @@ export function legendCategoryForColumn(column: AssessmentStructureColumn): stri
   return "CLASS";
 }
 
-/** Default max points per column when not configured (teachers enter points earned, not %). */
+/**
+ * Default max points per column when not configured (teachers enter points
+ * earned, not %). A missing or zero max means "not configured", matching the
+ * academic service's calculation; otherwise a zero max would disable entry.
+ */
 export function defaultMaxScoreForColumn(column: AssessmentStructureColumn): number {
-  if (typeof column.maxScore === "number" && column.maxScore >= 0) {
+  if (typeof column.maxScore === "number" && column.maxScore > 0) {
     return column.maxScore;
   }
   const code = (column.shortCode || column.code || "").toUpperCase();
@@ -263,6 +271,18 @@ export function scoreToPercent(score: number, maxScore: number): number {
   return Math.min(100, Math.max(0, Math.round(pct * 10) / 10));
 }
 
+/**
+ * Parse one cell value. Empty strings and non-numeric values mean "no score"
+ * instead of being coerced to 0 (which used to drag totals down).
+ */
+function toFiniteScore(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
 /** Weighted average across structure columns; scores are points earned (normalized to %). */
 export function computeAssessmentTotal(
   scores: Record<string, number | null | undefined>,
@@ -272,14 +292,40 @@ export function computeAssessmentTotal(
   let weightTotal = 0;
   for (const col of columns) {
     if (col.isActive === false) continue;
-    const score = scores[col.id];
-    if (score === null || score === undefined || Number.isNaN(score)) continue;
+    const score = toFiniteScore(scores[col.id]);
+    if (score === null) continue;
     const w = Number(col.weightPct) || 0;
     if (w <= 0) continue;
-    const pct = scoreToPercent(Number(score), defaultMaxScoreForColumn(col));
+    const pct = scoreToPercent(score, defaultMaxScoreForColumn(col));
     weightedSum += pct * (w / 100);
     weightTotal += w;
   }
   if (weightTotal <= 0) return null;
   return Math.round((weightedSum / weightTotal) * 1000) / 10;
+}
+
+export type AssessmentPoints = { earned: number; possible: number };
+
+/**
+ * Raw points earned / possible across the same columns used by
+ * `computeAssessmentTotal`. Displayed next to the weighted percentage so
+ * teachers can see the actual marks (5 + 6 + 6 = 17) instead of only the
+ * normalized 0–100 rollup. Missing scores are ignored, like the total.
+ */
+export function computeAssessmentPoints(
+  scores: Record<string, number | null | undefined>,
+  columns: AssessmentStructureColumn[]
+): AssessmentPoints {
+  let earned = 0;
+  let possible = 0;
+  for (const col of columns) {
+    if (col.isActive === false) continue;
+    const score = toFiniteScore(scores[col.id]);
+    if (score === null) continue;
+    const max = defaultMaxScoreForColumn(col);
+    if (!(max > 0)) continue;
+    earned += Math.min(max, Math.max(0, score));
+    possible += max;
+  }
+  return { earned: round1(earned), possible: round1(possible) };
 }

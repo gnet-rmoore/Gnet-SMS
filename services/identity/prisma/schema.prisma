@@ -69,6 +69,8 @@ model School {
   documentSignatories String?
   brandColor         String    @default("#2563eb")
   gradebookConfig    String?
+  /// When true, students have an Arts/Science stream and gradebooks are stream-scoped.
+  streamEnforcement  Boolean   @default(false)
   /// JSON: payrollAttendanceRules — see docs/ATTENDANCE_INTEGRATION_PLAN.md
   payrollAttendanceRules String?
   /// JSON: securityPolicy — password / session rules for the school
@@ -190,6 +192,8 @@ model User {
   updatedAt          DateTime  @updatedAt
   dob                DateTime?
   gender             String?
+  /// ARTS | SCIENCE | null - only for STUDENT accounts
+  stream             String?
   phone              String?
   address            String?
   joiningDate        DateTime?

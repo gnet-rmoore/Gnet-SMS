@@ -23,6 +23,8 @@ export type ClassroomRef = {
   gradeLevelId: string | null;
   schoolYearId?: string | null;
   parentClassroomId?: string | null;
+  /** ARTS | SCIENCE | null (mixed) */
+  stream?: string | null;
   ownerTeacherId: string | null;
   _count?: { members: number };
 };

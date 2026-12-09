@@ -21,6 +21,7 @@ export const userController = {
       const result = await userService.getStudents(schoolId, {
         gradeLevelId: req.query.gradeLevelId ? String(req.query.gradeLevelId) : undefined,
         feeCohort: req.query.feeCohort ? String(req.query.feeCohort) : undefined,
+        stream: req.query.stream ? String(req.query.stream) : undefined,
         q: req.query.q ? String(req.query.q) : undefined,
         page: req.query.page as string | undefined,
         pageSize: req.query.pageSize as string | undefined,
@@ -39,6 +40,7 @@ export const userController = {
       const result = await userService.getStudents(schoolId, {
         gradeLevelId: req.query.gradeLevelId ? String(req.query.gradeLevelId) : undefined,
         feeCohort: req.query.feeCohort ? String(req.query.feeCohort) : undefined,
+        stream: req.query.stream ? String(req.query.stream) : undefined,
         q: req.query.q ? String(req.query.q) : undefined,
         page: req.query.page as string | undefined,
         pageSize: req.query.pageSize as string | undefined,
@@ -338,6 +340,7 @@ export const userController = {
                 phone: before.phone,
                 isActive: before.isActive,
                 photoUrl: before.photoUrl,
+                ...(before.stream !== undefined ? { stream: before.stream } : {}),
               }
             : null,
           after: {
@@ -345,6 +348,7 @@ export const userController = {
             email: user.email,
             role: user.role,
             phone: user.phone,
+            ...(user.stream !== undefined ? { stream: user.stream } : {}),
             isActive: user.isActive,
             photoUrl: user.photoUrl,
             changedFields: bodyKeys.filter((k) => k !== "password" && k !== "currentPassword"),
@@ -358,6 +362,54 @@ export const userController = {
         error: err.message || "Failed to update user",
         ...(err.code ? { code: err.code } : {}),
       });
+    }
+  },
+
+  async bulkAssignStudentStream(req: any, res: any) {
+    const { schoolId } = req.params;
+    try {
+      if (req.user?.schoolId !== schoolId && req.user?.role !== "SUPER_ADMIN") {
+        return res.status(403).json({ error: "Unauthorized" });
+      }
+      const studentIds = Array.isArray(req.body?.studentIds) ? req.body.studentIds : [];
+      const result = await userService.bulkAssignStudentStream(
+        schoolId,
+        studentIds,
+        req.body?.stream
+      );
+      await logSystemEvent(
+        "student_streams_assigned",
+        "USERS",
+        `Assigned ${result.updated} student(s) to ${result.stream || "no stream"}`,
+        "INFO",
+        req,
+        {
+          category: "USER_MGMT",
+          entityType: "STREAM_ASSIGNMENT",
+          entityId: schoolId,
+          schoolId,
+          after: { stream: result.stream, updated: result.updated },
+          tags: ["streams", "students"],
+        }
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 400).json({
+        error: err.message || "Failed to assign stream",
+        ...(err.code ? { code: err.code } : {}),
+      });
+    }
+  },
+
+  async getStreamSummary(req: any, res: any) {
+    const { schoolId } = req.params;
+    try {
+      if (req.user?.schoolId !== schoolId && req.user?.role !== "SUPER_ADMIN") {
+        return res.status(403).json({ error: "Unauthorized" });
+      }
+      res.json(await userService.getStreamSummary(schoolId));
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to load stream summary" });
     }
   },
 

@@ -7,8 +7,13 @@ import {
   listSubjectRooms,
   type ClassroomRef,
 } from "../lib/classroomClient";
-import { getIdentityUsersByIds, getSchoolGradebookConfig } from "../lib/identityClient";
+import {
+  getIdentityUsersByIds,
+  getSchoolGradebookConfig,
+  getSchoolStreamSettings,
+} from "../lib/identityClient";
 import { assertTeacherClassAccess } from "../lib/gradeAccess";
+import { createStreamStructureCache } from "../lib/streamStructure";
 import { gradeEditGrantService } from "./gradeEditGrantService";
 import { examService } from "./examService";
 import {
@@ -36,21 +41,25 @@ type ScopeInput = {
   classId: string;
   subjectId?: string | null;
   gradingClassroomId?: string | null;
+  stream?: string | null;
 };
 
 type SubjectScope = {
   class: { id: string; name: string; schoolYearId: string | null };
-  subject: { id: string; name: string; code?: string | null };
+  subject: { id: string; name: string; code?: string | null; streamScope?: string | null };
   gradingClassroom: ClassroomRef | null;
   availableSubjects: Array<{ id: string; name: string; gradingClassroomId: string }>;
   students: Array<{
     studentId: string;
     name: string;
     studentNumber: string | null;
+    stream: string | null;
     email?: string;
   }>;
   rosterIds: Set<string>;
   needsSubject: boolean;
+  /** True when the school enforces Arts/Science streams. */
+  streamEnforcement: boolean;
 };
 
 type ImportColumn = {
@@ -135,10 +144,15 @@ function first(value: unknown): string | undefined {
 async function subjectInfo(schoolId: string, subjectId: string) {
   const subject = await prisma.subject.findFirst({
     where: { id: subjectId, schoolId },
-    select: { id: true, name: true, code: true },
+    select: { id: true, name: true, code: true, streamScope: true },
   });
   return subject
-    ? { id: subject.id, name: subject.name, code: subject.code }
+    ? {
+        id: subject.id,
+        name: subject.name,
+        code: subject.code,
+        streamScope: subject.streamScope,
+      }
     : { id: subjectId, name: "Unknown subject", code: null };
 }
 
@@ -227,6 +241,8 @@ async function resolveSubjectScope(
         })
       );
 
+  const streamSettings = await getSchoolStreamSettings(schoolId);
+
   if (!gradingClassroom) {
     return {
       class: {
@@ -240,6 +256,7 @@ async function resolveSubjectScope(
       students: [],
       rosterIds: new Set<string>(),
       needsSubject: true,
+      streamEnforcement: streamSettings.enforcement,
     };
   }
 
@@ -263,8 +280,17 @@ async function resolveSubjectScope(
 
   await assertTeacherClassAccess(actor.id, gradingClassroom.id, actor.role);
 
+  const subject = await subjectInfo(schoolId, subjectId);
+  const subjectStreamScope = String(subject?.streamScope || "ALL").toUpperCase();
+
   const members = await getClassroomMembers(gradingClassroom.id, "STUDENT");
   const users = await getIdentityUsersByIds(members.map((m) => m.userId));
+  const requestedStream = String(input.stream || "").trim().toUpperCase();
+  if (requestedStream && !["ARTS", "SCIENCE"].includes(requestedStream)) {
+    throw httpError("Stream must be ARTS or SCIENCE", 400, "STREAM_INVALID");
+  }
+  // Stream scoping only applies when the school has enabled streams.
+  const streamFilter = streamSettings.enforcement ? requestedStream : "";
   const students = members
     .map((member) => {
       const user = users.get(member.userId);
@@ -272,8 +298,14 @@ async function resolveSubjectScope(
         studentId: member.userId,
         name: user?.name || "Unknown student",
         studentNumber: user?.studentIdNumber || null,
+        stream: user?.stream || null,
         email: user?.email || undefined,
       };
+    })
+    .filter((student) => !streamFilter || student.stream === streamFilter)
+    .filter((student) => {
+      if (!streamSettings.enforcement || subjectStreamScope === "ALL") return true;
+      return String(student.stream || "").toUpperCase() === subjectStreamScope;
     })
     .sort(
       (a, b) =>
@@ -287,12 +319,13 @@ async function resolveSubjectScope(
       name: classRoom.name,
       schoolYearId: classRoom.schoolYearId || null,
     },
-    subject: await subjectInfo(schoolId, subjectId),
+    subject,
     gradingClassroom,
     availableSubjects,
     students,
     rosterIds: new Set(students.map((student) => student.studentId)),
     needsSubject: false,
+    streamEnforcement: streamSettings.enforcement,
   };
 }
 
@@ -326,7 +359,8 @@ async function legendBands(schoolId: string) {
 
 async function resolveAssessmentColumns(
   components: any[],
-  schoolGradebookConfig: string | null
+  schoolGradebookConfig: string | null,
+  stream?: string | null
 ): Promise<{ columns: ImportColumn[]; byAssessment: Map<string, ImportColumn[]>; sources: Map<string, ImportAssessment["structureSource"]> }> {
   const columns: ImportColumn[] = [];
   const byAssessment = new Map<string, ImportColumn[]>();
@@ -337,6 +371,7 @@ async function resolveAssessmentColumns(
       componentStructureRaw: component.gradebookStructure,
       schoolGradebookConfigRaw: schoolGradebookConfig,
       structureCustom: component.gradebookStructureCustom,
+      stream,
     });
     sources.set(component.id, resolved.source);
     const assessmentColumns: ImportColumn[] = [];
@@ -408,10 +443,15 @@ async function buildTemplate(
   actor: Actor,
   query: Record<string, unknown>
 ) {
+  const streamFilter = String(first(query.stream) || "").trim().toUpperCase() || null;
+  if (streamFilter && !["ARTS", "SCIENCE"].includes(streamFilter)) {
+    throw httpError("Stream must be ARTS or SCIENCE", 400, "STREAM_INVALID");
+  }
   const scope = await resolveSubjectScope(schoolId, actor, {
     classId: first(query.classId) || "",
     subjectId: first(query.subjectId),
     gradingClassroomId: first(query.gradingClassroomId),
+    stream: streamFilter,
   });
 
   const years = await prisma.academicYear.findMany({
@@ -442,6 +482,8 @@ async function buildTemplate(
   const basePayload = {
     class: scope.class,
     subject: scope.subject,
+    stream: streamFilter || null,
+    streamEnforcement: scope.streamEnforcement,
     gradingClassroom: scope.gradingClassroom
       ? {
           id: scope.gradingClassroom.id,
@@ -509,7 +551,11 @@ async function buildTemplate(
     await loadComponents(schoolId, periodIds, requestedIds)
   );
   const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
-  const resolved = await resolveAssessmentColumns(components, schoolGradebookConfig);
+  const resolved = await resolveAssessmentColumns(
+    components,
+    schoolGradebookConfig,
+    scope.streamEnforcement ? streamFilter : null
+  );
 
   const assessments: ImportAssessment[] = components.map((component, index) => ({
     id: component.id,
@@ -602,6 +648,7 @@ async function validateImport(
     sourceFileName: string;
     academicYearId?: string;
     periodId?: string;
+    stream?: string;
     rows: GradeImportRowInput[];
   }
 ): Promise<ValidationResult> {
@@ -620,6 +667,7 @@ async function validateImport(
     classId: body.classId,
     subjectId: body.subjectId,
     gradingClassroomId: body.gradingClassroomId,
+    stream: body.stream,
   });
   if (!scope.gradingClassroom || scope.needsSubject) {
     throw httpError("Select a subject classroom before importing grades", 400, "SUBJECT_REQUIRED");
@@ -675,9 +723,30 @@ async function validateImport(
   }
 
   const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
-  const resolved = await resolveAssessmentColumns(components, schoolGradebookConfig);
+  const requestedStream = scope.streamEnforcement
+    ? String(body.stream || "").trim().toUpperCase() || null
+    : null;
+  const resolved = await resolveAssessmentColumns(
+    components,
+    schoolGradebookConfig,
+    requestedStream
+  );
   const columnMap = new Map<string, ImportColumn>();
   for (const column of resolved.columns) columnMap.set(column.key, column);
+
+  // Columns differ per stream: cache one map per stream used by the upload.
+  const columnMapCache = new Map<string, Map<string, ImportColumn>>();
+  columnMapCache.set(requestedStream || "__default__", columnMap);
+  const columnMapForStream = async (stream: string | null) => {
+    const cacheKey = stream || "__default__";
+    const cached = columnMapCache.get(cacheKey);
+    if (cached) return cached;
+    const next = await resolveAssessmentColumns(components, schoolGradebookConfig, stream);
+    const map = new Map<string, ImportColumn>();
+    for (const column of next.columns) map.set(column.key, column);
+    columnMapCache.set(cacheKey, map);
+    return map;
+  };
 
   const yearScopeIds =
     effectiveYearId === "CURRENT_YEAR"
@@ -741,13 +810,52 @@ async function validateImport(
       appendImportError(row, "Student is not on this grading class roster");
     }
 
+    let rowStream: string | null = null;
+    if (scope.streamEnforcement && row.studentId) {
+      const rosterStudent = scope.students.find(
+        (student) => student.studentId === row.studentId
+      );
+      rowStream = String(rosterStudent?.stream || "").toUpperCase() || null;
+      if (!rowStream) {
+        appendImportError(
+          row,
+          "STREAM_UNASSIGNED_STUDENT: Assign a stream to this student before importing"
+        );
+      } else if (requestedStream && rowStream !== requestedStream) {
+        appendImportError(
+          row,
+          `STREAM_MISMATCH: Student ${row.studentId} is in ${rowStream}, not ${requestedStream}`
+        );
+      }
+    }
+    const declaredRowStream = String(row.stream || "").trim().toUpperCase();
+    if (
+      scope.streamEnforcement &&
+      row.studentId &&
+      declaredRowStream &&
+      declaredRowStream !== (rowStream || "")
+    ) {
+      appendImportError(
+        row,
+        `STREAM_MISMATCH: Row declares ${declaredRowStream}, but student ${row.studentId} is in ${rowStream || "no stream"}`
+      );
+    }
+
     component = componentMap.get(row.assessmentId);
     if (!component) {
       appendImportError(row, "Assessment is not in the selected school scope");
     } else {
-      column = columnMap.get(`${row.assessmentId}::${row.structureColumnId}`);
+      const rowColumnMap = scope.streamEnforcement
+        ? await columnMapForStream(rowStream)
+        : columnMap;
+      column = rowColumnMap.get(`${row.assessmentId}::${row.structureColumnId}`);
       if (!column) {
-        appendImportError(row, "Column is not active in this assessment's gradebook structure");
+        appendImportError(
+          row,
+          scope.streamEnforcement && rowStream
+            ? `UNKNOWN_GRADE_COLUMN: Column ${row.structureColumnId} is not part of the ${rowStream} structure`
+            : "Column is not active in this assessment's gradebook structure"
+        );
       } else if (row.grade !== null && (row.grade < 0 || row.grade > column.maxScore)) {
         appendImportError(row, `Score must be between 0 and ${column.maxScore}`);
       }
@@ -826,7 +934,7 @@ async function validateImport(
     });
   }
 
-  if (scope.class.id !== scope.gradingClassroom.id) {
+  if (scope.class.id !== scope.gradingClassroom.id && !requestedStream) {
     const groupMembers = await getClassroomMembers(scope.class.id, "STUDENT").catch(() => []);
     if (
       groupMembers.length &&
@@ -899,6 +1007,7 @@ async function commitImport(schoolId: string, actor: Actor, body: any) {
     };
   }
 
+  const streamCache = createStreamStructureCache();
   for (const item of result.prepared) {
     const row = item.row;
     const sourceRef = `${body.sourceFileName || "grades-import.xlsx"}#${row.rowNumber ?? row.index + 1}`;
@@ -924,7 +1033,7 @@ async function commitImport(schoolId: string, actor: Actor, body: any) {
           source: "IMPORT",
           sourceRef,
         },
-        { role: actor.role, skipBatch: true }
+        { role: actor.role, skipBatch: true, streamCache }
       );
       saved.push({
         ...(row.rowNumber ? { rowNumber: row.rowNumber } : {}),

@@ -22,6 +22,25 @@ export async function fetchStudentGrades(studentId: string, authHeader?: string)
   return res.json();
 }
 
+/**
+ * How many GradeEntry rows exist for a student. Used to require confirmation
+ * before changing a student's Arts/Science stream. Returns null when the
+ * academic service cannot be reached (the caller fails open).
+ */
+export async function countStudentGradeEntries(studentId: string): Promise<number | null> {
+  try {
+    const res = await fetch(
+      `${ACADEMIC_URL}/api/internal/students/${studentId}/grade-entry-count`,
+      { headers: internalHeaders() }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Number(data?.count) || 0;
+  } catch {
+    return null;
+  }
+}
+
 /** Public apply form — list grade levels without user JWT. */
 export async function fetchSchoolGradeLevelsInternal(schoolId: string) {
   const res = await fetch(`${ACADEMIC_URL}/api/internal/schools/${schoolId}/grade-levels`, {

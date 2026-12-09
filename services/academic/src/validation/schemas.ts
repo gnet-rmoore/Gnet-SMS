@@ -53,6 +53,7 @@ export const gradeImportRowsSchema = z.object({
   sourceFileName: z.string().max(200).default("grades-import.xlsx"),
   academicYearId: z.string().max(80).optional(),
   periodId: z.string().max(80).optional(),
+  stream: z.string().max(20).optional(),
   rows: z
     .array(
       z.object({
@@ -65,6 +66,7 @@ export const gradeImportRowsSchema = z.object({
         assessmentId: z.string().min(1),
         assessmentLabel: z.string().max(200).optional().nullable(),
         structureColumnId: z.string().min(1),
+        stream: z.string().max(20).optional().nullable(),
         columnCode: z.string().max(80).optional().nullable(),
         columnLabel: z.string().max(200).optional().nullable(),
         grade: z.union([z.string().max(50), z.number(), z.null()]).optional(),

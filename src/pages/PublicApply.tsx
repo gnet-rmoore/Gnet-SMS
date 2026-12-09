@@ -647,6 +647,7 @@ export default function PublicApplyPage() {
               retry: t("common:retry", "Retry"),
             }}
             mode={applicantType === "RETURNING" ? "public-returning" : "public-new"}
+            streamEnforcement={Boolean(school?.streamEnforcement)}
             inputClassName={publicInput}
             labelClassName="text-sm font-medium text-slate-700"
             sectionTitleClassName="text-xs font-black uppercase tracking-widest text-slate-500"

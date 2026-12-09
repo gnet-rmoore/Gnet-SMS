@@ -432,6 +432,18 @@ export const academicController = {
   },
 
   /** Identity dashboard stats — live academic counts for a school. */
+  /** Internal: GradeEntry count for a student (stream-change confirmation). */
+  async countStudentGradeEntriesInternal(req: any, res: Response) {
+    try {
+      const count = await prisma.gradeEntry.count({
+        where: { studentId: String(req.params.studentId) },
+      });
+      res.json({ count });
+    } catch {
+      res.status(500).json({ error: "Failed to count grade entries" });
+    }
+  },
+
   async getSchoolStatsInternal(req: any, res: Response) {
     const { schoolId } = req.params;
     try {

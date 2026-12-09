@@ -17,6 +17,7 @@ import { format } from "date-fns";
 import { ChildSwitcher } from "../../components/ChildSwitcher";
 import { useParentChild } from "../../context/ParentChildContext";
 import { PageShell, PageHeader, Button, DataTable, dataTableClass } from "../../components/ui";
+import { resolveGradebookCategories } from "../../lib/gradebookConfig";
 
 interface GradeEntry {
   id: string;
@@ -37,6 +38,7 @@ export const StudentGrades = () => {
   const [grades, setGrades] = React.useState<GradeEntry[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [studentName, setStudentName] = React.useState("");
+  const [studentStream, setStudentStream] = React.useState<string | null>(null);
   const { children, studentId: parentStudentId, selectChild } = useParentChild();
 
   const isParent = user?.role === "PARENT";
@@ -58,12 +60,19 @@ export const StudentGrades = () => {
 
       // Parent-safe child name comes from the linked-children response.
       if (isParent) {
-        setStudentName(children.find((child) => child.id === studentId)?.name || "");
+        const child = children.find((c) => c.id === studentId);
+        setStudentName(child?.name || "");
+        setStudentStream(child?.stream || null);
       } else if (paramStudentId && paramStudentId !== user?.id) {
         const userRes = await fetch(`/api/users/${paramStudentId}`, { headers: { Authorization: `Bearer ${accessToken}` } });
-        if (userRes.ok) setStudentName((await userRes.json()).name);
+        if (userRes.ok) {
+          const viewed = await userRes.json();
+          setStudentName(viewed.name);
+          setStudentStream(viewed.stream || null);
+        }
       } else {
         setStudentName(user?.name || "");
+        setStudentStream(user?.stream || null);
       }
     } catch (error) {
       console.error("Failed to fetch grades:", error);
@@ -96,14 +105,19 @@ export const StudentGrades = () => {
   );
 
   const getExamAverage = (examGrades: GradeEntry[]) => {
-    let columns: Array<{ id: string; name: string; code: string; weightPct: number; isActive?: boolean }> = [];
-    try {
-      if (school?.gradebookConfig) {
-        columns = JSON.parse(school.gradebookConfig).filter((c: any) => c.isActive !== false);
-      }
-    } catch (e) {
-      console.error("Failed to parse gradebookConfig", e);
-    }
+    let columns: Array<{ id: string; name: string; code: string; weightPct: number; isActive?: boolean }> =
+      resolveGradebookCategories(
+        school?.gradebookConfig,
+        school?.streamEnforcement ? studentStream : null
+      )
+        .filter((c) => c.isActive !== false)
+        .map((c) => ({
+          id: c.id || c.shortCode || c.code || "",
+          name: c.label || c.name || "",
+          code: c.shortCode || c.code || "",
+          weightPct: Number(c.weightPct) || 0,
+          isActive: c.isActive,
+        }));
     if (columns.length === 0) {
       columns = [
         { id: "homework", name: "Homework", code: "HW", weightPct: 20 },

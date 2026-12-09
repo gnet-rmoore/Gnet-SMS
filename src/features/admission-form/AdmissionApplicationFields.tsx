@@ -26,6 +26,8 @@ export type AdmissionApplicationFieldsProps = {
   labelClassName?: string;
   sectionTitleClassName?: string;
   gradeLoadState?: "loading" | "error" | "empty" | "ready";
+  /** Show the Arts/Science select when the school enables streams. */
+  streamEnforcement?: boolean;
   onRetryGrades?: () => void;
   gradesStateLabels?: {
     loading: string;
@@ -55,6 +57,7 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
   dob: "admissions.manualAdmission.form.field.dob",
   gender: "admissions.manualAdmission.form.field.gender",
   gradeLevelId: "admissions.manualAdmission.form.field.gradeApplyingFor",
+  stream: "pages:students.stream",
   studentIdNumber: "admissions.manualAdmission.form.field.studentIdNumber",
   address: "admissions.manualAdmission.form.field.address",
   fatherName: "admissions.manualAdmission.form.field.fatherGuardianName",
@@ -97,6 +100,7 @@ export function AdmissionApplicationFields({
   labelClassName = DEFAULT_LABEL,
   sectionTitleClassName = DEFAULT_SECTION,
   gradeLoadState = "ready",
+  streamEnforcement = false,
   onRetryGrades,
   gradesStateLabels,
   submitting = false,
@@ -280,6 +284,33 @@ export function AdmissionApplicationFields({
                 ) : null}
                 <FieldError code={errors?.gradeLevelId} />
               </div>
+              {streamEnforcement ? (
+                <div className="space-y-1">
+                  {label("stream", { required: true })}
+                  <select
+                    id="admission-stream"
+                    aria-invalid={Boolean(errors?.stream)}
+                    aria-required
+                    value={f.stream}
+                    onChange={(e) => set({ stream: e.target.value })}
+                    disabled={submitting}
+                    className={cn(inputCls("stream"), "font-bold")}
+                  >
+                    <option value="">
+                      {t("pages:students.streamChoose", {
+                        defaultValue: "Choose Arts or Science",
+                      })}
+                    </option>
+                    <option value="ARTS">
+                      {t("pages:students.streamArts", { defaultValue: "Arts" })}
+                    </option>
+                    <option value="SCIENCE">
+                      {t("pages:students.streamScience", { defaultValue: "Science" })}
+                    </option>
+                  </select>
+                  <FieldError code={errors?.stream} />
+                </div>
+              ) : null}
             </div>
             {isReturningPublic ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

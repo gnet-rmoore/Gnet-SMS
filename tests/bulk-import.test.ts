@@ -254,7 +254,7 @@ const classGroups = [
 
 assert(
   studentImportTemplateCsv().split("\n")[0] ===
-    "name,email,studentIdNumber,gradeLevel,feeCohort,classroomCode",
+    "name,email,studentIdNumber,gradeLevel,feeCohort,stream,classroomCode",
   "student template uses only essential headers"
 );
 assert(

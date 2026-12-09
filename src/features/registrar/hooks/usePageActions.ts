@@ -164,6 +164,7 @@ export function usePageActions(deps: PageActionsDeps) {
       parentName: student.parentName || "",
       parentPhone: student.parentPhone || "",
       gradeLevelId: student.gradeLevelId || "",
+      stream: student.stream || "",
       isActive: student.isActive !== false
     });
     setShowEditStudentModal(true);
@@ -186,6 +187,9 @@ export function usePageActions(deps: PageActionsDeps) {
         parentName: studentFormData.parentName,
         parentPhone: studentFormData.parentPhone,
         gradeLevelId: studentFormData.gradeLevelId || undefined,
+        ...(school?.streamEnforcement
+          ? { stream: studentFormData.stream || null }
+          : {}),
         isActive: studentFormData.isActive,
       });
       setSuccessMessage(t("admissions.toast.studentUpdated"));

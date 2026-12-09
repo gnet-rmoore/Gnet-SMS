@@ -4,7 +4,7 @@ import {
   parseAssessmentStructure,
   resolveEffectiveAssessmentStructure,
 } from "../lib/assessmentStructure";
-import { getSchoolGradebookConfig } from "../lib/identityClient";
+import { getSchoolStreamSettings } from "../lib/identityClient";
 import {
   syllabusPayloadHasContentChanges,
   validateSyllabusCalendarPayload,
@@ -25,6 +25,17 @@ import {
  * - deleteSubject / deleteGradeLevel check Classroom usage via internal HTTP
  *   (cross-schema). Lifecycle admission checks remain a documented gap.
  */
+function normalizeSubjectStreamScope(value: unknown): string {
+  if (value === undefined || value === null || value === "") return "ALL";
+  const key = String(value).trim().toUpperCase();
+  if (!["ALL", "ARTS", "SCIENCE"].includes(key)) {
+    throw Object.assign(new Error("streamScope must be ALL, ARTS or SCIENCE"), {
+      status: 400,
+    });
+  }
+  return key;
+}
+
 export const academicService = {
   async getCalendar(schoolId: string) {
     // Shared resolver so the Academic Calendar, School Calendar and Exams
@@ -124,11 +135,12 @@ export const academicService = {
       data: { isActive: false },
     });
 
-    const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
-    const templateColumns = resolveEffectiveAssessmentStructure(
-      null,
-      schoolGradebookConfig
-    ).columns;
+    const streamSettings = await getSchoolStreamSettings(schoolId);
+    // With streams enforced a single cached structure cannot represent both
+    // tracks: leave it null so each student resolves their stream structure.
+    const templateColumns = streamSettings.enforcement
+      ? []
+      : resolveEffectiveAssessmentStructure(null, streamSettings.gradebookConfig).columns;
     const templateSerialized =
       templateColumns.length > 0
         ? serializeAssessmentStructure(templateColumns)
@@ -209,15 +221,16 @@ export const academicService = {
     } = data;
 
     const isCustom = Boolean(gradebookStructureCustom);
-    const schoolGradebookConfig = isCustom
+    const streamSettings = isCustom
       ? null
-      : await getSchoolGradebookConfig(period.schoolId);
-    const templateColumns = !isCustom
-      ? resolveEffectiveAssessmentStructure({
-          schoolGradebookConfigRaw: schoolGradebookConfig,
-          structureCustom: false,
-        }).columns
-      : null;
+      : await getSchoolStreamSettings(period.schoolId);
+    const templateColumns =
+      !isCustom && streamSettings && !streamSettings.enforcement
+        ? resolveEffectiveAssessmentStructure({
+            schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+            structureCustom: false,
+          }).columns
+        : null;
 
     return prisma.examComponent.create({
       data: {
@@ -286,13 +299,15 @@ export const academicService = {
           select: { schoolId: true },
         });
         if (existing) {
-          const schoolGradebookConfig = await getSchoolGradebookConfig(existing.schoolId);
-          const { columns } = resolveEffectiveAssessmentStructure({
-            schoolGradebookConfigRaw: schoolGradebookConfig,
-            structureCustom: false,
-          });
-          if (columns.length) {
-            updateData.gradebookStructure = serializeAssessmentStructure(columns);
+          const streamSettings = await getSchoolStreamSettings(existing.schoolId);
+          if (!streamSettings.enforcement) {
+            const { columns } = resolveEffectiveAssessmentStructure({
+              schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+              structureCustom: false,
+            });
+            if (columns.length) {
+              updateData.gradebookStructure = serializeAssessmentStructure(columns);
+            }
           }
         }
       }
@@ -491,6 +506,7 @@ export const academicService = {
     if (!trimmedCode) throw new Error("Subject code is required");
     if (!schoolId) throw new Error("School ID is required");
     assertValidSubjectName(trimmedName);
+    const streamScope = normalizeSubjectStreamScope(data.streamScope);
 
     const schoolSubjects = await prisma.subject.findMany({ where: { schoolId } });
     const exists = schoolSubjects.some(
@@ -502,7 +518,9 @@ export const academicService = {
     }
 
     try {
-      return await prisma.subject.create({ data: { name: trimmedName, code: trimmedCode, description, schoolId } });
+      return await prisma.subject.create({
+        data: { name: trimmedName, code: trimmedCode, description, schoolId, streamScope },
+      });
     } catch (err: any) {
       if (err.code === "P2002") {
         throw new Error(`Subject with code ${trimmedCode} already exists`);
@@ -532,7 +550,17 @@ export const academicService = {
     }
 
     try {
-      return await prisma.subject.update({ where: { id }, data: { name: trimmedName, code: trimmedCode, description } });
+      return await prisma.subject.update({
+        where: { id },
+        data: {
+          name: trimmedName,
+          code: trimmedCode,
+          description,
+          ...(data.streamScope !== undefined
+            ? { streamScope: normalizeSubjectStreamScope(data.streamScope) }
+            : {}),
+        },
+      });
     } catch (err: any) {
       if (err.code === "P2002") {
         throw new Error(`Subject with code ${trimmedCode} already exists`);

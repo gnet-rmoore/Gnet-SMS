@@ -20,7 +20,8 @@ type RecognitionField =
   | "subject"
   | "student"
   | "studentIdNumber"
-  | "assessment";
+  | "assessment"
+  | "stream";
 
 export type SimpleGradeRow = {
   classGroup: string;
@@ -28,9 +29,17 @@ export type SimpleGradeRow = {
   student: string;
   studentIdNumber: string;
   assessment: string;
+  stream: string;
   scores: Record<string, string | number | null>;
   __sourceRow?: number | null;
 };
+
+/** Recognition headers; Stream is only included when the school enables streams. */
+export function simpleRecognitionHeaders(payload: GradeImportTemplatePayload): string[] {
+  return payload.streamEnforcement
+    ? [...SIMPLE_SCHOOL_GRADE_HEADERS, "Stream"]
+    : [...SIMPLE_SCHOOL_GRADE_HEADERS];
+}
 
 export type ParsedSimpleGradeTemplate = {
   rows: SimpleGradeRow[];
@@ -59,6 +68,9 @@ const HEADER_ALIASES: Record<string, RecognitionField> = {
   assessment: "assessment",
   "assessment label": "assessment",
   assessmentlabel: "assessment",
+  stream: "stream",
+  "stream name": "stream",
+  track: "stream",
 };
 
 function text(value: unknown): string {
@@ -179,7 +191,8 @@ export function getSimpleGradeHeaderIssues(
       continue;
     }
     const key = normalized(header);
-    if (HEADER_ALIASES[key]) {
+    const reserved = HEADER_ALIASES[key];
+    if (reserved && (reserved !== "stream" || payload.streamEnforcement)) {
       issues.push(
         `Gradebook structure column "${header}" conflicts with a built-in template column. Rename it in Settings.`
       );
@@ -199,7 +212,7 @@ export function buildSimpleGradeHeaders(
   assessmentId: string
 ): string[] {
   return [
-    ...SIMPLE_SCHOOL_GRADE_HEADERS,
+    ...simpleRecognitionHeaders(payload),
     ...assessmentColumns(payload, assessmentId).map(simpleGradeColumnHeader).filter(Boolean),
   ];
 }
@@ -229,6 +242,7 @@ export function buildSimpleGradeRows(
       student: student.name,
       studentIdNumber: text(student.studentNumber),
       assessment: assessment?.label || "",
+      stream: text(student.stream),
       scores,
       __sourceRow: null,
     };
@@ -241,6 +255,7 @@ export async function buildSimpleSchoolGradeImportWorkbook(
 ): Promise<Uint8Array> {
   const headers = buildSimpleGradeHeaders(payload, assessmentId);
   const rows = buildSimpleGradeRows(payload, assessmentId);
+  const recognitionHeaders = simpleRecognitionHeaders(payload);
   const XLSX = await import("xlsx");
   const workbook = XLSX.utils.book_new();
 
@@ -252,7 +267,8 @@ export async function buildSimpleSchoolGradeImportWorkbook(
       row.student,
       row.studentIdNumber,
       row.assessment,
-      ...headers.slice(SIMPLE_SCHOOL_GRADE_HEADERS.length).map((header) => row.scores[header] ?? ""),
+      ...(payload.streamEnforcement ? [row.stream] : []),
+      ...headers.slice(recognitionHeaders.length).map((header) => row.scores[header] ?? ""),
     ]),
   ]);
   grades["!cols"] = [
@@ -261,13 +277,17 @@ export async function buildSimpleSchoolGradeImportWorkbook(
     { wch: 26 },
     { wch: 18 },
     { wch: 24 },
-    ...headers.slice(SIMPLE_SCHOOL_GRADE_HEADERS.length).map(() => ({ wch: 18 })),
+    ...(payload.streamEnforcement ? [{ wch: 12 }] : []),
+    ...headers.slice(recognitionHeaders.length).map(() => ({ wch: 18 })),
   ];
   XLSX.utils.book_append_sheet(workbook, grades, "Grades");
 
   const instructions = XLSX.utils.aoa_to_sheet([
     ["How to use this template"],
     ["1. Keep Class Group, Subject, Student, Student ID and Assessment exactly as downloaded."],
+    ...(payload.streamEnforcement
+      ? [["1b. The Stream column must match the student's stream (Arts or Science)."]]
+      : []),
     ["2. Enter scores under the Gradebook structure columns."],
     ["3. Leave a score blank to skip that grade cell."],
     ["4. Upload this file with the same class, subject and assessment selected."],
@@ -276,13 +296,14 @@ export async function buildSimpleSchoolGradeImportWorkbook(
   instructions["!cols"] = [{ wch: 100 }];
   XLSX.utils.book_append_sheet(workbook, instructions, "Instructions");
 
+  const freezeColumn = String.fromCharCode(65 + recognitionHeaders.length);
   return finalizeWorkbook(workbook, {
     lists: [],
     rules: [],
     freeze: {
       sheetName: "Grades",
-      topLeftCell: "F2",
-      xSplit: SIMPLE_SCHOOL_GRADE_HEADERS.length,
+      topLeftCell: `${freezeColumn}2`,
+      xSplit: recognitionHeaders.length,
       ySplit: 1,
     },
   });
@@ -367,8 +388,10 @@ export function parseSimpleGradeRecords(matrix: unknown[][]): Omit<ParsedSimpleG
     });
     const studentIdHeader = recognitionHeaders.studentIdNumber;
     const studentIdNumber = studentIdHeader ? text(raw[studentIdHeader]) : "";
+    const streamHeader = recognitionHeaders.stream;
+    const stream = streamHeader ? text(raw[streamHeader]) : "";
     const scoreValues = gradeHeaders.map((header) => text(raw[header]));
-    if (![...values, studentIdNumber, ...scoreValues].some(Boolean)) continue;
+    if (![...values, studentIdNumber, stream, ...scoreValues].some(Boolean)) continue;
 
     const missing = required.filter((_, index) => !values[index]);
     if (missing.length) {
@@ -388,6 +411,7 @@ export function parseSimpleGradeRecords(matrix: unknown[][]): Omit<ParsedSimpleG
       student: values[2],
       studentIdNumber,
       assessment: values[3],
+      stream,
       scores,
       __sourceRow: sourceRow,
     });
@@ -526,7 +550,12 @@ export function resolveSimpleGradeRows(
       rowErrors.push("Assessment does not match the selected assessment");
     }
 
-    const students = studentsByName.get(normalized(row.student)) || [];
+    const enforcement = Boolean(payload.streamEnforcement);
+    const rowStream = text(row.stream).toUpperCase();
+    const nameMatches = studentsByName.get(normalized(row.student)) || [];
+    const streamMatches = rowStream
+      ? nameMatches.filter((match) => text(match.stream).toUpperCase() === rowStream)
+      : nameMatches;
     const rowId = normalized(row.studentIdNumber);
     let student: GradeImportTemplatePayload["students"][number] | undefined;
 
@@ -536,17 +565,44 @@ export function resolveSimpleGradeRows(
         rowErrors.push("Student ID was not found in this class roster");
       } else if (idMatches.length > 1) {
         rowErrors.push("Student ID is ambiguous in this class roster");
-      } else if (!students.some((match) => match.studentId === idMatches[0].studentId)) {
+      } else if (!nameMatches.some((match) => match.studentId === idMatches[0].studentId)) {
         rowErrors.push("Student ID and student name do not match");
+      } else if (
+        enforcement &&
+        rowStream &&
+        text(idMatches[0].stream).toUpperCase() !== rowStream
+      ) {
+        rowErrors.push(
+          `STREAM_MISMATCH: Student is in ${text(idMatches[0].stream) || "no stream"}, not ${rowStream}`
+        );
       } else {
         student = idMatches[0];
       }
-    } else if (!students.length) {
+    } else if (!nameMatches.length) {
       rowErrors.push("Student was not found in this class roster");
-    } else if (students.length > 1) {
-      rowErrors.push("Student name is ambiguous in this class roster");
+    } else if (streamMatches.length === 1) {
+      student = streamMatches[0];
+    } else if (enforcement && rowStream && streamMatches.length === 0) {
+      rowErrors.push(
+        `STREAM_MISMATCH: No student named "${row.student}" is in ${rowStream}`
+      );
+    } else if (nameMatches.length > 1) {
+      rowErrors.push(
+        enforcement && !rowStream
+          ? "STREAM_AMBIGUOUS: Student name matches more than one student; include the Stream column"
+          : "Student name is ambiguous in this class roster"
+      );
     } else {
-      student = students[0];
+      student = nameMatches[0];
+    }
+
+    if (student && enforcement) {
+      const studentStream = text(student.stream).toUpperCase();
+      if (!studentStream) {
+        rowErrors.push("STREAM_UNASSIGNED_STUDENT: This student has no stream assigned");
+      } else if (rowStream && studentStream !== rowStream) {
+        rowErrors.push(`STREAM_MISMATCH: Student is in ${studentStream}, not ${rowStream}`);
+      }
     }
 
     if (rowErrors.length || !student) {
@@ -578,6 +634,7 @@ export function resolveSimpleGradeRows(
         columnCode: column.code,
         columnLabel: column.label,
         grade: value as GradeImportRow["grade"],
+        ...(row.stream ? { stream: row.stream.toUpperCase() } : {}),
         __sourceRow: sourceRow,
       });
     }
@@ -598,6 +655,7 @@ export function buildSimpleGradeImportRequest(
     sourceFileName,
     ...(payload.scope.academicYearId ? { academicYearId: payload.scope.academicYearId } : {}),
     ...(payload.scope.periodId ? { periodId: payload.scope.periodId } : {}),
+    ...(payload.stream ? { stream: payload.stream } : {}),
     rows,
   };
 }

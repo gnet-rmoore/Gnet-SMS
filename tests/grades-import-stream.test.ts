@@ -1,0 +1,138 @@
+import {
+  buildSimpleGradeHeaders,
+  getSimpleGradeHeaderIssues,
+  parseSimpleGradeRecords,
+  resolveSimpleGradeRows,
+} from "../src/features/grade-import/simpleSchoolGradeImport.ts";
+import type { GradeImportTemplatePayload } from "../src/features/grade-import/types.ts";
+import { createAssert } from "./helpers/assert.ts";
+
+const { assert, summary } = createAssert();
+
+console.log("=========================================");
+console.log(" GRADES IMPORT STREAM TESTS");
+console.log("=========================================\n");
+
+const column = {
+  key: "a1::HW",
+  assessmentId: "a1",
+  assessmentLabel: "Midterm",
+  structureColumnId: "HW",
+  code: "HW",
+  label: "Homework",
+  componentType: "HOMEWORK",
+  legendCategory: "ASSIGNMENT" as const,
+  weightPct: 20,
+  maxScore: 10,
+  isActive: true as const,
+  structureSource: "school" as const,
+};
+
+function payload(streamEnforcement: boolean): GradeImportTemplatePayload {
+  return {
+    class: { id: "c1", name: "Grade 5 - A", schoolYearId: null },
+    subject: { id: "s1", name: "Math" },
+    ...(streamEnforcement ? { streamEnforcement: true } : {}),
+    gradingClassroom: {
+      id: "r1",
+      name: "Grade 5 A - Math",
+      subjectId: "s1",
+      parentClassroomId: "c1",
+    },
+    availableSubjects: [],
+    availableAcademicYears: [],
+    availablePeriods: [],
+    needsSubject: false,
+    scope: {
+      academicYearId: "y1",
+      periodId: "p1",
+      assessments: [
+        {
+          id: "a1",
+          label: "Midterm",
+          shortCode: "MID",
+          periodId: "p1",
+          periodLabel: "Term 1",
+          structureSource: "school",
+          gradeSubmissionDeadline: null,
+        },
+      ],
+    },
+    columns: [column],
+    students: [
+      { studentId: "st1", name: "Ada", studentNumber: "1", stream: "ARTS", email: "ada@x.com" },
+      { studentId: "st2", name: "Grace", studentNumber: "2", stream: "SCIENCE", email: "grace@x.com" },
+      { studentId: "st3", name: "Ada", studentNumber: "3", stream: "SCIENCE", email: "ada2@x.com" },
+    ],
+    cells: {},
+    legend: [],
+    limits: { maxRows: 100, maxFileBytes: 1000, estimatedRows: 0 },
+  };
+}
+
+assert(
+  buildSimpleGradeHeaders(payload(true), "a1").includes("Stream"),
+  "stream column is added when the school enforces streams"
+);
+assert(
+  !buildSimpleGradeHeaders(payload(false), "a1").includes("Stream"),
+  "stream column is absent for schools without streams"
+);
+
+// A gradebook column literally named "Stream" is only reserved when the
+// school enables streams - legacy schools keep their column.
+const streamNamedColumnPayload = {
+  ...payload(false),
+  columns: [{ ...column, label: "Stream", code: "STR" }],
+};
+assert(
+  getSimpleGradeHeaderIssues(streamNamedColumnPayload, "a1").length === 0,
+  "a Stream-named column is allowed when streams are off"
+);
+assert(
+  getSimpleGradeHeaderIssues({ ...streamNamedColumnPayload, streamEnforcement: true }, "a1")
+    .length === 1,
+  "a Stream-named column conflicts when streams are on"
+);
+
+const matrix = [
+  ["Class Group", "Subject", "Student", "Student ID", "Assessment", "Stream", "Homework"],
+  ["Grade 5 - A", "Math", "Ada", "1", "Midterm", "ARTS", "8"],
+];
+const parsed = parseSimpleGradeRecords(matrix);
+assert(parsed.parseErrors.length === 0, "a stream template parses cleanly");
+assert(parsed.rows[0]?.stream === "ARTS", "the stream cell is recognized");
+
+const arts = resolveSimpleGradeRows(parsed, payload(true), "a1");
+assert(arts.errors.length === 0, "Arts row resolves without errors");
+assert(arts.rows[0]?.studentId === "st1", "the stream disambiguates the student name");
+
+const ambiguousMatrix = [
+  ["Class Group", "Subject", "Student", "Student ID", "Assessment", "Homework"],
+  ["Grade 5 - A", "Math", "Ada", "", "Midterm", "8"],
+];
+const ambiguous = resolveSimpleGradeRows(
+  parseSimpleGradeRecords(ambiguousMatrix),
+  payload(true),
+  "a1"
+);
+assert(
+  ambiguous.errors.some((message) => message.includes("STREAM_AMBIGUOUS")),
+  "an ambiguous name without a stream is rejected with STREAM_AMBIGUOUS"
+);
+
+const mismatchMatrix = [
+  ["Class Group", "Subject", "Student", "Student ID", "Assessment", "Stream", "Homework"],
+  ["Grade 5 - A", "Math", "Grace", "2", "Midterm", "ARTS", "8"],
+];
+const mismatch = resolveSimpleGradeRows(
+  parseSimpleGradeRecords(mismatchMatrix),
+  payload(true),
+  "a1"
+);
+assert(
+  mismatch.errors.some((message) => message.includes("STREAM_MISMATCH")),
+  "a declared stream that differs from the student's stream is rejected"
+);
+
+summary("grades-import-stream");

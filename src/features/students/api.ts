@@ -23,4 +23,6 @@ export const studentsApi = {
   deleteUser: (id: string) => api.delete(`/api/users/${id}`),
   addClassroomMember: (classroomId: string, data: unknown) =>
     api.post(`/api/classrooms/${classroomId}/members`, data),
+  bulkAssignStream: (schoolId: string, studentIds: string[], stream: string | null) =>
+    api.post(`/api/schools/${schoolId}/students/stream`, { studentIds, stream }),
 };

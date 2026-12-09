@@ -430,17 +430,32 @@ export const Gradebook = () => {
     [assessmentScope, school?.id]
   );
 
+  /** Columns that apply to one student (its stream structure when enforced). */
+  const columnsForRow = useCallback(
+    (row: AssessmentGradeRow) => {
+      const ids = row.structureColumnIds;
+      if (assessmentMeta?.streamEnforcement && Array.isArray(ids) && ids.length) {
+        const allowed = new Set(ids);
+        return structureColumns.filter((col) => allowed.has(col.id));
+      }
+      return structureColumns;
+    },
+    [assessmentMeta?.streamEnforcement, structureColumns]
+  );
+
   const assessmentEntries: LocalGradeCell[] = useMemo(
     () =>
-      assessmentRows.flatMap((r) =>
-        structureColumns.map((col) => ({
-          studentId: r.studentId,
-          structureColumnId: col.id,
-          grade: r.cells[col.id]?.grade ?? null,
-          isIncomplete: Boolean(r.cells[col.id]?.isIncomplete),
-        }))
-      ),
-    [assessmentRows, structureColumns]
+      assessmentRows
+        .filter((r) => !r.needsStream)
+        .flatMap((r) =>
+          columnsForRow(r).map((col) => ({
+            studentId: r.studentId,
+            structureColumnId: col.id,
+            grade: r.cells[col.id]?.grade ?? null,
+            isIncomplete: Boolean(r.cells[col.id]?.isIncomplete),
+          }))
+        ),
+    [assessmentRows, columnsForRow]
   );
 
   const assessmentAutosave = useGradebookAutosave({
@@ -591,7 +606,8 @@ export const Gradebook = () => {
     let emptyCells = 0;
     let filledCells = 0;
     for (const row of assessmentRows) {
-      for (const col of structureColumns) {
+      if (row.needsStream) continue;
+      for (const col of columnsForRow(row)) {
         if (col.isActive === false) continue;
         const g = row.cells[col.id]?.grade;
         if (g === null || g === undefined) emptyCells++;
@@ -615,14 +631,16 @@ export const Gradebook = () => {
     setSubmitting(true);
     try {
       await assessmentAutosave.flush();
-      const entries = assessmentRows.flatMap((r) =>
-        structureColumns.map((col) => ({
-          studentId: r.studentId,
-          structureColumnId: col.id,
-          grade: r.cells[col.id]?.grade ?? null,
-          isIncomplete: Boolean(r.cells[col.id]?.isIncomplete),
-        }))
-      );
+      const entries = assessmentRows
+        .filter((r) => !r.needsStream)
+        .flatMap((r) =>
+          columnsForRow(r).map((col) => ({
+            studentId: r.studentId,
+            structureColumnId: col.id,
+            grade: r.cells[col.id]?.grade ?? null,
+            isIncomplete: Boolean(r.cells[col.id]?.isIncomplete),
+          }))
+        );
       await gradebookApi.bulkComponentGrades(school.id, {
         classId: assessmentScope.classId,
         subjectId: assessmentScope.subjectId,
@@ -872,6 +890,7 @@ export const Gradebook = () => {
 
       {showAssessmentSheet && (
         <GradebookAssessmentSheet
+          key={assessmentId || "assessment"}
           title={
             myClassrooms.find((c) => c.id === assessmentClassId)?.name ||
             t("gradebook.periodFallback")
@@ -883,6 +902,18 @@ export const Gradebook = () => {
           rows={assessmentRows}
           legends={legends}
           structureSource={assessmentMeta?.structureSource}
+          streamEnforcement={Boolean(assessmentMeta?.streamEnforcement)}
+          streamStructures={assessmentMeta?.streamStructures || {}}
+          initialStream={searchParams.get("stream")}
+          onStreamChange={(stream) => {
+            const next = new URLSearchParams(searchParams);
+            if (stream) next.set("stream", stream);
+            else next.delete("stream");
+            setSearchParams(next, { replace: true });
+          }}
+          onAssignMissing={
+            slug ? () => navigate(`/${slug}/students?stream=UNASSIGNED`) : undefined
+          }
           onChangeGrade={handleAssessmentGradeChange}
           onToggleIncomplete={
             isAdminGrader || mineGrants.some((g) => g.scope.includes("INCOMPLETE"))

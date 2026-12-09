@@ -870,6 +870,11 @@ export const admissionService = {
     const studentPassword = randomPassword();
     const feeCohort = applicantTypeFromNotes(app.notes) === "RETURNING" ? "RETURNING" : "NEW";
     const isReturning = feeCohort === "RETURNING";
+    const applicationNotes = parseApplicationNotes(app.notes);
+    const stream =
+      typeof applicationNotes.stream === "string" && applicationNotes.stream.trim()
+        ? applicationNotes.stream.trim().toUpperCase()
+        : null;
     const studentUser = await findOrCreateIdentityUser({
       email: studentEmail,
       name: app.studentName,
@@ -885,6 +890,7 @@ export const admissionService = {
       parentPhone: app.parentPhone,
       gradeLevelId: app.gradeLevelId,
       feeCohort,
+      stream,
     });
 
     const studentCreated = studentUser.created !== false;

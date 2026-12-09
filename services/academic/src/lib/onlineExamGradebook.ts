@@ -23,13 +23,15 @@ export function resolveExamGradeColumn(
         componentType?: string | null;
       }
     | null,
-  schoolGradebookConfigRaw: string | null
+  schoolGradebookConfigRaw: string | null,
+  stream?: string | null
 ): AssessmentStructureColumn | null {
   if (!component) return null;
   const { columns } = resolveEffectiveAssessmentStructure({
     componentStructureRaw: component.gradebookStructure,
     schoolGradebookConfigRaw,
     structureCustom: component.gradebookStructureCustom,
+    stream,
   });
   if (!columns.length) return null;
 

@@ -40,6 +40,7 @@ export const ReportCard = () => {
   const [grades, setGrades] = React.useState<GradeEntry[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [studentName, setStudentName] = React.useState("");
+  const [studentStream, setStudentStream] = React.useState<string | null>(null);
   const [downloading, setDownloading] = React.useState(false);
   const [gradeLegends, setGradeLegends] = React.useState<GradeLegendLike[]>([]);
 
@@ -86,7 +87,9 @@ export const ReportCard = () => {
       }
 
       if (isParent) {
-        setStudentName(children.find((child) => child.id === studentId)?.name || "");
+        const child = children.find((c) => c.id === studentId);
+        setStudentName(child?.name || "");
+        setStudentStream(child?.stream || null);
       } else if (studentId && studentId !== user?.id) {
         const userRes = await fetch(`/api/users/${studentId}`, {
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -94,9 +97,11 @@ export const ReportCard = () => {
         if (userRes.ok) {
           const userData = await userRes.json();
           setStudentName(userData.name);
+          setStudentStream(userData.stream || null);
         }
       } else {
         setStudentName(user?.name || "");
+        setStudentStream(user?.stream || null);
       }
 
       if (school?.id) {
@@ -260,6 +265,7 @@ export const ReportCard = () => {
             templateId={templateId}
             gradeLegends={gradeLegends}
             studentId={studentId}
+            studentStream={studentStream}
             academicYearLabel={academicYearLabel}
             calendarPeriods={calendarPeriods}
             officialSignatures={officialSignatures}

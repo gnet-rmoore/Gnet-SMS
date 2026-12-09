@@ -261,6 +261,8 @@ export type GradeScopeRef = {
   periodLabel: string;
   gradingClassroomId: string;
   subjectId: string;
+  /** ARTS | SCIENCE when the school enforces streams. */
+  stream?: string | null;
   /** Present when the caller already loaded the template; otherwise use loadPayload(). */
   payload?: GradeImportTemplatePayload;
 };
@@ -282,6 +284,7 @@ export function buildGradeScopeIndex(sources: GradeScopeSource[]): GradeScopeRef
           normalize(assessment.label),
           assessment.id,
           assessment.periodId,
+          String(source.payload.stream || "").toUpperCase(),
         ].join("|"),
         classGroup: normalize(classGroupDisplay),
         classGroupDisplay,
@@ -294,6 +297,7 @@ export function buildGradeScopeIndex(sources: GradeScopeSource[]): GradeScopeRef
         periodLabel: assessment.periodLabel,
         gradingClassroomId: source.payload.gradingClassroom?.id || source.room.id,
         subjectId: source.payload.subject.id,
+        stream: source.payload.stream || null,
         payload: source.payload,
       });
     }
@@ -317,41 +321,53 @@ export function buildGradeScopeIndexFromRooms(
     label: string;
     periodId: string;
     periodLabel: string;
-  }>
+  }>,
+  streams: string[] = []
 ): GradeScopeRef[] {
   const refs: GradeScopeRef[] = [];
+  const streamKeys: Array<string | null> = streams.length ? streams : [null];
   for (const room of rooms) {
     for (const assessment of assessments) {
-      refs.push({
-        key: [
-          normalize(room.classGroupName),
-          normalize(room.subjectName),
-          normalize(assessment.label),
-          assessment.id,
-          assessment.periodId,
-        ].join("|"),
-        classGroup: normalize(room.classGroupName),
-        classGroupDisplay: room.classGroupName,
-        subject: normalize(room.subjectName),
-        subjectDisplay: room.subjectName,
-        assessment: normalize(assessment.label),
-        assessmentDisplay: assessment.label,
-        assessmentId: assessment.id,
-        periodId: assessment.periodId,
-        periodLabel: assessment.periodLabel,
-        gradingClassroomId: room.id,
-        subjectId: room.subjectId,
-      });
+      for (const stream of streamKeys) {
+        refs.push({
+          key: [
+            normalize(room.classGroupName),
+            normalize(room.subjectName),
+            normalize(assessment.label),
+            assessment.id,
+            assessment.periodId,
+            stream || "",
+          ].join("|"),
+          classGroup: normalize(room.classGroupName),
+          classGroupDisplay: room.classGroupName,
+          subject: normalize(room.subjectName),
+          subjectDisplay: room.subjectName,
+          assessment: normalize(assessment.label),
+          assessmentDisplay: assessment.label,
+          assessmentId: assessment.id,
+          periodId: assessment.periodId,
+          periodLabel: assessment.periodLabel,
+          gradingClassroomId: room.id,
+          subjectId: room.subjectId,
+          stream,
+        });
+      }
     }
   }
   return refs;
 }
 
-function rowScope(row: SimpleGradeRow): { classGroup: string; subject: string; assessment: string } {
+function rowScope(row: SimpleGradeRow): {
+  classGroup: string;
+  subject: string;
+  assessment: string;
+  stream: string;
+} {
   return {
     classGroup: normalize(row.classGroup),
     subject: normalize(row.subject),
     assessment: normalize(row.assessment),
+    stream: normalize(row.stream),
   };
 }
 
@@ -364,7 +380,10 @@ export function resolveParsedFileScope(
   const scopes = new Map<string, ReturnType<typeof rowScope>>();
   for (const row of parsed.rows) {
     const scope = rowScope(row);
-    scopes.set(`${scope.classGroup}|${scope.subject}|${scope.assessment}`, scope);
+    scopes.set(
+      `${scope.classGroup}|${scope.subject}|${scope.assessment}|${scope.stream}`,
+      scope
+    );
   }
   if (!scopes.size) {
     return {
@@ -404,6 +423,29 @@ export function resolveParsedFileScope(
       severity: "error",
       file: parsed.sourceFileName,
       message: `${parsed.sourceFileName} does not match a class, subject and assessment in this school year.`,
+    });
+    return { issues };
+  }
+  if (wanted.stream) {
+    const streamMatches = matches.filter(
+      (ref) => normalize(ref.stream || "") === wanted.stream
+    );
+    if (!streamMatches.length) {
+      issues.push({
+        code: "STREAM_MISMATCH",
+        severity: "error",
+        file: parsed.sourceFileName,
+        message: `${parsed.sourceFileName} declares stream ${wanted.stream}, but no matching template exists for that stream.`,
+      });
+      return { issues };
+    }
+    matches = streamMatches;
+  } else if (matches.length > 1 && matches.some((ref) => ref.stream)) {
+    issues.push({
+      code: "STREAM_AMBIGUOUS",
+      severity: "error",
+      file: parsed.sourceFileName,
+      message: `${parsed.sourceFileName} matches more than one stream. Include the Stream column or download the file again.`,
     });
     return { issues };
   }
@@ -490,7 +532,7 @@ export function buildGradeImportGroups(
       });
     }
 
-    const groupKey = `${ref.gradingClassroomId}:${ref.subjectId}:${ref.assessmentId}`;
+    const groupKey = `${ref.gradingClassroomId}:${ref.subjectId}:${ref.assessmentId}:${ref.stream || ""}`;
     let group = groups.get(groupKey);
     if (!group) {
       group = {
@@ -506,6 +548,7 @@ export function buildGradeImportGroups(
           sourceFileName: file.path,
           ...(options.academicYearId ? { academicYearId: options.academicYearId } : {}),
           ...(ref.periodId ? { periodId: ref.periodId } : {}),
+          ...(ref.stream ? { stream: ref.stream } : {}),
           rows: [],
         },
         issues: [],
@@ -574,6 +617,7 @@ export function buildGradeImportGroups(
         sourceFileName: group.request.sourceFileName,
         ...(options.academicYearId ? { academicYearId: options.academicYearId } : {}),
         ...(group.ref.periodId ? { periodId: group.ref.periodId } : {}),
+        ...(group.ref.stream ? { stream: group.ref.stream } : {}),
         rows: group.rows,
       },
       issues: [...group.issues],

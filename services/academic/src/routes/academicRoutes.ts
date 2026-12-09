@@ -165,6 +165,12 @@ router.get(
 );
 
 router.get(
+  "/api/internal/students/:studentId/grade-entry-count",
+  authenticateInternal,
+  academicController.countStudentGradeEntriesInternal
+);
+
+router.get(
   "/api/internal/schools/:schoolId/grade-levels/:id",
   authenticateInternal,
   academicController.getGradeLevelInternal

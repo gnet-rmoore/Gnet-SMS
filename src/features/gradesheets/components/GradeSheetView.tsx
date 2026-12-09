@@ -17,6 +17,8 @@ export type GradeSheetViewProps = {
   /** Assessment columns to show (totals only). Derived from grades when absent. */
   assessments?: GradeSheetAssessment[];
   gradeLegends?: GradeLegendLike[] | null;
+  /** ARTS | SCIENCE - the viewed student's stream, when streams are enforced. */
+  studentStream?: string | null;
   admissionNo?: string | null;
   classLabel?: string | null;
   section?: string | null;
@@ -56,6 +58,7 @@ export function GradeSheetView(props: GradeSheetViewProps) {
       assessments: props.assessments,
       school: props.school,
       gradeLegends: props.gradeLegends,
+      studentStream: props.studentStream,
       admissionNo: props.admissionNo,
       classLabel: props.classLabel,
       section: props.section,

@@ -339,6 +339,7 @@ export const GradeSheet = () => {
             school={school}
             templateId={templateKey}
             gradeLegends={legends}
+            studentStream={studentProfile?.stream || null}
             academicYearLabel={yearLabel || undefined}
             admissionNo={
               studentProfile?.admissionNo ||

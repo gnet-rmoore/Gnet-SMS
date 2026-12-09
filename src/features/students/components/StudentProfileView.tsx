@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { SMS_SHADOW_SURFACE } from "../../../components/ui";
 import { cn } from "../../../lib/cn";
 import { canonicalGradeName } from "../../academics-shared/gradeSubjectLabels";
+import { StudentStreamBadge } from "../../../components/StudentStreamBadge";
 
 export type StudentProfileStudent = {
   id: string;
@@ -32,6 +33,8 @@ export type StudentProfileStudent = {
   parentEmail?: string | null;
   gradeLevelId?: string | null;
   gradeLevel?: { name?: string | null } | null;
+  /** ARTS | SCIENCE | null */
+  stream?: string | null;
   isActive?: boolean;
   createdAt?: string | null;
   standing?: string | null;
@@ -146,6 +149,14 @@ export function StudentProfileView({
       value: formatGender(student.gender, t),
     },
     { label: p("grade"), value: grade },
+    ...(student.stream
+      ? [
+          {
+            label: p("stream", { defaultValue: "Stream" }),
+            value: <StudentStreamBadge stream={student.stream} />,
+          },
+        ]
+      : []),
     {
       label: p("address"),
       value: (

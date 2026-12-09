@@ -5,8 +5,7 @@ import {
   normalizeReportCardTemplateId,
 } from "../lib/reportCardTemplateIds";
 import {
-  gradebookConfigSchema,
-  normalizeCategories,
+  parseGradebookDocument,
   validateGradebookConfigTotals,
 } from "../lib/gradebookConfig";
 import { validateIdentityNumberGeneration } from "../lib/identityNumberGeneration";
@@ -32,9 +31,8 @@ function normalizeReceiptTemplateId(value: unknown): string {
 const gradebookConfigUpdateSchema = z.string().nullable().superRefine((raw, context) => {
   if (raw == null) return;
 
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    JSON.parse(raw);
   } catch {
     context.addIssue({
       code: z.ZodIssueCode.custom,
@@ -43,8 +41,8 @@ const gradebookConfigUpdateSchema = z.string().nullable().superRefine((raw, cont
     return;
   }
 
-  const result = gradebookConfigSchema.safeParse(parsed);
-  if (!result.success) {
+  const document = parseGradebookDocument(raw);
+  if (!document.default.length && Object.keys(document.tracks).length === 0) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: "Gradebook configuration is invalid.",
@@ -52,10 +50,17 @@ const gradebookConfigUpdateSchema = z.string().nullable().superRefine((raw, cont
     return;
   }
 
-  for (const message of validateGradebookConfigTotals({
-    categories: normalizeCategories(result.data),
-  })) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message });
+  const tracks: [string, typeof document.default][] = [
+    ["default", document.default],
+    ...Object.entries(document.tracks),
+  ];
+  for (const [track, columns] of tracks) {
+    for (const message of validateGradebookConfigTotals({ categories: columns })) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: track === "default" ? message : `${track}: ${message}`,
+      });
+    }
   }
 });
 
@@ -277,6 +282,7 @@ export const schoolUpdateSchema = z
       .or(z.string()),
     brandColor: z.string(),
     gradebookConfig: gradebookConfigUpdateSchema,
+    streamEnforcement: z.boolean().optional(),
     payrollAttendanceRules: z.union([
       z.string(),
       z.object({

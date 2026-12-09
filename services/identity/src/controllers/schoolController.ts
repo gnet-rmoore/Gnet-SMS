@@ -62,6 +62,7 @@ export const schoolController = {
         holidayEnabled: school.holidayEnabled,
         holidayTypes: school.holidayTypes,
         gradebookConfig: school.gradebookConfig,
+        streamEnforcement: school.streamEnforcement,
         admissionPolicy: school.admissionPolicy,
         payrollAttendanceRules: school.payrollAttendanceRules,
         securityPolicy: school.securityPolicy,
@@ -151,11 +152,19 @@ export const schoolController = {
     if (req.body?.identityNumberGeneration !== undefined && !managesIdentityRules) {
       return res.status(403).json({ error: "Unauthorized" });
     }
+    const managesStreams = req.body?.streamEnforcement !== undefined;
+    if (
+      managesStreams &&
+      !["SCHOOL_ADMIN", "IT_ADMIN", "SUPER_ADMIN"].includes(String(user?.role || ""))
+    ) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
 
     try {
-      const beforeSchool = managesIdentityRules
-        ? await schoolService.getSchoolById(schoolId)
-        : null;
+      const beforeSchool =
+        managesIdentityRules || managesStreams
+          ? await schoolService.getSchoolById(schoolId)
+          : null;
       const updatedSchool = await schoolService.updateSchool(schoolId, req.body);
       if (managesIdentityRules) {
         await logSystemEvent(
@@ -171,6 +180,23 @@ export const schoolController = {
             tags: ["identity-number", "rules"],
             before: { identityNumberGeneration: beforeSchool?.identityNumberGeneration ?? null },
             after: { identityNumberGeneration: updatedSchool?.identityNumberGeneration ?? null },
+          }
+        );
+      }
+      if (managesStreams) {
+        await logSystemEvent(
+          "student_streams_enforcement_updated",
+          "IDENTITY",
+          "Arts/Science stream enforcement updated",
+          "INFO",
+          req,
+          {
+            schoolId,
+            entityType: "STREAM_ENFORCEMENT",
+            entityId: schoolId,
+            tags: ["streams", "settings"],
+            before: { streamEnforcement: beforeSchool?.streamEnforcement ?? false },
+            after: { streamEnforcement: updatedSchool?.streamEnforcement ?? false },
           }
         );
       }

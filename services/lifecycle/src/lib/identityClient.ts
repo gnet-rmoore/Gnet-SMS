@@ -42,6 +42,7 @@ export async function findOrCreateIdentityUser(data: {
   parentPhone?: string | null;
   gradeLevelId?: string | null;
   feeCohort?: string | null;
+  stream?: string | null;
 }): Promise<IdentityUserRef & { created?: boolean }> {
   const res = await fetch(`${IDENTITY_URL}/api/internal/users/find-or-create`, {
     method: "POST",

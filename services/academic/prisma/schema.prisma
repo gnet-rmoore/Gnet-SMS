@@ -736,6 +736,8 @@ model Subject {
   code         String
   description  String?
   schoolId     String // Identity.School.id (no FK)
+  /// ALL | ARTS | SCIENCE - which students may be enrolled
+  streamScope  String       @default("ALL")
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
   gradeEntries GradeEntry[]

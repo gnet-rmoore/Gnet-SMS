@@ -471,6 +471,7 @@ export const Registrar = () => {
                       : "ready"
               }
               onRetryGrades={() => void refetchRegistrar()}
+              streamEnforcement={Boolean(school?.streamEnforcement)}
               handleManualAdmissionSubmit={handleManualAdmissionSubmit}
               manualAdmissionForm={manualAdmissionForm}
               setManualAdmissionForm={setManualAdmissionForm}
@@ -485,6 +486,7 @@ export const Registrar = () => {
         open={showEditStudentModal}
         gradeLevels={gradeLevels}
         gradeLevelsLoading={gradeLevelsLoading}
+        streamEnforcement={Boolean(school?.streamEnforcement)}
         handleSaveStudent={handleSaveStudent}
         setShowEditStudentModal={setShowEditStudentModal}
         setStudentFormData={setStudentFormData}

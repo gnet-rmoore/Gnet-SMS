@@ -10,6 +10,8 @@ export type EditStudentModalProps = {
   editStudent?: any;
   gradeLevels?: any[];
   gradeLevelsLoading?: boolean;
+  /** Show the Arts/Science select only when the school enables streams. */
+  streamEnforcement?: boolean;
   canEdit?: boolean;
   canEditStatus?: boolean;
   handleUpdate?: (e: React.FormEvent) => void;
@@ -24,6 +26,7 @@ export function EditStudentModal({
   editStudent,
   gradeLevels = [],
   gradeLevelsLoading = false,
+  streamEnforcement = false,
   canEdit = false,
   canEditStatus = false,
   handleUpdate,
@@ -48,6 +51,7 @@ export function EditStudentModal({
   const studentGender = editStudent?.gender || "MALE";
   const studentGradeLevel = editStudent?.gradeLevelId || "";
   const studentFeeCohort = editStudent?.feeCohort || "NEW";
+  const studentStream = editStudent?.stream || "";
   const studentIsActive = Boolean(editStudent?.isActive);
   const statusEditable = canEdit && canEditStatus;
 
@@ -285,6 +289,37 @@ export function EditStudentModal({
                 <option value="RETURNING">{t("pages:students.returningStudent")}</option>
               </select>
             </div>
+            {streamEnforcement ? (
+              <div className="space-y-1.5">
+                <label className={fieldLabel} htmlFor="edit-student-stream">
+                  {t("pages:students.stream", { defaultValue: "Stream" })}
+                </label>
+                <select
+                  id="edit-student-stream"
+                  value={studentStream}
+                  onChange={(e) => update("stream", e.target.value)}
+                  className={selectClass}
+                  disabled={!canEdit}
+                >
+                  <option value="">
+                    {t("pages:students.streamChoose", {
+                      defaultValue: "Choose Arts or Science",
+                    })}
+                  </option>
+                  <option value="ARTS">
+                    {t("pages:students.streamArts", { defaultValue: "Arts" })}
+                  </option>
+                  <option value="SCIENCE">
+                    {t("pages:students.streamScience", { defaultValue: "Science" })}
+                  </option>
+                </select>
+                <p className="text-[11px] font-medium text-slate-500">
+                  {t("pages:students.streamRequiredHint", {
+                    defaultValue: "Streams are enabled. Choose Arts or Science.",
+                  })}
+                </p>
+              </div>
+            ) : null}
             <div className="space-y-1.5 md:col-span-2">
               <label className={fieldLabel} htmlFor="edit-student-status">
                 {t("admissions.editStudent.accountStatus")}

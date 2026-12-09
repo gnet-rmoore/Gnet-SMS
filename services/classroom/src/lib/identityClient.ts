@@ -20,6 +20,8 @@ export type IdentityUserRef = {
   email: string;
   role: string;
   schoolId: string | null;
+  /** ARTS | SCIENCE | null - students only. */
+  stream?: string | null;
   photoUrl?: string | null;
 };
 

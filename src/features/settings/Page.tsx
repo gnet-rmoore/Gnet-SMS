@@ -1,5 +1,5 @@
 import React from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Bell,
@@ -27,7 +27,13 @@ import {
   GradingSettingsTab,
   type GradeLegend,
   type GradeScale,
+  type StreamSummary,
 } from "./components/GradingSettingsTab";
+import {
+  DEFAULT_GRADEBOOK_DOCUMENT,
+  parseGradebookDocument,
+  type GradebookDocument,
+} from "../../lib/gradebookConfig";
 import {
   AttendancePayrollSettingsCard,
   type AttendancePayrollRulesForm,
@@ -159,6 +165,7 @@ const DEFAULT_SCALES: GradeScale[] = [
 export const Settings = () => {
   const { t } = useTranslation(["pages", "common"]);
   const { slug } = useParams();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { school, setSchool, user, accessToken, entitlements } = useAuthStore();
   const { activeCustomRoles } = useCustomRoles();
@@ -213,13 +220,13 @@ export const Settings = () => {
     "SCALES"
   );
 
-  const [gradebookColumns, setGradebookColumns] = React.useState<any[]>([
-    { id: "homework", name: "Homework", code: "HW", maxScore: 0, weightPct: 0, isActive: true },
-    { id: "quizzes", name: "Quizzes", code: "QZ", maxScore: 0, weightPct: 0, isActive: true },
-    { id: "classwork", name: "Class work", code: "CW", maxScore: 0, weightPct: 0, isActive: true },
-    { id: "midterm", name: "Midterm exam", code: "MID", maxScore: 0, weightPct: 0, isActive: true },
-    { id: "final", name: "Final exam", code: "FIN", maxScore: 0, weightPct: 0, isActive: true },
-  ]);
+  const [gradebookDocument, setGradebookDocument] = React.useState<GradebookDocument>(
+    DEFAULT_GRADEBOOK_DOCUMENT
+  );
+  const [streamEnforcement, setStreamEnforcement] = React.useState(false);
+  const [savedStreamEnforcement, setSavedStreamEnforcement] = React.useState(false);
+  const [streamSummary, setStreamSummary] = React.useState<StreamSummary | null>(null);
+  const [streamSummaryLoading, setStreamSummaryLoading] = React.useState(false);
 
   const [schoolName, setSchoolName] = React.useState("");
   const [contactEmail, setContactEmail] = React.useState("");
@@ -307,13 +314,11 @@ export const Settings = () => {
     setCertificateDefaults(parseCertificateDefaults(s.certificateDefaults));
     setDocumentSignatories(parseDocumentSignatories(s.documentSignatories));
     setBrandColor(s.brandColor || DEFAULT_BRAND);
-    try {
-      if (s.gradebookConfig) {
-        const parsed = JSON.parse(s.gradebookConfig);
-        if (Array.isArray(parsed) && parsed.length) setGradebookColumns(parsed);
-      }
-    } catch {
-      /* keep defaults */
+    setStreamEnforcement(Boolean(s.streamEnforcement));
+    setSavedStreamEnforcement(Boolean(s.streamEnforcement));
+    const gradebookDoc = parseGradebookDocument(s.gradebookConfig);
+    if (gradebookDoc.default.length || Object.keys(gradebookDoc.tracks).length) {
+      setGradebookDocument(gradebookDoc);
     }
 
     const r = s.payrollAttendanceRules;
@@ -357,6 +362,24 @@ export const Settings = () => {
     const source = schoolData || school;
     if (source) syncFromSchool(source);
   }, [schoolData, school, syncFromSchool]);
+
+  const loadStreamSummary = React.useCallback(async () => {
+    if (!school?.id || !canManageFullSettings) return;
+    setStreamSummaryLoading(true);
+    try {
+      setStreamSummary(await settingsApi.fetchStreamSummary(school.id));
+    } catch {
+      setStreamSummary(null);
+    } finally {
+      setStreamSummaryLoading(false);
+    }
+  }, [school?.id, canManageFullSettings]);
+
+  React.useEffect(() => {
+    if (activeTab === "GRADING" && gradingSubTab === "STRUCTURE") {
+      void loadStreamSummary();
+    }
+  }, [activeTab, gradingSubTab, loadStreamSummary]);
 
   const loadIdentityStatus = React.useCallback(async () => {
     if (!school?.id) return;
@@ -1137,8 +1160,14 @@ export const Settings = () => {
               setIsLegendModalOpen={setIsLegendModalOpen}
               openEditModal={openEditModal}
               handleDeleteLegend={handleDeleteLegend}
-              gradebookColumns={gradebookColumns}
-              setGradebookColumns={setGradebookColumns}
+              gradebookDocument={gradebookDocument}
+              setGradebookDocument={setGradebookDocument}
+              streamEnforcement={streamEnforcement}
+              setStreamEnforcement={setStreamEnforcement}
+              savedStreamEnforcement={savedStreamEnforcement}
+              streamSummary={streamSummary}
+              streamSummaryLoading={streamSummaryLoading}
+              onAssignMissing={() => navigate(`/${slug}/students?stream=UNASSIGNED`)}
               schoolId={school?.id}
               setSchool={setSchool}
               saving={saving}

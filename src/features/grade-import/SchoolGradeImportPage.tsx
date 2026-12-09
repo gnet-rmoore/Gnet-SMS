@@ -41,6 +41,7 @@ import {
 } from "./gradeImportBundle";
 import {
   SIMPLE_SCHOOL_GRADE_HEADERS,
+  simpleRecognitionHeaders,
   buildSimpleGradeHeaders,
   buildSimpleGradeImportRequest,
   buildSimpleSchoolGradeImportWorkbook,
@@ -116,6 +117,9 @@ export function SchoolGradeImportPage() {
   const [roomId, setRoomId] = React.useState("");
   const [periodId, setPeriodId] = React.useState("");
   const [assessmentId, setAssessmentId] = React.useState("");
+  /** "" = all streams. Only used when the school enables Arts/Science. */
+  const [stream, setStream] = React.useState("");
+  const streamEnforcement = Boolean(school?.streamEnforcement);
   const [scopedPayload, setScopedPayload] = useState<GradeImportTemplatePayload | null>(null);
   const [step, setStep] = useState<Step>("setup");
   const [simpleRows, setSimpleRows] = useState(0);
@@ -197,7 +201,7 @@ export function SchoolGradeImportPage() {
     () =>
       scopedPayload && activeAssessment
         ? buildSimpleGradeHeaders(scopedPayload, activeAssessment.id).slice(
-            SIMPLE_SCHOOL_GRADE_HEADERS.length,
+            simpleRecognitionHeaders(scopedPayload).length,
           )
         : [],
     [scopedPayload, activeAssessment],
@@ -322,6 +326,7 @@ export function SchoolGradeImportPage() {
         subjectId: representative.subjectId,
         gradingClassroomId: representative.id,
         academicYearId,
+        ...(stream ? { stream } : {}),
       })
       .then((payload) => {
         if (!cancelled) setScopeTemplate(payload);
@@ -338,7 +343,7 @@ export function SchoolGradeImportPage() {
     return () => {
       cancelled = true;
     };
-  }, [rooms, classGroupName, schoolId, academicYearId, t]);
+  }, [rooms, classGroupName, schoolId, academicYearId, stream, t]);
 
   // Keep the term/assessment selects valid so the download buttons work with
   // the fewest possible clicks after a class group is chosen.
@@ -427,6 +432,7 @@ export function SchoolGradeImportPage() {
         academicYearId,
         periodId,
         assessmentIds: assessmentId,
+        ...(stream ? { stream } : {}),
       })
       .then((payload) => {
         if (!cancelled) {
@@ -456,6 +462,7 @@ export function SchoolGradeImportPage() {
     selectedRoom?.id,
     selectedRoom?.subjectId,
     academicYearId,
+    stream,
     bundleEditingKey,
     t,
   ]);
@@ -548,6 +555,10 @@ export function SchoolGradeImportPage() {
 
   const handleDownload = async () => {
     if (!scopedPayload || !activeAssessment || busy) return;
+    if (streamEnforcement && !stream) {
+      setError("Choose a stream (Arts or Science) to download a single subject template, or use the bundle download for all streams.");
+      return;
+    }
     if (!gradeHeaders.length) {
       setError(
         "This assessment has no active Gradebook columns. Configure its structure in Settings first.",
@@ -595,7 +606,13 @@ export function SchoolGradeImportPage() {
         return candidate;
       };
 
-      await mapWithConcurrency(roomOptions, 3, async (source) => {
+      const downloadJobs = roomOptions.flatMap((source) =>
+        (streamEnforcement ? (stream ? [stream] : ["ARTS", "SCIENCE"]) : [""]).map(
+          (trackStream) => ({ source, trackStream }),
+        ),
+      );
+      await mapWithConcurrency(downloadJobs, 3, async ({ source, trackStream }) => {
+        const streamField = trackStream ? { stream: trackStream } : {};
         try {
           const payload = await gradeImportApi.fetchTemplate(schoolId, {
             classId: source.id,
@@ -604,10 +621,12 @@ export function SchoolGradeImportPage() {
             academicYearId,
             periodId,
             assessmentIds: selectedAssessment.id,
+            ...streamField,
           });
           if (!payload.students.length || !payload.columns.length) {
             manifestFiles.push({
               subjectName: source.subjectName,
+              ...streamField,
               status: "skipped",
               reason: "No students or no active Gradebook columns",
             });
@@ -621,8 +640,11 @@ export function SchoolGradeImportPage() {
           if (totalBytes > 100 * 1024 * 1024) {
             throw new Error("The template bundle is larger than 100 MB. Narrow the scope.");
           }
+          const streamSuffix = trackStream
+            ? ` - ${trackStream === "ARTS" ? "Arts" : "Science"}`
+            : "";
           const path = uniquePath(
-            `${safeSegment(classGroupName)}/${safeSegment(selectedAssessmentLabel)}/${safeSegment(source.subjectName)}.xlsx`,
+            `${safeSegment(classGroupName)}/${safeSegment(selectedAssessmentLabel)}/${safeSegment(source.subjectName)}${streamSuffix}.xlsx`,
           );
           files[path] = bytes;
           manifestFiles.push({
@@ -630,6 +652,7 @@ export function SchoolGradeImportPage() {
             subjectId: source.subjectId,
             subjectName: source.subjectName,
             gradingClassroomId: source.id,
+            ...(trackStream ? { stream: trackStream } : {}),
             students: payload.students.length,
             columns: payload.columns.length,
             status: "ok",
@@ -637,6 +660,7 @@ export function SchoolGradeImportPage() {
         } catch (err: any) {
           manifestFiles.push({
             subjectName: source.subjectName,
+            ...streamField,
             status: "error",
             error: err?.message || "Failed to build this subject template",
           });
@@ -668,6 +692,7 @@ export function SchoolGradeImportPage() {
           : "",
         assessmentId: selectedAssessment.id,
         assessmentLabel: selectedAssessmentLabel,
+        ...(streamEnforcement ? { stream: stream || "ALL" } : {}),
         generatedAt: new Date().toISOString(),
         files: manifestFiles,
       };
@@ -685,6 +710,9 @@ export function SchoolGradeImportPage() {
           `School year: ${selectedYear?.yearKey || academicYearId}`,
           `Class group: ${classGroupName}`,
           `Assessment: ${selectedAssessmentLabel}`,
+          ...(streamEnforcement
+            ? [`Stream: ${stream || "All streams (one file per stream)"}`]
+            : []),
         ].join("\n"),
       );
 
@@ -702,6 +730,12 @@ export function SchoolGradeImportPage() {
 
   const handleFile = async (file: File | null) => {
     if (!file || busy || !scopedPayload || !selectedAssessment) return;
+    if (streamEnforcement && !stream) {
+      setError(
+        "Choose a stream (Arts or Science) before uploading a single template, or upload the bundle ZIP instead."
+      );
+      return;
+    }
     setBusy(true);
     setError("");
     setParseErrors([]);
@@ -775,6 +809,7 @@ export function SchoolGradeImportPage() {
       const index = buildGradeScopeIndexFromRooms(
         roomOptions,
         scopeTemplate?.scope.assessments || [],
+        streamEnforcement ? ["ARTS", "SCIENCE"] : [],
       );
       const payloadCache = new Map<
         string,
@@ -782,7 +817,7 @@ export function SchoolGradeImportPage() {
       >();
       const ensurePayload = async (ref: GradeScopeRef) => {
         if (ref.payload) return;
-        const cacheKey = `${ref.gradingClassroomId}:${ref.assessmentId}`;
+        const cacheKey = `${ref.gradingClassroomId}:${ref.assessmentId}:${ref.stream || ""}`;
         if (!payloadCache.has(cacheKey)) {
           payloadCache.set(
             cacheKey,
@@ -794,6 +829,7 @@ export function SchoolGradeImportPage() {
                 academicYearId,
                 periodId: ref.periodId,
                 assessmentIds: ref.assessmentId,
+                ...(ref.stream ? { stream: ref.stream } : {}),
               })
               .catch(() => null),
           );
@@ -1121,6 +1157,27 @@ export function SchoolGradeImportPage() {
                       All subjects lets you download and import the whole class at once.
                     </p>
                   </label>
+                  {streamEnforcement ? (
+                    <label className="block">
+                      <span className={fieldLabel}>Stream</span>
+                      <select
+                        value={stream}
+                        disabled={busy}
+                        onChange={(event) => {
+                          clearUpload();
+                          setStream(event.target.value);
+                        }}
+                        className={`${fieldControlClass.default} cursor-pointer font-medium`}
+                      >
+                        <option value="">All streams</option>
+                        <option value="ARTS">Arts</option>
+                        <option value="SCIENCE">Science</option>
+                      </select>
+                      <p className="mt-1.5 text-[11px] font-medium text-slate-500">
+                        Each stream downloads only its students and its Gradebook structure columns.
+                      </p>
+                    </label>
+                  ) : null}
                   <label className="block">
                     <span className={fieldLabel}>Assessment period</span>
                     <select

@@ -38,6 +38,22 @@ router.post(
   userController.createStudent
 );
 
+router.post(
+  "/api/schools/:schoolId/students/stream",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "REGISTRAR"]),
+  userController.bulkAssignStudentStream
+);
+
+router.get(
+  "/api/schools/:schoolId/stream-summary",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL", "VPI", "IT_ADMIN", "TEACHER"]),
+  userController.getStreamSummary
+);
+
 router.get(
   "/api/schools/:schoolId/students/import/template.csv",
   authenticate,

@@ -23,6 +23,8 @@ export type NewEnrollmentDrawerProps = {
   gradeLoadState?: "loading" | "error" | "empty" | "ready";
   onRetryGrades?: () => void;
   handleManualAdmissionSubmit: (e: React.FormEvent) => void;
+  /** Show and require Arts/Science when the school enables streams. */
+  streamEnforcement?: boolean;
   manualAdmissionForm: ManualAdmissionForm;
   setManualAdmissionForm: (v: ManualAdmissionForm) => void;
   submitting: boolean;
@@ -49,6 +51,7 @@ export function NewEnrollmentDrawer({
   gradeLoadState = "ready",
   onRetryGrades,
   handleManualAdmissionSubmit,
+  streamEnforcement = false,
   manualAdmissionForm,
   setManualAdmissionForm,
   submitting,
@@ -571,6 +574,7 @@ export function NewEnrollmentDrawer({
                   firstStepExtra={applicantPicker}
                   className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-[0_8px_32px_rgb(15,23,42,0.07)] sm:p-7 lg:p-8"
                   gradeLoadState={gradeLoadState}
+                  streamEnforcement={streamEnforcement}
                   onRetryGrades={onRetryGrades}
                   gradesStateLabels={gradesStateLabels}
                   changedFields={changedFields}

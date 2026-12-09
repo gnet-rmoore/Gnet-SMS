@@ -26,6 +26,8 @@ export type CreateClassroomFormData = {
   bannerColor: string;
   capacity?: string | number | null;
   allowOverfill?: boolean;
+  /** ARTS | SCIENCE | "" (mixed) */
+  stream?: string;
 };
 
 export type CreateClassroomModalProps = {
@@ -38,6 +40,8 @@ export type CreateClassroomModalProps = {
   setShowModal: (v: boolean) => void;
   staff: Array<{ id: string; name: string; role?: string; photoUrl?: string | null; email?: string }>;
   submitting?: boolean;
+  /** Show the Arts/Science selector when the school enables streams. */
+  streamEnforcement?: boolean;
 };
 
 export function CreateClassroomModal({
@@ -50,6 +54,7 @@ export function CreateClassroomModal({
   setShowModal,
   staff,
   submitting,
+  streamEnforcement = false,
 }: CreateClassroomModalProps) {
   const { t } = useTranslation(["pages", "common"]);
   const { slug: routeSlug } = useParams();
@@ -161,6 +166,32 @@ export function CreateClassroomModal({
               </p>
             )}
           </div>
+
+          {streamEnforcement ? (
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                {t("pages:students.stream", { defaultValue: "Stream" })}
+              </label>
+              <select
+                value={formData.stream || ""}
+                onChange={(e) => setFormData({ ...formData, stream: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">
+                  {t("classroomModals.streamMixed", { defaultValue: "Mixed / no stream" })}
+                </option>
+                <option value="ARTS">{t("pages:students.streamArts", { defaultValue: "Arts" })}</option>
+                <option value="SCIENCE">
+                  {t("pages:students.streamScience", { defaultValue: "Science" })}
+                </option>
+              </select>
+              <p className="text-xs text-slate-500">
+                {t("classroomModals.streamHint", {
+                  defaultValue: "When set, only students of that stream can join this class.",
+                })}
+              </p>
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">

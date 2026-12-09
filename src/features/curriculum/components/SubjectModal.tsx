@@ -181,6 +181,40 @@ export function SubjectModal({
         )}
 
         <div className="space-y-1.5">
+          <label className={fieldLabel}>
+            {t("curriculum.subjectModal.availableTo", { defaultValue: "Available to" })}
+          </label>
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 gap-1">
+            {(
+              [
+                { value: "ALL", label: t("curriculum.subjectModal.streamAll", { defaultValue: "All students" }) },
+                { value: "ARTS", label: t("curriculum.subjectModal.streamArts", { defaultValue: "Arts only" }) },
+                { value: "SCIENCE", label: t("curriculum.subjectModal.streamScience", { defaultValue: "Science only" }) },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setSubjectForm({ ...subjectForm, streamScope: option.value })}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  (subjectForm.streamScope || "ALL") === option.value
+                    ? "bg-white text-indigo-700 shadow-sm"
+                    : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-slate-500 font-medium">
+            {t("curriculum.subjectModal.streamHint", {
+              defaultValue:
+                "Restrict this subject to one stream. “All students” keeps today's behavior.",
+            })}
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
           <label className={fieldLabel}>{t("common:description")}</label>
           <textarea
             value={subjectForm.description}

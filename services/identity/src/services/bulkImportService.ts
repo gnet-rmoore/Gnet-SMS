@@ -294,6 +294,14 @@ async function loadTenantStudentImportKeys(schoolId: string): Promise<StudentImp
       details: "Accepted value",
     });
   }
+  for (const stream of ["ARTS", "SCIENCE"]) {
+    rows.push({
+      key: "stream",
+      value: stream,
+      label: stream === "ARTS" ? "Arts" : "Science",
+      details: "Use in the stream column (optional unless streams are enabled)",
+    });
+  }
   return [...rows, ...warnings];
 }
 
@@ -309,6 +317,7 @@ function studentTemplateOptionsFromKeys(rows: StudentImportKeyRow[]): Record<str
     gradeLevel: valuesFor("gradeLevel"),
     classroomCode: valuesFor("classroomCode"),
     feeCohort: valuesFor("feeCohort"),
+    stream: valuesFor("stream"),
     ...(warnings.length ? { warnings } : {}),
   };
 }
@@ -319,6 +328,14 @@ async function loadPasswordPolicy(schoolId: string) {
     select: { securityPolicy: true },
   });
   return parseSecurityPolicy(school?.securityPolicy) || DEFAULT_SECURITY_POLICY;
+}
+
+async function loadStreamEnforcement(schoolId: string) {
+  const school = await prisma.school.findUnique({
+    where: { id: schoolId },
+    select: { streamEnforcement: true },
+  });
+  return Boolean(school?.streamEnforcement);
 }
 
 const CLASSROOM_URL = process.env.CLASSROOM_URL || "http://localhost:3014";
@@ -456,6 +473,7 @@ export const bulkImportService = {
     const existingStudentIds = await existingStudentIdSet(normalizedImportStudentIds(rows));
     const blockedParentEmails = await blockedParentEmailSet(schoolId, parentEmails);
     const passwordPolicy = await loadPasswordPolicy(schoolId);
+    const streamEnforcement = await loadStreamEnforcement(schoolId);
 
     const result = validateStudentRows({
       rows,
@@ -465,8 +483,22 @@ export const bulkImportService = {
       existingStudentIds,
       blockedParentEmails,
       passwordPolicy,
+      streamEnforcement,
     });
     const preview = previewPayload(result);
+    if (streamEnforcement) {
+      const counts = { ARTS: 0, SCIENCE: 0, UNASSIGNED: 0 };
+      for (const row of result.prepared) {
+        if (row.stream === "ARTS") counts.ARTS++;
+        else if (row.stream === "SCIENCE") counts.SCIENCE++;
+        else counts.UNASSIGNED++;
+      }
+      (preview as any).streamCounts = counts;
+      preview.warnings = [
+        ...preview.warnings,
+        `Streams: Arts ${counts.ARTS}, Science ${counts.SCIENCE}, Unassigned ${counts.UNASSIGNED}.`,
+      ];
+    }
     const headroom = await studentQuotaHeadroom(schoolId);
     if (headroom) {
       preview.importableCount = Math.min(preview.validCount, headroom.remaining);
@@ -523,6 +555,7 @@ export const bulkImportService = {
       existingStudentIds,
       blockedParentEmails,
       passwordPolicy,
+      streamEnforcement: await loadStreamEnforcement(schoolId),
     });
     if (!validated.canImport) {
       const err: any = new Error("Import validation failed");
@@ -682,6 +715,7 @@ export const bulkImportService = {
                 parentPhone: row.parentPhone,
                 gradeLevelId: row.gradeLevelId,
                 feeCohort: row.feeCohort,
+                stream: row.stream,
                 documents: row.documents as any,
                 customFields: row.customFields as any,
                 ...temporaryPasswordFields(row.temporaryPassword),

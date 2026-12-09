@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-12-06T13:54:36.873Z",
-  "total": 680,
-  "publicOrSchool": 609,
-  "internal": 71,
+  "generatedAt": "2026-12-09T11:04:07.665Z",
+  "total": 689,
+  "publicOrSchool": 617,
+  "internal": 72,
   "byService": {
-    "academic": 222,
+    "academic": 229,
     "campus": 33,
     "classroom": 50,
     "comms": 33,
     "finance": 54,
-    "identity": 198,
+    "identity": 200,
     "lifecycle": 42,
     "ops": 22,
     "staff": 26
@@ -303,10 +303,24 @@
       "internal": false
     },
     {
+      "method": "POST",
+      "path": "/api/exams/:examId/gradesheet/verification",
+      "service": "academic",
+      "file": "services/academic/src/routes/pdfRoutes.ts",
+      "internal": false
+    },
+    {
       "method": "GET",
       "path": "/api/exams/:examId/report-card/:studentId/pdf",
       "service": "academic",
       "file": "services/academic/src/routes/pdfRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/exams/:id",
+      "service": "academic",
+      "file": "services/academic/src/routes/examRoutes.ts",
       "internal": false
     },
     {
@@ -466,6 +480,13 @@
     {
       "method": "GET",
       "path": "/api/exams/:id/paper/revisions",
+      "service": "academic",
+      "file": "services/academic/src/routes/examPaperRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/exams/:id/paper/revisions/:revisionId/restore",
       "service": "academic",
       "file": "services/academic/src/routes/examPaperRoutes.ts",
       "internal": false
@@ -779,6 +800,13 @@
       "internal": true
     },
     {
+      "method": "GET",
+      "path": "/api/internal/students/:studentId/grade-entry-count",
+      "service": "academic",
+      "file": "services/academic/src/routes/academicRoutes.ts",
+      "internal": true
+    },
+    {
       "method": "DELETE",
       "path": "/api/lesson-plan-templates/:id",
       "service": "academic",
@@ -863,6 +891,13 @@
       "internal": false
     },
     {
+      "method": "GET",
+      "path": "/api/public/gradesheets/verify/:code",
+      "service": "academic",
+      "file": "services/academic/src/routes/pdfRoutes.ts",
+      "internal": false
+    },
+    {
       "method": "PATCH",
       "path": "/api/schedule-periods/:id",
       "service": "academic",
@@ -877,7 +912,21 @@
       "internal": false
     },
     {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/academic-years",
+      "service": "academic",
+      "file": "services/academic/src/routes/academicRoutes.ts",
+      "internal": false
+    },
+    {
       "method": "GET",
+      "path": "/api/schools/:schoolId/academic-years/:yearKey",
+      "service": "academic",
+      "file": "services/academic/src/routes/academicRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "PATCH",
       "path": "/api/schools/:schoolId/academic-years/:yearKey",
       "service": "academic",
       "file": "services/academic/src/routes/academicRoutes.ts",
@@ -3447,6 +3496,13 @@
     },
     {
       "method": "GET",
+      "path": "/api/schools/:schoolId/stream-summary",
+      "service": "identity",
+      "file": "services/identity/src/routes/userRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "GET",
       "path": "/api/schools/:schoolId/students",
       "service": "identity",
       "file": "services/identity/src/routes/userRoutes.ts",
@@ -3497,6 +3553,13 @@
     {
       "method": "GET",
       "path": "/api/schools/:schoolId/students/import/template/options",
+      "service": "identity",
+      "file": "services/identity/src/routes/userRoutes.ts",
+      "internal": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/schools/:schoolId/students/stream",
       "service": "identity",
       "file": "services/identity/src/routes/userRoutes.ts",
       "internal": false

@@ -85,6 +85,8 @@ export type ReportCardPayload = {
     sex?: string | null;
     classLabel: string;
     gradeLevelLabel: string;
+    /** ARTS | SCIENCE - shown only when the school enables streams. */
+    stream?: string | null;
   };
   academicYear: { id: string; label: string };
   calendar: {

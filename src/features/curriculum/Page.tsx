@@ -181,7 +181,12 @@ export const Curriculum = () => {
 
   const [syllabusForm, setSyllabusForm] = useState(defaultSyllabusFormShell);
 
-  const [subjectForm, setSubjectForm] = useState({ name: "", code: "", description: "" });
+  const [subjectForm, setSubjectForm] = useState({
+    name: "",
+    code: "",
+    description: "",
+    streamScope: "ALL",
+  });
   const [gradeForm, setGradeForm] = useState({ name: "" });
   const [aiCustomPrompt, setAiCustomPrompt] = useState("");
   const [generatingAi, setGeneratingAi] = useState(false);

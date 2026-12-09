@@ -14,6 +14,13 @@ export const FEE_COHORT_LIST: DropdownList = {
   values: ["NEW", "RETURNING"],
 };
 
+export const STREAM_LIST: DropdownList = {
+  key: "stream",
+  name: "DV_Stream",
+  label: "Arts / Science",
+  values: ["ARTS", "SCIENCE"],
+};
+
 export const YES_NO_LIST: DropdownList = {
   key: "yesNo",
   name: "DV_YesNo",

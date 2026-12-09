@@ -1,6 +1,11 @@
 import prisma from "../lib/prisma";
 import { getClassroomsByMember, getClassroomById, getClassroomMembers, listClassroomsBySchool } from "../lib/classroomClient";
-import { getIdentityUsersByIds, getStudentParentIds, getSchoolGradebookConfig } from "../lib/identityClient";
+import {
+  getIdentityUsersByIds,
+  getStudentParentIds,
+  getSchoolGradebookConfig,
+  getSchoolStreamSettings,
+} from "../lib/identityClient";
 import { notifyInAppMany } from "../lib/notifyInApp";
 import {
   assertStudentInClass,
@@ -10,10 +15,17 @@ import {
 } from "../lib/gradeAccess";
 import { gradeEditGrantService } from "./gradeEditGrantService";
 import {
+  mergeStructureColumns,
   parseAssessmentStructure,
   resolveEffectiveAssessmentStructure,
   serializeAssessmentStructure,
+  type AssessmentStructureColumn,
 } from "../lib/assessmentStructure";
+import {
+  assertColumnInStudentStream,
+  createStreamStructureCache,
+  type StreamStructureCache,
+} from "../lib/streamStructure";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
 
@@ -1377,9 +1389,17 @@ export const examService = {
 
   /** Push Settings → Gradebook Structure template to assessments following the school template. */
   async syncGradebookStructureTemplate(schoolId: string) {
-    const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
+    const streamSettings = await getSchoolStreamSettings(schoolId);
+    if (streamSettings.enforcement) {
+      throw Object.assign(
+        new Error(
+          "Structure sync is not available while Arts/Science streams are enforced. Edit each stream structure instead."
+        ),
+        { status: 409, code: "SYNC_DISABLED_WITH_STREAMS" }
+      );
+    }
     const { columns } = resolveEffectiveAssessmentStructure({
-      schoolGradebookConfigRaw: schoolGradebookConfig,
+      schoolGradebookConfigRaw: streamSettings.gradebookConfig,
       structureCustom: false,
     });
     if (!columns.length) return { updated: 0 };
@@ -1426,14 +1446,33 @@ export const examService = {
       throw Object.assign(new Error("Assessment not found"), { status: 404 });
     }
 
-    const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
-    const structure = resolveEffectiveAssessmentStructure({
-      componentStructureRaw: component.gradebookStructure,
-      schoolGradebookConfigRaw: schoolGradebookConfig,
-      structureCustom: component.gradebookStructureCustom,
-    });
+    const streamSettings = await getSchoolStreamSettings(schoolId);
+    const structureCache = new Map<
+      string,
+      ReturnType<typeof resolveEffectiveAssessmentStructure>
+    >();
+    const structureFor = (stream: string | null) => {
+      const key = stream || "__default__";
+      let resolved = structureCache.get(key);
+      if (!resolved) {
+        resolved = resolveEffectiveAssessmentStructure({
+          componentStructureRaw: component.gradebookStructure,
+          schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+          structureCustom: component.gradebookStructureCustom,
+          stream: streamSettings.enforcement ? stream : null,
+        });
+        structureCache.set(key, resolved);
+      }
+      return resolved;
+    };
+    const structure = structureFor(null);
     const members = await getClassroomMembers(classroomId, "STUDENT");
     const users = await getIdentityUsersByIds(members.map((m) => m.userId));
+    const streamOf = (userId: string): string | null => {
+      if (!streamSettings.enforcement) return null;
+      const value = String(users.get(userId)?.stream || "").toUpperCase();
+      return value === "ARTS" || value === "SCIENCE" ? value : null;
+    };
 
     const existingGrades = await prisma.gradeEntry.findMany({
       where: {
@@ -1457,6 +1496,8 @@ export const examService = {
 
     const rows = members.map((m) => {
       const user = users.get(m.userId);
+      const rowStream = streamOf(m.userId);
+      const rowStructure = streamSettings.enforcement ? structureFor(rowStream) : structure;
       const cells: Record<
         string,
         {
@@ -1469,7 +1510,7 @@ export const examService = {
         }
       > = {};
 
-      for (const col of structure.columns) {
+      for (const col of rowStructure.columns) {
         const g = gradesMap.get(gradeKey(m.userId, col.id));
         cells[col.id] = {
           grade: g?.score ?? null,
@@ -1485,9 +1526,9 @@ export const examService = {
       const legacy = gradesMap.get(gradeKey(m.userId, null));
       if (legacy && legacy.structureColumnId == null) {
         const examCol =
-          structure.columns.find((c) =>
+          rowStructure.columns.find((c) =>
             String(c.componentType || "").toUpperCase().includes("EXAM")
-          ) || structure.columns[structure.columns.length - 1];
+          ) || rowStructure.columns[rowStructure.columns.length - 1];
         if (examCol && cells[examCol.id]?.grade == null) {
           cells[examCol.id] = {
             grade: legacy.score ?? null,
@@ -1502,6 +1543,11 @@ export const examService = {
 
       return {
         studentId: m.userId,
+        stream: rowStream,
+        needsStream: streamSettings.enforcement && !rowStream,
+        structureColumnIds: rowStructure.columns
+          .filter((c) => c.isActive !== false)
+          .map((c) => c.id),
         student: {
           id: m.userId,
           name: user?.name || "Unknown student",
@@ -1512,6 +1558,12 @@ export const examService = {
       };
     });
 
+    const presentStreams = [...new Set(rows.map((r) => r.stream).filter(Boolean))] as string[];
+    const streamStructures: Record<string, AssessmentStructureColumn[]> = {};
+    for (const stream of presentStreams) {
+      streamStructures[stream] = structureFor(stream).columns;
+    }
+
     return {
       assessment: {
         id: component.id,
@@ -1521,9 +1573,15 @@ export const examService = {
         periodId: component.periodId,
         periodLabel: component.period.label,
         periodShortCode: component.period.shortCode,
-        gradebookStructure: structure.columns,
+        gradebookStructure: mergeStructureColumns(
+          Object.keys(streamStructures).length
+            ? Object.values(streamStructures)
+            : [structure.columns]
+        ),
         gradebookStructureCustom: component.gradebookStructureCustom,
         structureSource: structure.source,
+        streamEnforcement: streamSettings.enforcement,
+        streamStructures,
         gradeSubmissionDeadline: component.gradeSubmissionDeadline?.toISOString?.() || null,
       },
       rows,
@@ -1582,7 +1640,7 @@ export const examService = {
     teacherId: string,
     schoolId: string,
     data: any,
-    opts?: { role?: string; skipBatch?: boolean }
+    opts?: { role?: string; skipBatch?: boolean; streamCache?: StreamStructureCache }
   ) {
     const {
       studentId,
@@ -1615,6 +1673,14 @@ export const examService = {
       structureColumnId === undefined || structureColumnId === null || structureColumnId === ""
         ? null
         : String(structureColumnId);
+
+    await assertColumnInStudentStream({
+      schoolId,
+      studentId,
+      examComponentId,
+      structureColumnId: resolvedStructureColumnId,
+      cache: opts?.streamCache,
+    });
 
     const requestedYearId = schoolYearId ? String(schoolYearId) : null;
     const currentYearId = requestedYearId ? await resolveSchoolYearId(schoolId) : null;
@@ -1840,6 +1906,7 @@ export const examService = {
 
     const saved: string[] = [];
     const failed: Array<{ studentId: string; error: string }> = [];
+    const streamCache = createStreamStructureCache();
 
     for (const entry of data.entries) {
       try {
@@ -1854,7 +1921,7 @@ export const examService = {
             examComponentId: data.examComponentId,
             examId: data.examId,
           },
-          { ...opts, skipBatch: true }
+          { ...opts, skipBatch: true, streamCache }
         );
         saved.push(row.id);
       } catch (err: any) {

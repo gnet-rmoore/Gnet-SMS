@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import { parseGradebookConfig } from "../../lib/gradebookConfig";
+import { resolveGradebookCategories } from "../../lib/gradebookConfig";
 import {
   computeAssessmentTotal,
   defaultMaxScoreForColumn,
@@ -54,8 +54,11 @@ export type AssembleGradeSheetInput = {
     logoUrl?: string | null;
     motto?: string | null;
     gradebookConfig?: string | null;
+    streamEnforcement?: boolean;
   } | null;
   gradeLegends?: GradeLegendLike[] | null;
+  /** ARTS | SCIENCE - the viewed student's stream, when streams are enforced. */
+  studentStream?: string | null;
   admissionNo?: string | null;
   classLabel?: string | null;
   section?: string | null;
@@ -101,12 +104,14 @@ function bandFor(p: number | null, legend: GradeSheetLegendBand[]): GradeSheetLe
 
 function resolveStructureForComponent(
   comp: AssembleGradeEntry["examComponent"],
-  schoolConfigRaw: string | null | undefined
+  schoolConfigRaw: string | null | undefined,
+  stream: string | null | undefined
 ): AssessmentStructureColumn[] {
   return resolveEffectiveAssessmentStructure({
     componentStructureRaw: comp?.gradebookStructure,
     schoolGradebookConfigRaw: schoolConfigRaw,
     structureCustom: Boolean(comp?.gradebookStructureCustom),
+    stream,
   }).columns;
 }
 
@@ -180,8 +185,8 @@ function computeTotalWithLegacy(
     const w = Number(col.weightPct) || 0;
     if (w <= 0) continue;
     let pct: number | null = null;
-    const raw = rawScores[col.id];
-    if (raw != null && !Number.isNaN(raw)) {
+    const raw = rawScores[col.id] as number | string | null | undefined;
+    if (raw != null && raw !== "" && Number.isFinite(Number(raw))) {
       pct = scoreToPercent(Number(raw), defaultMaxScoreForColumn(col));
     } else {
       const legacy = legacyByColumn[col.id];
@@ -220,9 +225,16 @@ function matchLegacyColumn(
 export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeSheetData {
   const schoolName = input.school?.name?.trim() || "School";
   const schoolConfigRaw = input.school?.gradebookConfig;
-  const parsedCols = parseGradebookConfig(schoolConfigRaw).categories.filter((c) => c.isActive !== false);
+  const effectiveStream = input.school?.streamEnforcement ? input.studentStream : null;
+  const parsedCols = resolveGradebookCategories(schoolConfigRaw, effectiveStream).filter(
+    (c) => c.isActive !== false
+  );
   const columns: GradeSheetColumn[] = parsedCols.length
-    ? parsedCols.map((c) => ({ code: (c.code || c.shortCode || c.name).toUpperCase(), name: c.name, weightPct: c.weightPct }))
+    ? parsedCols.map((c) => ({
+        code: (c.code || c.shortCode || c.label || c.name || "").toUpperCase(),
+        name: c.label || c.name || c.shortCode || c.code || "",
+        weightPct: c.weightPct,
+      }))
     : DEFAULT_COLUMNS;
   const colCodes = new Set(columns.map((c) => c.code));
 
@@ -320,7 +332,11 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
         assessmentTotals[a.id] = null;
         continue;
       }
-      const structure = resolveStructureForComponent(aa.component, schoolConfigRaw);
+      const structure = resolveStructureForComponent(
+        aa.component,
+        schoolConfigRaw,
+        effectiveStream
+      );
       let v: number | null = null;
       if (structure.length) {
         const rawScores: Record<string, number | null> = {};

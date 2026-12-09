@@ -1,0 +1,90 @@
+import { assertStudentStream } from "../services/identity/src/lib/studentStreams.ts";
+import { validateStudentRows } from "../services/identity/src/domain/bulkImport.ts";
+import { createAssert } from "./helpers/assert.ts";
+
+const { assert, summary } = createAssert();
+
+console.log("=========================================");
+console.log(" STUDENT STREAM TESTS");
+console.log("=========================================\n");
+
+function codeOf(fn: () => unknown): string | null {
+  try {
+    fn();
+    return null;
+  } catch (err: any) {
+    return err?.code || null;
+  }
+}
+
+assert(
+  codeOf(() => assertStudentStream({ role: "TEACHER", rawStream: "ARTS", enforcement: false })) ===
+    "STREAM_NOT_FOR_ROLE",
+  "non-students cannot carry a stream"
+);
+assert(
+  codeOf(() => assertStudentStream({ role: "STUDENT", rawStream: "general", enforcement: false })) ===
+    "STREAM_INVALID",
+  "unknown stream values are rejected"
+);
+assert(
+  codeOf(() => assertStudentStream({ role: "STUDENT", rawStream: null, enforcement: true })) ===
+    "STREAM_REQUIRED",
+  "enforcement requires a stream"
+);
+assert(
+  assertStudentStream({ role: "STUDENT", rawStream: "arts", enforcement: true }) === "ARTS",
+  "stream values are normalized"
+);
+assert(
+  assertStudentStream({ role: "STUDENT", rawStream: null, enforcement: false }) === null,
+  "enforcement off allows no stream"
+);
+
+const gradeLevels = [{ id: "g1", name: "Grade 1" }];
+const base = {
+  gradeLevels,
+  existingEmails: new Set<string>(),
+  streamEnforcement: false,
+};
+
+const valid = validateStudentRows({
+  ...base,
+  rows: [
+    { name: "Ada", email: "ada@example.com", gradeLevelId: "g1", stream: "arts" },
+  ],
+});
+assert(valid.canImport, "a valid Arts row imports");
+assert(valid.prepared[0]?.stream === "ARTS", "prepared row stores the normalized stream");
+
+const invalid = validateStudentRows({
+  ...base,
+  rows: [
+    { name: "Ada", email: "ada@example.com", gradeLevelId: "g1", stream: "general" },
+  ],
+});
+assert(!invalid.canImport, "an invalid stream blocks the row");
+assert(
+  invalid.rows[0]?.errors.some((message) => message.includes("ARTS or SCIENCE")),
+  "the invalid stream error is explained"
+);
+
+const missing = validateStudentRows({
+  ...base,
+  streamEnforcement: true,
+  rows: [{ name: "Ada", email: "ada@example.com", gradeLevelId: "g1" }],
+});
+assert(!missing.canImport, "enforcement blocks a row without a stream");
+assert(
+  missing.rows[0]?.errors.some((message) => message.includes("stream is required")),
+  "the missing stream error is explained"
+);
+
+const disabled = validateStudentRows({
+  ...base,
+  rows: [{ name: "Ada", email: "ada@example.com", gradeLevelId: "g1" }],
+});
+assert(disabled.canImport, "schools without streams are unaffected");
+assert(disabled.prepared[0]?.stream === null, "no stream is stored when none was supplied");
+
+summary("student-stream");

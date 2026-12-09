@@ -2,6 +2,7 @@ import { buildValidatedWorkbook } from "./buildWorkbook";
 import {
   FEE_COHORT_LIST,
   GENDER_LIST,
+  STREAM_LIST,
   makeList,
 } from "./optionLists";
 import type { DropdownList, DropdownRule, TemplateOptionSet } from "./types";
@@ -18,6 +19,7 @@ export const STUDENT_XLSX_HEADERS = [
   "parent2Name",
   "parent2Email",
   "parent2Phone",
+  "stream",
 ] as const;
 
 export const STAFF_XLSX_HEADERS = [
@@ -94,10 +96,11 @@ function studentSpec(options: TemplateOptionSet) {
     options.classGroup || [],
     "Class Group"
   );
-  const lists = [classGroups, FEE_COHORT_LIST];
+  const lists = [classGroups, FEE_COHORT_LIST, STREAM_LIST];
   const rules = [
     ...dynamicRules("Students", "D", classGroups, 1501),
     rule("Students", "E", FEE_COHORT_LIST.name, 2, 1501),
+    rule("Students", "L", STREAM_LIST.name, 2, 1501),
   ];
   return { lists, rules };
 }
@@ -139,6 +142,7 @@ function studentRows(): unknown[][] {
       "",
       "",
       "",
+      "SCIENCE",
     ],
   ];
 }

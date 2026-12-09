@@ -239,6 +239,7 @@ export function ImportRosterModal({
       row.normalized?.name,
       row.normalized?.email,
       row.normalized?.role || row.normalized?.gradeLevelId,
+      row.normalized?.stream ? `Stream: ${row.normalized.stream}` : null,
       idValue
         ? `${t("pages:bulkImport.idLabel")}: ${String(idValue)}`
         : t("pages:bulkImport.idWillBeGenerated"),

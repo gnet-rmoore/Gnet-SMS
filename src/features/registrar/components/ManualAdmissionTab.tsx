@@ -9,6 +9,8 @@ export type ManualAdmissionTabProps = {
   gradeLoadState?: "loading" | "error" | "empty" | "ready";
   onRetryGrades?: () => void;
   handleManualAdmissionSubmit: (e: React.FormEvent) => void;
+  /** Show and require Arts/Science when the school enables streams. */
+  streamEnforcement?: boolean;
   manualAdmissionForm: ManualAdmissionForm;
   setManualAdmissionForm: (v: ManualAdmissionForm) => void;
   submitting: boolean;

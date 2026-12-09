@@ -25,6 +25,8 @@ export type GradeImportTemplateColumn = {
 export type GradeImportTemplatePayload = {
   class: { id: string; name: string; schoolYearId: string | null };
   subject: { id: string; name: string; code?: string | null };
+  stream?: string | null;
+  streamEnforcement?: boolean;
   gradingClassroom: {
     id: string;
     name: string;
@@ -53,6 +55,7 @@ export type GradeImportTemplatePayload = {
     studentId: string;
     name: string;
     studentNumber: string | null;
+    stream?: string | null;
     email?: string;
   }>;
   cells: Record<
@@ -71,6 +74,8 @@ export type GradeImportTemplatePayload = {
 };
 
 export type GradeImportRow = {
+  /** ARTS | SCIENCE declared in the uploaded file (validated server-side). */
+  stream?: string | null;
   studentId: string;
   className?: string | null;
   studentName?: string | null;
@@ -98,6 +103,7 @@ export type GradeImportRequest = {
   sourceFileName: string;
   academicYearId?: string;
   periodId?: string;
+  stream?: string;
   rows: GradeImportRow[];
 };
 

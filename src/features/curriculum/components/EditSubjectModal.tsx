@@ -24,6 +24,7 @@ export function EditSubjectModal({
     name: "",
     code: "",
     description: "",
+    streamScope: "ALL",
   });
   const [saving, setSaving] = useState(false);
 
@@ -33,6 +34,7 @@ export function EditSubjectModal({
         name: subject.name || "",
         code: subject.code || "",
         description: subject.description || "",
+        streamScope: subject.streamScope || "ALL",
       });
     }
   }, [subject]);
@@ -45,6 +47,7 @@ export function EditSubjectModal({
       name: formData.name.trim(),
       code: formData.code.trim().toUpperCase(),
       description: formData.description,
+      streamScope: formData.streamScope,
     };
     setSaving(true);
     try {
@@ -90,6 +93,27 @@ export function EditSubjectModal({
             required
           />
           <p className="text-xs text-slate-500 font-medium">{t("curriculum.subjectModal.codeHint")}</p>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className={fieldLabel}>
+            {t("curriculum.subjectModal.availableTo", { defaultValue: "Available to" })}
+          </label>
+          <select
+            value={formData.streamScope}
+            onChange={(e) => setFormData({ ...formData, streamScope: e.target.value })}
+            className={fieldInput}
+          >
+            <option value="ALL">
+              {t("curriculum.subjectModal.streamAll", { defaultValue: "All students" })}
+            </option>
+            <option value="ARTS">
+              {t("curriculum.subjectModal.streamArts", { defaultValue: "Arts only" })}
+            </option>
+            <option value="SCIENCE">
+              {t("curriculum.subjectModal.streamScience", { defaultValue: "Science only" })}
+            </option>
+          </select>
         </div>
 
         <div className="space-y-1.5">

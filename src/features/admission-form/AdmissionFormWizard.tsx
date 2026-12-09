@@ -47,6 +47,8 @@ export type AdmissionFormWizardProps = {
   changedFields?: string[];
   studentPhotoSlot?: React.ReactNode;
   applicantType?: "new" | "returning";
+  /** Show and require Arts/Science when the school enables streams. */
+  streamEnforcement?: boolean;
 };
 
 const FIELD_LABEL_KEYS: Record<string, string> = {
@@ -56,6 +58,7 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
   dob: "admissions.manualAdmission.form.field.dob",
   gender: "admissions.manualAdmission.form.field.gender",
   gradeLevelId: "admissions.manualAdmission.form.field.gradeApplyingFor",
+  stream: "pages:students.stream",
   studentIdNumber: "admissions.manualAdmission.form.field.studentIdNumber",
   address: "admissions.manualAdmission.form.field.address",
   fatherName: "admissions.manualAdmission.form.field.fatherGuardianName",
@@ -110,6 +113,7 @@ export function AdmissionFormWizard({
   changedFields = [],
   studentPhotoSlot,
   applicantType = "new",
+  streamEnforcement = false,
 }: AdmissionFormWizardProps) {
   const { t } = useTranslation(["pages", "common"]);
   const total = ADMISSION_FORM_STEPS.length;
@@ -178,7 +182,9 @@ export function AdmissionFormWizard({
   };
 
   const handleNext = () => {
-    const stepErrors = validateAdmissionStep(step, form, mode);
+    const stepErrors = validateAdmissionStep(step, form, mode, {
+      streamRequired: Boolean(streamEnforcement),
+    });
     if (Object.keys(stepErrors).length > 0) {
       setErrors(stepErrors);
       focusFirstProblem();
@@ -204,7 +210,9 @@ export function AdmissionFormWizard({
     // Guard against accidental submit when pressing Enter on a non‑submit field
     // or a double‑click on the “Next” button that also fires the review submit.
     if (stepIndex !== total - 1) return;
-    const results: AdmissionStepErrors = validateAdmissionForm(form, mode);
+    const results: AdmissionStepErrors = validateAdmissionForm(form, mode, {
+      streamRequired: Boolean(streamEnforcement),
+    });
     const firstBad = firstStepWithErrors(results);
     if (firstBad) {
       const index = ADMISSION_FORM_STEPS.indexOf(firstBad);
@@ -235,7 +243,9 @@ export function AdmissionFormWizard({
   >;
 
   const issueCount = React.useMemo(() => {
-    const results = validateAdmissionForm(form, mode);
+    const results = validateAdmissionForm(form, mode, {
+      streamRequired: Boolean(streamEnforcement),
+    });
     return Object.values(results).reduce(
       (sum, stepErrors) => sum + Object.values(stepErrors || {}).filter(Boolean).length,
       0
@@ -504,6 +514,7 @@ export function AdmissionFormWizard({
             labelClassName={labelClassName}
             sectionTitleClassName={sectionTitleClassName}
             gradeLoadState={gradeLoadState}
+            streamEnforcement={streamEnforcement}
             onRetryGrades={onRetryGrades}
             gradesStateLabels={gradesStateLabels}
             submitting={submitting}

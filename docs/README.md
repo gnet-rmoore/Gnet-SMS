@@ -43,6 +43,9 @@ Native Excel Data Validation for roster, grade, lesson-plan, and question templa
 ### 10. [School Year Settings & School-Wide Grade Import Upgrade](./SCHOOL_YEAR_AND_GRADE_IMPORT_UPGRADE_PLAN.md)
 School-year management in Settings, year-scoped grade import, bulk template ZIP download, multi-file/folder upload, editable review before import, and upload validation hardening.
 
+### 11. [Arts & Science Streams + Per-Stream Gradebook Structures](./ARTS_SCIENCE_STREAMS_AND_GRADEBOOK_PLAN.md)
+Student academic streams, stream-scoped rosters/downloads, and separate Gradebook Structures for Arts and Science.
+
 ---
 
 ## 🚀 Key Features Overview

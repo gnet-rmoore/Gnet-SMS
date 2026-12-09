@@ -43,6 +43,8 @@ interface ReportCardProps {
   teacherComment?: string | null;
   studentId?: string;
   studentSex?: string | null;
+  /** ARTS | SCIENCE - shown only when the school enables streams. */
+  studentStream?: string | null;
   gradeLevelLabel?: string | null;
   academicYearLabel?: string;
   calendarPeriods?: IntlCalendarPeriod[] | null;
@@ -70,6 +72,7 @@ export const ReportCardTemplate: React.FC<ReportCardProps> = ({
   teacherComment = null,
   studentId = "",
   studentSex = null,
+  studentStream = null,
   gradeLevelLabel,
   academicYearLabel,
   calendarPeriods = null,
@@ -99,6 +102,7 @@ export const ReportCardTemplate: React.FC<ReportCardProps> = ({
         id: studentId,
         name: studentName,
         sex: studentSex,
+        stream: studentStream,
         classLabel: grades[0]?.classroom?.name || "",
         gradeLevelLabel: reportGradeLabel(gradeLevelLabel, grades[0]?.classroom?.name),
       },

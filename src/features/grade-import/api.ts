@@ -13,6 +13,7 @@ export type GradeImportTemplateQuery = {
   academicYearId?: string;
   periodId?: string;
   assessmentIds?: string;
+  stream?: string;
 };
 
 export const gradeImportApi = {

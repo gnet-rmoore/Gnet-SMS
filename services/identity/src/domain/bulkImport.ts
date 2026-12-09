@@ -5,6 +5,7 @@
 
 import { isSchoolAssignableRole, SCHOOL_ASSIGNABLE_ROLES } from "../lib/roleChange";
 import { normalizeSuppliedIdentityNumber } from "../lib/identityNumberGeneration";
+import { normalizeStudentStream } from "../lib/studentStreams";
 import { generateTemporaryPassword } from "../lib/tempPassword";
 import {
   DEFAULT_SECURITY_POLICY,
@@ -74,6 +75,7 @@ export type PreparedStudentRow = {
   parent2Phone: string | null;
   parent2Email: string | null;
   feeCohort: "NEW" | "RETURNING";
+  stream: string | null;
   classroomCode?: string | null;
   classroomId?: string | null;
   documents: ImportedDocument[] | null;
@@ -182,6 +184,9 @@ const STUDENT_ALIASES: Record<string, string> = {
   customfields: "customFields",
   "custom fields": "customFields",
   password: "password",
+  stream: "stream",
+  track: "stream",
+  "stream name": "stream",
 };
 
 const STAFF_ALIASES: Record<string, string> = {
@@ -481,6 +486,8 @@ export function validateStudentRows(opts: {
   existingStudentIds?: Set<string>;
   blockedParentEmails?: Set<string>;
   passwordPolicy?: SecurityPolicy;
+  /** When true, every row must carry Arts or Science. */
+  streamEnforcement?: boolean;
 }): BulkImportPreviewResult & { prepared: PreparedStudentRow[] } {
   const policy = opts.passwordPolicy || DEFAULT_SECURITY_POLICY;
   const warnings: string[] = [];
@@ -621,6 +628,13 @@ export function validateStudentRows(opts: {
       else errors.push("feeCohort must be NEW or RETURNING");
     }
 
+    const streamRaw = cellStr(row.stream);
+    const stream = normalizeStudentStream(streamRaw);
+    if (streamRaw && !stream) errors.push("stream must be ARTS or SCIENCE");
+    if (opts.streamEnforcement && !stream) {
+      errors.push("stream is required when streams are enabled");
+    }
+
     const dob = parseOptionalDate(cellStr(row.dob), "dob", errors);
     const passwordRaw = cellStr(row.password);
     const generatedPassword = generatedTempPassword(policy, "St");
@@ -655,6 +669,7 @@ export function validateStudentRows(opts: {
       parent2Phone: parent2Phone || null,
       parent2Email: parent2Email || null,
       feeCohort,
+      stream,
       classroomCode: cellStr(row.classroomCode) || null,
       classroomId: resolvedClassGroup?.classroomId || null,
       documents,
@@ -673,6 +688,7 @@ export function validateStudentRows(opts: {
         studentIdNumber: normalized.studentIdNumber,
         gradeLevelId: normalized.gradeLevelId,
         feeCohort: normalized.feeCohort,
+        stream: normalized.stream,
         dob: normalized.dob ? normalized.dob.toISOString().slice(0, 10) : null,
         gender: normalized.gender,
         phone: normalized.phone,
@@ -918,8 +934,8 @@ function csvField(value: string | undefined | null): string {
 
 export function studentImportTemplateCsv(): string {
   return [
-    "name,email,studentIdNumber,gradeLevel,feeCohort,classroomCode",
-    "Ada Lovelace,ada.lovelace@example.com,100456,Grade 7,NEW,7A",
+    "name,email,studentIdNumber,gradeLevel,feeCohort,stream,classroomCode",
+    "Ada Lovelace,ada.lovelace@example.com,100456,Grade 7,NEW,SCIENCE,7A",
   ].join("\n");
 }
 

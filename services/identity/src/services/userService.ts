@@ -12,6 +12,8 @@ import {
   isStaffIdentityRole,
 } from "../lib/roleChange";
 import { normalizeSuppliedIdentityNumber } from "../lib/identityNumberGeneration";
+import { assertStudentStream, normalizeStudentStream } from "../lib/studentStreams";
+import { countStudentGradeEntries } from "../lib/academicClient";
 import { assertCanSetUserPassword } from "../domain/passwordResetPolicy";
 import { normalizeLocale } from "../i18n/emailCatalogs";
 import { allocateStudentId } from "./studentIdService";
@@ -74,6 +76,8 @@ export const userService = {
     opts?: {
       gradeLevelId?: string;
       feeCohort?: string;
+      /** ARTS | SCIENCE | UNASSIGNED */
+      stream?: string;
       q?: string;
       page?: number | string;
       pageSize?: number | string;
@@ -86,6 +90,9 @@ export const userService = {
     if (opts?.feeCohort && opts.feeCohort !== "ALL") {
       where.feeCohort = opts.feeCohort.toUpperCase();
     }
+    const streamFilter = String(opts?.stream || "").trim().toUpperCase();
+    if (streamFilter === "UNASSIGNED") where.stream = null;
+    else if (streamFilter === "ARTS" || streamFilter === "SCIENCE") where.stream = streamFilter;
     const q = opts?.q?.trim();
     if (q) {
       where.OR = [
@@ -105,6 +112,7 @@ export const userService = {
       feeCohort: true,
       dob: true,
       gender: true,
+      stream: true,
       phone: true,
       address: true,
       photoUrl: true,
@@ -140,6 +148,57 @@ export const userService = {
     return { items: rows.map(withParentEmail), total, page, pageSize };
   },
 
+  /** Assign Arts/Science to many students at once (School Admin / Registrar). */
+  async bulkAssignStudentStream(schoolId: string, studentIds: string[], rawStream: unknown) {
+    const ids = [...new Set((studentIds || []).filter(Boolean))];
+    if (ids.length === 0) {
+      throw Object.assign(new Error("studentIds is required"), { status: 400 });
+    }
+    const school = await prisma.school.findUnique({
+      where: { id: schoolId },
+      select: { streamEnforcement: true },
+    });
+    const stream = assertStudentStream({
+      role: "STUDENT",
+      rawStream,
+      enforcement: Boolean(school?.streamEnforcement),
+    });
+    const matched = await prisma.user.count({
+      where: { id: { in: ids }, schoolId, role: "STUDENT" },
+    });
+    if (matched !== ids.length) {
+      throw Object.assign(
+        new Error("Some selected users are not students of this school"),
+        { status: 400, code: "STREAM_INVALID" }
+      );
+    }
+    const result = await prisma.user.updateMany({
+      where: { id: { in: ids }, schoolId, role: "STUDENT" },
+      data: { stream },
+    });
+    return { updated: result.count, stream };
+  },
+
+  /** Counts by stream for Settings preflight and the students page. */
+  async getStreamSummary(schoolId: string) {
+    const school = await prisma.school.findUnique({
+      where: { id: schoolId },
+      select: { streamEnforcement: true },
+    });
+    const [arts, science, unassigned] = await Promise.all([
+      prisma.user.count({ where: { schoolId, role: "STUDENT", stream: "ARTS" } }),
+      prisma.user.count({ where: { schoolId, role: "STUDENT", stream: "SCIENCE" } }),
+      prisma.user.count({ where: { schoolId, role: "STUDENT", stream: null } }),
+    ]);
+    return {
+      ARTS: arts,
+      SCIENCE: science,
+      UNASSIGNED: unassigned,
+      total: arts + science + unassigned,
+      enforcement: Boolean(school?.streamEnforcement),
+    };
+  },
+
   async createStudent(schoolId: string, data: any) {
     const {
       name,
@@ -155,6 +214,7 @@ export const userService = {
       gradeLevelId,
       feeCohort,
       studentIdNumber,
+      stream: rawStream,
     } = data;
 
     if (!name?.trim() || !email?.trim()) {
@@ -163,6 +223,16 @@ export const userService = {
     if (!gradeLevelId) {
       throw new Error("Grade level is required");
     }
+
+    const school = await prisma.school.findUnique({
+      where: { id: schoolId },
+      select: { streamEnforcement: true },
+    });
+    const stream = assertStudentStream({
+      role: "STUDENT",
+      rawStream,
+      enforcement: Boolean(school?.streamEnforcement),
+    });
 
     const normalizedEmail = email.trim().toLowerCase();
     const normalizedParentEmail =
@@ -245,6 +315,7 @@ export const userService = {
             parentPhone: parentPhone?.trim() || null,
             gradeLevelId,
             feeCohort: cohort,
+            stream,
             ...temporaryPasswordFields(temporaryPassword),
             mustChangePassword: true,
             isActive: true,
@@ -259,6 +330,7 @@ export const userService = {
             createdAt: true,
             gradeLevelId: true,
             feeCohort: true,
+            stream: true,
             dob: true,
             gender: true,
             phone: true,
@@ -783,6 +855,7 @@ export const userService = {
         studentIdNumber: true,
         gradeLevelId: true,
         feeCohort: true,
+        stream: true,
         preferredLocale: true,
       },
     });
@@ -801,6 +874,7 @@ export const userService = {
         role: true,
         photoUrl: true,
         studentIdNumber: true,
+        stream: true,
       },
     });
   },
@@ -809,7 +883,7 @@ export const userService = {
     const {
       name, email, role, phone, dob, gender, parentName, parentPhone,
       gradeLevelId, feeCohort, isActive, address, photoUrl, signatureUrl, password, joiningDate, mustChangePassword,
-      preferredLocale,
+      preferredLocale, stream: rawStream, confirmStreamChange,
     } = data;
 
     if (role !== undefined) {
@@ -819,7 +893,60 @@ export const userService = {
       await this.changeUserRole(userId, String(role), actor);
     }
 
+    let streamUpdate: { stream: string | null } | null = null;
+    if (rawStream !== undefined) {
+      // Self-service profile edits must never change a stream: only the
+      // school's academic staff (or an internal service call) may assign it.
+      if (
+        actor &&
+        !["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL", "VPI", "IT_ADMIN", "SUPER_ADMIN"].includes(
+          actor.role
+        )
+      ) {
+        throw Object.assign(new Error("You cannot change a student's stream"), {
+          status: 403,
+          code: "STREAM_FORBIDDEN",
+        });
+      }
+      const existingStreamUser = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { role: true, schoolId: true, stream: true },
+      });
+      if (!existingStreamUser) {
+        throw Object.assign(new Error("User not found"), { status: 404 });
+      }
+      const streamSchool = existingStreamUser.schoolId
+        ? await prisma.school.findUnique({
+            where: { id: existingStreamUser.schoolId },
+            select: { streamEnforcement: true },
+          })
+        : null;
+      const nextStream = assertStudentStream({
+        role: existingStreamUser.role,
+        rawStream,
+        enforcement: Boolean(streamSchool?.streamEnforcement),
+      });
+      const changed = (existingStreamUser.stream || null) !== nextStream;
+      if (
+        changed &&
+        existingStreamUser.role === "STUDENT" &&
+        confirmStreamChange !== true
+      ) {
+        const gradeEntryCount = await countStudentGradeEntries(userId);
+        if (gradeEntryCount && gradeEntryCount > 0) {
+          throw Object.assign(
+            new Error(
+              `This student has ${gradeEntryCount} grade entries. Confirm the stream change to keep them.`
+            ),
+            { status: 409, code: "STREAM_CHANGE_HAS_GRADES", gradeEntryCount }
+          );
+        }
+      }
+      streamUpdate = { stream: nextStream };
+    }
+
     const updateData: any = {
+      ...(streamUpdate || {}),
       name, email, phone,
       dob: dob ? new Date(dob) : undefined,
       gender, parentName, parentPhone, gradeLevelId,
@@ -932,6 +1059,7 @@ export const userService = {
           schoolId: true,
           gradeLevelId: true,
           feeCohort: true,
+          stream: true,
           mustChangePassword: true,
           preferredLocale: true,
         },
@@ -957,6 +1085,7 @@ export const userService = {
         schoolId: true,
         gradeLevelId: true,
         feeCohort: true,
+        stream: true,
         mustChangePassword: true,
         preferredLocale: true,
       },
@@ -982,6 +1111,7 @@ export const userService = {
             phone: true,
             dob: true,
             gender: true,
+            stream: true,
             isActive: true,
             photoUrl: true,
           },
@@ -1033,6 +1163,7 @@ export const userService = {
     parentPhone?: string | null;
     gradeLevelId?: string | null;
     feeCohort?: string | null;
+    stream?: string | null;
   }) {
     const existing = await prisma.user.findUnique({ where: { email: data.email } });
     if (existing) {
@@ -1061,6 +1192,27 @@ export const userService = {
               feeCohort: cohort,
               ...(data.gradeLevelId ? { gradeLevelId: data.gradeLevelId } : {}),
               ...(studentIdNumber ? { studentIdNumber } : {}),
+            },
+          });
+          return {
+            ...updated,
+            created: false,
+            parentAccessCode: parentAccess?.code ?? null,
+          };
+        }
+      }
+      if (existing.role === "STUDENT" && data.stream !== undefined) {
+        const stream = normalizeStudentStream(data.stream);
+        if (stream && existing.stream !== stream) {
+          // Do not skip the student-ID allocation this function guarantees.
+          const studentIdNumber =
+            existing.studentIdNumber ||
+            (existing.schoolId ? await allocateStudentId(existing.schoolId) : null);
+          const updated = await prisma.user.update({
+            where: { id: existing.id },
+            data: {
+              stream,
+              ...(studentIdNumber && !existing.studentIdNumber ? { studentIdNumber } : {}),
             },
           });
           return {
@@ -1133,6 +1285,7 @@ export const userService = {
                 ? String(data.feeCohort).toUpperCase()
                 : "NEW"
               : null,
+          stream: data.role === "STUDENT" ? normalizeStudentStream(data.stream) : null,
           isActive: true,
           mustChangePassword: mustChange,
           ...(mustChange

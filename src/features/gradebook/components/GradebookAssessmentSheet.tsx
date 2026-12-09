@@ -15,6 +15,7 @@ import type { SyncStatus } from "../hooks/useGradebookAutosave";
 import { MatrixScrollHint, SMS_SHADOW_SURFACE } from "../../../components/ui";
 import { UserAvatar } from "../../../components/UserAvatar";
 import {
+  computeAssessmentPoints,
   computeAssessmentTotal,
   defaultMaxScoreForColumn,
   type AssessmentStructureColumn,
@@ -22,6 +23,7 @@ import {
 } from "../../../lib/assessmentStructure";
 import { letterFromScore, type GradeLegendLike } from "../../../lib/gradeLegend";
 import type { AssessmentGradeCell, AssessmentGradeRow } from "../api";
+import { columnsForStudentRow } from "../lib/rowColumns";
 import { GradebookToolbar } from "./GradebookToolbar";
 import { GradebookScoreInput } from "./GradebookScoreInput";
 import {
@@ -39,6 +41,14 @@ export type GradebookAssessmentSheetProps = {
   rows: AssessmentGradeRow[];
   legends?: GradeLegendLike[];
   structureSource?: AssessmentStructureSource;
+  /** When true the school has Arts/Science streams enabled. */
+  streamEnforcement?: boolean;
+  /** Column set per stream (from the assessment payload). */
+  streamStructures?: Record<string, AssessmentStructureColumn[]>;
+  onAssignMissing?: () => void;
+  /** Stream tab from the URL (?stream=ARTS). */
+  initialStream?: string | null;
+  onStreamChange?: (stream: "ARTS" | "SCIENCE" | null) => void;
   showLetterPreview?: boolean;
   onChangeGrade: (
     studentId: string,
@@ -111,6 +121,11 @@ export function GradebookAssessmentSheet({
   rows,
   legends,
   structureSource,
+  streamEnforcement,
+  streamStructures,
+  onAssignMissing,
+  initialStream,
+  onStreamChange,
   showLetterPreview = true,
   onChangeGrade,
   onToggleIncomplete,
@@ -135,27 +150,97 @@ export function GradebookAssessmentSheet({
   const [studentQuery, setStudentQuery] = useState("");
   const [showMissingOnly, setShowMissingOnly] = useState(false);
 
-  const activeColumns = useMemo(
-    () => columns.filter((c) => c.isActive !== false),
-    [columns]
+  // --- Arts/Science stream tabs (only when the school enforces streams) ---
+  type StreamTab = "ALL" | "ARTS" | "SCIENCE" | "NEEDS_STREAM";
+  const [streamTabChoice, setStreamTabChoice] = useState<StreamTab | null>(
+    initialStream === "ARTS" || initialStream === "SCIENCE" ? initialStream : null
   );
 
-  const weightTotal = useMemo(
-    () => activeColumns.reduce((s, c) => s + Number(c.weightPct || 0), 0),
-    [activeColumns]
+  const streamCounts = useMemo(() => {
+    const counts = { ARTS: 0, SCIENCE: 0, NEEDS: 0 };
+    for (const row of rows) {
+      if (row.needsStream) counts.NEEDS++;
+      else if (row.stream === "ARTS") counts.ARTS++;
+      else if (row.stream === "SCIENCE") counts.SCIENCE++;
+    }
+    return counts;
+  }, [rows]);
+
+  const defaultStreamTab: StreamTab =
+    streamCounts.ARTS > 0 && streamCounts.SCIENCE === 0
+      ? "ARTS"
+      : streamCounts.SCIENCE > 0 && streamCounts.ARTS === 0
+        ? "SCIENCE"
+        : "ALL";
+  const activeStreamTab: StreamTab = streamTabChoice ?? defaultStreamTab;
+  const readOnlyAllTab = Boolean(streamEnforcement) && activeStreamTab === "ALL";
+
+  const streamRows = useMemo(() => {
+    if (!streamEnforcement) return rows;
+    if (activeStreamTab === "NEEDS_STREAM") return rows.filter((row) => row.needsStream);
+    if (activeStreamTab === "ARTS" || activeStreamTab === "SCIENCE") {
+      return rows.filter((row) => !row.needsStream && row.stream === activeStreamTab);
+    }
+    return rows;
+  }, [rows, streamEnforcement, activeStreamTab]);
+
+  const tabColumns = useMemo(() => {
+    if (!streamEnforcement) return columns;
+    if (activeStreamTab === "ARTS" || activeStreamTab === "SCIENCE") {
+      const track = streamStructures?.[activeStreamTab];
+      if (track?.length) return track;
+    }
+    return columns;
+  }, [columns, streamEnforcement, activeStreamTab, streamStructures]);
+
+  const activeColumns = useMemo(
+    () => tabColumns.filter((c) => c.isActive !== false),
+    [tabColumns]
   );
+
+  /** Active columns that apply to one student (its stream structure). */
+  const columnsForRow = React.useCallback(
+    (row: AssessmentGradeRow) =>
+      columnsForStudentRow(row, activeColumns, streamStructures, Boolean(streamEnforcement)),
+    [streamEnforcement, streamStructures, activeColumns]
+  );
+
+  const weightTotal = useMemo(() => {
+    // The All tab is a union of both streams; show the weight of one
+    // representative student so it never reads as 200%.
+    const cols =
+      streamEnforcement && activeStreamTab === "ALL" && rows[0]
+        ? columnsForRow(rows[0])
+        : activeColumns;
+    return cols.reduce((s, c) => s + Number(c.weightPct || 0), 0);
+  }, [activeColumns, streamEnforcement, activeStreamTab, rows, columnsForRow]);
 
   const rowTotals = useMemo(() => {
     return rows.map((row) => {
+      const rowColumns = columnsForRow(row);
       const scores: Record<string, number | null> = {};
-      for (const col of activeColumns) {
-        scores[col.id] = row.cells[col.id]?.grade ?? null;
+      let entered = 0;
+      for (const col of rowColumns) {
+        const grade = row.cells[col.id]?.grade ?? null;
+        scores[col.id] = grade;
+        if (grade !== null && grade !== undefined) entered++;
       }
-      const total = computeAssessmentTotal(scores, activeColumns);
+      const blocked = Boolean(streamEnforcement && row.needsStream);
+      const total = blocked ? null : computeAssessmentTotal(scores, rowColumns);
+      const points = blocked
+        ? { earned: 0, possible: 0 }
+        : computeAssessmentPoints(scores, rowColumns);
       const letter = total != null ? letterFromScore(total, legends, "CLASS") : "—";
-      return { studentId: row.studentId, total, letter };
+      return {
+        studentId: row.studentId,
+        total,
+        letter,
+        ...points,
+        entered,
+        columnCount: rowColumns.length,
+      };
     });
-  }, [rows, activeColumns, legends]);
+  }, [rows, columnsForRow, streamEnforcement, legends]);
 
   const totalsMap = useMemo(
     () => new Map(rowTotals.map((r) => [r.studentId, r])),
@@ -164,42 +249,46 @@ export function GradebookAssessmentSheet({
 
   const filledCount = useMemo(() => {
     let n = 0;
-    for (const row of rows) {
-      for (const col of activeColumns) {
+    for (const row of streamRows) {
+      for (const col of columnsForRow(row)) {
         const g = row.cells[col.id]?.grade;
         if (g !== null && g !== undefined) n++;
       }
     }
     return n;
-  }, [rows, activeColumns]);
+  }, [streamRows, columnsForRow]);
 
-  const totalCells = rows.length * activeColumns.length;
+  const totalCells = useMemo(
+    () => streamRows.reduce((sum, row) => sum + columnsForRow(row).length, 0),
+    [streamRows, columnsForRow]
+  );
   const progressPct = totalCells > 0 ? Math.round((filledCount / totalCells) * 100) : 0;
 
   const columnFillCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const col of activeColumns) {
       let n = 0;
-      for (const row of rows) {
+      for (const row of streamRows) {
+        if (!columnsForRow(row).some((c) => c.id === col.id)) continue;
         const g = row.cells[col.id]?.grade;
         if (g !== null && g !== undefined) n++;
       }
       counts.set(col.id, n);
     }
     return counts;
-  }, [rows, activeColumns]);
+  }, [streamRows, activeColumns, columnsForRow]);
 
   const visibleRows = useMemo(() => {
     const q = studentQuery.trim().toLowerCase();
-    return rows.filter((row) => {
+    return streamRows.filter((row) => {
       if (q && !row.student.name.toLowerCase().includes(q)) return false;
       if (!showMissingOnly) return true;
-      return activeColumns.some((col) => {
+      return columnsForRow(row).some((col) => {
         const g = row.cells[col.id]?.grade;
         return g === null || g === undefined;
       });
     });
-  }, [rows, studentQuery, showMissingOnly, activeColumns]);
+  }, [streamRows, studentQuery, showMissingOnly, columnsForRow]);
 
   const focusCell = (studentId: string, columnId: string) => {
     const refs = inputRefs.current[`${studentId}:${columnId}`];
@@ -216,7 +305,9 @@ export function GradebookAssessmentSheet({
     direction: "up" | "down" | "left" | "right"
   ) => {
     const rowIndex = visibleRows.findIndex((row) => row.studentId === studentId);
-    const columnIndex = activeColumns.findIndex((column) => column.id === columnId);
+    const rowColumns =
+      rowIndex >= 0 ? columnsForRow(visibleRows[rowIndex]) : activeColumns;
+    const columnIndex = rowColumns.findIndex((column) => column.id === columnId);
     if (rowIndex < 0 || columnIndex < 0) return;
 
     const rowStep = direction === "up" ? -1 : direction === "down" ? 1 : 0;
@@ -226,11 +317,17 @@ export function GradebookAssessmentSheet({
     while (
       nextRowIndex >= 0 &&
       nextRowIndex < visibleRows.length &&
-      nextColumnIndex >= 0 &&
-      nextColumnIndex < activeColumns.length
+      nextColumnIndex >= 0
     ) {
       const nextRow = visibleRows[nextRowIndex];
-      const nextColumn = activeColumns[nextColumnIndex];
+      const nextColumns = columnsForRow(nextRow);
+      if (!nextColumns.length) break;
+      if (nextColumnIndex >= nextColumns.length) {
+        nextRowIndex += rowStep;
+        nextColumnIndex = columnStep < 0 ? nextColumns.length - 1 : 0;
+        continue;
+      }
+      const nextColumn = nextColumns[nextColumnIndex];
       const cell = nextRow.cells[nextColumn.id];
       if (
         cellEditable
@@ -250,6 +347,23 @@ export function GradebookAssessmentSheet({
     col: AssessmentStructureColumn,
     layout: "table" | "card"
   ) => {
+    const appliesToRow =
+      !streamEnforcement ||
+      !row.structureColumnIds?.length ||
+      row.structureColumnIds.includes(col.id);
+    if (!appliesToRow) {
+      return layout === "table" ? (
+        <td
+          key={col.id}
+          className="p-2 sm:p-2.5 text-center border-r border-slate-100/80 text-slate-300"
+          title={t("gradebook.notInStream", {
+            defaultValue: "This column is not part of the student's stream",
+          })}
+        >
+          –
+        </td>
+      ) : null;
+    }
     const cell = row.cells[col.id] || {
       grade: null,
       status: "DRAFT",
@@ -258,12 +372,21 @@ export function GradebookAssessmentSheet({
       incompleteNote: null,
       entryId: null,
     };
-    const editable = cellEditable
-      ? cellEditable(row.studentId, col.id, cell)
-      : canEdit(cell);
+    // In a mixed-stream table the header column comes from the merged list;
+    // use this student's own copy so max/weight match their stream.
+    const rowColumn =
+      (streamEnforcement && row.stream
+        ? columnsForRow(row).find((c) => c.id === col.id)
+        : undefined) ?? col;
+    const editable =
+      !readOnlyAllTab && !row.needsStream
+        ? cellEditable
+          ? cellEditable(row.studentId, col.id, cell)
+          : canEdit(cell)
+        : false;
     const isActive = col.id === activeColumnId;
     const locked = !editable;
-    const maxScore = defaultMaxScoreForColumn(col);
+    const maxScore = defaultMaxScoreForColumn(rowColumn);
 
     if (layout === "card") {
       return (
@@ -283,7 +406,7 @@ export function GradebookAssessmentSheet({
               <p className="text-xs text-slate-500 truncate">{col.label || col.name}</p>
             </div>
             <span className="text-xs font-bold text-slate-400 shrink-0">
-              /{maxScore} · {col.weightPct}%
+              /{maxScore} · {rowColumn.weightPct}%
             </span>
           </div>
           <GradebookScoreInput
@@ -390,6 +513,86 @@ export function GradebookAssessmentSheet({
         submitting={submitting}
         submitLabel={t("gradebook.submitAssessment", { defaultValue: "Submit assessment" })}
       />
+
+      {streamEnforcement && rows.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { key: "ALL" as const, label: t("gradebook.streamAll", { defaultValue: "All" }), count: rows.length },
+              { key: "ARTS" as const, label: "Arts", count: streamCounts.ARTS },
+              { key: "SCIENCE" as const, label: "Science", count: streamCounts.SCIENCE },
+              ...(streamCounts.NEEDS > 0
+                ? [{ key: "NEEDS_STREAM" as const, label: t("gradebook.streamNeedsStream", { defaultValue: "Needs stream" }), count: streamCounts.NEEDS }]
+                : []),
+            ] as { key: StreamTab; label: string; count: number }[]
+          )
+            .filter((tab) => tab.key === "ALL" || tab.count > 0)
+            .map((tab) => {
+              const selected = activeStreamTab === tab.key;
+              const tone =
+                tab.key === "ARTS"
+                  ? selected
+                    ? "bg-violet-600 text-white border-violet-600"
+                    : "bg-violet-50 text-violet-700 border-violet-100 hover:border-violet-300"
+                  : tab.key === "SCIENCE"
+                    ? selected
+                      ? "bg-teal-600 text-white border-teal-600"
+                      : "bg-teal-50 text-teal-700 border-teal-100 hover:border-teal-300"
+                    : tab.key === "NEEDS_STREAM"
+                      ? selected
+                        ? "bg-amber-500 text-white border-amber-500"
+                        : "bg-amber-50 text-amber-800 border-amber-100 hover:border-amber-300"
+                      : selected
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-white text-slate-600 border-slate-200 hover:border-slate-300";
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setStreamTabChoice(tab.key);
+                    setActiveColumnId("");
+                    onStreamChange?.(
+                      tab.key === "ARTS" || tab.key === "SCIENCE" ? tab.key : null
+                    );
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-colors ${tone}`}
+                >
+                  {tab.label}
+                  <span className="ml-1.5 font-mono opacity-80">{tab.count}</span>
+                </button>
+              );
+            })}
+          <span className="flex-1" />
+          {streamCounts.NEEDS > 0 && onAssignMissing ? (
+            <button
+              type="button"
+              onClick={onAssignMissing}
+              className="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-white border border-amber-200 text-amber-800 hover:bg-amber-50 transition-colors"
+            >
+              {t("gradebook.assignMissingStream", { defaultValue: "Assign missing stream" })}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {readOnlyAllTab ? (
+        <p className="text-xs font-medium text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          {t("gradebook.allStreamsReadOnly", {
+            defaultValue:
+              "All streams is a read-only roster. Pick Arts or Science to enter grades.",
+          })}
+        </p>
+      ) : null}
+
+      {streamEnforcement && activeStreamTab === "NEEDS_STREAM" ? (
+        <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+          {t("gradebook.needsStreamHint", {
+            defaultValue:
+              "These students have no stream yet, so their cells are locked. Assign a stream to start grading.",
+          })}
+        </p>
+      ) : null}
 
       {/* Executive context band */}
       <div
@@ -547,12 +750,26 @@ export function GradebookAssessmentSheet({
                   <div className="min-w-0 flex-1">
                     <p className="font-extrabold text-slate-900 truncate">{row.student.name}</p>
                   </div>
-                  <div className="text-right shrink-0">
+                  <div
+                    className="text-right shrink-0"
+                    title={t("gradebook.totalHint", {
+                      defaultValue: "Points earned / possible · weighted % (* = partial)",
+                    })}
+                  >
                     <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
                       {t("gradebook.total", { defaultValue: "Total" })}
                     </p>
-                    <p className="font-mono font-extrabold text-slate-900">
-                      {rollup?.total != null ? rollup.total.toFixed(1) : "—"}
+                    <p className="font-mono font-extrabold text-slate-900 leading-tight">
+                      {rollup && rollup.possible > 0
+                        ? `${rollup.earned}/${rollup.possible}`
+                        : "—"}
+                      {rollup?.total != null && (
+                        <span className="block text-xs font-bold text-slate-500">
+                          {t("common:weightedShort", { defaultValue: "Wtd" })}{" "}
+                          {rollup.total.toFixed(1)}%
+                          {rollup.entered < rollup.columnCount ? "*" : ""}
+                        </span>
+                      )}
                     </p>
                     {showLetterPreview && rollup?.total != null && (
                       <span
@@ -566,7 +783,7 @@ export function GradebookAssessmentSheet({
                   </div>
                 </div>
                 <div className="grid grid-cols-1 xs:grid-cols-2 gap-2">
-                  {activeColumns.map((col) => renderScoreCell(row, col, "card"))}
+                  {columnsForRow(row).map((col) => renderScoreCell(row, col, "card"))}
                 </div>
               </article>
             );
@@ -650,8 +867,22 @@ export function GradebookAssessmentSheet({
                       </div>
                     </td>
                     {activeColumns.map((col) => renderScoreCell(row, col, "table"))}
-                    <td className="sticky right-0 z-[1] bg-white p-2.5 text-center font-mono text-sm font-extrabold text-slate-900 border-l border-slate-200 shadow-[-4px_0_12px_-4px_rgb(15,23,42,0.06)]">
-                      {rollup?.total != null ? rollup.total.toFixed(1) : "—"}
+                    <td
+                      className="sticky right-0 z-[1] bg-white p-2.5 text-center font-mono text-sm font-extrabold text-slate-900 border-l border-slate-200 shadow-[-4px_0_12px_-4px_rgb(15,23,42,0.06)]"
+                      title={t("gradebook.totalHint", {
+                        defaultValue: "Points earned / possible · weighted % (* = partial)",
+                      })}
+                    >
+                      {rollup && rollup.possible > 0
+                        ? `${rollup.earned}/${rollup.possible}`
+                        : "—"}
+                      {rollup?.total != null && (
+                        <div className="text-xs font-bold text-slate-500">
+                          {t("common:weightedShort", { defaultValue: "Wtd" })}{" "}
+                          {rollup.total.toFixed(1)}%
+                          {rollup.entered < rollup.columnCount ? "*" : ""}
+                        </div>
+                      )}
                     </td>
                     {showLetterPreview && (
                       <td className="p-2.5 text-center bg-white">

@@ -16,8 +16,10 @@ import {
   getStudentParentIds,
   getIdentityUsersByRoles,
   getIdentityUsersByIds,
-  getSchoolGradebookConfig,
+  getIdentityUser,
+  getSchoolStreamSettings,
 } from "../lib/identityClient";
+import { normalizeStream } from "../lib/streamStructure";
 import { mapLimit } from "../lib/concurrency";
 import {
   computeScorePercent,
@@ -461,6 +463,8 @@ type GradebookPushOptions = {
   skipManualEntry?: boolean;
   /** Overwrite even a human-entered grade (explicit teacher action). */
   force?: boolean;
+  /** Resolve the target column against the student's Arts/Science structure. */
+  streamEnforcement?: boolean;
 };
 
 type GradebookPushResult = {
@@ -506,7 +510,23 @@ async function pushAttemptToGradebook(
         },
       })
     : null;
-  const column = resolveExamGradeColumn(component, schoolGradebookConfigRaw);
+  let studentStream: string | null = null;
+  if (opts.streamEnforcement) {
+    const student = await getIdentityUser(attempt.studentId);
+    studentStream = normalizeStream(student?.stream);
+    if (!studentStream) {
+      throw httpError(
+        "Assign a stream to this student before pushing grades",
+        409,
+        "STREAM_UNASSIGNED_STUDENT"
+      );
+    }
+  }
+  const column = resolveExamGradeColumn(
+    component,
+    schoolGradebookConfigRaw,
+    opts.streamEnforcement ? studentStream : null
+  );
   const structureColumnId = column?.id ?? null;
 
   // Gradebook columns store points earned out of the column's max score.
@@ -616,7 +636,7 @@ async function autoPostGradeForAttempt(attemptId: string) {
   if (!exam || !exam.autoPostGrades) return null;
   if (!exam.subjectId || !exam.classId) return null;
 
-  const schoolGradebookConfigRaw = await getSchoolGradebookConfig(exam.schoolId);
+  const streamSettings = await getSchoolStreamSettings(exam.schoolId);
   try {
     return await pushAttemptToGradebook(
       prisma,
@@ -628,8 +648,8 @@ async function autoPostGradeForAttempt(attemptId: string) {
         maxScore: attempt.maxScore,
       },
       AUTO_POST_ACTOR,
-      schoolGradebookConfigRaw,
-      { auto: true, skipManualEntry: true }
+      streamSettings.gradebookConfig,
+      { auto: true, skipManualEntry: true, streamEnforcement: streamSettings.enforcement }
     );
   } catch (err: any) {
     console.error(`[onlineExam] auto-post grade failed for attempt ${attemptId}:`, err?.message || err);
@@ -2308,7 +2328,7 @@ export const onlineExamService = {
     }
 
     const exam = await loadExamOrThrow(examId);
-    const schoolGradebookConfigRaw = await getSchoolGradebookConfig(exam.schoolId);
+    const streamSettings = await getSchoolStreamSettings(exam.schoolId);
     const result = await pushAttemptToGradebook(
       prisma,
       exam,
@@ -2319,8 +2339,8 @@ export const onlineExamService = {
         maxScore: attempt.maxScore,
       },
       teacherId,
-      schoolGradebookConfigRaw,
-      { force: true }
+      streamSettings.gradebookConfig,
+      { force: true, streamEnforcement: streamSettings.enforcement }
     );
     if (result.skipped) return null;
     return result.gradeEntry;
@@ -2346,7 +2366,8 @@ export const onlineExamService = {
       select: { id: true, studentId: true },
     });
 
-    const schoolGradebookConfigRaw = await getSchoolGradebookConfig(exam.schoolId);
+    const streamSettings = await getSchoolStreamSettings(exam.schoolId);
+    const schoolGradebookConfigRaw = streamSettings.gradebookConfig;
 
     const results: {
       studentId: string;
@@ -2374,7 +2395,11 @@ export const onlineExamService = {
           },
           teacherId,
           schoolGradebookConfigRaw,
-          { skipManualEntry: true, force: opts.force }
+          {
+            skipManualEntry: true,
+            force: opts.force,
+            streamEnforcement: streamSettings.enforcement,
+          }
         );
         if (result.skipped) {
           results.push({ studentId: a.studentId, status: "SKIPPED", success: false, reason: result.reason });

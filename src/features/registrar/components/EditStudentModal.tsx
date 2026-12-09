@@ -12,6 +12,8 @@ export type EditStudentModalProps = {
   open?: boolean;
   gradeLevels?: unknown;
   gradeLevelsLoading?: boolean;
+  /** Show the Arts/Science select only when the school enables streams. */
+  streamEnforcement?: boolean;
   handleSaveStudent?: (e: React.FormEvent<HTMLFormElement>) => void;
   setShowEditStudentModal?: (show: boolean) => void;
   setStudentFormData?: (data: any) => void;
@@ -23,6 +25,7 @@ export function EditStudentModal({
   open = false,
   gradeLevels,
   gradeLevelsLoading = false,
+  streamEnforcement = false,
   handleSaveStudent,
   setShowEditStudentModal,
   setStudentFormData,
@@ -245,6 +248,31 @@ export function EditStudentModal({
                 ))}
               </select>
             </div>
+            {streamEnforcement ? (
+              <div className="space-y-1">
+                <label className={fieldLabel} htmlFor="edit-student-stream">
+                  {t("pages:students.stream", { defaultValue: "Stream" })}
+                </label>
+                <select
+                  id="edit-student-stream"
+                  value={studentFormData.stream || ""}
+                  onChange={(e) => updateField("stream", e.target.value)}
+                  className={fieldSelect}
+                >
+                  <option value="">
+                    {t("pages:students.streamChoose", {
+                      defaultValue: "Choose Arts or Science",
+                    })}
+                  </option>
+                  <option value="ARTS">
+                    {t("pages:students.streamArts", { defaultValue: "Arts" })}
+                  </option>
+                  <option value="SCIENCE">
+                    {t("pages:students.streamScience", { defaultValue: "Science" })}
+                  </option>
+                </select>
+              </div>
+            ) : null}
             <div className="space-y-1">
               <label className={fieldLabel} htmlFor="edit-student-status">
                 {t("admissions.editStudent.accountStatus")}

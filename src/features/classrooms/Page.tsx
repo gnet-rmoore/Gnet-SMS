@@ -81,6 +81,7 @@ export const Classrooms = () => {
     bannerColor: "bg-indigo-600",
     capacity: "",
     allowOverfill: false,
+    stream: "",
   });
   const [subjectAssignment, setSubjectAssignment] = useState({ subjectId: "", teacherId: "" });
   const [showEditModal, setShowEditModal] = useState(false);
@@ -401,6 +402,7 @@ export const Classrooms = () => {
       bannerColor: classroom.bannerColor || "bg-indigo-600",
       capacity: classroom.capacity ?? "",
       allowOverfill: Boolean(classroom.allowOverfill),
+      stream: classroom.stream || "",
     });
     setShowEditModal(true);
     setActiveDropdown(null);
@@ -587,6 +589,7 @@ export const Classrooms = () => {
           bannerColor: "bg-indigo-600",
           capacity: "",
           allowOverfill: false,
+          stream: "",
         });
         fetchData();
         showToast(t("classrooms.toast.classGroupCreated"));
@@ -729,6 +732,7 @@ export const Classrooms = () => {
             setShowModal={setShowModal}
             staff={staff}
             submitting={submitting}
+            streamEnforcement={Boolean(school?.streamEnforcement)}
           />
         )}
       </AnimatePresence>
@@ -758,6 +762,7 @@ export const Classrooms = () => {
             setShowEditModal={setShowEditModal}
             staff={staff}
             submitting={submitting}
+            streamEnforcement={Boolean(school?.streamEnforcement)}
           />
         )}
       </AnimatePresence>

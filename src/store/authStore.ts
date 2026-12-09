@@ -16,6 +16,8 @@ export interface AuthUser {
   gender?: string | null;
   dob?: string | null;
   preferredLocale?: string | null;
+  /** ARTS | SCIENCE | null - students only. */
+  stream?: string | null;
   /** When true, user must set a new password before using the app. */
   mustChangePassword?: boolean;
   authMethod?: string | null;
@@ -46,6 +48,8 @@ interface School {
   status?: string;
   trialEndsAt?: string | null;
   gradebookConfig?: string | null;
+  /** When true, students have an Arts/Science stream and gradebooks are stream-scoped. */
+  streamEnforcement?: boolean;
   payrollAttendanceRules?: {
     enabled?: boolean;
     graceMinutes?: number;

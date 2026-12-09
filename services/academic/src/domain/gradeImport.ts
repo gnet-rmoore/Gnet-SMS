@@ -13,6 +13,7 @@ export type GradeImportRowInput = {
   assessmentId?: string | null;
   assessmentLabel?: string | null;
   structureColumnId?: string | null;
+  stream?: string | null;
   columnCode?: string | null;
   columnLabel?: string | null;
   grade?: number | string | null;
@@ -34,6 +35,7 @@ export type NormalizedGradeImportRow = {
   assessmentId: string;
   assessmentLabel: string;
   structureColumnId: string;
+  stream: string | null;
   columnCode: string;
   columnLabel: string;
   grade: number | null;
@@ -206,6 +208,7 @@ export function normalizeGradeImportRows(
       assessmentId: text(raw?.assessmentId),
       assessmentLabel: text(raw?.assessmentLabel),
       structureColumnId: text(raw?.structureColumnId),
+      stream: text(raw?.stream) || null,
       columnCode: text(raw?.columnCode),
       columnLabel: text(raw?.columnLabel),
       grade,

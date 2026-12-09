@@ -7,6 +7,8 @@ export type ParentChild = {
   name: string;
   email?: string;
   photoUrl?: string | null;
+  /** ARTS | SCIENCE | null */
+  stream?: string | null;
 };
 
 type ParentChildContextValue = {

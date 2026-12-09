@@ -29,6 +29,8 @@ export type EditClassroomModalProps = {
     bannerColor?: string;
     capacity?: string | number | null;
     allowOverfill?: boolean;
+    /** ARTS | SCIENCE | "" (mixed) */
+    stream?: string;
   };
   gradeLevels: any[];
   handleUpdateClassroom: (e: React.FormEvent) => void;
@@ -36,6 +38,8 @@ export type EditClassroomModalProps = {
   setShowEditModal: (v: boolean) => void;
   staff: any[];
   submitting?: boolean;
+  /** Show the Arts/Science selector when the school enables streams. */
+  streamEnforcement?: boolean;
 };
 
 export function EditClassroomModal({
@@ -46,6 +50,7 @@ export function EditClassroomModal({
   setShowEditModal,
   staff,
   submitting,
+  streamEnforcement = false,
 }: EditClassroomModalProps) {
   const { t } = useTranslation(["pages", "common"]);
   const gradeOptions = React.useMemo(
@@ -129,6 +134,32 @@ export function EditClassroomModal({
             ))}
           </select>
         </div>
+
+        {streamEnforcement ? (
+          <div className="space-y-1.5">
+            <label className={fieldLabel}>
+              {t("pages:students.stream", { defaultValue: "Stream" })}
+            </label>
+            <select
+              value={formData.stream || ""}
+              onChange={(e) => setFormData({ ...formData, stream: e.target.value })}
+              className={fieldInput}
+            >
+              <option value="">
+                {t("classroomModals.streamMixed", { defaultValue: "Mixed / no stream" })}
+              </option>
+              <option value="ARTS">{t("pages:students.streamArts", { defaultValue: "Arts" })}</option>
+              <option value="SCIENCE">
+                {t("pages:students.streamScience", { defaultValue: "Science" })}
+              </option>
+            </select>
+            <p className="text-xs text-slate-500">
+              {t("classroomModals.streamHint", {
+                defaultValue: "When set, only students of that stream can join this class.",
+              })}
+            </p>
+          </div>
+        ) : null}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">

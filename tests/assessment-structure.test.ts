@@ -3,6 +3,7 @@
  * Run: npx tsx tests/assessment-structure.test.ts
  */
 import {
+  computeAssessmentPoints,
   computeAssessmentTotal,
   parseAssessmentStructure,
   activeStructureWeightTotal,
@@ -50,6 +51,51 @@ assert(
 
 const empty = computeAssessmentTotal({}, DEFAULT_ASSESSMENT_STRUCTURE);
 assert(empty === null, "empty scores → null total");
+
+// Regression: 5 + 6 + 6 must be visible as 17 points. The weighted rollup is
+// a separate 0–100 number and must never be mistaken for the points sum.
+const threeScores = { hw: 5, qz: 6, cw: 6 };
+const threePoints = computeAssessmentPoints(threeScores, DEFAULT_ASSESSMENT_STRUCTURE);
+assert(
+  threePoints.earned === 17 && threePoints.possible === 30,
+  `5,6,6 on default maxes totals 17/30: ${threePoints.earned}/${threePoints.possible}`
+);
+assert(
+  computeAssessmentTotal(threeScores, DEFAULT_ASSESSMENT_STRUCTURE) === 56,
+  "5,6,6 weighted total on default structure is 56%"
+);
+
+// Same marks, weights 60/15/15, max 6 each → the reported "88.9".
+const weightedCols = parseAssessmentStructure(
+  JSON.stringify([
+    { id: "a", shortCode: "A", weightPct: 60, maxScore: 6, isActive: true },
+    { id: "b", shortCode: "B", weightPct: 15, maxScore: 6, isActive: true },
+    { id: "c", shortCode: "C", weightPct: 15, maxScore: 6, isActive: true },
+  ])
+).columns;
+assert(
+  computeAssessmentTotal({ a: 5, b: 6, c: 6 }, weightedCols) === 88.9,
+  "5,6,6 with 60/15/15 weights on max 6 is 88.9%"
+);
+const weightedPoints = computeAssessmentPoints({ a: 5, b: 6, c: 6 }, weightedCols);
+assert(
+  weightedPoints.earned === 17 && weightedPoints.possible === 18,
+  "the same row still shows 17/18 points"
+);
+
+// Empty strings / non-numeric values are missing scores, not zeros.
+assert(
+  computeAssessmentTotal({ hw: "" as unknown as number, qz: 10 }, DEFAULT_ASSESSMENT_STRUCTURE) === 100,
+  "empty string is ignored instead of counting as 0"
+);
+assert(
+  computeAssessmentTotal({ hw: "abc" as unknown as number, qz: 10 }, DEFAULT_ASSESSMENT_STRUCTURE) === 100,
+  "non-numeric score is ignored"
+);
+assert(
+  computeAssessmentPoints({ hw: -5, qz: 99 }, DEFAULT_ASSESSMENT_STRUCTURE).earned === 10,
+  "points are clamped to the column max"
+);
 
 const custom = parseAssessmentStructure(
   JSON.stringify([{ id: "a", shortCode: "A", label: "A", weightPct: 100, isActive: true }])
@@ -137,6 +183,14 @@ assert(iprepLetter === "C", `iprep letter for ~76.6 is C: ${iprepLetter}`);
 
 assert(defaultMaxScoreForColumn({ id: "x", shortCode: "HW1", weightPct: 10 }) === 10, "HW max 10");
 assert(defaultMaxScoreForColumn({ id: "x", shortCode: "FIN", weightPct: 30, componentType: "FINAL" }) === 25, "FIN max 25");
+assert(
+  defaultMaxScoreForColumn({ id: "x", shortCode: "HW1", weightPct: 10, maxScore: 0 }) === 10,
+  "unconfigured zero max falls back to the smart default"
+);
+assert(
+  defaultMaxScoreForColumn({ id: "x", shortCode: "HW1", weightPct: 10, maxScore: 7 }) === 7,
+  "configured max is preserved"
+);
 
 console.log("\n=========================================");
 if (failed > 0) {

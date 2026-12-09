@@ -13,6 +13,12 @@ export type AssessmentGradeCell = {
 
 export type AssessmentGradeRow = {
   studentId: string;
+  /** ARTS | SCIENCE | null */
+  stream?: string | null;
+  /** Enforcement is on but the student has no stream yet. */
+  needsStream?: boolean;
+  /** Active structure column IDs for this student's stream. */
+  structureColumnIds?: string[];
   student: {
     id?: string;
     name: string;
@@ -34,6 +40,10 @@ export type AssessmentGradesPayload = {
     gradebookStructure: AssessmentStructureColumn[];
     gradebookStructureCustom?: boolean;
     structureSource?: "school" | "assessment" | "default";
+    /** True when the school enforces Arts/Science streams. */
+    streamEnforcement?: boolean;
+    /** Per-stream column sets present in this class. */
+    streamStructures?: Record<string, AssessmentStructureColumn[]>;
     gradeSubmissionDeadline: string | null;
   };
   rows: AssessmentGradeRow[];

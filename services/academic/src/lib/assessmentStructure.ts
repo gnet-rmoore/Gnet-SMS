@@ -116,6 +116,82 @@ export function parseGradebookConfig(raw: string | null | undefined): {
   }
 }
 
+/* ---------------------------------------------------------------------------
+ * Stream-aware (Arts/Science) gradebook documents.
+ * Must stay behaviorally identical to src/lib/gradebookConfig.ts.
+ * ------------------------------------------------------------------------- */
+
+export const GRADEBOOK_STREAMS = ["ARTS", "SCIENCE"] as const;
+export type GradebookStream = (typeof GRADEBOOK_STREAMS)[number];
+
+type TrackColumns = z.infer<typeof gradebookCategorySchema>[];
+
+export type GradebookDocument = {
+  default: TrackColumns;
+  tracks: Partial<Record<GradebookStream, TrackColumns>>;
+};
+
+function isStreamKey(value: string): value is GradebookStream {
+  return (GRADEBOOK_STREAMS as readonly string[]).includes(value);
+}
+
+function normalizeTrack(list: TrackColumns): TrackColumns {
+  return normalizeCategories(list);
+}
+
+export function parseGradebookDocument(raw: string | null | undefined): GradebookDocument {
+  const fallback: GradebookDocument = { default: [], tracks: {} };
+  if (!raw) return fallback;
+  try {
+    const parsed: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (Array.isArray(parsed)) {
+      const result = z.array(gradebookCategorySchema).min(1).safeParse(parsed);
+      return result.success
+        ? { default: normalizeTrack(result.data), tracks: {} }
+        : fallback;
+    }
+    if (!parsed || typeof parsed !== "object") return fallback;
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.categories) && !Array.isArray(obj.default)) {
+      const result = z.array(gradebookCategorySchema).min(1).safeParse(obj.categories);
+      return result.success
+        ? { default: normalizeTrack(result.data), tracks: {} }
+        : fallback;
+    }
+    const defaultResult = Array.isArray(obj.default)
+      ? z.array(gradebookCategorySchema).min(1).safeParse(obj.default)
+      : null;
+    const tracks: GradebookDocument["tracks"] = {};
+    if (obj.tracks && typeof obj.tracks === "object" && !Array.isArray(obj.tracks)) {
+      for (const [key, value] of Object.entries(obj.tracks as Record<string, unknown>)) {
+        const streamKey = key.toUpperCase();
+        if (!isStreamKey(streamKey) || !Array.isArray(value)) continue;
+        const result = z.array(gradebookCategorySchema).min(1).safeParse(value);
+        if (result.success) tracks[streamKey] = normalizeTrack(result.data);
+      }
+    }
+    if (!defaultResult?.success && !Object.keys(tracks).length) return fallback;
+    return {
+      default: defaultResult?.success ? normalizeTrack(defaultResult.data) : [],
+      tracks,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function resolveGradebookCategories(
+  raw: string | null | undefined,
+  stream?: string | null
+): TrackColumns {
+  const document = parseGradebookDocument(raw);
+  if (stream && isStreamKey(stream)) {
+    const track = document.tracks[stream];
+    if (track?.length) return track;
+  }
+  return document.default;
+}
+
 export function structureFromGradebookTemplate(
   categories: z.infer<typeof gradebookCategorySchema>[]
 ): AssessmentStructureColumn[] {
@@ -199,6 +275,8 @@ export type ResolveStructureOpts = {
   componentStructureRaw?: string | null;
   schoolGradebookConfigRaw?: string | null;
   structureCustom?: boolean;
+  /** ARTS | SCIENCE - selects the stream track when streams are enforced. */
+  stream?: string | null;
 };
 
 export function structureColumnsFingerprint(
@@ -214,6 +292,22 @@ export function structureColumnsFingerprint(
       componentType: c.componentType || "",
     }))
   );
+}
+
+/** Merge column lists by id (first occurrence wins), preserving order. */
+export function mergeStructureColumns(
+  lists: AssessmentStructureColumn[][]
+): AssessmentStructureColumn[] {
+  const seen = new Set<string>();
+  const merged: AssessmentStructureColumn[] = [];
+  for (const list of lists) {
+    for (const column of list) {
+      if (seen.has(column.id)) continue;
+      seen.add(column.id);
+      merged.push(column);
+    }
+  }
+  return merged;
 }
 
 export function ensureUniqueStructureColumnIds(
@@ -247,7 +341,9 @@ export function resolveEffectiveAssessmentStructure(
         };
 
   const { componentStructureRaw, structureCustom = false } = opts;
-  const schoolConfig = parseGradebookConfig(opts.schoolGradebookConfigRaw);
+  const schoolConfig = {
+    categories: resolveGradebookCategories(opts.schoolGradebookConfigRaw, opts.stream),
+  };
   const schoolColumns = ensureUniqueStructureColumnIds(
     structureFromGradebookTemplate(
       schoolConfig.categories.filter((c) => c.isActive !== false)

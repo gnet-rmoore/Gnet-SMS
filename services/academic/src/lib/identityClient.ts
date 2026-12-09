@@ -31,6 +31,7 @@ export type IdentityUserRef = {
   schoolId?: string | null;
   studentIdNumber?: string | null;
   gradeLevelId?: string | null;
+  stream?: string | null;
   photoUrl?: string | null;
   signatureUrl?: string | null;
 };
@@ -151,16 +152,33 @@ export async function getStudentParentIds(studentId: string): Promise<string[]> 
 }
 
 export async function getSchoolGradebookConfig(schoolId: string): Promise<string | null> {
+  const settings = await getSchoolStreamSettings(schoolId);
+  return settings.gradebookConfig;
+}
+
+export type SchoolStreamSettings = {
+  enforcement: boolean;
+  gradebookConfig: string | null;
+};
+
+/** Gradebook structure document + Arts/Science enforcement flag. */
+export async function getSchoolStreamSettings(
+  schoolId: string
+): Promise<SchoolStreamSettings> {
   try {
     const res = await fetch(
       `${IDENTITY_URL}/api/internal/schools/${encodeURIComponent(schoolId)}`,
       { headers: internalHeaders() }
     );
-    if (!res.ok) return null;
+    if (!res.ok) return { enforcement: false, gradebookConfig: null };
     const school = await res.json();
-    return typeof school?.gradebookConfig === "string" ? school.gradebookConfig : null;
+    return {
+      enforcement: Boolean(school?.streamEnforcement),
+      gradebookConfig:
+        typeof school?.gradebookConfig === "string" ? school.gradebookConfig : null,
+    };
   } catch {
-    return null;
+    return { enforcement: false, gradebookConfig: null };
   }
 }
 

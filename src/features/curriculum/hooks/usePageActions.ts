@@ -745,6 +745,7 @@ export function usePageActions(deps: PageActionsDeps) {
       }
       if (data.code !== undefined) payload.code = String(data.code).trim().toUpperCase();
       if (data.description !== undefined) payload.description = data.description;
+      if (data.streamScope !== undefined) payload.streamScope = data.streamScope;
       await curriculumApi.updateSubject(id, payload);
       await fetchData();
       showToast((t as any)("curriculum.toast.subjectUpdated") || "Subject updated", "success");

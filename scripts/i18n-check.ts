@@ -6,8 +6,19 @@
  * Usage: npx tsx scripts/i18n-check.ts  |  npm run i18n:check
  */
 import { enResources } from "../src/i18n/catalogs/en.ts";
+import { localeFills } from "../src/i18n/catalogs/localeFill.ts";
 import { localeResources } from "../src/i18n/catalogs/translations.ts";
 import { SUPPORTED_LOCALES, type AppLocale } from "../src/i18n/locales.ts";
+
+/** Same merge the runtime applies: catalog wins, English fills cover the rest. */
+function deepMerge(base: any, over: any): any {
+  if (over === undefined || over === null) return base;
+  if (typeof over !== "object" || Array.isArray(over)) return over;
+  if (typeof base !== "object" || base === null || Array.isArray(base)) return over;
+  const out: any = { ...base };
+  for (const key of Object.keys(over)) out[key] = deepMerge(base[key], over[key]);
+  return out;
+}
 
 const REQUIRED_NS = ["common", "nav", "auth", "errors", "roles", "pages", "public"] as const;
 
@@ -148,7 +159,10 @@ const localeCodes = Object.keys(localeResources).sort();
 assert(localeCodes.length > 0, "at least one non-en locale pack");
 
 for (const code of localeCodes) {
-  const catalog = (localeResources as any)[code] as Tree;
+  const catalog = deepMerge(
+    (localeFills as any)[code] || {},
+    (localeResources as any)[code] as Tree
+  ) as Tree;
   const isComplete = completeByCode.get(code as AppLocale) === true;
 
   for (const ns of REQUIRED_NS) {

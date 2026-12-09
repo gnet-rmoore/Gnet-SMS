@@ -23,6 +23,7 @@ import { bulkImportApi } from "../bulk-import/api";
 import { confirmAction } from "../../lib/swal";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { UserAvatar } from "../../components/UserAvatar";
+import { StudentStreamBadge } from "../../components/StudentStreamBadge";
 import { TemporaryPasswordRevealModal } from "../../components/TemporaryPasswordRevealModal";
 import {
   FeatureModalShell,
@@ -49,6 +50,7 @@ const emptyStudent = {
   gradeLevelId: "",
   classroomId: "",
   feeCohort: "NEW",
+  stream: "",
 };
 
 export const Students = () => {
@@ -77,8 +79,27 @@ export const Students = () => {
           { value: "RETURNING", label: t("pages:students.returningStudent") },
         ],
       },
+      ...(school?.streamEnforcement
+        ? [
+            {
+              key: "stream",
+              label: t("pages:students.stream", { defaultValue: "Stream" }),
+              type: "enum" as const,
+              primary: true,
+              allLabel: t("common:all"),
+              options: [
+                { value: "ARTS", label: t("pages:students.streamArts", { defaultValue: "Arts" }) },
+                { value: "SCIENCE", label: t("pages:students.streamScience", { defaultValue: "Science" }) },
+                {
+                  value: "UNASSIGNED",
+                  label: t("pages:students.streamUnassigned", { defaultValue: "Unassigned" }),
+                },
+              ],
+            },
+          ]
+        : []),
     ],
-    [t]
+    [t, school?.streamEnforcement]
   );
 
   const filters = useListFilters({ fields: baseFilterFields, syncUrl: true });
@@ -96,6 +117,7 @@ export const Students = () => {
     q: filters.committedQ,
     gradeLevelId: filters.values.gradeLevelId || undefined,
     feeCohort: filters.values.feeCohort || undefined,
+    stream: filters.values.stream || undefined,
     page: filters.page,
     pageSize: filters.pageSize,
   });
@@ -132,6 +154,40 @@ export const Students = () => {
     role: "STUDENT",
   });
   const [submitting, setSubmitting] = React.useState(false);
+  const [selectedStudentIds, setSelectedStudentIds] = React.useState<Set<string>>(new Set());
+  const [assigningStream, setAssigningStream] = React.useState(false);
+
+  const toggleStudentSelected = (id: string) =>
+    setSelectedStudentIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const handleBulkAssignStream = async (stream: "ARTS" | "SCIENCE") => {
+    if (!school?.id || selectedStudentIds.size === 0) return;
+    setAssigningStream(true);
+    try {
+      const result: any = await studentsApi.bulkAssignStream(
+        school.id,
+        [...selectedStudentIds],
+        stream
+      );
+      showToast(
+        `Assigned ${result?.updated ?? selectedStudentIds.size} student(s) to ${
+          stream === "ARTS" ? "Arts" : "Science"
+        }.`,
+        "success"
+      );
+      setSelectedStudentIds(new Set());
+      await refetchStudents();
+    } catch (err: any) {
+      showToast(translateApiError(err) || err?.message || t("common:errorGeneric"), "error");
+    } finally {
+      setAssigningStream(false);
+    }
+  };
 
   const canImport = hasCapabilityOrRole(
     capabilities,
@@ -170,6 +226,7 @@ export const Students = () => {
         parentPhone: editStudent.parentPhone || "",
         gradeLevelId: editStudent.gradeLevelId || null,
         feeCohort: editStudent.feeCohort || "NEW",
+        ...(school?.streamEnforcement ? { stream: editStudent.stream || null } : {}),
         isActive: Boolean(editStudent.isActive),
         photoUrl: editStudent.photoUrl || null,
       });
@@ -220,6 +277,7 @@ export const Students = () => {
       parentPhone: student.parentPhone || "",
       gradeLevelId: student.gradeLevelId || "",
       feeCohort: student.feeCohort || "NEW",
+      stream: student.stream || "",
       isActive: student.isActive,
     });
     setShowEditModal(true);
@@ -377,10 +435,60 @@ export const Students = () => {
           </div>
         ) : (
           <>
+          {school?.streamEnforcement && selectedStudentIds.size > 0 ? (
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-100 bg-indigo-50 px-4 py-3">
+              <span className="text-xs font-extrabold text-indigo-900">
+                {selectedStudentIds.size} selected
+              </span>
+              <button
+                type="button"
+                disabled={assigningStream}
+                onClick={() => void handleBulkAssignStream("ARTS")}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-600 text-white hover:bg-violet-700 disabled:opacity-50"
+              >
+                Assign Arts
+              </button>
+              <button
+                type="button"
+                disabled={assigningStream}
+                onClick={() => void handleBulkAssignStream("SCIENCE")}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-50"
+              >
+                Assign Science
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedStudentIds(new Set())}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:bg-white"
+              >
+                {t("common:cancel")}
+              </button>
+            </div>
+          ) : null}
           <DataTable>
             <table className={dataTableClass.table}>
               <thead className={dataTableClass.thead}>
                 <tr>
+                  {school?.streamEnforcement ? (
+                    <th className={`${dataTableClass.th} w-10`}>
+                      <input
+                        type="checkbox"
+                        aria-label="Select all students"
+                        checked={
+                          processedStudents.length > 0 &&
+                          processedStudents.every((s: any) => selectedStudentIds.has(s.id))
+                        }
+                        onChange={(e) =>
+                          setSelectedStudentIds(
+                            e.target.checked
+                              ? new Set(processedStudents.map((s: any) => s.id))
+                              : new Set()
+                          )
+                        }
+                        className="w-4 h-4 accent-indigo-600 rounded"
+                      />
+                    </th>
+                  ) : null}
                   <th className={dataTableClass.th}>Student</th>
                   <th className={dataTableClass.th}>Grade</th>
                   <th className={dataTableClass.th}>Status</th>
@@ -394,6 +502,17 @@ export const Students = () => {
                     key={student.id}
                     className="hover:bg-slate-50/80 transition-colors"
                   >
+                    {school?.streamEnforcement ? (
+                      <td className={dataTableClass.td}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${student.name}`}
+                          checked={selectedStudentIds.has(student.id)}
+                          onChange={() => toggleStudentSelected(student.id)}
+                          className="w-4 h-4 accent-indigo-600 rounded"
+                        />
+                      </td>
+                    ) : null}
                     <td className={dataTableClass.td}>
                       <div className="flex items-center gap-3 min-w-0">
                         <UserAvatar
@@ -404,9 +523,12 @@ export const Students = () => {
                           rounded="2xl"
                         />
                         <div className="min-w-0">
-                          <p className="font-bold text-slate-900 truncate">
-                            {student.name}
-                          </p>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="font-bold text-slate-900 truncate">
+                              {student.name}
+                            </p>
+                            <StudentStreamBadge stream={student.stream} />
+                          </div>
                           <p className="text-xs text-slate-500 font-medium truncate">
                             {student.email}
                           </p>
@@ -592,6 +714,7 @@ export const Students = () => {
         editStudent={editStudent}
         gradeLevels={gradeLevels}
         gradeLevelsLoading={loading}
+        streamEnforcement={Boolean(school?.streamEnforcement)}
         canEdit={canEdit}
         canEditStatus={canEditStatus}
         handleUpdate={handleUpdate}

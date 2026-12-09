@@ -7,6 +7,8 @@ export type StudentsListFilters = {
   q?: string;
   gradeLevelId?: string;
   feeCohort?: string;
+  /** ARTS | SCIENCE | UNASSIGNED */
+  stream?: string;
   page?: number;
   pageSize?: number;
 };
@@ -17,11 +19,12 @@ export function useStudentsQuery(filters: StudentsListFilters = {}) {
   const q = filters.q?.trim() || undefined;
   const gradeLevelId = filters.gradeLevelId || undefined;
   const feeCohort = filters.feeCohort || undefined;
+  const stream = filters.stream || undefined;
   const page = filters.page || 1;
   const pageSize = filters.pageSize || 50;
 
   const query = useQuery({
-    queryKey: ["students", schoolId, q || "", gradeLevelId || "", feeCohort || "", page, pageSize],
+    queryKey: ["students", schoolId, q || "", gradeLevelId || "", feeCohort || "", stream || "", page, pageSize],
     enabled: Boolean(schoolId),
     queryFn: async () => {
       if (!schoolId) throw new Error("Missing school");
@@ -30,6 +33,7 @@ export function useStudentsQuery(filters: StudentsListFilters = {}) {
           q,
           gradeLevelId,
           feeCohort,
+          ...(stream ? { stream } : {}),
           page: String(page),
           pageSize: String(pageSize),
         }),

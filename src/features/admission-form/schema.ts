@@ -14,6 +14,8 @@ export type AdmissionApplicationForm = {
   lastName: string;
   dob: string;
   gender: string;
+  /** ARTS | SCIENCE - only used when the school enables streams. */
+  stream: string;
   gradeLevelId: string;
   classroomId: string;
   studentIdNumber: string;
@@ -37,6 +39,7 @@ export function emptyAdmissionApplicationForm(): AdmissionApplicationForm {
     lastName: "",
     dob: "",
     gender: "MALE",
+    stream: "",
     gradeLevelId: "",
     classroomId: "",
     studentIdNumber: "",
@@ -102,6 +105,7 @@ export function studentToAdmissionApplicationForm(
     lastName,
     dob: formatDobForInput(student?.dob),
     gender: student?.gender || "MALE",
+    stream: String(student?.stream || "").toUpperCase(),
     address: student?.address || "",
     gradeLevelId: student?.gradeLevelId || "",
     fatherName: student?.parentName || "",
@@ -187,7 +191,8 @@ function nameIssue(value: string): AdmissionValidationCode | null {
 export function validateAdmissionStep(
   step: AdmissionFormStep,
   form: AdmissionApplicationForm,
-  mode: AdmissionFieldsMode = "staff"
+  mode: AdmissionFieldsMode = "staff",
+  options: { streamRequired?: boolean } = {}
 ): AdmissionFieldErrors {
   const errors: AdmissionFieldErrors = {};
   if (step === "review") return errors;
@@ -210,6 +215,7 @@ export function validateAdmissionStep(
     const dobIssue = dateOfBirthIssue(form.dob);
     if (dobIssue && !errors.dob) errors.dob = dobIssue;
     if (gradeRequired && !String(form.gradeLevelId || "").trim()) errors.gradeLevelId = "gradeRequired";
+    if (options.streamRequired && !String(form.stream || "").trim()) errors.stream = "required";
   }
 
   if (step === "guardians") {
@@ -238,11 +244,12 @@ export function validateAdmissionStep(
 /** Validate every step — used by the wizard's final submit. */
 export function validateAdmissionForm(
   form: AdmissionApplicationForm,
-  mode: AdmissionFieldsMode = "staff"
+  mode: AdmissionFieldsMode = "staff",
+  options: { streamRequired?: boolean } = {}
 ): AdmissionStepErrors {
   const results: AdmissionStepErrors = {};
   for (const step of ADMISSION_FORM_STEPS) {
-    const errors = validateAdmissionStep(step, form, mode);
+    const errors = validateAdmissionStep(step, form, mode, options);
     if (Object.keys(errors).length > 0) results[step] = errors;
   }
   return results;
@@ -313,6 +320,7 @@ export function buildAdmissionApiPayload({
     firstName: form.firstName,
     middleName: form.middleName,
     lastName: form.lastName,
+    ...(form.stream ? { stream: String(form.stream).toUpperCase() } : {}),
     gradeCompleted: form.gradeCompleted,
     fatherName: form.fatherName,
     fatherPhone: form.fatherPhone,
