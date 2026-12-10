@@ -75,6 +75,8 @@ export const curriculumApi = {
       }`
     ),
   fetchStaff: (schoolId: string) => api.get(`/api/schools/${schoolId}/staff`),
+  fetchSubjectClassScopes: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/subject-class-scopes`),
   createSubject: (schoolId: string, data: unknown) =>
     api.post(`/api/schools/${schoolId}/subjects`, data),
   createGradeLevel: (schoolId: string, data: unknown) =>

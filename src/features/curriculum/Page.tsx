@@ -3,6 +3,7 @@ import { AnimatePresence } from "motion/react";
 import { useParams } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
 import { useCurriculumQuery } from "./hooks/useCurriculumQuery";
+import { buildSubjectStreamBadges } from "./lib/classStreamScopes";
 import { SyllabusBuilderModal } from "./components/SyllabusBuilderModal";
 import { SubjectModal } from "./components/SubjectModal";
 import { EditSubjectModal } from "./components/EditSubjectModal";
@@ -89,6 +90,7 @@ export const Curriculum = () => {
     syllabi,
     staff,
     offerings,
+    subjectClassScopes,
     loading,
     invalidate: refetchCurriculum,
   } = useCurriculumQuery();
@@ -393,6 +395,15 @@ export const Curriculum = () => {
       sub.code.toLowerCase().includes(normalizedQuery)
   );
 
+  /**
+   * Badge per subject: only the stream rules actually applied to its classes.
+   * The subject default is a label, so it never renders a badge on its own.
+   */
+  const subjectStreamBadges = useMemo(
+    () => buildSubjectStreamBadges(subjects, subjectClassScopes),
+    [subjects, subjectClassScopes]
+  );
+
   const totalSyllabi = syllabi.length;
   const totalSubjects = filteredSubjects.length;
   const totalGradeLevels = visibleCurriculumGradeLevels.length;
@@ -458,6 +469,7 @@ export const Curriculum = () => {
           classrooms={visibleCurriculumClassrooms}
           offerings={visibleCurriculumOfferings}
           filteredSubjects={filteredSubjects}
+          subjectStreamBadges={subjectStreamBadges}
           gradeLevels={visibleCurriculumGradeLevels}
           handleBackfillCurriculumLinks={handleBackfillCurriculumLinks}
           handleDeleteGradeLevel={handleDeleteGradeLevel}

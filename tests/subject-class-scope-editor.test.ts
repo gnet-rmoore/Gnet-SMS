@@ -1,5 +1,6 @@
 import {
   buildClassScopeRows,
+  buildSubjectStreamBadges,
   scopeAssignmentsToSave,
   scopeMismatch,
 } from "../src/features/curriculum/lib/classStreamScopes.ts";
@@ -129,5 +130,39 @@ assert(!scopeMismatch({ classStream: "arts", scope: "ARTS" }), "lowercase class 
 assert(!scopeMismatch({ classStream: "ARTS", scope: "ALL" }), "All never contradicts");
 assert(!scopeMismatch({ classStream: "ARTS", scope: "ARTS" }), "matching scope is fine");
 assert(!scopeMismatch({ classStream: null, scope: "SCIENCE" }), "no class stream means no contradiction");
+
+// --- Subject card badges ----------------------------------------------------
+{
+  const noBadge = buildSubjectStreamBadges(
+    [{ id: "s1", streamScope: "ALL" }],
+    []
+  );
+  assert(!noBadge.has("s1"), "no badge when nothing is applied");
+
+  const defaultOnly = buildSubjectStreamBadges(
+    [{ id: "s1", streamScope: "SCIENCE" }],
+    []
+  );
+  assert(
+    !defaultOnly.has("s1"),
+    "the default label alone never renders a badge (not applied)"
+  );
+
+  const both = buildSubjectStreamBadges(
+    [{ id: "s1", streamScope: "ALL" }],
+    [
+      { subjectId: "s1", streamScope: "ARTS" },
+      { subjectId: "s1", streamScope: "SCIENCE" },
+      { subjectId: "s1", streamScope: "ARTS" },
+    ]
+  );
+  assert(both.get("s1")?.join(",") === "ARTS,SCIENCE", "applied scopes are deduped and sorted");
+
+  const explicitAll = buildSubjectStreamBadges(
+    [{ id: "s1" }],
+    [{ subjectId: "s1", streamScope: "ALL" }]
+  );
+  assert(!explicitAll.has("s1"), "an explicit All assignment renders no badge");
+}
 
 summary("subject-class-scope-editor");

@@ -73,6 +73,31 @@ export function scopeAssignmentsToSave(
     }));
 }
 
+/**
+ * Badges for the Subjects tab.
+ *
+ * Only *applied* rules count: the stored class assignments. A subject's
+ * default scope is a label/seed, so it never renders a badge on its own -
+ * "not applied" means no badge. Arts and Science are shown separately when
+ * different classes use different streams, and All / unknown values render
+ * nothing.
+ */
+export function buildSubjectStreamBadges(
+  subjects: Array<{ id: string }>,
+  assignments: Array<{ subjectId: string; streamScope?: string | null }>
+): Map<string, string[]> {
+  const badges = new Map<string, string[]>();
+  for (const subject of subjects) {
+    const applied = assignments
+      .filter((row) => row.subjectId === subject.id)
+      .map((row) => String(row.streamScope || "").toUpperCase())
+      .filter((scope) => scope === "ARTS" || scope === "SCIENCE");
+    const scopes = [...new Set(applied)];
+    if (scopes.length) badges.set(subject.id, scopes.sort());
+  }
+  return badges;
+}
+
 export function scopeMismatch(row: Pick<ClassScopeRow, "classStream" | "scope">): boolean {
   const classStream = String(row.classStream || "").trim().toUpperCase();
   const scope = String(row.scope || "").trim().toUpperCase();

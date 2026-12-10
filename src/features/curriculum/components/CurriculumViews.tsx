@@ -28,6 +28,8 @@ export type CurriculumViewsProps = {
   classrooms?: any;
   offerings?: any;
   filteredSubjects?: any;
+  /** subjectId -> applied scopes (ARTS / SCIENCE) for the subject card badges. */
+  subjectStreamBadges?: Map<string, string[]>;
   gradeLevels?: any;
   handleBackfillCurriculumLinks?: any;
   handleDeleteGradeLevel?: any;
@@ -71,6 +73,7 @@ export function CurriculumViews({
   classrooms = [],
   offerings = [],
   filteredSubjects = [],
+  subjectStreamBadges,
   gradeLevels = [],
   handleBackfillCurriculumLinks,
   handleDeleteGradeLevel,
@@ -418,7 +421,9 @@ export function CurriculumViews({
                             >
                               {subject.code}
                             </button>
-                            <StreamBadge stream={subject.streamScope} />
+                            {(subjectStreamBadges?.get(subject.id) || []).map((scope) => (
+                              <StreamBadge key={scope} stream={scope} />
+                            ))}
                           </div>
                           <p className="text-xs text-slate-500 font-medium mb-3">{subject.description || t("curriculum.subjects.noDescription")}</p>
                         </div>

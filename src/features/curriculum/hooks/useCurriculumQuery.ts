@@ -24,9 +24,9 @@ export function useCurriculumQuery() {
     enabled: Boolean(schoolId),
     queryFn: async () => {
       if (!schoolId) throw new Error("Missing school");
-      const [subjects, gradeLevels, classrooms, staff, offerings] = await Promise.all([
-        fetchAllItems<{ id: string; name: string; code?: string }>((page, pageSize) =>
-          curriculumApi.fetchSubjects(schoolId, page, pageSize)
+      const [subjects, gradeLevels, classrooms, staff, offerings, subjectClassScopes] = await Promise.all([
+        fetchAllItems<{ id: string; name: string; code?: string; streamScope?: string }>(
+          (page, pageSize) => curriculumApi.fetchSubjects(schoolId, page, pageSize)
         ),
         fetchAllItems<{ id: string; name: string }>((page, pageSize) =>
           curriculumApi.fetchGradeLevels(schoolId, page, pageSize)
@@ -34,9 +34,11 @@ export function useCurriculumQuery() {
         curriculumApi.fetchClassrooms(schoolId),
         curriculumApi.fetchStaff(schoolId),
         curriculumApi.fetchSubjectOfferings(schoolId),
+        curriculumApi.fetchSubjectClassScopes(schoolId).catch(() => []),
       ]);
       return {
         subjects,
+        subjectClassScopes: Array.isArray(subjectClassScopes) ? subjectClassScopes : [],
         gradeLevels,
         classrooms: unwrapItems<{
           id: string;
@@ -102,6 +104,7 @@ export function useCurriculumQuery() {
     syllabi: query.data?.syllabi ?? [],
     staff: selectorQuery.data?.staff ?? [],
     offerings: selectorQuery.data?.offerings ?? [],
+    subjectClassScopes: selectorQuery.data?.subjectClassScopes ?? [],
     totalSubjects: selectorQuery.data?.subjects.length ?? 0,
     totalGradeLevels: selectorQuery.data?.gradeLevels.length ?? 0,
     totalClassrooms: selectorQuery.data?.classrooms.length ?? 0,
