@@ -1,4 +1,5 @@
 import {
+  activeScopeForRows,
   buildClassScopeRows,
   buildSubjectStreamBadges,
   scopeAssignmentsToSave,
@@ -164,5 +165,16 @@ assert(!scopeMismatch({ classStream: null, scope: "SCIENCE" }), "no class stream
   );
   assert(!explicitAll.has("s1"), "an explicit All assignment renders no badge");
 }
+
+// --- Active tab color ------------------------------------------------------
+assert(activeScopeForRows([]) === null, "no rows means no active tab");
+assert(
+  activeScopeForRows([{ scope: "ARTS" }, { scope: "arts" }]) === "ARTS",
+  "a uniform selection activates its tab (case-insensitive)"
+);
+assert(
+  activeScopeForRows([{ scope: "ARTS" }, { scope: "SCIENCE" }]) === null,
+  "a mixed selection has no active tab"
+);
 
 summary("subject-class-scope-editor");

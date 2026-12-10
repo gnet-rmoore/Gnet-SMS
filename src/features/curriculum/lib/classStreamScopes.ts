@@ -98,6 +98,15 @@ export function buildSubjectStreamBadges(
   return badges;
 }
 
+/** The single scope shared by every row (for the active tab color), or null. */
+export function activeScopeForRows(rows: Array<{ scope: string }>): string | null {
+  if (!rows.length) return null;
+  const first = String(rows[0].scope || "").toUpperCase();
+  return rows.every((row) => String(row.scope || "").toUpperCase() === first)
+    ? first
+    : null;
+}
+
 export function scopeMismatch(row: Pick<ClassScopeRow, "classStream" | "scope">): boolean {
   const classStream = String(row.classStream || "").trim().toUpperCase();
   const scope = String(row.scope || "").trim().toUpperCase();

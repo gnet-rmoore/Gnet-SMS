@@ -8,6 +8,7 @@ import {
 import { useAuthStore } from "../../../store/authStore";
 import { api } from "../../../services/api";
 import {
+  activeScopeForRows,
   buildClassScopeRows,
   scopeAssignmentsToSave,
   scopeMismatch,
@@ -92,6 +93,36 @@ export function EditSubjectModal({
 
   const setAllScopes = (scope: string) =>
     setClassScopes((prev) => prev.map((row) => ({ ...row, scope })));
+
+  // The bulk buttons behave like tabs: only highlighted when every class
+  // shares that scope (a mixed selection has no single active tab).
+  const activeScope = activeScopeForRows(classScopes);
+
+  const scopeLabel = (scope: string) =>
+    scope === "ALL"
+      ? t("curriculum.subjectModal.streamAll", { defaultValue: "All students" })
+      : scope === "ARTS"
+        ? t("curriculum.subjectModal.streamArts", { defaultValue: "Arts only" })
+        : t("curriculum.subjectModal.streamScience", { defaultValue: "Science only" });
+
+  const scopeTabClass = (scope: string, active: boolean) => {
+    if (!active) {
+      return "bg-slate-100 text-slate-600 hover:bg-slate-200 border border-transparent";
+    }
+    if (scope === "ARTS") return "bg-violet-600 text-white border border-violet-600 shadow-sm";
+    if (scope === "SCIENCE") return "bg-teal-600 text-white border border-teal-600 shadow-sm";
+    return "bg-slate-700 text-white border border-slate-700 shadow-sm";
+  };
+
+  const scopeRowClass = (scope: string) =>
+    scope === "ARTS" ? "bg-violet-50/60" : scope === "SCIENCE" ? "bg-teal-50/60" : "";
+
+  const scopeSelectClass = (scope: string) =>
+    scope === "ARTS"
+      ? "border-violet-200 text-violet-700"
+      : scope === "SCIENCE"
+        ? "border-teal-200 text-teal-700"
+        : "border-slate-200 text-slate-700";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -206,13 +237,13 @@ export function EditSubjectModal({
                     key={scope}
                     type="button"
                     onClick={() => setAllScopes(scope)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    aria-pressed={activeScope === scope}
+                    className={`px-2.5 py-1 rounded-lg transition-colors ${scopeTabClass(
+                      scope,
+                      activeScope === scope
+                    )}`}
                   >
-                    {scope === "ALL"
-                      ? t("curriculum.subjectModal.streamAll", { defaultValue: "All students" })
-                      : scope === "ARTS"
-                        ? t("curriculum.subjectModal.streamArts", { defaultValue: "Arts only" })
-                        : t("curriculum.subjectModal.streamScience", { defaultValue: "Science only" })}
+                    {scopeLabel(scope)}
                   </button>
                 ))}
               </div>
@@ -235,7 +266,7 @@ export function EditSubjectModal({
                 return (
                   <div
                     key={row.roomId}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3"
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 transition-colors ${scopeRowClass(row.scope)}`}
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-slate-800 truncate">{row.label}</p>
@@ -252,7 +283,7 @@ export function EditSubjectModal({
                     <select
                       value={row.scope}
                       onChange={(e) => setRowScope(row.roomId, e.target.value)}
-                      className="sm:w-44 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500"
+                      className={`sm:w-44 px-3 py-2 rounded-xl border bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500 ${scopeSelectClass(row.scope)}`}
                     >
                       <option value="ALL">
                         {t("curriculum.subjectModal.streamAll", { defaultValue: "All students" })}
