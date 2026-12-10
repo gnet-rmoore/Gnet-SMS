@@ -46,8 +46,11 @@ export const examController = {
         limit,
       });
       res.json(pendingGrades);
-    } catch (err) {
-      res.status(500).json({ error: "Failed to fetch pending grades" });
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to fetch pending grades",
+        ...(err.code ? { code: err.code } : {}),
+      });
     }
   },
 

@@ -152,7 +152,7 @@ export function ExamGradeEntryPanel({
         (r) =>
           !r.isLocked && r.status !== "SUBMITTED" && r.status !== "ACCEPTED"
       );
-      await gradebookApi.bulkExamGrades(examId, {
+      const result = await gradebookApi.bulkExamGrades(examId, {
         classId,
         subjectId,
         status: "SUBMITTED",
@@ -162,8 +162,16 @@ export function ExamGradeEntryPanel({
           grade: r.grade,
         })),
       });
-      autosave.clearLocal();
-      showToast(t("gradebook.toast.submitted"), "success");
+      const failed = Array.isArray(result?.failed) ? result.failed : [];
+      if (failed.length) {
+        showToast(
+          `${failed.length} mark(s) were not submitted: ${failed[0]?.error || ""}`,
+          "error"
+        );
+      } else {
+        autosave.clearLocal();
+        showToast(t("gradebook.toast.submitted"), "success");
+      }
       await load();
     } catch (err: any) {
       showToast(err?.message || t("gradebook.toast.submitFailed"), "error");

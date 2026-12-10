@@ -91,7 +91,7 @@ export async function syncGradebookDraftToServer(
   }
 
   if (draft.examId) {
-    await gradebookApi.bulkExamGrades(draft.examId, {
+    const result = await gradebookApi.bulkExamGrades(draft.examId, {
       classId: draft.classId,
       subjectId: draft.subjectId,
       status: "DRAFT",
@@ -101,8 +101,11 @@ export async function syncGradebookDraftToServer(
         grade: e.grade,
       })),
     });
+    if (!result?.saved && Array.isArray(result?.failed) && result.failed.length) {
+      throw new Error(result.failed[0]?.error || "Sync failed");
+    }
   } else if (draft.examComponentId) {
-    await gradebookApi.bulkComponentGrades(draft.schoolId, {
+    const result = await gradebookApi.bulkComponentGrades(draft.schoolId, {
       classId: draft.classId,
       subjectId: draft.subjectId,
       examComponentId: draft.examComponentId,
@@ -115,6 +118,9 @@ export async function syncGradebookDraftToServer(
         incompleteNote: e.incompleteNote,
       })),
     });
+    if (!result?.saved && Array.isArray(result?.failed) && result.failed.length) {
+      throw new Error(result.failed[0]?.error || "Sync failed");
+    }
   } else {
     throw new Error("Draft has no exam or assessment scope");
   }

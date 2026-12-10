@@ -327,7 +327,7 @@ export const Gradebook = () => {
       const editable = rows.filter(
         (r) => !r.isLocked && r.status !== "SUBMITTED" && r.status !== "ACCEPTED"
       );
-      await gradebookApi.bulkExamGrades(selectedExamId, {
+      const result = await gradebookApi.bulkExamGrades(selectedExamId, {
         classId: examScope.classId,
         subjectId: examScope.subjectId,
         status: "SUBMITTED",
@@ -337,8 +337,16 @@ export const Gradebook = () => {
           grade: r.grade,
         })),
       });
-      examAutosave.clearLocal();
-      showToast(t("gradebook.toast.submitted"), "success");
+      const failed = Array.isArray(result?.failed) ? result.failed : [];
+      if (failed.length) {
+        showToast(
+          `${failed.length} mark(s) were not submitted: ${failed[0]?.error || ""}`,
+          "error"
+        );
+      } else {
+        examAutosave.clearLocal();
+        showToast(t("gradebook.toast.submitted"), "success");
+      }
       await openExamClass(selectedExamId, examScope.classId);
     } catch (err: any) {
       showToast(err?.message || t("gradebook.toast.submitFailed"), "error");
@@ -631,25 +639,48 @@ export const Gradebook = () => {
     setSubmitting(true);
     try {
       await assessmentAutosave.flush();
+      // Only submit cells that can actually change: already submitted or
+      // locked marks are rejected by the server (unless a grant allows them).
       const entries = assessmentRows
         .filter((r) => !r.needsStream)
         .flatMap((r) =>
-          columnsForRow(r).map((col) => ({
-            studentId: r.studentId,
-            structureColumnId: col.id,
-            grade: r.cells[col.id]?.grade ?? null,
-            isIncomplete: Boolean(r.cells[col.id]?.isIncomplete),
-          }))
+          columnsForRow(r)
+            .filter((col) =>
+              assessmentCellEditable(r.studentId, col.id, r.cells[col.id])
+            )
+            .map((col) => ({
+              studentId: r.studentId,
+              structureColumnId: col.id,
+              grade: r.cells[col.id]?.grade ?? null,
+              isIncomplete: Boolean(r.cells[col.id]?.isIncomplete),
+            }))
         );
-      await gradebookApi.bulkComponentGrades(school.id, {
+      if (!entries.length) {
+        showToast(
+          t("gradebook.toast.nothingToSubmit", {
+            defaultValue: "Nothing new to submit for review.",
+          }),
+          "info"
+        );
+        return;
+      }
+      const result = await gradebookApi.bulkComponentGrades(school.id, {
         classId: assessmentScope.classId,
         subjectId: assessmentScope.subjectId,
         examComponentId: assessmentScope.examComponentId!,
         status: "SUBMITTED",
         entries,
       });
-      assessmentAutosave.clearLocal();
-      showToast(t("gradebook.toast.submitted"), "success");
+      const failed = Array.isArray(result?.failed) ? result.failed : [];
+      if (failed.length) {
+        showToast(
+          `${failed.length} mark(s) were not submitted: ${failed[0]?.error || ""}`,
+          "error"
+        );
+      } else {
+        assessmentAutosave.clearLocal();
+        showToast(t("gradebook.toast.submitted"), "success");
+      }
       if (assessmentClassId && assessmentPeriodId && assessmentId) {
         await openAssessment(assessmentClassId, assessmentPeriodId, assessmentId);
       }

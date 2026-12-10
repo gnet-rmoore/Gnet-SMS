@@ -11,6 +11,7 @@ import {
   assertClassroomInSchool,
   assertScopeNotReleased,
   assertWithinSubmissionWindow,
+  lockGradeScope,
   notifyTeacherGradeDecision,
 } from "../lib/gradeAccess";
 import { gradeEditGrantService } from "./gradeEditGrantService";
@@ -400,12 +401,12 @@ export const examService = {
     const limit = Math.min(50, Math.max(1, opts?.limit || 20));
     const skip = (page - 1) * limit;
 
-    // A batch is pending only while it still has a SUBMITTED entry. A fully
-    // reviewed batch can be MIXED (some accepted, some rejected) and would
-    // otherwise be counted in the queue forever with nothing left to review.
+    // A batch is pending while it still has a SUBMITTED entry. The batch
+    // status is denormalized and can go stale (e.g. an online-exam push
+    // updates an entry outside the review flow), so it must never be used to
+    // hide an entry that is still waiting for review.
     const pendingBatchWhere = {
       schoolId,
-      status: { in: ["SUBMITTED", "MIXED"] },
       entries: { some: { status: "SUBMITTED" } },
     };
     const orphanWhere = {
@@ -1756,7 +1757,7 @@ export const examService = {
     // valid grade-edit grant is not blocked by a blanket pre-check here.
 
     const saved: string[] = [];
-    const failed: Array<{ studentId: string; error: string }> = [];
+    const failed: Array<{ studentId: string; error: string; code?: string; status?: number }> = [];
 
     for (const entry of data.entries) {
       try {
@@ -1780,8 +1781,21 @@ export const examService = {
         failed.push({
           studentId: entry.studentId,
           error: err.message || "Failed",
+          ...(err.code ? { code: err.code } : {}),
+          ...(err.status ? { status: err.status } : {}),
         });
       }
+    }
+
+    // A bulk request that saved nothing must never look like a success: the
+    // SPA would clear its local draft while nothing reached the review queue.
+    if (!saved.length && failed.length) {
+      const first = failed[0];
+      throw Object.assign(new Error(first.error), {
+        status: first.status || 409,
+        code: first.code,
+        failed,
+      });
     }
 
     if (data.status === "SUBMITTED" && saved.length) {
@@ -1976,17 +1990,22 @@ export const examService = {
         ...(subjectId ? { subjectId } : {}),
       },
       include: { history: true },
+      // Duplicate rows can exist for assessment entries (NULL examId defeats
+      // the composite unique index), so resolve the newest row deterministically.
+      orderBy: { updatedAt: "desc" },
     });
 
     const gradeKey = (studentId: string, structureColumnId: string | null) =>
       `${studentId}:${structureColumnId ?? ""}`;
 
-    const gradesMap = new Map(
-      existingGrades.map((g) => [
-        gradeKey(g.studentId, g.structureColumnId ?? null),
-        g,
-      ])
-    );
+    const gradesMap = new Map<
+      string,
+      (typeof existingGrades)[number]
+    >();
+    for (const grade of existingGrades) {
+      const key = gradeKey(grade.studentId, grade.structureColumnId ?? null);
+      if (!gradesMap.has(key)) gradesMap.set(key, grade);
+    }
 
     const classroom = await getClassroomById(classroomId);
     const subjectScope = await resolveClassroomSubjectScope({
@@ -2370,6 +2389,16 @@ export const examService = {
         { status: 409, code: "ALREADY_SUBMITTED" }
       );
     }
+    if (
+      existing &&
+      !matchedGrant &&
+      existing.status === "ACCEPTED" &&
+      status === "SUBMITTED"
+    ) {
+      throw Object.assign(new Error("Accepted grades cannot be re-submitted"), {
+        status: 409,
+      });
+    }
 
     if (matchedGrant && existing && ["SUBMITTED", "ACCEPTED"].includes(existing.status)) {
       if (status !== "SUBMITTED") status = "DRAFT";
@@ -2535,7 +2564,7 @@ export const examService = {
     // Deadline / lock / grant checks happen per-entry in upsertComponentGradeEntry
 
     const saved: string[] = [];
-    const failed: Array<{ studentId: string; error: string }> = [];
+    const failed: Array<{ studentId: string; error: string; code?: string; status?: number }> = [];
     const streamCache = createStreamStructureCache();
 
     for (const entry of data.entries) {
@@ -2558,8 +2587,21 @@ export const examService = {
         failed.push({
           studentId: entry.studentId,
           error: err.message || "Failed",
+          ...(err.code ? { code: err.code } : {}),
+          ...(err.status ? { status: err.status } : {}),
         });
       }
+    }
+
+    // Never report a fully-failed bulk submit as saved: the SPA would clear the
+    // teacher's draft and the marks would never reach the review queue.
+    if (!saved.length && failed.length) {
+      const first = failed[0];
+      throw Object.assign(new Error(first.error), {
+        status: first.status || 409,
+        code: first.code,
+        failed,
+      });
     }
 
     if (data.status === "SUBMITTED" && saved.length) {

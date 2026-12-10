@@ -658,6 +658,17 @@ async function pushAttemptToGradebook(
     data: { gradeEntryId: gradeEntry.id },
   });
 
+  // A pushed mark is back in the review queue. Keep the denormalized batch
+  // status in step so it is not stuck on ACCEPTED/MIXED/REJECTED.
+  if (existing?.submissionBatchId) {
+    await db.gradeSubmissionBatch
+      .update({
+        where: { id: existing.submissionBatchId },
+        data: { status: "SUBMITTED", reviewedBy: null, reviewedAt: null },
+      })
+      .catch(() => {});
+  }
+
   await db.gradeHistory.create({
     data: {
       gradeEntryId: gradeEntry.id,

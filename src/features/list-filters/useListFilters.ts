@@ -51,8 +51,19 @@ export function useListFilters(options: UseListFiltersOptions): UseListFiltersRe
     syncUrl = true,
   } = options;
 
-  const fieldKeys = useMemo(() => fields.map((f) => f.key), [fields]);
+  // Callers often pass an inline array literal (`fields: []`). Keying the memo
+  // on the array identity would rebuild fieldKeys on every render and make the
+  // URL-sync effect below run forever. Derive from the stable key signature.
+  const fieldKeysSignature = fields.map((f) => f.key).join("\u0000");
+  const fieldKeys = useMemo(
+    () => (fieldKeysSignature ? fieldKeysSignature.split("\u0000") : []),
+    [fieldKeysSignature]
+  );
   const [searchParams, setSearchParams] = useSearchParams();
+  // Read the latest URL without making the sync effect react to other
+  // components (or itself) writing to the same query string.
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
 
   const initial = useMemo(
     () =>
@@ -102,14 +113,18 @@ export function useListFilters(options: UseListFiltersOptions): UseListFiltersRe
 
   useEffect(() => {
     if (!syncUrl) return;
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        applyListQueryToSearchParams(next, state, fieldKeys, { defaultPageSize });
-        return next;
-      },
-      { replace: true }
+    // Only navigate when the query actually changes. React Router creates a
+    // new location on every navigate() (even for the same URL), so an
+    // unconditional replace here would re-render this component forever.
+    const current = searchParamsRef.current;
+    const next = applyListQueryToSearchParams(
+      new URLSearchParams(current),
+      state,
+      fieldKeys,
+      { defaultPageSize }
     );
+    if (next.toString() === current.toString()) return;
+    setSearchParams(next, { replace: true });
   }, [state, syncUrl, fieldKeys, defaultPageSize, setSearchParams]);
 
   const setQ = useCallback((next: string) => {

@@ -489,7 +489,7 @@ async function buildTemplate(
     scope.subjectStreamScope === "ARTS" || scope.subjectStreamScope === "SCIENCE"
       ? scope.subjectStreamScope
       : null;
-  const effectiveStream = scope.subjectStreamScoped
+  const effectiveStream = scope.subjectStreamScopeApplies
     ? streamFilter || scopeStream
     : null;
 
