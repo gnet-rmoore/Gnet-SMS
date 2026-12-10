@@ -12,7 +12,7 @@ import {
   getSchoolGradebookConfig,
   getSchoolStreamSettings,
 } from "../lib/identityClient";
-import { assertScopeNotReleased, assertTeacherClassAccess } from "../lib/gradeAccess";
+import { assertTeacherClassAccess } from "../lib/gradeAccess";
 import { createStreamStructureCache } from "../lib/streamStructure";
 import { resolveClassroomSubjectScope } from "../lib/subjectEligibility";
 import { isStreamAllowedByScope } from "../lib/subjectStreamScope";
@@ -1028,20 +1028,6 @@ async function commitImport(schoolId: string, actor: Actor, body: any) {
       failed,
       warnings: result.warnings,
     };
-  }
-
-  // Import is a write path: it must not touch a released scope. Check each
-  // unique scope once instead of per row.
-  const releaseScopes = new Map<string, { examId: string | null; examComponentId: string }>();
-  for (const item of result.prepared) {
-    const scope = {
-      examId: item.existing?.examId || null,
-      examComponentId: item.row.assessmentId,
-    };
-    releaseScopes.set(`${scope.examId || ""}|${scope.examComponentId}`, scope);
-  }
-  for (const scope of releaseScopes.values()) {
-    await assertScopeNotReleased({ ...scope, schoolId, prisma });
   }
 
   const streamCache = createStreamStructureCache();

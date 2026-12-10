@@ -243,25 +243,9 @@ export const ExamDetails = () => {
   const handleToggleRelease = async () => {
     if (!isAdmin || !exam) return;
     const releasing = !exam.isGradesReleased;
-    let readiness: any = null;
-    if (releasing) {
-      readiness = await fetch(`/api/exams/${examId}/release-readiness`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null);
-    }
-    const readinessText = readiness
-      ? `Approved: ${readiness.counts?.ACCEPTED ?? 0} · Awaiting review: ${readiness.counts?.SUBMITTED ?? 0} · Drafts: ${readiness.counts?.DRAFT ?? 0} · Returned: ${readiness.counts?.REJECTED ?? 0}`
-      : "";
-    const blockers = Array.isArray(readiness?.blockers)
-      ? readiness.blockers.map((b: any) => b.message).join("\n")
-      : "";
     const ok = await confirmAction({
       title: releasing ? t("examDetails.confirm.releaseTitle") : t("examDetails.confirm.hideTitle"),
-      text: releasing
-        ? [readinessText, blockers, t("examDetails.confirm.releaseText")].filter(Boolean).join("\n\n")
-        : t("examDetails.confirm.hideText"),
+      text: releasing ? t("examDetails.confirm.releaseText") : t("examDetails.confirm.hideText"),
       confirmText: releasing ? t("examDetails.releaseGrades") : t("examDetails.confirm.hideConfirm"),
       icon: "question",
     });
@@ -284,8 +268,7 @@ export const ExamDetails = () => {
         setExam(updatedExam);
         showToast(releasing ? t("examDetails.toast.released") : t("examDetails.toast.gradesPrivate"), "success");
       } else {
-        const err = await response.json().catch(() => ({}));
-        showToast(err?.error || t("examDetails.toast.releaseFailed"), "error");
+        showToast(t("examDetails.toast.releaseFailed"), "error");
       }
     } catch {
       showToast(t("examDetails.toast.releaseFailed"), "error");

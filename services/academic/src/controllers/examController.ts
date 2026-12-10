@@ -1,13 +1,8 @@
 import type { Request, Response } from "express";
 import { examService } from "../services/examService";
-import { gradeReleaseService } from "../services/gradeReleaseService";
 import { gradesImportService } from "../services/gradesImportService";
 import { isGradeImportRole } from "../domain/gradeImport";
 import { assertParentLinked } from "../lib/identityClient";
-import {
-  getClassroomMembers,
-  getClassroomsByMember,
-} from "../lib/classroomClient";
 
 /** Ported verbatim from src/server/controllers/examController.ts */
 const FAMILY_ROLES = ["STUDENT", "PARENT"];
@@ -474,33 +469,12 @@ export const examController = {
       if (user.role === "PARENT" && !(await assertParentLinked(user.id, studentId))) {
         return res.status(403).json({ error: "Unauthorized" });
       }
-      // Teachers only see students they actually teach.
-      if (user.role === "TEACHER") {
-        const rooms = await getClassroomsByMember(
-          user.id,
-          ["TEACHER", "CO_TEACHER"],
-          user.schoolId
-        );
-        const allowed = (
-          await Promise.all(
-            rooms.map((room) =>
-              getClassroomMembers(room.id, "STUDENT")
-                .then((members) => members.some((member) => member.userId === studentId))
-                .catch(() => false)
-            )
-          )
-        ).some(Boolean);
-        if (!allowed) return res.status(403).json({ error: "Unauthorized" });
-      }
       // Families may read their linked student's grades across a school link;
       // staff are always confined to their own tenant.
       const scopeSchoolId = ["STUDENT", "PARENT"].includes(user.role)
         ? undefined
         : user.schoolId || undefined;
-      const grades = await examService.getStudentGrades(studentId, scopeSchoolId, {
-        // Staff previews may see approved-but-unreleased marks; families may not.
-        includeUnreleased: !["STUDENT", "PARENT"].includes(user.role),
-      });
+      const grades = await examService.getStudentGrades(studentId, scopeSchoolId);
       res.json(grades);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to fetch grades" });
@@ -556,109 +530,14 @@ export const examController = {
     }
 
     try {
-      const updated = isGradesReleased
-        ? (await gradeReleaseService.release(user, examId, {
-            scopeType: req.body.scopeType,
-            scopeId: req.body.scopeId,
-            classId: req.body.classId,
-            subjectId: req.body.subjectId,
-            force: force === true,
-            excludeStudentIds: Array.isArray(req.body.excludeStudentIds)
-              ? req.body.excludeStudentIds
-              : undefined,
-            reason: req.body.reason,
-            includeComponent: req.body.includeComponent,
-          })).exam
-        : await gradeReleaseService.revokeExam(user, examId, req.body.reason);
+      const updated = await examService.releaseGrades(examId, isGradesReleased, {
+        force: force === true,
+      });
       res.json(updated);
     } catch (err: any) {
       res.status(err.status || 500).json({
         error: err.message || "Failed to release grades",
         ...(err.code ? { code: err.code } : {}),
-        ...(err.readiness ? { readiness: err.readiness } : {}),
-      });
-    }
-  },
-
-  async releaseReadiness(req: Request, res: Response) {
-    const { examId } = req.params;
-    const user = (req as any).user;
-    try {
-      const readiness = await gradeReleaseService.readiness(user, examId, {
-        scopeType: req.query.scopeType as string | undefined,
-        scopeId: req.query.scopeId as string | undefined,
-        classId: (req.query.classId as string | undefined) || null,
-        subjectId: (req.query.subjectId as string | undefined) || null,
-        includeComponent: req.query.includeComponent === "true",
-      });
-      res.json(readiness);
-    } catch (err: any) {
-      res.status(err.status || 500).json({
-        error: err.message || "Failed to compute release readiness",
-        ...(err.code ? { code: err.code } : {}),
-      });
-    }
-  },
-
-  async releaseScoped(req: Request, res: Response) {
-    const { examId } = req.params;
-    const user = (req as any).user;
-    try {
-      const result = await gradeReleaseService.release(user, examId, {
-        scopeType: req.body?.scopeType,
-        scopeId: req.body?.scopeId,
-        classId: req.body?.classId,
-        subjectId: req.body?.subjectId,
-        force: req.body?.force,
-        excludeStudentIds: req.body?.excludeStudentIds,
-        reason: req.body?.reason,
-        includeComponent: req.body?.includeComponent,
-      });
-      res.json(result);
-    } catch (err: any) {
-      res.status(err.status || 500).json({
-        error: err.message || "Failed to release grades",
-        ...(err.code ? { code: err.code } : {}),
-        ...(err.readiness ? { readiness: err.readiness } : {}),
-      });
-    }
-  },
-
-  async revokeRelease(req: Request, res: Response) {
-    const user = (req as any).user;
-    try {
-      const result = await gradeReleaseService.revoke(
-        user,
-        String(req.body.releaseId || ""),
-        req.body.reason
-      );
-      res.json(result);
-    } catch (err: any) {
-      res.status(err.status || 500).json({
-        error: err.message || "Failed to revoke release",
-        ...(err.code ? { code: err.code } : {}),
-      });
-    }
-  },
-
-  async releaseAudit(req: Request, res: Response) {
-    const { schoolId } = req.params;
-    const user = (req as any).user;
-    if (user.schoolId !== schoolId) return res.status(403).json({ error: "Unauthorized" });
-    try {
-      const [releases, audit] = await Promise.all([
-        gradeReleaseService.listReleases(schoolId, {
-          examId: req.query.examId as string | undefined,
-          limit: Number(req.query.limit) || undefined,
-        }),
-        gradeReleaseService.listAudit(schoolId, {
-          limit: Number(req.query.limit) || undefined,
-        }),
-      ]);
-      res.json({ releases, audit });
-    } catch (err: any) {
-      res.status(err.status || 500).json({
-        error: err.message || "Failed to load release history",
       });
     }
   },

@@ -830,7 +830,9 @@ export const userController = {
     if (req.user?.schoolId !== schoolId && req.user?.role !== "SUPER_ADMIN") {
       return res.status(403).json({ error: "Unauthorized" });
     }
-    res.json(bulkImportService.staffTemplateOptions(req.user?.role));
+    res.json(
+      await bulkImportService.staffTemplateOptions(req.params.schoolId, req.user?.role)
+    );
   },
 
   async previewStaffImport(req: any, res: any) {

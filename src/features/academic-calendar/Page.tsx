@@ -15,7 +15,6 @@ import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../store/authStore";
 import { useAcademicCalendarQuery } from "./hooks/useAcademicCalendarQuery";
 import { academicCalendarApi } from "./api";
-import { toIsoInstant } from "../../lib/dateTime";
 import { SetupStep2Periods } from "./components/SetupStep2Periods";
 import { SetupStep3Exams } from "./components/SetupStep3Exams";
 import { CalendarOverview } from "./components/CalendarOverview";
@@ -185,20 +184,7 @@ export const AcademicCalendar = () => {
     setSaving(true);
     clearValidation();
     try {
-      // Component dates come from timezone-naive inputs; persist instants.
-      const payload = {
-        ...config,
-        periods: config.periods.map((period) => ({
-          ...period,
-          examComponents: (period.examComponents || []).map((component) => ({
-            ...component,
-            examStartDate: toIsoInstant(component.examStartDate),
-            examEndDate: toIsoInstant(component.examEndDate),
-            gradeSubmissionDeadline: toIsoInstant(component.gradeSubmissionDeadline),
-          })),
-        })),
-      };
-      const created = await academicCalendarApi.saveCalendar(school.id, payload);
+      const created = await academicCalendarApi.saveCalendar(school.id, config);
       setActiveCalendar(created);
       setConfig(hydrateCalendar(created));
       setIsEditing(false);

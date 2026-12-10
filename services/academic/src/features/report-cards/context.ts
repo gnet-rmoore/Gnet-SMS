@@ -1,6 +1,4 @@
 import prisma from "../../lib/prisma";
-import { isGradeVisibleToFamily } from "../../lib/gradeVisibility";
-import { gradeReleaseService } from "../../services/gradeReleaseService";
 import {
   getIdentitySchool,
   getIdentityUser,
@@ -23,10 +21,6 @@ import {
   canonicalSubjectName,
   reportGradeLabel,
 } from "../../../../shared/src/lib/gradeSubjectLabels";
-import {
-  defaultMaxScoreForColumn,
-  resolveEffectiveAssessmentStructure,
-} from "../../lib/assessmentStructure";
 
 type ScaleLike = {
   minScore: number;
@@ -124,42 +118,6 @@ function matchSemester(codeOrLabel?: string | null): string | null {
 function letterFor(score: number, scales: ScaleLike[]): string {
   const scale = [...scales].sort((a, b) => b.minScore - a.minScore).find((row) => score >= row.minScore && score <= row.maxScore);
   return scale?.gradeLetter || "—";
-}
-
-const round1 = (value: number) => Math.round(value * 10) / 10;
-
-/**
- * Normalize a stored grade to a 0–100 percentage. Gradebook `score` is in the
- * activity column's points (e.g. 8/10), not a percentage; report cards must
- * never compare raw points across columns with different maxima.
- */
-function gradePercentFor(grade: any, school: any): number | null {
-  const raw = grade?.score;
-  if (raw == null || Number.isNaN(Number(raw))) return null;
-  const score = Number(raw);
-
-  const stored = Number(grade?.scorePercent);
-  if (grade?.scorePercent != null && Number.isFinite(stored)) return round1(stored);
-
-  const max = Number(grade?.maxScore);
-  if (grade?.maxScore != null && Number.isFinite(max) && max > 0) {
-    return round1((score / max) * 100);
-  }
-
-  try {
-    const structure = resolveEffectiveAssessmentStructure({
-      componentStructureRaw: grade?.examComponent?.gradebookStructure ?? null,
-      schoolGradebookConfigRaw: school?.gradebookConfig ?? null,
-      structureCustom: grade?.examComponent?.gradebookStructureCustom === true,
-    });
-    const column = structure.columns.find((c) => c.id === grade?.structureColumnId);
-    const columnMax = column ? defaultMaxScoreForColumn(column) : 0;
-    if (columnMax > 0) return round1((score / columnMax) * 100);
-  } catch {
-    // Malformed legacy structure: fall through to the legacy assumption.
-  }
-  // Legacy rows were entered directly as percentages.
-  return score;
 }
 
 function yearLabel(date: Date | string | null | undefined): string {
@@ -268,6 +226,10 @@ export async function buildReportCardContext(
         schoolId,
         status: { in: ["RELEASED", "ACCEPTED"] },
         ...(useIprep ? {} : { examId }),
+        // Family-facing cards may only include exams the school released.
+        ...(opts.includeUnreleased === false
+          ? { OR: [{ examId: null }, { exam: { isGradesReleased: true } }] }
+          : {}),
       },
       include: { subject: true, examComponent: true, classroom: true },
       orderBy: [{ subject: { name: "asc" } }],
@@ -291,30 +253,8 @@ export async function buildReportCardContext(
       gpa: scale.gpaPoints ?? undefined,
     }));
 
-  // Family-facing cards only include grades whose scope was explicitly
-  // released. Staff previews (includeUnreleased) keep every accepted mark.
-  let visibleGradeEntries = gradeEntries;
-  if (!opts.includeUnreleased) {
-    const releases = await gradeReleaseService.releasesForStudent(studentId, schoolId);
-    visibleGradeEntries = gradeEntries.filter((grade) =>
-      isGradeVisibleToFamily(
-        {
-          studentId,
-          schoolId,
-          classId: grade.classId,
-          subjectId: grade.subjectId,
-          examId: grade.examId,
-          examComponentId: grade.examComponentId,
-          periodId: grade.examComponent?.periodId ?? null,
-          status: grade.status,
-        },
-        releases
-      )
-    );
-  }
-
   const bySubject = new Map<string, ReportCardSubject>();
-  for (const grade of visibleGradeEntries) {
+  for (const grade of gradeEntries) {
     const id = grade.subjectId || grade.subject?.id || grade.id;
     if (!bySubject.has(id)) {
       bySubject.set(id, {
@@ -337,10 +277,9 @@ export async function buildReportCardContext(
     const columnKey = key || columns.find((column) => row.cells[column.key]?.score == null)?.key;
     if (!columnKey || !row.cells[columnKey]) continue;
     const incomplete = Boolean((grade as { isIncomplete?: boolean }).isIncomplete);
-    const percent = incomplete ? null : gradePercentFor(grade, school);
     row.cells[columnKey] = {
-      score: percent,
-      letter: incomplete ? "INC" : percent == null ? null : letterFor(percent, scales),
+      score: grade.score,
+      letter: incomplete ? "INC" : grade.score == null ? null : letterFor(grade.score, scales),
       incomplete,
     };
   }

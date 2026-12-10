@@ -584,32 +584,13 @@ async function pushAttemptToGradebook(
 
   // Manual pushes happen after the exam and must respect the submission
   // window. Auto-posts are provisional SUBMITTED rows created at attempt
-  // finalization, so they are not blocked by the window - but they must never
-  // touch a released scope (review would be blocked afterwards anyway).
-  if (opts.auto) {
-    const { assertScopeNotReleased } = await import("../lib/gradeAccess");
-    try {
-      await assertScopeNotReleased({
-        examId: exam.id,
-        examComponentId: exam.examComponentId,
-        schoolId: exam.schoolId,
-        prisma: db,
-      });
-    } catch (err: any) {
-      if (err?.code === "GRADES_RELEASED") {
-        return { skipped: true, reason: "GRADES_RELEASED" };
-      }
-      throw err;
-    }
-  } else {
+  // finalization, so they are not blocked by the window.
+  if (!opts.auto) {
     const { assertWithinSubmissionWindow } = await import("../lib/gradeAccess");
     await assertWithinSubmissionWindow({
       examId: exam.id,
       examComponentId: exam.examComponentId,
-      schoolId: exam.schoolId,
       prisma: db,
-      studentId: attempt.studentId,
-      classId: exam.classId,
     });
   }
 

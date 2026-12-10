@@ -12,6 +12,7 @@ import { createZipArchive } from "../lib/zip";
 import { allocateStudentId } from "./studentIdService";
 import { allocateIdentityNumber, withStudentIdRetry } from "./idNumberService";
 import { normalizeSuppliedIdentityNumber } from "../lib/identityNumberGeneration";
+import { CUSTOM_ROLE_PREFIX } from "../lib/roleChange";
 import {
   type ClassGroupRef,
   filterNonEmptyRows,
@@ -406,6 +407,22 @@ async function assignStudentClassroomById(
   return { ok: memberRes.ok };
 }
 
+/**
+ * Roles an actor may use in a staff import: the built-in assignable roles plus
+ * this school's active custom roles, so every role picker offers them.
+ */
+async function allowedStaffImportRoles(
+  schoolId: string,
+  actorRole?: string | null
+): Promise<string[]> {
+  const base = staffRolesAllowedForActor(actorRole);
+  const custom = await prisma.customRole.findMany({
+    where: { schoolId, isActive: true },
+    select: { id: true },
+  });
+  return [...base, ...custom.map((role) => `${CUSTOM_ROLE_PREFIX}${role.id}`)];
+}
+
 function previewPayload(result: BulkImportPreviewResult) {
   return {
     ok: result.ok,
@@ -428,8 +445,11 @@ export const bulkImportService = {
     return studentTemplateOptionsFromKeys(keys);
   },
 
-  staffTemplateOptions(actorRole?: string | null): Record<string, string[]> {
-    return { staffRole: staffRolesAllowedForActor(actorRole) };
+  async staffTemplateOptions(
+    schoolId: string,
+    actorRole?: string | null
+  ): Promise<Record<string, string[]>> {
+    return { staffRole: await allowedStaffImportRoles(schoolId, actorRole) };
   },
 
   teacherTemplateOptions(): Record<string, string[]> {
@@ -1045,7 +1065,7 @@ export const bulkImportService = {
       existingEmails: existingAll,
       existingEmployeeIds,
       passwordPolicy: policy,
-      allowedRoles: staffRolesAllowedForActor(actorRole),
+      allowedRoles: await allowedStaffImportRoles(schoolId, actorRole),
     });
     const preview = previewPayload(result);
     const headroom = await staffQuotaHeadroom(schoolId);
@@ -1099,7 +1119,7 @@ export const bulkImportService = {
       existingEmails: existingAll,
       existingEmployeeIds,
       passwordPolicy: policy,
-      allowedRoles: staffRolesAllowedForActor(actorRole),
+      allowedRoles: await allowedStaffImportRoles(schoolId, actorRole),
     });
     if (!validated.ok) {
       const err: any = new Error("Import validation failed");

@@ -21,21 +21,13 @@ import { resolveGradebookCategories } from "../../lib/gradebookConfig";
 
 interface GradeEntry {
   id: string;
-  score: number | null;
-  maxScore?: number | null;
-  scorePercent?: number | null;
+  score: number;
   status: string;
-  examId?: string | null;
-  exam?: { id?: string; title: string; startDate: string } | null;
-  examComponent?: {
-    id: string;
-    componentType: string;
-    label: string;
-    shortCode: string;
-    periodId?: string | null;
-  } | null;
+  examId: string;
+  exam: { title: string; startDate: string };
+  examComponent?: { id: string; componentType: string; label: string; shortCode: string };
   subject: { name: string; code: string };
-  classroom?: { name: string } | null;
+  classroom: { name: string };
 }
 
 export const StudentGrades = () => {
@@ -50,13 +42,7 @@ export const StudentGrades = () => {
   const { children, studentId: parentStudentId, selectChild } = useParentChild();
 
   const isParent = user?.role === "PARENT";
-  // The release notification links to a specific child; honour it when it is
-  // one of this parent's children (the API re-checks the link).
-  const studentId = isParent
-    ? paramStudentId && children.some((child) => child.id === paramStudentId)
-      ? paramStudentId
-      : parentStudentId
-    : paramStudentId || user?.id;
+  const studentId = isParent ? parentStudentId : paramStudentId || user?.id;
 
   const fetchGrades = React.useCallback(async () => {
     if (!studentId) return;
@@ -99,37 +85,23 @@ export const StudentGrades = () => {
     fetchGrades();
   }, [fetchGrades]);
 
-  // Group grades by exam, or by assessment when they are periodic grades.
+  // Group grades by exam
   const groupedGrades = grades.reduce((acc, grade) => {
-    const key = grade.examId || grade.examComponent?.id || "other";
-    if (!acc[key]) {
-      acc[key] = {
-        id: key,
-        examId: grade.examId || null,
-        title:
-          grade.exam?.title ||
-          grade.examComponent?.label ||
-          grade.examComponent?.shortCode ||
-          "Period grades",
-        date: grade.exam?.startDate || "",
-        grades: [],
+    const examTitle = grade.exam.title;
+    if (!acc[examTitle]) {
+      acc[examTitle] = {
+        id: grade.examId,
+        title: examTitle,
+        date: grade.exam.startDate,
+        grades: []
       };
     }
-    acc[key].grades.push(grade);
+    acc[examTitle].grades.push(grade);
     return acc;
-  }, {} as Record<
-    string,
-    {
-      id: string;
-      examId: string | null;
-      title: string;
-      date: string;
-      grades: GradeEntry[];
-    }
-  >);
+  }, {} as Record<string, { id: string; title: string; date: string; grades: GradeEntry[] }>);
 
-  const examList = Object.values(groupedGrades).sort((a, b) =>
-    (b.date ? new Date(b.date).getTime() : 0) - (a.date ? new Date(a.date).getTime() : 0)
+  const examList = Object.values(groupedGrades).sort((a, b) => 
+    new Date(b.date).getTime() - new Date(a.date).getTime()
   );
 
   const getExamAverage = (examGrades: GradeEntry[]) => {
@@ -173,7 +145,7 @@ export const StudentGrades = () => {
       if (!subjectsMap[subCode].scores[compCode]) {
         subjectsMap[subCode].scores[compCode] = [];
       }
-      subjectsMap[subCode].scores[compCode].push(grade.scorePercent ?? grade.score ?? 0);
+      subjectsMap[subCode].scores[compCode].push(grade.score || 0);
     });
 
     const subjectsList = Object.values(subjectsMap);
@@ -244,7 +216,7 @@ export const StudentGrades = () => {
         <div className="space-y-8">
           {examList.map((exam, idx) => (
             <motion.div 
-              key={exam.id}
+              key={exam.title}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.1 }}
@@ -258,9 +230,7 @@ export const StudentGrades = () => {
                   <div>
                     <h3 className="text-lg font-bold text-slate-900">{exam.title}</h3>
                     <p className="text-sm text-slate-500 font-medium">
-                      {exam.date
-                        ? `Exam date ${format(new Date(exam.date), "PPP")}`
-                        : "Approved grades"}
+                      Released on {format(new Date(exam.date), "PPP")}
                     </p>
                   </div>
                 </div>
@@ -271,35 +241,29 @@ export const StudentGrades = () => {
                       {getExamAverage(exam.grades)}%
                     </p>
                   </div>
-                  {exam.examId ? (
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      {!isParent && user?.role !== "STUDENT" && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="compact"
-                          onClick={() => navigate(`${slugPrefix}/gradesheet/${exam.examId}${studentId ? `/${studentId}` : ""}`)}
-                        >
-                          <FileText className="w-4 h-4" />
-                          Grade Sheet
-                        </Button>
-                      )}
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    {!isParent && (
                       <Button
                         type="button"
-                        variant="primary"
+                        variant="secondary"
                         size="compact"
-                        onClick={() => navigate(`${slugPrefix}/report-card/${exam.examId}${studentId ? `/${studentId}` : ""}`)}
-                        className="shadow-lg shadow-indigo-100"
+                        onClick={() => navigate(`${slugPrefix}/gradesheet/${exam.id}${studentId ? `/${studentId}` : ""}`)}
                       >
-                        <Award className="w-4 h-4" />
-                        Report Card
+                        <FileText className="w-4 h-4" />
+                        Grade Sheet
                       </Button>
-                    </div>
-                  ) : (
-                    <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold uppercase tracking-widest text-slate-500">
-                      Period grades
-                    </span>
-                  )}
+                    )}
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="compact"
+                      onClick={() => navigate(`${slugPrefix}/report-card/${exam.id}${studentId ? `/${studentId}` : ""}`)}
+                      className="shadow-lg shadow-indigo-100"
+                    >
+                      <Award className="w-4 h-4" />
+                      Report Card
+                    </Button>
+                  </div>
                 </div>
               </div>
 
@@ -325,31 +289,22 @@ export const StudentGrades = () => {
                           </div>
                         </td>
                         <td className={dataTableClass.td}>
-                          <span className="text-sm font-medium text-slate-500 truncate block min-w-0">{grade.classroom?.name || "—"}</span>
+                          <span className="text-sm font-medium text-slate-500 truncate block min-w-0">{grade.classroom.name}</span>
                         </td>
                         <td className={dataTableClass.td}>
                           <div className="flex items-center gap-2">
                             <span className={`text-lg font-bold ${
-                              (grade.scorePercent ?? grade.score ?? 0) >= 70 ? "text-emerald-600" :
-                              (grade.scorePercent ?? grade.score ?? 0) >= 50 ? "text-amber-600" : "text-rose-600"
+                              (grade.score || 0) >= 70 ? "text-emerald-600" : 
+                              (grade.score || 0) >= 50 ? "text-amber-600" : "text-rose-600"
                             }`}>
-                              {grade.scorePercent != null
-                                ? `${grade.scorePercent}%`
-                                : grade.score !== null && grade.score !== undefined
-                                  ? grade.score
-                                  : "N/A"}
+                              {grade.score !== null ? `${grade.score}%` : "N/A"}
                             </span>
-                            {grade.maxScore != null && (
-                              <span className="text-xs font-semibold text-slate-400">
-                                / {grade.maxScore}
-                              </span>
-                            )}
                           </div>
                         </td>
                         <td className={dataTableClass.td}>
                           <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-600 rounded-full text-xs font-black uppercase tracking-widest w-fit">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            {grade.status === "RELEASED" ? "Released" : "Approved"}
+                            Verified
                           </div>
                         </td>
                       </tr>

@@ -21,7 +21,6 @@ import { Link } from "react-router-dom";
 import { format } from "date-fns";
 import { useAuthStore } from "../../store/authStore";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
-import { toIsoEndOfDay, toIsoInstant } from "../../lib/dateTime";
 import { cardShell } from "../academics-shared/FeatureModalShell";
 import { confirmAction } from "../../lib/swal";
 import { useAcademicCalendarQuery } from "../academic-calendar/hooks/useAcademicCalendarQuery";
@@ -218,14 +217,14 @@ export const Exams = () => {
         title: formData.title.trim(),
         // Dates are optional: the server inherits them from the linked
         // Academic Calendar component when omitted.
-        startDate: toIsoInstant(formData.startDate),
-        endDate: toIsoInstant(formData.endDate),
-        gradeSubmissionDeadline: toIsoInstant(formData.gradeSubmissionDeadline),
+        startDate: formData.startDate || undefined,
+        endDate: formData.endDate || undefined,
+        gradeSubmissionDeadline: formData.gradeSubmissionDeadline || undefined,
         examComponentId: formData.examComponentId,
         deliveryMode: formData.deliveryMode,
-        paperDueAt: toIsoEndOfDay(formData.paperDueAt) ?? null,
-        schedulingWindowStartAt: toIsoInstant(formData.schedulingWindowStartAt) ?? null,
-        schedulingWindowEndAt: toIsoInstant(formData.schedulingWindowEndAt) ?? null,
+        paperDueAt: formData.paperDueAt || null,
+        schedulingWindowStartAt: formData.schedulingWindowStartAt || null,
+        schedulingWindowEndAt: formData.schedulingWindowEndAt || null,
       });
       setShowModal(false);
       setFormData(emptyScheduleForm());

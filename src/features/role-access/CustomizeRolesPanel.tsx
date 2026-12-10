@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Lock, Pencil, Plus, RotateCcw, Save, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../store/authStore";
+import { invalidateCustomRolesCache } from "../../hooks/useCustomRoles";
 import { ASSIGNABLE_SCHOOL_ROLES, CUSTOM_ROLE_VALUE_PREFIX, schoolRoleLabel } from "../../lib/roleAccess";
 import { fieldInput, fieldLabel } from "../academics-shared/FeatureModalShell";
 import { confirmAction } from "../../lib/swal";
@@ -33,6 +34,101 @@ type DrawerState = {
   open: boolean;
   onClose: () => void;
 };
+
+type PermissionItem = { key: string; label: string };
+
+/** Searchable capability picker shared by the inline and drawer role forms. */
+function PermissionPicker({
+  groups,
+  selected,
+  onToggle,
+  disabled,
+}: {
+  groups: Array<[string, PermissionItem[]]>;
+  selected: Set<string>;
+  onToggle: (key: string) => void;
+  disabled?: boolean;
+}) {
+  const [query, setQuery] = React.useState("");
+  const normalized = query.trim().toLowerCase();
+  const filtered = groups
+    .map(
+      ([category, items]) =>
+        [
+          category,
+          items.filter(
+            (item) =>
+              !normalized ||
+              item.label.toLowerCase().includes(normalized) ||
+              item.key.toLowerCase().includes(normalized)
+          ),
+        ] as [string, PermissionItem[]]
+    )
+    .filter(([, items]) => items.length > 0);
+
+  return (
+    <div className="space-y-2">
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search actions and features…"
+        className={fieldInput}
+        disabled={disabled}
+      />
+      <div className="max-h-64 overflow-y-auto pr-1 space-y-3">
+        {filtered.map(([category, items]) => {
+          const allSelected = items.every((item) => selected.has(item.key));
+          return (
+            <div key={category}>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  {category}
+                </p>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() =>
+                    items.forEach((item) => {
+                      const on = selected.has(item.key);
+                      if (allSelected ? on : !on) onToggle(item.key);
+                    })
+                  }
+                  className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 disabled:opacity-50"
+                >
+                  {allSelected ? "Clear" : "Select all"}
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {items.map((p) => (
+                  <label
+                    key={p.key}
+                    className="flex items-start gap-3 p-2 rounded-xl border border-slate-100 bg-white cursor-pointer hover:border-indigo-200"
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      checked={selected.has(p.key)}
+                      disabled={disabled}
+                      onChange={() => onToggle(p.key)}
+                    />
+                    <div className="min-w-0">
+                      <span className="text-sm font-bold text-slate-900">{p.label}</span>
+                      <p className="text-xs text-slate-500">{p.key}</p>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+        {filtered.length === 0 ? (
+          <p className="text-xs text-slate-500">No actions match “{query}”.</p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 export function CustomizeRolesPanel({ showToast }: Props) {
   const { t } = useTranslation(["pages", "common"]);
@@ -113,17 +209,25 @@ export function CustomizeRolesPanel({ showToast }: Props) {
   const openNewRole = () =>
     setRoleForm({ id: null, name: "", description: "", permissions: new Set<string>(), isActive: true });
 
-  const openEditRole = (r: CustomRole) => {
-    const customRoleValue = `${CUSTOM_ROLE_VALUE}${r.id}`;
-    setRole(customRoleValue);
-    setDrawer({ open: true, onClose: () => setDrawer({ open: false, onClose: () => {} }) });
-  };
-
   const closeRoleForm = () => {
     if (savingRole) return;
     setDrawer({ open: false, onClose: () => {} });
     if (role.startsWith(CUSTOM_ROLE_VALUE)) setRole("PRINCIPAL");
     setRoleForm(null);
+  };
+
+  const openEditRole = (r: CustomRole) => {
+    const customRoleValue = `${CUSTOM_ROLE_VALUE}${r.id}`;
+    setRole(customRoleValue);
+    // Load the role's current values - an empty form made editing impossible.
+    setRoleForm({
+      id: r.id,
+      name: r.name,
+      description: r.description || "",
+      permissions: new Set(Array.isArray(r.permissions) ? r.permissions : []),
+      isActive: r.isActive !== false,
+    });
+    setDrawer({ open: true, onClose: closeRoleForm });
   };
 
   const toggleRolePermission = (key: string) => {
@@ -164,6 +268,7 @@ export function CustomizeRolesPanel({ showToast }: Props) {
       }
       if (role.startsWith(CUSTOM_ROLE_VALUE)) setRole("PRINCIPAL");
       setRoleForm(null);
+      invalidateCustomRolesCache(school.id);
       await refreshCustomRoles();
     } catch (e: any) {
       showToast(
@@ -190,6 +295,7 @@ export function CustomizeRolesPanel({ showToast }: Props) {
       showToast(`Custom role "${r.name}" deleted.`);
       if (roleForm?.id === r.id) setRoleForm(null);
       if (role === `${CUSTOM_ROLE_VALUE}${r.id}`) setRole("PRINCIPAL");
+      invalidateCustomRolesCache(school.id);
       await refreshCustomRoles();
     } catch (e: any) {
       showToast(e?.message || "Failed to delete custom role.", "error");
@@ -270,35 +376,12 @@ export function CustomizeRolesPanel({ showToast }: Props) {
           <p className="text-xs text-slate-500 mb-2">
             Choose any actions and sidebar features this role should unlock. Select at least one.
           </p>
-          <div className="max-h-64 overflow-y-auto pr-1 space-y-3">
-            {rolePermissionGroups.map(([category, items]) => (
-              <div key={category}>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                  {category}
-                </p>
-                <div className="space-y-1.5">
-                  {items.map((p) => (
-                    <label
-                      key={p.key}
-                      className="flex items-start gap-3 p-2 rounded-xl border border-slate-100 bg-white cursor-pointer hover:border-indigo-200"
-                    >
-                      <input
-                        type="checkbox"
-                        className="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                        checked={roleForm.permissions.has(p.key)}
-                        disabled={savingRole}
-                        onChange={() => toggleRolePermission(p.key)}
-                      />
-                      <div className="min-w-0">
-                        <span className="text-sm font-bold text-slate-900">{p.label}</span>
-                        <p className="text-xs text-slate-500">{p.key}</p>
-                      </div>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+          <PermissionPicker
+            groups={rolePermissionGroups}
+            selected={roleForm.permissions}
+            onToggle={toggleRolePermission}
+            disabled={savingRole}
+          />
         </div>
         <div className="flex gap-3 justify-end">
           <button
@@ -532,35 +615,14 @@ export function CustomizeRolesPanel({ showToast }: Props) {
                 <p className="text-xs text-slate-500 mb-2">
                   Choose any actions and sidebar features this role should unlock. Select at least one.
                 </p>
-                <div className="max-h-64 overflow-y-auto pr-1 space-y-3">
-                  {rolePermissionGroups.map(([category, items]) => (
-                    <div key={category}>
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                        {category}
-                      </p>
-                      <div className="space-y-1.5">
-                        {items.map((p) => (
-                          <label
-                            key={p.key}
-                            className="flex items-start gap-3 p-2 rounded-xl border border-slate-100 bg-white cursor-pointer hover:border-indigo-200"
-                          >
-                            <input
-                              type="checkbox"
-                              className="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                              checked={roleForm?.permissions.has(p.key)}
-                              disabled={savingRole}
-                              onChange={() => toggleRolePermission(p.key)}
-                            />
-                            <div className="min-w-0">
-                              <span className="text-sm font-bold text-slate-900">{p.label}</span>
-                              <p className="text-xs text-slate-500">{p.key}</p>
-                            </div>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                {roleForm ? (
+                  <PermissionPicker
+                    groups={rolePermissionGroups}
+                    selected={roleForm.permissions}
+                    onToggle={toggleRolePermission}
+                    disabled={savingRole}
+                  />
+                ) : null}
               </div>
               <div className="flex gap-3 justify-end">
                 <button
@@ -636,7 +698,7 @@ export function CustomizeRolesPanel({ showToast }: Props) {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setDrawer({ open: true, onClose: () => setDrawer({ open: false, onClose: () => {} }) })}
+                      onClick={() => openEditRole(r)}
                       disabled={savingRole || isDeleting}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-50"
                       aria-label={`Edit ${r.name}`}
