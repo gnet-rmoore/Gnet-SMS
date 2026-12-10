@@ -994,7 +994,7 @@ export function SchoolGradeImportPage() {
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm text-rose-800 shadow-sm"
+          className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm text-rose-800 shadow-xs"
         >
           <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-600">
             <AlertCircle size={16} />
@@ -1049,7 +1049,7 @@ export function SchoolGradeImportPage() {
               {stepHeading}
             </h2>
           </div>
-          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 shadow-sm">
+          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 shadow-xs">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
             <span className="max-w-[22rem] truncate">{scopeLabel}</span>
           </div>
@@ -1058,9 +1058,9 @@ export function SchoolGradeImportPage() {
         <div className="space-y-6 p-6 sm:p-8">
           {step === "setup" ? (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
                 <div className="mb-5 flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs">
                     <Layers size={18} />
                   </div>
                   <div className="min-w-0">
@@ -1223,7 +1223,7 @@ export function SchoolGradeImportPage() {
               {canBulkDownload ? (
                 <div className="flex flex-col gap-3 rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-sky-50/60 p-5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-sm ring-1 ring-indigo-100">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-xs ring-1 ring-indigo-100">
                       <Table2 size={18} />
                     </div>
                     <div className="min-w-0">
@@ -1284,14 +1284,14 @@ export function SchoolGradeImportPage() {
               )}
 
               <div className="grid gap-4 lg:grid-cols-2">
-                <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-indigo-200 hover:shadow-md sm:p-6">
+                <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-indigo-200 hover:shadow-md sm:p-6">
                   <div className="flex items-start gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-600/20">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs shadow-indigo-600/20">
                       <Download size={20} />
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-extrabold uppercase tracking-wider text-slate-500">
                           Step 1
                         </span>
                         <p className="text-sm font-extrabold text-slate-900">
@@ -1353,12 +1353,12 @@ export function SchoolGradeImportPage() {
                   }}
                   className={`flex flex-col rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${!canSingleUpload ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60" : "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300 hover:bg-indigo-50/60"}`}
                 >
-                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-indigo-600 shadow-sm ring-1 ring-slate-200">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-indigo-600 shadow-xs ring-1 ring-slate-200">
                     <FileSpreadsheet size={24} />
                   </div>
                   <div className="mt-3">
                     <div className="flex flex-wrap items-center justify-center gap-2">
-                      <span className="rounded-full bg-slate-200/70 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-600">
+                      <span className="rounded-full bg-slate-200/70 px-2 py-0.5 text-xs font-extrabold uppercase tracking-wider text-slate-600">
                         Step 2
                       </span>
                       <p className="text-sm font-extrabold text-slate-900">
@@ -1447,7 +1447,7 @@ export function SchoolGradeImportPage() {
               </div>
 
               {bundleGroups.length || bundleIssues.length ? (
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-extrabold text-slate-900">Uploaded bundle</p>
@@ -1778,7 +1778,7 @@ export function SchoolGradeImportPage() {
               <div className="relative overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-emerald-50/40 p-6">
                 <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-emerald-200/40 blur-3xl" />
                 <div className="relative flex items-start gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-sm shadow-emerald-600/20">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-xs shadow-emerald-600/20">
                     <CheckCircle2 size={24} />
                   </div>
                   <div className="min-w-0">

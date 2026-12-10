@@ -217,10 +217,10 @@ export function SchoolYearSettingsTab({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs">
               <CalendarDays size={18} />
             </div>
             <div>
@@ -257,7 +257,7 @@ export function SchoolYearSettingsTab({
               <p className="text-sm font-extrabold text-emerald-950">
                 Current: {activeYear.yearKey}
               </p>
-              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 ring-1 ring-emerald-200">
+              <span className="rounded-full bg-white px-2 py-0.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700 ring-1 ring-emerald-200">
                 Active
               </span>
             </div>
@@ -276,7 +276,7 @@ export function SchoolYearSettingsTab({
       </section>
 
       {canManage ? (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
           <h3 className="text-sm font-extrabold text-slate-900">Add a school year</h3>
           <p className="mt-0.5 text-xs font-medium text-slate-500">
             Select the first year; the range is generated automatically (for example 2026 →
@@ -351,7 +351,7 @@ export function SchoolYearSettingsTab({
         </section>
       ) : null}
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
           <div>
             <h3 className="text-sm font-extrabold text-slate-900">All school years</h3>
@@ -392,7 +392,7 @@ export function SchoolYearSettingsTab({
                     </td>
                     <td className="px-5 py-3">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ring-1 ${STATUS_TONE[year.status] || STATUS_TONE.CLOSED}`}
+                        className={`rounded-full px-2 py-0.5 text-xs font-extrabold uppercase tracking-wider ring-1 ${STATUS_TONE[year.status] || STATUS_TONE.CLOSED}`}
                       >
                         {year.status}
                       </span>

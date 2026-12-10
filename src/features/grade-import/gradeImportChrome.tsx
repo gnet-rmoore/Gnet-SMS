@@ -27,12 +27,12 @@ export function GradeImportStepper({
                 "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold transition-colors",
                 tone === "dark"
                   ? active
-                    ? "bg-white text-slate-900 shadow-sm"
+                    ? "bg-white text-slate-900 shadow-xs"
                     : complete
                       ? "bg-emerald-400/10 text-emerald-200 ring-1 ring-emerald-400/30"
                       : "bg-white/5 text-slate-300 ring-1 ring-white/10"
                   : active
-                    ? "bg-indigo-600 text-white shadow-sm shadow-indigo-600/20"
+                    ? "bg-indigo-600 text-white shadow-xs shadow-indigo-600/20"
                     : complete
                       ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
                       : "bg-white text-slate-500 ring-1 ring-slate-200"
@@ -41,7 +41,7 @@ export function GradeImportStepper({
             >
               <span
                 className={cn(
-                  "flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-extrabold",
+                  "flex h-5 w-5 items-center justify-center rounded-full text-xs font-extrabold",
                   tone === "dark"
                     ? active
                       ? "bg-indigo-600 text-white"

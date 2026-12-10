@@ -193,7 +193,7 @@ export function SubscriptionSettingsTab({
             </h3>
             <p className="text-sm text-slate-500 mt-1">{s("quotasHint")}</p>
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   {s("quotaStudents")}
                 </p>
@@ -204,7 +204,7 @@ export function SubscriptionSettingsTab({
                   )}
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   {s("quotaStaff")}
                 </p>
@@ -215,7 +215,7 @@ export function SubscriptionSettingsTab({
                   )}
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   {s("quotaStorage")}
                 </p>
