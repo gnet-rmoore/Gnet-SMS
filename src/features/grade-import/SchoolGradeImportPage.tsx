@@ -207,7 +207,7 @@ export function SchoolGradeImportPage() {
     [scopedPayload, activeAssessment],
   );
 
-  const clearUpload = () => {
+  const clearUpload = (opts?: { keepBundle?: boolean }) => {
     setSimpleRows(0);
     setCanonicalRows([]);
     setSourceFileName("");
@@ -218,6 +218,11 @@ export function SchoolGradeImportPage() {
     setLocalErrors({});
     setPreviewDirty(false);
     setReviewBusy(false);
+    if (!opts?.keepBundle) {
+      setBundleGroups([]);
+      setBundleIssues([]);
+      setBundleEditingKey("");
+    }
     reviewRevisionRef.current += 1;
     setStep("setup");
     setError("");
@@ -737,7 +742,13 @@ export function SchoolGradeImportPage() {
   };
 
   const handleFile = async (file: File | null) => {
-    if (!file || busy || !scopedPayload || !selectedAssessment) return;
+    if (!file || busy) return;
+    if (!scopedPayload || !selectedAssessment) {
+      setError(
+        "Select a class group, subject room and assessment before uploading a template.",
+      );
+      return;
+    }
     if (streamEnforcement && scopedPayload.subjectStreamScoped !== false && !stream) {
       setError(
         "Choose a stream (Arts or Science) before uploading a single template, or upload the bundle ZIP instead."
@@ -799,10 +810,19 @@ export function SchoolGradeImportPage() {
   };
 
   const handleBundleFiles = async (fileList: FileList | null) => {
-    if (!fileList?.length || busy || !academicYearId || !scopeTemplate) return;
+    if (!fileList?.length || busy) return;
+    if (!academicYearId) {
+      setError("Select a school year before uploading grade files.");
+      return;
+    }
+    if (!scopeTemplate) {
+      setError("Choose a class group so its subjects and assessments can be matched.");
+      return;
+    }
     setBusy(true);
     setError("");
     setBundleIssues([]);
+    setBundleEditingKey("");
     setImportedGroupKeys(new Set());
     try {
       const inputs = await Promise.all(
@@ -1585,6 +1605,19 @@ export function SchoolGradeImportPage() {
                 />
               </div>
 
+              {preview && !preview.canImport && preview.errorCount === 0 ? (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+                  <p className="text-sm font-extrabold text-amber-900">Nothing new to import</p>
+                  <p className="mt-1 text-xs font-medium text-amber-800">
+                    {preview.skippedBlankCount
+                      ? `${preview.skippedBlankCount} blank row(s) were skipped. `
+                      : ""}
+                    Every remaining row already matches the grade saved in the Gradebook.
+                    Edit at least one score (or clear one), then revalidate.
+                  </p>
+                </div>
+              ) : null}
+
               <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
                   <span
@@ -1761,7 +1794,7 @@ export function SchoolGradeImportPage() {
                   disabled={busy}
                   onClick={() => {
                     setBundleEditingKey("");
-                    clearUpload();
+                    clearUpload({ keepBundle: true });
                   }}
                 >
                   Back
@@ -1847,7 +1880,7 @@ export function SchoolGradeImportPage() {
                     variant="secondary"
                     onClick={() => {
                       setBundleEditingKey("");
-                      clearUpload();
+                      clearUpload({ keepBundle: true });
                     }}
                   >
                     Back to bundle
