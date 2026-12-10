@@ -44,7 +44,9 @@ export function GradeReviewPage() {
             ? data
             : [];
         setGrades(list);
-        setTotal(Number(data?.totalBatches) || list.length);
+        setTotal(
+          Number(data?.totalPending) || Number(data?.totalBatches) || list.length
+        );
       } else {
         const data = await gradeReviewApi.fetchMySubmissions(school.id, {
           page: filters.page,

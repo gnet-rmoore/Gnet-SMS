@@ -408,8 +408,13 @@ export const examService = {
       status: { in: ["SUBMITTED", "MIXED"] },
       entries: { some: { status: "SUBMITTED" } },
     };
+    const orphanWhere = {
+      schoolId,
+      status: "SUBMITTED",
+      submissionBatchId: null,
+    };
 
-    const [totalBatches, batches] = await Promise.all([
+    const [batchCount, batches, orphanCount] = await Promise.all([
       prisma.gradeSubmissionBatch.count({ where: pendingBatchWhere }),
       prisma.gradeSubmissionBatch.findMany({
         where: pendingBatchWhere,
@@ -424,20 +429,22 @@ export const examService = {
           },
         },
       }),
+      prisma.gradeEntry.count({ where: orphanWhere }),
     ]);
 
-    // Legacy SUBMITTED rows without a batch
+    // Batches are listed first, then legacy SUBMITTED rows without a batch.
+    // Continue the same page window across both so orphans beyond the first
+    // 100 are still reviewable.
+    const orphanSkip = Math.max(0, skip - batchCount);
+    const orphanTake = Math.max(0, limit - batches.length);
     const orphanRows =
-      page === 1
+      orphanTake > 0
         ? await prisma.gradeEntry.findMany({
-            where: {
-              schoolId,
-              status: "SUBMITTED",
-              submissionBatchId: null,
-            },
+            where: orphanWhere,
             include: gradeReviewInclude,
             orderBy: { updatedAt: "desc" },
-            take: 100,
+            skip: orphanSkip,
+            take: orphanTake,
           })
         : [];
 
@@ -513,7 +520,9 @@ export const examService = {
     return {
       page,
       limit,
-      totalBatches,
+      totalBatches: batchCount,
+      // Pagination total: batches + legacy orphan rows, in listing order.
+      totalPending: batchCount + orphanCount,
       totalGrades: flatGrades.length,
       batches: enrichedBatches,
       /** @deprecated flat list for older clients */
@@ -532,7 +541,14 @@ export const examService = {
     const skip = (page - 1) * limit;
     const statusFilter = opts?.status
       ? { status: opts.status }
-      : { status: { in: ["SUBMITTED", "REJECTED", "ACCEPTED"] } };
+      : {
+          OR: [
+            { status: { in: ["SUBMITTED", "REJECTED", "ACCEPTED"] } },
+            // A reopened grade is unlocked back to DRAFT with a reviewer set.
+            // It needs teacher action, so it must stay in this list.
+            { status: "DRAFT", reviewedBy: { not: null } },
+          ],
+        };
 
     const where = {
       schoolId,

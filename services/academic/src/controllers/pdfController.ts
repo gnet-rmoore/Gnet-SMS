@@ -400,11 +400,13 @@ export const pdfController = {
     }
     const isFamily = ["STUDENT", "PARENT"].includes(user.role);
     if (isFamily) {
-      const exam = await prisma.exam.findUnique({
-        where: { id: examId },
-        select: { isGradesReleased: true },
-      });
-      if (!exam?.isGradesReleased) {
+      // GradeScopeRelease is the source of truth; the Exam mirror is only
+      // set for exam-scope releases and misses component/period releases.
+      const releases = await gradeReleaseService.releasesForStudent(
+        studentId,
+        user.schoolId
+      );
+      if (!releases.length) {
         return res.status(403).json({ error: "Grades for this exam have not been released yet" });
       }
     }
@@ -414,6 +416,9 @@ export const pdfController = {
       const payload = await buildReportCardContext(examId, studentId, schoolId, {
         includeUnreleased: !isFamily,
       });
+      if (isFamily && !payload.subjects.length) {
+        return res.status(403).json({ error: "Grades for this exam have not been released yet" });
+      }
       const templateId = resolveReportCardTemplateKey(payload.templateKey);
       const html = renderReportCardHtml(templateId, payload);
 

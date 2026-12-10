@@ -34,6 +34,13 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "ACCEPTED", label: "Approved", hint: "Locked marks" },
 ];
 
+/**
+ * A reopened grade is unlocked back to DRAFT (with a reviewer on it). It needs
+ * the teacher's attention, so it is shown with the returned grades.
+ */
+const submissionTab = (grade: ReviewGrade): Tab =>
+  grade.status === "DRAFT" ? "REJECTED" : (grade.status as Tab);
+
 export function TeacherSubmissions({ slug, grades, loading }: Props) {
   const [tab, setTab] = React.useState<Tab>("REJECTED");
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -42,7 +49,8 @@ export function TeacherSubmissions({ slug, grades, loading }: Props) {
   const counts = React.useMemo(() => {
     const c = { REJECTED: 0, SUBMITTED: 0, ACCEPTED: 0 };
     for (const g of grades) {
-      if (g.status in c) c[g.status as Tab]++;
+      const key = submissionTab(g);
+      if (key in c) c[key]++;
     }
     return c;
   }, [grades]);
@@ -58,7 +66,7 @@ export function TeacherSubmissions({ slug, grades, loading }: Props) {
   const filtered = React.useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     return grades.filter((g) => {
-      if (g.status !== tab) return false;
+      if (submissionTab(g) !== tab) return false;
       if (!q) return true;
       return (
         (g.student?.name || "").toLowerCase().includes(q) ||
@@ -187,6 +195,7 @@ export function TeacherSubmissions({ slug, grades, loading }: Props) {
         <div className="space-y-4">
           {bundles.map((bundle, index) => {
             const sampleFeedback = bundle.grades.find((g) => g.feedback)?.feedback;
+            const bundleReopened = bundle.grades.some((g) => g.status === "DRAFT");
             return (
               <motion.div
                 key={bundle.key}
@@ -211,7 +220,9 @@ export function TeacherSubmissions({ slug, grades, loading }: Props) {
                         }`}
                       >
                         {tab === "REJECTED"
-                          ? "Returned"
+                          ? bundleReopened
+                            ? "Reopened"
+                            : "Returned"
                           : tab === "SUBMITTED"
                             ? "In review"
                             : "Approved"}
