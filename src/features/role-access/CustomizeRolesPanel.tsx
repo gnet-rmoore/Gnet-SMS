@@ -206,14 +206,23 @@ export function CustomizeRolesPanel({ showToast }: Props) {
   }, [matrix]);
 
   // --- Custom role create/edit form state ---
-  const openNewRole = () =>
-    setRoleForm({ id: null, name: "", description: "", permissions: new Set<string>(), isActive: true });
-
   const closeRoleForm = () => {
     if (savingRole) return;
     setDrawer({ open: false, onClose: () => {} });
-    if (role.startsWith(CUSTOM_ROLE_VALUE)) setRole("PRINCIPAL");
+    // Functional update avoids a stale `role` closure from the opening render.
+    setRole((prev) => (prev.startsWith(CUSTOM_ROLE_VALUE) ? "PRINCIPAL" : prev));
     setRoleForm(null);
+  };
+
+  const openNewRole = () => {
+    setRoleForm({
+      id: null,
+      name: "",
+      description: "",
+      permissions: new Set<string>(),
+      isActive: true,
+    });
+    setDrawer({ open: true, onClose: closeRoleForm });
   };
 
   const openEditRole = (r: CustomRole) => {
@@ -266,7 +275,8 @@ export function CustomizeRolesPanel({ showToast }: Props) {
         await roleAccessApi.createCustomRole(school.id, payload);
         showToast(`Custom role "${name}" created.`);
       }
-      if (role.startsWith(CUSTOM_ROLE_VALUE)) setRole("PRINCIPAL");
+      setDrawer({ open: false, onClose: () => {} });
+      setRole((prev) => (prev.startsWith(CUSTOM_ROLE_VALUE) ? "PRINCIPAL" : prev));
       setRoleForm(null);
       invalidateCustomRolesCache(school.id);
       await refreshCustomRoles();
@@ -293,8 +303,13 @@ export function CustomizeRolesPanel({ showToast }: Props) {
     try {
       await roleAccessApi.deleteCustomRole(school.id, r.id);
       showToast(`Custom role "${r.name}" deleted.`);
-      if (roleForm?.id === r.id) setRoleForm(null);
-      if (role === `${CUSTOM_ROLE_VALUE}${r.id}`) setRole("PRINCIPAL");
+      if (roleForm?.id === r.id) {
+        setRoleForm(null);
+        setDrawer({ open: false, onClose: () => {} });
+      }
+      setRole((prev) =>
+        prev === `${CUSTOM_ROLE_VALUE}${r.id}` ? "PRINCIPAL" : prev
+      );
       invalidateCustomRolesCache(school.id);
       await refreshCustomRoles();
     } catch (e: any) {
@@ -304,11 +319,6 @@ export function CustomizeRolesPanel({ showToast }: Props) {
     }
   };
 
-  const selectedCustomRole = useMemo(
-    () => customRoles.find((r) => `${CUSTOM_ROLE_VALUE}${r.id}` === role) || null,
-    [customRoles, role]
-  );
-
   const handleRoleChange = (value: string) => {
     setRole(value);
     if (value.startsWith(CUSTOM_ROLE_VALUE)) {
@@ -316,95 +326,11 @@ export function CustomizeRolesPanel({ showToast }: Props) {
       if (next) openEditRole(next);
     } else {
       setRoleForm(null);
+      setDrawer({ open: false, onClose: () => {} });
     }
   };
 
   // --- New / edit role form (rendered inside drawer when editing a custom role) ---
-  const roleFormView = roleForm ? (
-    <div className="rounded-2xl border border-indigo-300 bg-indigo-50 p-4">
-      <div className="flex items-center justify-between gap-3 mb-3">
-        <h3 className="font-bold text-sm text-indigo-700">
-          {roleForm.id ? "Edit custom role" : "Create custom role"}
-        </h3>
-        <span className="text-xs font-bold text-indigo-700">
-          {roleForm.permissions.size} selected
-        </span>
-      </div>
-      <div className="space-y-3">
-        <div>
-          <label className={fieldLabel}>Role name</label>
-          <input
-            className={`${fieldInput} mt-1.5`}
-            value={roleForm.name}
-            onChange={(e) => setRoleForm((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
-            disabled={savingRole}
-            placeholder="e.g. Exam Invigilator"
-          />
-        </div>
-        <div>
-          <label className={fieldLabel}>Description</label>
-          <input
-            className={`${fieldInput} mt-1.5`}
-            value={roleForm.description}
-            onChange={(e) =>
-              setRoleForm((prev) => (prev ? { ...prev, description: e.target.value } : prev))
-            }
-            disabled={savingRole}
-            placeholder="Optional description"
-          />
-        </div>
-        <div className="flex items-center gap-3 rounded-xl border border-indigo-100 bg-white px-3 py-2">
-          <input
-            id="custom-role-active"
-            type="checkbox"
-            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-            checked={roleForm.isActive}
-            disabled={savingRole}
-            onChange={(e) =>
-              setRoleForm((prev) => (prev ? { ...prev, isActive: e.target.checked } : prev))
-            }
-          />
-          <label htmlFor="custom-role-active" className="text-sm font-bold text-slate-800">
-            Active
-            <span className="block text-xs font-medium text-slate-500">
-              Inactive roles stay in the list but are hidden from role pickers.
-            </span>
-          </label>
-        </div>
-        <div>
-          <label className={fieldLabel}>Actions, features & scope</label>
-          <p className="text-xs text-slate-500 mb-2">
-            Choose any actions and sidebar features this role should unlock. Select at least one.
-          </p>
-          <PermissionPicker
-            groups={rolePermissionGroups}
-            selected={roleForm.permissions}
-            onToggle={toggleRolePermission}
-            disabled={savingRole}
-          />
-        </div>
-        <div className="flex gap-3 justify-end">
-          <button
-            type="button"
-            onClick={closeRoleForm}
-            className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-700"
-            disabled={savingRole}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => void submitRoleForm()}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 text-sm font-bold"
-            disabled={savingRole || !roleForm.name.trim() || roleForm.permissions.size === 0}
-          >
-            {savingRole ? "Saving…" : roleForm.id ? "Save changes" : "Create role"}
-          </button>
-        </div>
-      </div>
-    </div>
-  ) : null;
-
   const locked = useMemo(() => {
     if (role !== "SCHOOL_ADMIN") return new Set<string>();
     return new Set(matrix?.lockedKeysForSchoolAdmin || []);
@@ -555,9 +481,66 @@ export function CustomizeRolesPanel({ showToast }: Props) {
         </button>
       </div>
 
-      {roleFormView && !drawer.open}
+      {!role.startsWith(CUSTOM_ROLE_VALUE) ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900">
+                Capabilities for {schoolRoleLabel(role)}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Turn actions and sidebar features on or off. Changes are saved with the button above.
+              </p>
+            </div>
+            <span className="text-xs font-bold text-slate-500">{draft.size} selected</span>
+          </div>
+          {loading ? (
+            <p className="text-sm text-slate-500">Loading…</p>
+          ) : (
+            <div className="max-h-96 overflow-y-auto pr-1 space-y-4">
+              {catalogByCategory.map(([category, items]) => (
+                <div key={category}>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                    {category}
+                  </p>
+                  <div className="space-y-1.5">
+                    {items.map((item) => {
+                      const isLocked = locked.has(item.key);
+                      return (
+                        <label
+                          key={item.key}
+                          className={`flex items-start gap-3 p-2 rounded-xl border bg-white ${
+                            isLocked
+                              ? "border-slate-100 opacity-70"
+                              : "border-slate-100 cursor-pointer hover:border-indigo-200"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                            checked={draft.has(item.key)}
+                            disabled={isLocked || saving}
+                            onChange={() => toggle(item.key)}
+                          />
+                          <div className="min-w-0">
+                            <span className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                              {item.label}
+                              {isLocked ? <Lock className="w-3 h-3 text-slate-400" /> : null}
+                            </span>
+                            <p className="text-xs text-slate-500">{item.key}</p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
 
-      {role.startsWith(CUSTOM_ROLE_VALUE) && drawer.open ? (
+      {drawer.open && roleForm ? (
         <DetailDrawerShell
           open={drawer.open}
           onClose={drawer.onClose}
