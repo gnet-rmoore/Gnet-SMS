@@ -32,6 +32,7 @@ export function sampleCertificateData(
     certificateId,
     verifyUrl: opts?.verifyUrl ?? null,
     qrCodeDataUrl: opts?.qrCodeDataUrl ?? null,
+    watermarkUrl: opts?.watermarkUrl,
     logoUrl: opts?.logoUrl,
     address: opts?.address,
     signatories: [

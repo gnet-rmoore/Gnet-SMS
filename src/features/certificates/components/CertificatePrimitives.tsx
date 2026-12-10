@@ -74,6 +74,7 @@ export function Texture({
   rosette = 0.08,
   rx = 230,
   ry = 78,
+  watermarkUrl,
 }: {
   color: string;
   grainRgb?: 0 | 255;
@@ -81,19 +82,40 @@ export function Texture({
   rosette?: number;
   rx?: number;
   ry?: number;
+  /** School-supplied watermark image. When present it replaces the default rosette. */
+  watermarkUrl?: string | null;
 }) {
   const n = 36;
   return (
     <>
-      <svg width={CERT_W} height={CERT_H} style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: rosette }} aria-hidden="true">
-        <g transform={`translate(${CERT_W / 2} ${CERT_H / 2})`} fill="none" stroke={color} strokeWidth="0.7">
-          {Array.from({ length: n }, (_, i) => (
-            <ellipse key={i} rx={rx} ry={ry} transform={`rotate(${(i * 180) / n})`} />
-          ))}
-          <circle r={rx + 14} />
-          <circle r={rx + 18} strokeWidth="0.4" />
-        </g>
-      </svg>
+      {watermarkUrl ? (
+        <img
+          src={watermarkUrl}
+          alt=""
+          aria-hidden="true"
+          data-cert-watermark="true"
+          style={{
+            position: "absolute",
+            inset: "10%",
+            width: "80%",
+            height: "80%",
+            objectFit: "contain",
+            opacity: 0.16,
+            pointerEvents: "none",
+            userSelect: "none",
+          }}
+        />
+      ) : (
+        <svg width={CERT_W} height={CERT_H} style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: rosette }} aria-hidden="true">
+          <g transform={`translate(${CERT_W / 2} ${CERT_H / 2})`} fill="none" stroke={color} strokeWidth="0.7">
+            {Array.from({ length: n }, (_, i) => (
+              <ellipse key={i} rx={rx} ry={ry} transform={`rotate(${(i * 180) / n})`} />
+            ))}
+            <circle r={rx + 14} />
+            <circle r={rx + 18} strokeWidth="0.4" />
+          </g>
+        </svg>
+      )}
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none", backgroundImage: grain(grainRgb), opacity: grainOpacity }} />
     </>
   );

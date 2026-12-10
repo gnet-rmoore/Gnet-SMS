@@ -50,7 +50,7 @@ export function RegentCert({ data, compact }: Props) {
         <path d={notched(48, 20)} fill="none" stroke={gold} strokeWidth="1" />
         <path d={notched(54, 16)} fill="none" stroke={navy} strokeWidth="0.6" opacity="0.4" />
       </svg>
-      <Texture color={navy} rosette={0.06} />
+      <Texture color={navy} rosette={0.06} watermarkUrl={data.watermarkUrl} />
 
       <div style={{ position: "absolute", inset: "82px 116px 76px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", color: navy }}>
         <LogoSlot logoUrl={data.school.logoUrl} />

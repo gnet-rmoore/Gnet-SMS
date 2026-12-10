@@ -31,7 +31,7 @@ export function AtlasCert({ data, compact }: Props) {
   });
   return (
     <Canvas scale={compact ? 0.68 : 1} background="#FDFDFB">
-      <Texture color={indigo} rosette={0.06} rx={250} ry={60} />
+      <Texture color={indigo} rosette={0.06} rx={250} ry={60} watermarkUrl={data.watermarkUrl} />
       <div style={{ position: "absolute", inset: 0, border: `14px solid ${indigo}`, boxSizing: "border-box" }} />
       <div style={{ position: "absolute", inset: 30, border: `1px solid ${indigo}` }} />
       <div style={ticks("top")} />

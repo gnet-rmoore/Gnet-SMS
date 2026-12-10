@@ -42,7 +42,7 @@ export function SovereignCert({ data, compact }: Props) {
   );
   return (
     <Canvas scale={compact ? 0.68 : 1} background={paper}>
-      <Texture color={wine} rosette={0.07} />
+      <Texture color={wine} rosette={0.07} watermarkUrl={data.watermarkUrl} />
       <div style={{ position: "absolute", inset: 0, border: `28px solid ${wine}`, boxSizing: "border-box" }} />
       <svg width={CERT_W} height={CERT_H} style={{ position: "absolute", inset: 0 }} aria-hidden="true">
         {studs.map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="3" fill={gold} />)}

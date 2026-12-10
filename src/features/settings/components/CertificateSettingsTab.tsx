@@ -1,7 +1,7 @@
 import React from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { Award, GraduationCap, Search } from "lucide-react";
+import { Award, GraduationCap, Image as ImageIcon, Search, Trash2 } from "lucide-react";
 import {
   CERTIFICATE_TEMPLATES,
   resolveCertificateTemplateKey,
@@ -36,6 +36,7 @@ export function CertificateSettingsTab({
   const { t } = useTranslation(["pages", "common"]);
   const [students, setStudents] = React.useState<any[]>([]);
   const [search, setSearch] = React.useState("");
+  const [watermarkError, setWatermarkError] = React.useState("");
 
   React.useEffect(() => {
     let cancelled = false;
@@ -92,6 +93,28 @@ export function CertificateSettingsTab({
       [`${prefix}UserId`]: userId,
       [`${prefix}Name`]: userId ? user?.name || "" : "",
     } as Partial<CertificateDefaults>);
+  };
+
+  const handleWatermarkChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setWatermarkError(t("pages:settings.certificateWatermarkNotImage"));
+      return;
+    }
+    if (file.size > 1024 * 1024) {
+      setWatermarkError(t("pages:settings.certificateWatermarkTooLarge"));
+      return;
+    }
+    setWatermarkError("");
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      if (typeof reader.result === "string") {
+        patchDefaults({ watermarkUrl: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -174,6 +197,59 @@ export function CertificateSettingsTab({
             />
           </label>
         </div>
+      </section>
+
+      <section className="space-y-4 rounded-2xl border border-slate-100 bg-white p-6">
+        <h3 className="text-sm font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
+          <ImageIcon className="w-4 h-4 text-indigo-600" />
+          {t("pages:settings.certificateWatermarkTitle")}
+        </h3>
+        <p className="text-xs text-slate-500">
+          {t("pages:settings.certificateWatermarkHint")}
+        </p>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex h-28 w-44 items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-200 bg-slate-50 p-2">
+            {certificateDefaults.watermarkUrl ? (
+              <img
+                src={certificateDefaults.watermarkUrl}
+                alt=""
+                className="max-h-full max-w-full object-contain"
+              />
+            ) : (
+              <span className="px-3 text-center text-xs text-slate-400">
+                {t("pages:settings.certificateWatermarkNone")}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-col gap-2">
+            <label className="inline-flex cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">
+              <ImageIcon className="me-2 h-4 w-4" />
+              {t("pages:settings.certificateWatermarkChoose")}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleWatermarkChange}
+              />
+            </label>
+            {certificateDefaults.watermarkUrl ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setWatermarkError("");
+                  patchDefaults({ watermarkUrl: "" });
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-100 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-600 hover:bg-rose-100"
+              >
+                <Trash2 className="h-4 w-4" />
+                {t("pages:settings.certificateWatermarkRemove")}
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {watermarkError ? (
+          <p className="text-xs font-semibold text-rose-600">{watermarkError}</p>
+        ) : null}
       </section>
 
       <section className="space-y-4 rounded-2xl border border-slate-100 bg-white p-6">

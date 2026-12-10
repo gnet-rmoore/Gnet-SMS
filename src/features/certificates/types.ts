@@ -32,6 +32,8 @@ export type CertificateDefaults = {
   certificateIdPrefix: string;
   issueDateDefault: string;
   academicYearDefault: string;
+  /** School-supplied watermark image (data URL or hosted URL). Overrides the template watermark. */
+  watermarkUrl: string;
   certificateRoster: CertificateRoster;
 };
 
@@ -48,6 +50,7 @@ export const DEFAULT_CERTIFICATE_DEFAULTS: CertificateDefaults = {
   certificateIdPrefix: "CERT",
   issueDateDefault: "",
   academicYearDefault: "",
+  watermarkUrl: "",
   certificateRoster: { enabled: false, studentIds: [] },
 };
 
@@ -67,6 +70,8 @@ export type CertificateData = {
   signatories: [CertificateSignatory, CertificateSignatory];
   verifyUrl?: string | null;
   qrCodeDataUrl?: string | null;
+  /** When set, printed instead of the template's default watermark. */
+  watermarkUrl?: string | null;
 };
 
 export type CertificateTemplateDef = {

@@ -381,7 +381,7 @@ export function Layout({ children }: { children?: React.ReactNode }) {
   return (
     <GuideProvider>
     <GuideTourStateBridge onChange={setGuideTourOpen} />
-    <div className="flex min-h-screen bg-slate-100">
+    <div className="flex h-screen-safe overflow-hidden bg-slate-100 print:h-auto print:overflow-visible">
       <AnimatePresence>
         {mobileNavOpen && !isDesktop ? (
           <motion.button
@@ -616,7 +616,7 @@ export function Layout({ children }: { children?: React.ReactNode }) {
           </div>
         ) : null}
 
-        <main className="min-w-0 flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
+        <main id="app-main" className="min-h-0 min-w-0 flex-1 overflow-auto p-4 sm:p-6 lg:p-8 print:overflow-visible">
           <AnimatePresence mode="wait">
             {isPageLoading ? (
               <motion.div

@@ -61,7 +61,7 @@ export function ImperialCert({ data, compact }: Props) {
   );
   return (
     <Canvas scale={compact ? 0.68 : 1} background="#FCFBF8">
-      <Texture color={purple} rosette={0.07} />
+      <Texture color={purple} rosette={0.07} watermarkUrl={data.watermarkUrl} />
       <div style={{ position: "absolute", left: I + T, top: I }}><Lace len={CERT_W - 2 * (I + T)} color={purple} accent={gold} /></div>
       <div style={{ position: "absolute", left: I + T, top: CERT_H - I - T }}><Lace len={CERT_W - 2 * (I + T)} color={purple} accent={gold} /></div>
       {side(I)}

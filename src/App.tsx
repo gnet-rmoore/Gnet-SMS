@@ -6,6 +6,7 @@ import { Login } from "./pages/Login";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { LandingPageSkeleton } from "./features/landing/components/skeletons";
 import { isSchoolLoginAllowed, buildSchoolUnavailableUrl } from "./lib/schoolUnavailable";
+import { scrollAppToTop } from "./lib/scrollToTop";
 import { getPostLoginPath, requiresPasswordChange } from "./lib/postLoginPath";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { OfflineGate } from "./components/OfflineGate";
@@ -191,7 +192,7 @@ function ScrollToTop() {
 
   React.useEffect(() => {
     if (hash) return;
-    window.scrollTo(0, 0);
+    scrollAppToTop();
   }, [pathname, hash]);
 
   return null;

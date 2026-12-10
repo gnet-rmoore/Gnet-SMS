@@ -29,6 +29,13 @@ assert(layout.includes("mobileNavOpen"), "Layout has mobile overlay nav state");
 assert(layout.includes("p-4 sm:p-6 lg:p-8"), "Layout main uses responsive padding");
 assert(layout.includes("fixed inset-0") || layout.includes("bg-slate-900/40"), "Layout mobile backdrop");
 assert(layout.includes("closeMobileNav") || layout.includes("setMobileNavOpen(false)"), "Layout closes mobile nav");
+assert(
+  layout.includes("h-screen-safe") &&
+    layout.includes('id="app-main"') &&
+    layout.includes("min-h-0") &&
+    layout.includes("overflow-auto"),
+  "Layout constrains the shell so main owns scrolling (sticky panels stay in view)"
+);
 
 const search = fs.readFileSync(path.join(root, "src/components/GlobalSearch.tsx"), "utf8");
 assert(search.includes("hidden sm:block") || search.includes("sm:w-48"), "GlobalSearch compact on phone");

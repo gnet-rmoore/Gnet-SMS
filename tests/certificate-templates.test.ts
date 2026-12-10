@@ -155,6 +155,14 @@ const branded = assembleCertificateData({
 });
 assert(branded.school.logoUrl === "https://example.com/logo.png", "logo passed");
 assert(branded.school.address === "1 Main St", "address passed");
+assert(branded.watermarkUrl === null, "watermark defaults to null");
+
+const watermarked = assembleCertificateData({
+  schoolName: "Brand High",
+  studentName: "Test",
+  watermarkUrl: "data:image/png;base64,AAAA",
+});
+assert(watermarked.watermarkUrl === "data:image/png;base64,AAAA", "watermark passed");
 assert(!("brandColor" in branded), "school brand color not carried into certificate data");
 assert(
   getCertificatePrimaryColor("noir") === "#14161A",
@@ -198,6 +206,7 @@ const fullDefaults = parseCertificateDefaults({
   certificateIdPrefix: "DIP",
   issueDateDefault: "June 2026",
   academicYearDefault: "2025 — 2026",
+  watermarkUrl: "https://example.com/watermark.png",
   certificateRoster: { enabled: true, studentIds: ["s1", "s2", "s1"] },
 });
 assert(fullDefaults.title === "Diploma", "defaults title parsed");
@@ -208,6 +217,10 @@ assert(fullDefaults.issueDateDefault === "June 2026", "defaults date parsed");
 assert(
   fullDefaults.academicYearDefault === "2025 — 2026",
   "defaults year parsed"
+);
+assert(
+  fullDefaults.watermarkUrl === "https://example.com/watermark.png",
+  "defaults watermark parsed"
 );
 assert(
   fullDefaults.certificateRoster.studentIds.join(",") === "s1,s2",
@@ -247,6 +260,8 @@ const indexHtml = read("index.html");
 const exportHelper = read("src/features/certificates/lib/exportCertificate.ts");
 const issuePage = read("src/pages/School/Certificates.tsx");
 const previewModal = read("src/features/settings/components/TemplatePreviewModal.tsx");
+const certSettings = read("src/features/settings/components/CertificateSettingsTab.tsx");
+const identityCertDefaults = read("services/identity/src/lib/certificateDefaults.ts");
 
 assert(primitives.includes("CERT_W = 1123") && primitives.includes("CERT_H = 794"), "original 1123×794 canvas");
 assert(primitives.includes("feTurbulence") && primitives.includes("rx={rx} ry={ry}"), "paper grain + guilloche preserved");
@@ -393,6 +408,30 @@ assert(
     issuePage.includes("exportCertificatesPdf") &&
     issuePage.includes("rosterOnly"),
   "generation page supports roster, bulk print, and PDF export"
+);
+assert(
+  issuePage.includes("watermarkUrl: defaults.watermarkUrl"),
+  "generation page feeds the saved watermark into certificates"
+);
+assert(
+  certSettings.includes("watermarkUrl") && certSettings.includes("readAsDataURL"),
+  "certificate settings can upload a watermark image"
+);
+assert(
+  identityCertDefaults.includes("watermarkUrl"),
+  "identity persists the certificate watermark"
+);
+assert(
+  [heritage, meridian, noir, atlas, sovereign, regent, deco, imperial].every((src) =>
+    src.includes("watermarkUrl={data.watermarkUrl}")
+  ),
+  "every certificate template receives the school watermark"
+);
+assert(
+  primitives.includes("data-cert-watermark") &&
+    primitives.includes("watermarkUrl") &&
+    primitives.includes('objectFit: "contain"'),
+  "school watermark replaces the default template watermark"
 );
 
 if (failed) {

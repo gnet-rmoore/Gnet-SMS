@@ -17,6 +17,7 @@ export type AssembleCertificateInput = {
   certificateId?: string | null;
   verifyUrl?: string | null;
   qrCodeDataUrl?: string | null;
+  watermarkUrl?: string | null;
   signatories?: [CertificateSignatory, CertificateSignatory] | null;
   logoUrl?: string | null;
   address?: string | null;
@@ -94,6 +95,7 @@ export function assembleCertificateData(
     certificateId: (input.certificateId || "").trim() || null,
     verifyUrl: (input.verifyUrl || "").trim() || null,
     qrCodeDataUrl: (input.qrCodeDataUrl || "").trim() || null,
+    watermarkUrl: (input.watermarkUrl || "").trim() || null,
     issueDate,
     academicYear,
     signatories: [
@@ -147,6 +149,7 @@ export function parseCertificateDefaults(raw: unknown): CertificateDefaults {
       text("certificateIdPrefix") || DEFAULT_CERTIFICATE_DEFAULTS.certificateIdPrefix,
     issueDateDefault: text("issueDateDefault"),
     academicYearDefault: text("academicYearDefault"),
+    watermarkUrl: text("watermarkUrl"),
     certificateRoster: parseCertificateRoster(obj.certificateRoster),
   };
 }

@@ -13,6 +13,7 @@ export type CertificateDefaults = {
   certificateIdPrefix: string;
   issueDateDefault: string;
   academicYearDefault: string;
+  watermarkUrl: string;
   certificateRoster: CertificateRoster;
 };
 
@@ -29,6 +30,7 @@ const DEFAULTS: CertificateDefaults = {
   certificateIdPrefix: "CERT",
   issueDateDefault: "",
   academicYearDefault: "",
+  watermarkUrl: "",
   certificateRoster: { enabled: false, studentIds: [] },
 };
 
@@ -75,6 +77,7 @@ export function parseCertificateDefaults(raw: unknown): CertificateDefaults {
     certificateIdPrefix: trim(obj.certificateIdPrefix) || DEFAULTS.certificateIdPrefix,
     issueDateDefault: trim(obj.issueDateDefault),
     academicYearDefault: trim(obj.academicYearDefault),
+    watermarkUrl: trim(obj.watermarkUrl),
     certificateRoster: parseCertificateRoster(obj.certificateRoster),
   };
 }

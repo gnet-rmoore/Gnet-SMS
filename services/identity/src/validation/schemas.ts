@@ -176,6 +176,7 @@ const certificateDefaultsSchema = z
     certificateIdPrefix: z.string().optional(),
     issueDateDefault: z.string().optional(),
     academicYearDefault: z.string().optional(),
+    watermarkUrl: z.string().max(2_000_000).optional(),
     certificateRoster: certificateRosterSchema.optional(),
   })
   .passthrough();

@@ -22,6 +22,7 @@ import { SetupStep1Templates } from "./components/SetupStep1Templates";
 import { SetupStep4Review } from "./components/SetupStep4Review";
 import type { CalendarTemplate, ExamComponent, Period } from "./types";
 import { confirmAction } from "../../lib/swal";
+import { scrollAppToTop } from "../../lib/scrollToTop";
 import {
   fieldErrorsList,
   hydrateCalendar,
@@ -157,7 +158,7 @@ export const AcademicCalendar = () => {
       const next = validatePeriodFields(config);
       const list = applyFieldValidation(next);
       if (list.length > 0) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        scrollAppToTop("smooth");
         return;
       }
     }
@@ -165,7 +166,7 @@ export const AcademicCalendar = () => {
       const next = validateComponentFields(config);
       const list = applyFieldValidation(next);
       if (list.length > 0) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        scrollAppToTop("smooth");
         return;
       }
     }
@@ -209,7 +210,7 @@ export const AcademicCalendar = () => {
     const list = applyFieldValidation(next);
     if (list.length > 0) {
       setSaving(false);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollAppToTop("smooth");
       return;
     }
 

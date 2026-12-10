@@ -34,7 +34,7 @@ export function MeridianCert({ data, compact }: Props) {
   return (
     <Canvas scale={compact ? 0.68 : 1} background="#FFFFFF" backgroundClassName="cert-meridian-bg">
       <div style={{ position: "absolute", inset: 0, background: "radial-gradient(ellipse at 50% 0%, #EEF4F2 0%, #FFFFFF 55%)" }} />
-      <Texture color={ink} rosette={0.07} />
+      <Texture color={ink} rosette={0.07} watermarkUrl={data.watermarkUrl} />
       <svg width={CERT_W} height={CERT_H} style={{ position: "absolute", inset: 0 }} aria-hidden="true">
         <polygon points={chamfer(26, 34)} fill="none" stroke={ink} strokeWidth="5" />
         <polygon points={chamfer(40, 26)} fill="none" stroke={brass} strokeWidth="1.2" />

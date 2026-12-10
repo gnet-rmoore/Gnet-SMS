@@ -46,7 +46,7 @@ export function DecoCert({ data, compact }: Props) {
   const rays = Array.from({ length: 21 }, (_, i) => 15 + i * 7.5);
   return (
     <Canvas scale={compact ? 0.68 : 1} background={`radial-gradient(ellipse at 50% 35%, ${mixHex(base, "#ffffff", 80)} 0%, ${base} 80%)`} backgroundClassName="cert-deco-bg">
-      <Texture color={gold} grainRgb={255} grainOpacity={0.06} rosette={0.1} />
+      <Texture color={gold} grainRgb={255} grainOpacity={0.06} rosette={0.1} watermarkUrl={data.watermarkUrl} />
       <svg width={CERT_W} height={CERT_H} style={{ position: "absolute", inset: 0 }} aria-hidden="true">
         <polygon points={stepped(26, 12)} fill="none" stroke={gold} strokeWidth="2.5" />
         <polygon points={stepped(40, 9)} fill="none" stroke={gold} strokeWidth="1" opacity="0.8" />

@@ -46,7 +46,7 @@ export function HeritageCert({ data, compact }: Props) {
   const sealId = React.useId().replace(/:/g, "");
   return (
     <Canvas scale={compact ? 0.68 : 1} background={paper}>
-      <Texture color={gold} rosette={0.1} />
+      <Texture color={gold} rosette={0.1} watermarkUrl={data.watermarkUrl} />
       <div style={{ position: "absolute", inset: 22, border: `3px solid ${navy}` }} />
       <div style={{ position: "absolute", inset: 32, border: `1px solid ${gold}` }} />
       <div style={{ position: "absolute", inset: 38, border: `1px solid ${navy}`, opacity: 0.25 }} />

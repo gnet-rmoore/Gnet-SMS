@@ -186,6 +186,7 @@ export default function CertificatesPage() {
       certificateId: serial,
       verifyUrl: verify?.verifyUrl ?? null,
       qrCodeDataUrl: verify?.qrCodeDataUrl ?? null,
+      watermarkUrl: defaults.watermarkUrl,
       signatories: [
         {
           name: sig1.name || sig1Name,
