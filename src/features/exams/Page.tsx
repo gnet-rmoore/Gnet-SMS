@@ -101,10 +101,14 @@ export const Exams = () => {
       title: exam.title,
       startDate: exam.startDate,
       endDate: exam.endDate,
+      gradeSubmissionDeadline: exam.gradeSubmissionDeadline,
       deliveryMode: exam.deliveryMode,
       paperDueAt: exam.paperDueAt,
       schedulingWindowStartAt: exam.schedulingWindowStartAt || "",
       schedulingWindowEndAt: exam.schedulingWindowEndAt || "",
+      examComponentId: exam.examComponentId ?? exam.examComponent?.id ?? null,
+      examComponent: exam.examComponent || null,
+      duration: exam.duration,
     });
     setShowEditModal(true);
   };
@@ -581,8 +585,9 @@ export const Exams = () => {
                         <button
                           type="button"
                           onClick={() => handleOpenEdit(exam)}
-                          className="p-2 rounded-xl bg-slate-50 text-slate-400 hover:bg-slate-100 transition-colors flex items-center gap-2"
+                          className="p-2 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors flex items-center gap-2"
                           title={t("exams.editExam")}
+                          aria-label={t("exams.editExam")}
                         >
                           <Pencil className="w-4 h-4" />
                           <span className="text-xs font-bold uppercase tracking-wider">

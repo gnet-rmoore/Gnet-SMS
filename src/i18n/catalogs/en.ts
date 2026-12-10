@@ -3413,6 +3413,21 @@ export const enPages = {
     deleteExam: "Delete exam",
     editExamTitle: "Edit exam",
     editExamSubtitle: "Update the exam window and delivery settings.",
+    editExamEyebrow: "Exams",
+    editingExam: "Editing exam",
+    durationInvalid: "Enter a duration of at least 1 minute.",
+    gradeDeadlineEditHint:
+      "Teachers can no longer enter grades after this time (an edit grant or a reopened grade is the only exception).",
+    editSections: {
+      assessment: "Assessment window",
+      assessmentHint:
+        "The exam is linked to an Academic Calendar component so it also appears on the school calendar.",
+      dates: "Exam dates",
+      datesHint:
+        "Grade entry opens after the exam ends and closes at the submission deadline.",
+      delivery: "Delivery",
+      scheduling: "Scheduling availability",
+    },
     startDate: "Start date",
     endDate: "End date",
     paperDueAt: "Paper deadline",

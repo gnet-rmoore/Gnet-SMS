@@ -1,7 +1,7 @@
 import React from "react";
 import { CalendarClock } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { formatFriendlyDateTime } from "../utils";
+import { formatFriendlyDateTime, toDateTimeLocal } from "../utils";
 
 type Props = {
   id?: string;
@@ -15,8 +15,25 @@ type Props = {
 };
 
 /**
- * Native datetime-local picker with a human-readable display
- * (e.g. Feb. 12, 2026, 5:00 PM). Opens via showPicker().
+ * Normalize any persisted value into the `datetime-local` format.
+ *
+ * Local strings are kept as-is; ISO instants (with `Z`/offset) are converted to
+ * the user's local time so the picker shows the correct wall-clock value.
+ */
+function normalizeLocalValue(value?: string | null): string {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return `${raw}T00:00`;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)) return raw;
+  return toDateTimeLocal(raw).substring(0, 16);
+}
+
+/**
+ * Native datetime-local picker with a human-readable caption.
+ *
+ * The native input is deliberately visible and full-width: invisible overlay
+ * tricks silently fail to open the picker in several browsers. A friendly
+ * formatted line under the control keeps the "Feb. 12, 2026, 5:00 PM" feel.
  */
 export function FriendlyDateTimeField({
   id,
@@ -29,44 +46,49 @@ export function FriendlyDateTimeField({
   max,
 }: Props) {
   const { t } = useTranslation("pages");
-  const normalized = value ? value.substring(0, 16) : "";
-  const display = formatFriendlyDateTime(normalized) || t("academicCalendar.setup.selectDateTime");
+  const normalized = normalizeLocalValue(value);
+  const normalizedMin = min ? normalizeLocalValue(min) : undefined;
+  const normalizedMax = max ? normalizeLocalValue(max) : undefined;
+  const display =
+    formatFriendlyDateTime(normalized) || t("academicCalendar.setup.selectDateTime");
 
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+      <label
+        htmlFor={id}
+        className="block text-xs font-bold uppercase tracking-wider text-slate-500"
+      >
         {label}
       </label>
       <div className="relative">
+        <CalendarClock
+          className={`pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 ${
+            error ? "text-rose-400" : "text-indigo-500"
+          }`}
+        />
         <input
           id={id}
           type="datetime-local"
           value={normalized}
-          min={min}
-          max={max}
+          min={normalizedMin}
+          max={normalizedMax}
           onChange={(e) => onChange(e.target.value)}
           aria-label={label}
           aria-invalid={Boolean(error)}
-          className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 [color-scheme:light]"
-        />
-        <div
-          className={`w-full flex items-center gap-2 px-3 py-2.5 rounded-xl border bg-white text-left transition-colors ${
+          className={`w-full rounded-xl border bg-white py-2.5 pl-9 pr-3 text-sm font-bold text-slate-900 outline-none transition-colors [color-scheme:light] focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500 ${
             error
               ? "border-rose-300 ring-2 ring-rose-100"
-              : "border-slate-200 hover:border-indigo-300 peer-focus:border-indigo-300 peer-focus:ring-2 peer-focus:ring-indigo-500/20"
+              : "border-slate-200 hover:border-indigo-300"
           }`}
-          aria-hidden="true"
-        >
-          <CalendarClock className={`w-4 h-4 shrink-0 ${error ? "text-rose-400" : "text-indigo-500"}`} />
-          <span className={`text-sm font-bold truncate ${normalized ? "text-slate-900" : "text-slate-400"}`}>
-            {display}
-          </span>
-        </div>
+        />
       </div>
+      <p className={`text-xs leading-snug ${normalized ? "text-slate-500" : "text-slate-400"}`}>
+        {display}
+      </p>
       {error ? (
-        <p className="text-xs font-semibold text-rose-600 leading-snug">{error}</p>
+        <p className="text-xs font-semibold leading-snug text-rose-600">{error}</p>
       ) : hint ? (
-        <p className="text-xs text-slate-500 leading-snug">{hint}</p>
+        <p className="text-xs leading-snug text-slate-500">{hint}</p>
       ) : null}
     </div>
   );
