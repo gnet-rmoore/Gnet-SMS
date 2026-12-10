@@ -19,6 +19,7 @@ import {
   canonicalGradeName,
   canonicalSubjectName,
 } from "../../academics-shared/gradeSubjectLabels";
+import { StreamBadge } from "../../../components/StudentStreamBadge";
 
 export type CurriculumViewsProps = {
   activeDropdown?: any;
@@ -417,6 +418,7 @@ export function CurriculumViews({
                             >
                               {subject.code}
                             </button>
+                            <StreamBadge stream={subject.streamScope} />
                           </div>
                           <p className="text-xs text-slate-500 font-medium mb-3">{subject.description || t("curriculum.subjects.noDescription")}</p>
                         </div>

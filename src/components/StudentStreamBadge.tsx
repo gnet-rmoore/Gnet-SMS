@@ -1,7 +1,7 @@
 import { normalizeStudentStream, STUDENT_STREAM_LABELS } from "../lib/studentStreams";
 
 /** Arts (violet) / Science (teal) badge. Renders nothing when no stream is set. */
-export function StudentStreamBadge({
+export function StreamBadge({
   stream,
   className = "",
 }: {
@@ -22,3 +22,6 @@ export function StudentStreamBadge({
     </span>
   );
 }
+
+/** Student-context alias kept for existing call sites. */
+export const StudentStreamBadge = StreamBadge;
