@@ -261,6 +261,7 @@ export function MySchedulePage() {
       daysOfWeek: pdfBell.daysOfWeek,
       cells: entriesToPdfCells(pdfEntries),
       schoolName,
+      address: school?.address,
       academicYear: academicYear || undefined,
       logoUrl: school?.logoUrl,
     });
