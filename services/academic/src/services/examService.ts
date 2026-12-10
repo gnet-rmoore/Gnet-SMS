@@ -1974,19 +1974,20 @@ export const examService = {
       classroomStream: classroom?.stream ?? null,
       classroomPolicy: (classroom as any)?.streamPolicy ?? null,
     });
+    // Only an Arts- or Science-only subject is split by stream. An "All
+    // students" subject keeps one roster even when the school enforces
+    // streams, but each student keeps their own stream structure so existing
+    // grades stay visible.
+    const streamScoped = subjectScope.applies && subjectScope.allowedStreams !== "BOTH";
     const excludedByStream: Record<string, number> = {};
 
     const rows = members.map((m) => {
       const user = users.get(m.userId);
       const rowStream = streamOf(m.userId);
       const rowStructure = streamSettings.enforcement ? structureFor(rowStream) : structure;
-      const needsStream =
-        subjectScope.applies &&
-        subjectScope.allowedStreams !== "BOTH" &&
-        !rowStream;
+      const needsStream = streamScoped && !rowStream;
       if (
-        subjectScope.applies &&
-        subjectScope.allowedStreams !== "BOTH" &&
+        streamScoped &&
         rowStream &&
         !isStreamAllowedByScope(subjectScope, rowStream)
       ) {
@@ -2070,7 +2071,12 @@ export const examService = {
         periodShortCode: component.period.shortCode,
         gradebookStructure: mergeStructureColumns(
           Object.keys(streamStructures).length
-            ? Object.values(streamStructures)
+            ? streamScoped
+              ? Object.values(streamStructures)
+              // All-students subject: the default structure is still the
+              // header for students without a stream, without dropping the
+              // stream columns that already hold grades.
+              : [...Object.values(streamStructures), structure.columns]
             : [structure.columns]
         ),
         gradebookStructureCustom: component.gradebookStructureCustom,
@@ -2188,7 +2194,7 @@ export const examService = {
     }
 
     await assertTeacherClassAccess(teacherId, classId, role);
-    await assertClassroomInSchool(classId, schoolId);
+    const classroom = await assertClassroomInSchool(classId, schoolId);
     await assertStudentInClass(classId, studentId);
 
     const component = await prisma.examComponent.findFirst({
@@ -2225,19 +2231,33 @@ export const examService = {
         ? null
         : String(structureColumnId);
 
+    const subjectScope = await assertStudentEligibleForSubject({
+      schoolId,
+      studentId,
+      subjectId,
+      classroomId: classId,
+      // Assignments can be stored on the parent class group; resolve it the
+      // same way the gradebook read path does.
+      classGroupId: classroom?.parentClassroomId ?? null,
+      // Honour a class that opted out of stream rules, exactly like the
+      // gradebook read path does.
+      classroomStream: classroom?.stream ?? null,
+      classroomPolicy: classroom?.streamPolicy ?? null,
+      cache: opts?.streamCache,
+    });
     await assertColumnInStudentStream({
       schoolId,
       studentId,
       examComponentId,
       structureColumnId: resolvedStructureColumnId,
       cache: opts?.streamCache,
-    });
-    await assertStudentEligibleForSubject({
-      schoolId,
-      studentId,
-      subjectId,
-      classroomId: classId,
-      cache: opts?.streamCache,
+      // An All-students subject uses one structure for everyone, so a
+      // student's stream (or lack of one) must not reject the column.
+      // When there is no subject on the entry we cannot prove that, so keep
+      // the stream check.
+      streamScoped: subjectId
+        ? subjectScope.applies && subjectScope.allowedStreams !== "BOTH"
+        : true,
     });
 
     const requestedYearId = schoolYearId ? String(schoolYearId) : null;

@@ -20,6 +20,7 @@ import {
   resolveGradebookStream,
   studentStreamLabel,
 } from "../src/lib/studentStreams.ts";
+import { isStreamScopedGradebook } from "../src/features/gradebook/lib/streamTabs.ts";
 import { createAssert } from "./helpers/assert.ts";
 
 const { assert, summary } = createAssert();
@@ -186,6 +187,47 @@ assert(
   resolveGradebookStream({ enforcement: true }).error ===
     "Assign a stream before using the gradebook",
   "missing stream is explained"
+);
+
+assert(
+  !isStreamScopedGradebook({
+    streamEnforcement: false,
+    subjectStreamScope: "ARTS",
+    subjectStreamScopeApplies: true,
+  }),
+  "no stream tabs when the school does not enforce streams"
+);
+assert(
+  !isStreamScopedGradebook({
+    streamEnforcement: true,
+    subjectStreamScope: "ALL",
+    subjectStreamScopeApplies: true,
+  }),
+  "an All-students subject keeps one table even when streams are enforced"
+);
+assert(
+  !isStreamScopedGradebook({
+    streamEnforcement: true,
+    subjectStreamScope: "ARTS",
+    subjectStreamScopeApplies: false,
+  }),
+  "an ignored scope (no assignment or class opted out) keeps one table"
+);
+assert(
+  isStreamScopedGradebook({
+    streamEnforcement: true,
+    subjectStreamScope: "ARTS",
+    subjectStreamScopeApplies: true,
+  }),
+  "an Arts-only subject gets the stream tabs"
+);
+assert(
+  isStreamScopedGradebook({
+    streamEnforcement: true,
+    subjectStreamScope: "science",
+    subjectStreamScopeApplies: true,
+  }),
+  "a Science-only subject gets the stream tabs (case-insensitive)"
 );
 
 summary("gradebook-streams");

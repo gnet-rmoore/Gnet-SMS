@@ -551,6 +551,15 @@ export function resolveSimpleGradeRows(
     }
 
     const enforcement = Boolean(payload.streamEnforcement);
+    // Only an Arts- or Science-only subject needs every student to have a
+    // stream. An All-students subject grades the whole roster, including
+    // students whose stream is not assigned yet.
+    const subjectStreamScoped =
+      enforcement &&
+      Boolean(payload.subjectStreamScopeApplies) &&
+      ["ARTS", "SCIENCE"].includes(
+        String(payload.subjectStreamScope || "").toUpperCase()
+      );
     const rowStream = text(row.stream).toUpperCase();
     const nameMatches = studentsByName.get(normalized(row.student)) || [];
     const streamMatches = rowStream
@@ -596,7 +605,7 @@ export function resolveSimpleGradeRows(
       student = nameMatches[0];
     }
 
-    if (student && enforcement) {
+    if (student && subjectStreamScoped) {
       const studentStream = text(student.stream).toUpperCase();
       if (!studentStream) {
         rowErrors.push("STREAM_UNASSIGNED_STUDENT: This student has no stream assigned");

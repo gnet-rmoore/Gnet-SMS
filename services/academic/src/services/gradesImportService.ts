@@ -701,6 +701,13 @@ async function validateImport(
   if (body.subjectId !== scope.subject.id) {
     throw httpError("Subject does not match the grading classroom", 400, "SUBJECT_MISMATCH");
   }
+  // The effective class-subject scope decides whether rows need a stream.
+  // An All-students subject keeps unassigned students importable.
+  const subjectStreamScoped =
+    Boolean(scope.subjectStreamScopeApplies) &&
+    ["ARTS", "SCIENCE"].includes(
+      String(scope.subjectStreamScope || "").toUpperCase()
+    );
 
   const assessmentIds = [...new Set(body.rows.map((row) => String(row.assessmentId || "")).filter(Boolean))];
   if (!assessmentIds.length) {
@@ -840,10 +847,12 @@ async function validateImport(
       );
       rowStream = String(rosterStudent?.stream || "").toUpperCase() || null;
       if (!rowStream) {
-        appendImportError(
-          row,
-          "STREAM_UNASSIGNED_STUDENT: Assign a stream to this student before importing"
-        );
+        if (subjectStreamScoped) {
+          appendImportError(
+            row,
+            "STREAM_UNASSIGNED_STUDENT: Assign a stream to this student before importing"
+          );
+        }
       } else if (requestedStream && rowStream !== requestedStream) {
         appendImportError(
           row,
@@ -868,14 +877,15 @@ async function validateImport(
     if (!component) {
       appendImportError(row, "Assessment is not in the selected school scope");
     } else {
-      const rowColumnMap = scope.streamEnforcement
-        ? await columnMapForStream(rowStream)
-        : columnMap;
+      const rowColumnMap =
+        scope.streamEnforcement && subjectStreamScoped
+          ? await columnMapForStream(rowStream)
+          : columnMap;
       column = rowColumnMap.get(`${row.assessmentId}::${row.structureColumnId}`);
       if (!column) {
         appendImportError(
           row,
-          scope.streamEnforcement && rowStream
+          subjectStreamScoped && rowStream
             ? `UNKNOWN_GRADE_COLUMN: Column ${row.structureColumnId} is not part of the ${rowStream} structure`
             : "Column is not active in this assessment's gradebook structure"
         );

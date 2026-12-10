@@ -27,6 +27,9 @@ export type GradeImportTemplatePayload = {
   subject: { id: string; name: string; code?: string | null };
   stream?: string | null;
   streamEnforcement?: boolean;
+  /** Effective subject scope for this class-subject pair: ALL | ARTS | SCIENCE. */
+  subjectStreamScope?: string;
+  subjectStreamScopeApplies?: boolean;
   gradingClassroom: {
     id: string;
     name: string;

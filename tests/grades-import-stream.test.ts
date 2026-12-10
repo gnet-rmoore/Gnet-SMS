@@ -135,4 +135,39 @@ assert(
   "a declared stream that differs from the student's stream is rejected"
 );
 
+// An All-students subject grades the whole roster: a student without a stream
+// must not be rejected, while a stream-scoped subject still requires one.
+const unassignedMatrix = [
+  ["Class Group", "Subject", "Student", "Student ID", "Assessment", "Homework"],
+  ["Grade 5 - A", "Math", "Unassigned Kid", "9", "Midterm", "7"],
+];
+const allScopePayload: GradeImportTemplatePayload = {
+  ...payload(true),
+  subjectStreamScope: "ALL",
+  subjectStreamScopeApplies: true,
+  students: [
+    ...payload(true).students,
+    { studentId: "st9", name: "Unassigned Kid", studentNumber: "9", stream: "", email: "" },
+  ],
+};
+const allScope = resolveSimpleGradeRows(
+  parseSimpleGradeRecords(unassignedMatrix),
+  allScopePayload,
+  "a1"
+);
+assert(
+  allScope.errors.length === 0 && allScope.rows[0]?.studentId === "st9",
+  "an unassigned student imports when the subject is open to all"
+);
+
+const scopedScope = resolveSimpleGradeRows(
+  parseSimpleGradeRecords(unassignedMatrix),
+  { ...allScopePayload, subjectStreamScope: "ARTS" },
+  "a1"
+);
+assert(
+  scopedScope.errors.some((message) => message.includes("STREAM_UNASSIGNED_STUDENT")),
+  "a stream-scoped subject still requires the student's stream"
+);
+
 summary("grades-import-stream");

@@ -22,6 +22,7 @@ import {
 import { letterFromScore, type GradeLegendLike } from "../../../lib/gradeLegend";
 import type { AssessmentGradeCell, AssessmentGradeRow } from "../api";
 import { columnsForStudentRow } from "../lib/rowColumns";
+import { isStreamScopedGradebook } from "../lib/streamTabs";
 import { computeRowRollup } from "../lib/rowRollup";
 import { GradebookToolbar } from "./GradebookToolbar";
 import { GradebookScoreInput } from "./GradebookScoreInput";
@@ -159,7 +160,14 @@ export function GradebookAssessmentSheet({
   const [studentQuery, setStudentQuery] = useState("");
   const [showMissingOnly, setShowMissingOnly] = useState(false);
 
-  // --- Arts/Science stream tabs (only when the school enforces streams) ---
+  // --- Arts/Science stream tabs (only for an Arts- or Science-scoped subject) ---
+  // A school can enforce streams while a subject is open to everyone; that
+  // subject keeps a single table instead of being split into empty tabs.
+  const streamScoped = isStreamScopedGradebook({
+    streamEnforcement,
+    subjectStreamScope,
+    subjectStreamScopeApplies,
+  });
   type StreamTab = "ARTS" | "SCIENCE";
   const normalizeTab = (value?: string | null): StreamTab | null => {
     const key = String(value ?? "").trim().toUpperCase();
@@ -189,17 +197,17 @@ export function GradebookAssessmentSheet({
   const activeStreamTab: StreamTab = streamTabChoice ?? defaultStreamTab;
 
   const streamRows = useMemo(() => {
-    if (!streamEnforcement) return rows;
+    if (!streamScoped) return rows;
     return rows.filter((row) => !row.needsStream && row.stream === activeStreamTab);
-  }, [rows, streamEnforcement, activeStreamTab]);
+  }, [rows, streamScoped, activeStreamTab]);
 
   const tabColumns = useMemo(() => {
-    if (!streamEnforcement) return columns;
+    if (!streamScoped) return columns;
     const track = streamStructures?.[activeStreamTab];
     if (track?.length) return track;
     // Empty stream: do not borrow the other stream's columns (or its weights).
     return streamRows.length ? columns : [];
-  }, [columns, streamEnforcement, activeStreamTab, streamStructures, streamRows]);
+  }, [columns, streamScoped, activeStreamTab, streamStructures, streamRows]);
 
   const activeColumns = useMemo(
     () => tabColumns.filter((c) => c.isActive !== false),
@@ -213,20 +221,26 @@ export function GradebookAssessmentSheet({
     [streamEnforcement, streamStructures, activeColumns]
   );
 
-  const weightTotal = useMemo(
-    () => activeColumns.reduce((s, c) => s + Number(c.weightPct || 0), 0),
-    [activeColumns]
-  );
+  const weightTotal = useMemo(() => {
+    // An All-students subject shows the union of every stream structure in
+    // the header. Show the weight of one representative student so it never
+    // reads as 200% (same rule the old All tab used).
+    const cols =
+      streamEnforcement && !streamScoped && rows[0]
+        ? columnsForRow(rows[0])
+        : activeColumns;
+    return cols.reduce((s, c) => s + Number(c.weightPct || 0), 0);
+  }, [activeColumns, streamEnforcement, streamScoped, rows, columnsForRow]);
 
   const rowTotals = useMemo(() => {
     return rows.map((row) => {
-      const blocked = Boolean(streamEnforcement && row.needsStream);
+      const blocked = Boolean(streamScoped && row.needsStream);
       const rollup = computeRowRollup(row.cells, columnsForRow(row), blocked);
       const letter =
         rollup.total != null ? letterFromScore(rollup.total, legends, "CLASS") : "—";
       return { studentId: row.studentId, ...rollup, letter };
     });
-  }, [rows, columnsForRow, streamEnforcement, legends]);
+  }, [rows, columnsForRow, streamScoped, legends]);
 
   const totalsMap = useMemo(
     () => new Map(rowTotals.map((r) => [r.studentId, r])),
@@ -365,7 +379,7 @@ export function GradebookAssessmentSheet({
         ? columnsForRow(row).find((c) => c.id === col.id)
         : undefined) ?? col;
     const editable =
-      !row.needsStream
+      !(streamScoped && row.needsStream)
         ? cellEditable
           ? cellEditable(row.studentId, col.id, cell)
           : canEdit(cell)
@@ -502,35 +516,37 @@ export function GradebookAssessmentSheet({
 
       {streamEnforcement && rows.length > 0 ? (
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {(["ARTS", "SCIENCE"] as const).map((key) => {
-              const selected = activeStreamTab === key;
-              const count = key === "ARTS" ? streamCounts.ARTS : streamCounts.SCIENCE;
-              const tone =
-                key === "ARTS"
-                  ? selected
-                    ? "bg-violet-600 text-white border-violet-600"
-                    : "bg-violet-50 text-violet-700 border-violet-100 hover:border-violet-300"
-                  : selected
-                    ? "bg-teal-600 text-white border-teal-600"
-                    : "bg-teal-50 text-teal-700 border-teal-100 hover:border-teal-300";
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    setStreamTabChoice(key);
-                    setActiveColumnId("");
-                    onStreamChange?.(key);
-                  }}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-colors ${tone}`}
-                >
-                  {key === "ARTS" ? "Arts" : "Science"}
-                  <span className="ml-1.5 font-mono opacity-80">{count}</span>
-                </button>
-              );
-            })}
-          </div>
+          {streamScoped ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {(["ARTS", "SCIENCE"] as const).map((key) => {
+                const selected = activeStreamTab === key;
+                const count = key === "ARTS" ? streamCounts.ARTS : streamCounts.SCIENCE;
+                const tone =
+                  key === "ARTS"
+                    ? selected
+                      ? "bg-violet-600 text-white border-violet-600"
+                      : "bg-violet-50 text-violet-700 border-violet-100 hover:border-violet-300"
+                    : selected
+                      ? "bg-teal-600 text-white border-teal-600"
+                      : "bg-teal-50 text-teal-700 border-teal-100 hover:border-teal-300";
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setStreamTabChoice(key);
+                      setActiveColumnId("");
+                      onStreamChange?.(key);
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-colors ${tone}`}
+                  >
+                    {key === "ARTS" ? "Arts" : "Science"}
+                    <span className="ml-1.5 font-mono opacity-80">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold">
               {t("gradebook.subjectScope", { defaultValue: "Subject" })}:{" "}
@@ -542,7 +558,7 @@ export function GradebookAssessmentSheet({
                     ? t("gradebook.subjectScopeScience", { defaultValue: "Science only" })
                     : t("gradebook.subjectScopeAll", { defaultValue: "All students" })}
             </span>
-            {excludedStudents?.count ? (
+            {streamScoped && excludedStudents?.count ? (
               <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-bold">
                 {t("gradebook.excludedByStream", {
                   count: excludedStudents.count,
@@ -551,7 +567,7 @@ export function GradebookAssessmentSheet({
               </span>
             ) : null}
           </div>
-          {streamCounts.NEEDS > 0 ? (
+          {streamScoped && streamCounts.NEEDS > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
               <p className="text-xs font-medium text-amber-800">
                 {t("gradebook.needsStreamHint", {
@@ -702,7 +718,7 @@ export function GradebookAssessmentSheet({
         </button>
       </div>
 
-      {streamEnforcement && streamRows.length === 0 ? (
+      {streamScoped && streamRows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-8 text-center">
           <p className="text-sm font-bold text-slate-700">
             {t("gradebook.noStreamStudents", {

@@ -11,6 +11,7 @@ import {
   getSchoolStreamSettings,
 } from "./identityClient";
 import {
+  mergeStructureColumns,
   resolveEffectiveAssessmentStructure,
   type AssessmentStructureColumn,
 } from "./assessmentStructure";
@@ -82,14 +83,21 @@ export async function studentStreamFor(
 
 /**
  * Resolve the assessment structure for a student's stream.
- * Throws STREAM_UNASSIGNED_STUDENT when enforcement is on and the student has
- * no stream - grade writes must never guess.
+ * Throws STREAM_UNASSIGNED_STUDENT when enforcement is on, the subject is
+ * stream-scoped, and the student has no stream - grade writes must never guess.
+ * For an All-students subject a missing stream falls back to the default
+ * structure, and a streamed student accepts both their track and the default.
  */
 export async function resolveStudentStructure(opts: {
   schoolId: string;
   studentId: string;
   examComponentId: string;
   cache?: StreamStructureCache;
+  /**
+   * Whether the subject is restricted to one stream. When false (an
+   * All-students subject) a missing student stream is not an error.
+   */
+  streamScoped?: boolean;
 }): Promise<{
   enforcement: boolean;
   stream: StudentStream | null;
@@ -100,40 +108,55 @@ export async function resolveStudentStructure(opts: {
     where: { id: opts.examComponentId, schoolId: opts.schoolId },
     select: { gradebookStructure: true, gradebookStructureCustom: true },
   });
+  const columnsFor = (stream: StudentStream | null, cacheKey: string) => {
+    let columns = opts.cache?.structures.get(cacheKey);
+    if (!columns) {
+      columns = resolveEffectiveAssessmentStructure({
+        componentStructureRaw: component?.gradebookStructure,
+        schoolGradebookConfigRaw: settings.gradebookConfig,
+        structureCustom: component?.gradebookStructureCustom,
+        ...(stream ? { stream } : {}),
+      }).columns;
+      opts.cache?.structures.set(cacheKey, columns);
+    }
+    return columns;
+  };
+  const defaultKey = `${opts.examComponentId}:__default__`;
+
   if (!settings.enforcement) {
-    const { columns } = resolveEffectiveAssessmentStructure({
-      componentStructureRaw: component?.gradebookStructure,
-      schoolGradebookConfigRaw: settings.gradebookConfig,
-      structureCustom: component?.gradebookStructureCustom,
-    });
-    return { enforcement: false, stream: null, columns };
+    return { enforcement: false, stream: null, columns: columnsFor(null, defaultKey) };
   }
 
   const stream = await studentStreamFor(opts.studentId, opts.cache);
   if (!stream) {
+    if (opts.streamScoped === false) {
+      return { enforcement: true, stream: null, columns: columnsFor(null, defaultKey) };
+    }
     throw Object.assign(
       new Error("Assign a stream to this student before grading."),
       { status: 409, code: "STREAM_UNASSIGNED_STUDENT" }
     );
   }
 
-  const key = `${opts.examComponentId}:${stream}`;
-  let columns = opts.cache?.structures.get(key);
-  if (!columns) {
-    columns = resolveEffectiveAssessmentStructure({
-      componentStructureRaw: component?.gradebookStructure,
-      schoolGradebookConfigRaw: settings.gradebookConfig,
-      structureCustom: component?.gradebookStructureCustom,
+  const track = columnsFor(stream, `${opts.examComponentId}:${stream}`);
+  if (opts.streamScoped === false) {
+    // All-students subject: both the student's track and the default
+    // structure are valid, so existing entries and default-template imports
+    // are never rejected.
+    return {
+      enforcement: true,
       stream,
-    }).columns;
-    opts.cache?.structures.set(key, columns);
+      columns: mergeStructureColumns([track, columnsFor(null, defaultKey)]),
+    };
   }
-  return { enforcement: true, stream, columns };
+  return { enforcement: true, stream, columns: track };
 }
 
 /**
- * Reject a structureColumnId that is not active in the student's stream
- * structure. No-op when streams are not enforced or no column is supplied.
+ * Reject a structureColumnId that is not active in the structure that applies
+ * to the student. No-op when streams are not enforced or no column is supplied.
+ * For an All-students subject both the student's track and the default
+ * structure are accepted.
  */
 export async function assertColumnInStudentStream(opts: {
   schoolId: string;
@@ -141,6 +164,13 @@ export async function assertColumnInStudentStream(opts: {
   examComponentId: string;
   structureColumnId?: string | null;
   cache?: StreamStructureCache;
+  /**
+   * Whether the subject is restricted to one stream. When false (an
+   * All-students subject) both the student's track and the default
+   * structure are accepted, and a missing stream is not an error.
+   * Defaults to true for backwards compatibility.
+   */
+  streamScoped?: boolean;
 }): Promise<void> {
   if (!opts.structureColumnId) return;
   // Legacy schools: no extra DB/HTTP work on the hot grade-write path.
@@ -152,10 +182,11 @@ export async function assertColumnInStudentStream(opts: {
     (column) => column.id === columnId && column.isActive !== false
   );
   if (!exists) {
+    const scopeLabel = resolved.stream
+      ? `${resolved.stream} structure`
+      : "gradebook structure";
     throw Object.assign(
-      new Error(
-        `Column ${columnId} is not active in this student's ${resolved.stream} structure.`
-      ),
+      new Error(`Column ${columnId} is not active in this student's ${scopeLabel}.`),
       { status: 400, code: "COLUMN_NOT_IN_STREAM" }
     );
   }

@@ -57,7 +57,7 @@ import {
   sampleQuestions,
 } from "../lib/onlineExamPreviewSample";
 import { createDemoToken, verifyDemoToken } from "../lib/onlineExamDemoLink";
-import { getClassroomsByMember } from "../lib/classroomClient";
+import { getClassroomsByMember, getClassroomById } from "../lib/classroomClient";
 import { resolveStudentWindow } from "../lib/examSchedule";
 import { emitLiveExamEvent } from "../lib/liveExamEvents";
 import {
@@ -2026,11 +2026,17 @@ export const onlineExamService = {
 
     // Subject stream eligibility (no-op unless an explicit class assignment exists).
     if (exam.subjectId && exam.classId) {
+      // classStream/streamPolicy let a class that opted out of stream rules
+      // stay open, matching the gradebook and grade-write paths.
+      const classroom = await getClassroomById(exam.classId);
       await assertStudentEligibleForSubject({
         schoolId: exam.schoolId,
         studentId,
         subjectId: exam.subjectId,
         classroomId: exam.classId,
+        classGroupId: classroom?.parentClassroomId ?? null,
+        classroomStream: classroom?.stream ?? null,
+        classroomPolicy: classroom?.streamPolicy ?? null,
       });
     }
 
