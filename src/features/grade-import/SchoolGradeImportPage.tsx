@@ -135,6 +135,7 @@ export function SchoolGradeImportPage() {
   const [bundleGroups, setBundleGroups] = useState<GradeImportGroup[]>([]);
   const [bundleIssues, setBundleIssues] = useState<GradeImportIssue[]>([]);
   const [bundleEditingKey, setBundleEditingKey] = useState("");
+  const [scopeTemplateReload, setScopeTemplateReload] = useState(0);
   const [importedGroupKeys, setImportedGroupKeys] = useState<Set<string>>(new Set());
   const folderInputRef = React.useRef<HTMLInputElement>(null);
   const filesInputRef = React.useRef<HTMLInputElement>(null);
@@ -348,7 +349,7 @@ export function SchoolGradeImportPage() {
     return () => {
       cancelled = true;
     };
-  }, [rooms, classGroupName, schoolId, academicYearId, stream, t]);
+  }, [rooms, classGroupName, schoolId, academicYearId, stream, scopeTemplateReload, t]);
 
   // Keep the term/assessment selects valid so the download buttons work with
   // the fewest possible clicks after a class group is chosen.
@@ -810,13 +811,19 @@ export function SchoolGradeImportPage() {
   };
 
   const handleBundleFiles = async (fileList: FileList | null) => {
-    if (!fileList?.length || busy) return;
+    if (!fileList?.length) return;
+    if (busy) {
+      setError("Another grade action is still running. Wait for it to finish and try again.");
+      return;
+    }
     if (!academicYearId) {
       setError("Select a school year before uploading grade files.");
       return;
     }
     if (!scopeTemplate) {
-      setError("Choose a class group so its subjects and assessments can be matched.");
+      setError(
+        "This class group's subjects and assessments are still loading. Use Retry in the upload card if it does not finish.",
+      );
       return;
     }
     setBusy(true);
@@ -1433,21 +1440,21 @@ export function SchoolGradeImportPage() {
                     multiple
                     accept=".csv,.xlsx,.xls,.zip"
                     className="hidden"
-                    disabled={!academicYearId || !roomOptions.length || !scopeTemplate || busy}
+                    disabled={!academicYearId || !roomOptions.length}
                     onChange={(event) => void handleBundleFiles(event.target.files)}
                   />
                   <input
                     ref={folderInputRef}
                     type="file"
                     className="hidden"
-                    disabled={!academicYearId || !roomOptions.length || !scopeTemplate || busy}
+                    disabled={!academicYearId || !roomOptions.length}
                     {...({ webkitdirectory: "" } as Record<string, string>)}
                     onChange={(event) => void handleBundleFiles(event.target.files)}
                   />
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     <Button
                       variant="secondary"
-                      disabled={!academicYearId || !roomOptions.length || !scopeTemplate || busy}
+                      disabled={!academicYearId || !roomOptions.length}
                       onClick={(event) => {
                         event.stopPropagation();
                         filesInputRef.current?.click();
@@ -1457,7 +1464,7 @@ export function SchoolGradeImportPage() {
                     </Button>
                     <Button
                       variant="secondary"
-                      disabled={!academicYearId || !roomOptions.length || !scopeTemplate || busy}
+                      disabled={!academicYearId || !roomOptions.length}
                       onClick={(event) => {
                         event.stopPropagation();
                         folderInputRef.current?.click();
@@ -1466,6 +1473,26 @@ export function SchoolGradeImportPage() {
                       Choose folder
                     </Button>
                   </div>
+                  {!academicYearId ? (
+                    <p className="mt-2 text-[11px] font-medium text-amber-700">
+                      Choose a school year to enable uploads.
+                    </p>
+                  ) : !roomOptions.length ? (
+                    <p className="mt-2 text-[11px] font-medium text-amber-700">
+                      No subject rooms were found for this class group.
+                    </p>
+                  ) : !scopeTemplate ? (
+                    <p className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-medium text-amber-700">
+                      Loading this class group&apos;s subjects and assessments…
+                      <button
+                        type="button"
+                        onClick={() => setScopeTemplateReload((value) => value + 1)}
+                        className="font-extrabold underline underline-offset-2"
+                      >
+                        Retry
+                      </button>
+                    </p>
+                  ) : null}
                   {!roomId ? (
                     <p className="mt-2 text-[11px] font-medium text-slate-500">
                       Files and folders work with All subjects. Pick a subject to use the
