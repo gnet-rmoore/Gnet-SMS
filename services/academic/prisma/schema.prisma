@@ -98,7 +98,10 @@ model Exam {
   /// Set when the paper is approved; the default is a placeholder only.
   duration                Int          @default(60)
   status                  String       @default("SCHEDULED")
+  /// Denormalized mirror of the active EXAM GradeRelease.
   isGradesReleased        Boolean      @default(false)
+  releasedAt              DateTime?
+  releasedById            String?
   /// Optional link to AcademicCalendar ExamComponent
   examComponentId         String?
   /// When true, students sit this exam online under kiosk lockdown
@@ -1242,6 +1245,54 @@ model ClassSubjectRequirement {
   isActive       Boolean @default(true)
 
   @@index([schoolId, classroomId])
+  @@schema("academic")
+}
+
+/// One explicit release decision for a grade scope. A grade is visible to
+/// students/parents only when an active release covers its scope.
+model GradeScopeRelease {
+  id           String    @id @default(uuid())
+  schoolId     String
+  /// EXAM | COMPONENT | PERIOD
+  scopeType    String
+  scopeId      String
+  /// Optional narrowing
+  classId      String?
+  subjectId    String?
+  studentId    String?
+  /// RELEASED | REVOKED
+  status       String    @default("RELEASED")
+  /// Students deliberately left out of a forced release.
+  excludedStudentIds String[] @default([])
+  reason       String?
+  releasedById String
+  releasedAt   DateTime  @default(now())
+  revokedById  String?
+  revokedAt    DateTime?
+  revokeReason String?
+  /// Readiness snapshot at release time.
+  snapshot     Json?
+
+  @@index([schoolId, scopeType, scopeId])
+  @@index([schoolId, studentId])
+  @@schema("academic")
+}
+
+/// Audit trail for grade review, release, revoke and window changes.
+model GradeAudit {
+  id         String   @id @default(uuid())
+  schoolId   String
+  actorId    String
+  /// RELEASE | REVOKE | REVIEW | REOPEN | OVERRIDE
+  action     String
+  entityType String
+  entityId   String?
+  before     Json?
+  after      Json?
+  reason     String?
+  createdAt  DateTime @default(now())
+
+  @@index([schoolId, createdAt])
   @@schema("academic")
 }
 

@@ -21,6 +21,8 @@ import {
   examAutoScheduleProposalSchema,
   examAutoScheduleApplySchema,
   releaseGradesSchema,
+  gradeReleaseSchema,
+  gradeReleaseRevokeSchema,
 } from "../validation/schemas";
 
 /** Same paths as monolith src/server/routes/examRoutes.ts. */
@@ -416,6 +418,40 @@ router.patch(
   requireResourceTenant(resourceLoaders.exam),
   validateBody(releaseGradesSchema),
   examController.releaseGrades
+);
+
+router.get(
+  "/api/exams/:examId/release-readiness",
+  authenticate,
+  requireRoles(EXAM_ADMIN_ROLES),
+  requireResourceTenant(resourceLoaders.exam),
+  examController.releaseReadiness
+);
+
+router.post(
+  "/api/exams/:examId/release",
+  authenticate,
+  requireRoles(EXAM_ADMIN_ROLES),
+  requireResourceTenant(resourceLoaders.exam),
+  validateBody(gradeReleaseSchema),
+  examController.releaseScoped
+);
+
+router.post(
+  "/api/exams/:examId/release/revoke",
+  authenticate,
+  requireRoles(EXAM_ADMIN_ROLES),
+  requireResourceTenant(resourceLoaders.exam),
+  validateBody(gradeReleaseRevokeSchema),
+  examController.revokeRelease
+);
+
+router.get(
+  "/api/schools/:schoolId/grades/release-audit",
+  authenticate,
+  requireTenant,
+  requireRoles(EXAM_ADMIN_ROLES),
+  examController.releaseAudit
 );
 
 router.post(
