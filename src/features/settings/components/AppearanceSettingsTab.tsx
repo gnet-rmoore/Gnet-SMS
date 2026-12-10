@@ -1007,7 +1007,7 @@ export function AppearanceSettingsTab({
                       className="max-h-12 max-w-[8rem] object-contain"
                     />
                   ) : (
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
                       {t("pages:settings.documentSignaturesBlank")}
                     </span>
                   )}

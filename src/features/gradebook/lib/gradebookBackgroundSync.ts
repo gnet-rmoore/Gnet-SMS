@@ -40,6 +40,7 @@ export function scopesMatch(
   return (
     a.schoolId === b.schoolId &&
     a.classId === b.classId &&
+    (a.subjectId ?? "") === (b.subjectId ?? "") &&
     (a.examId ?? null) === (b.examId ?? null) &&
     (a.examComponentId ?? null) === (b.examComponentId ?? null)
   );

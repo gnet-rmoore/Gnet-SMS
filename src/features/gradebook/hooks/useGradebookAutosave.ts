@@ -44,6 +44,8 @@ export function useGradebookAutosave({
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const entriesRef = useRef(entries);
   const syncingRef = useRef(false);
+  /** A save was requested while another one was in flight. */
+  const pendingRef = useRef(false);
   entriesRef.current = entries;
 
   const persistLocal = useCallback(
@@ -73,7 +75,11 @@ export function useGradebookAutosave({
       setStatus("offline");
       return;
     }
-    if (syncingRef.current) return;
+    if (syncingRef.current) {
+      // Do not drop edits made during an in-flight save; run again when it ends.
+      pendingRef.current = true;
+      return;
+    }
     syncingRef.current = true;
     setStatus("saving");
     setErrorMessage(null);
@@ -98,6 +104,10 @@ export function useGradebookAutosave({
       setErrorMessage(err?.message || "Sync failed");
     } finally {
       syncingRef.current = false;
+      if (pendingRef.current) {
+        pendingRef.current = false;
+        void flush();
+      }
     }
   }, [scope, enabled, syncDraft, persistLocal]);
 

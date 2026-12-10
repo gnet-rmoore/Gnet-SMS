@@ -12,6 +12,7 @@ import {
   isQuizComponentType,
 } from "../lib/examAuthorScope";
 import { resolveExamComponentType } from "../lib/examComponentType";
+import { normalizeQuestion } from "../lib/questionImport";
 
 export type PaperActor = { id: string; role: string };
 
@@ -1050,37 +1051,49 @@ export const examPaperService = {
     if (!revision) throw httpError("Version not found", 404);
 
     const snapshot = safeParse(revision.snapshot || "");
-    const questions = Array.isArray(snapshot?.questions) ? snapshot.questions : null;
-    if (!questions) {
+    const rawQuestions = Array.isArray(snapshot?.questions) ? snapshot.questions : null;
+    if (!rawQuestions) {
       throw httpError(
         "This version has no saved questions to restore.",
         409,
         "NO_SNAPSHOT"
       );
     }
+    // A snapshot is historical data; never write it back unvalidated. A
+    // malformed MC question would otherwise be restored and then approved.
+    const questions = rawQuestions.map((raw: any, index: number) => {
+      const result = normalizeQuestion(raw, index);
+      if (!result.ok || !result.normalized) {
+        throw httpError(
+          `Saved question ${index + 1} is invalid: ${result.errors[0] || "invalid question"}`,
+          409,
+          "INVALID_SNAPSHOT_QUESTION"
+        );
+      }
+      return result.normalized;
+    });
 
     await prisma.$transaction(async (tx) => {
       await tx.examQuestion.deleteMany({ where: { examId, schoolId } });
       for (const q of questions) {
-        const choices = Array.isArray(q?.choices) ? q.choices : [];
         await tx.examQuestion.create({
           data: {
             examId,
             schoolId,
-            type: String(q?.type || "ESSAY"),
-            prompt: String(q?.prompt ?? ""),
-            points: Number(q?.points) || 0,
-            orderIndex: Number(q?.orderIndex) || 0,
-            correctAnswer: q?.correctAnswer ?? null,
-            caseSensitive: Boolean(q?.caseSensitive),
-            choices: choices.length
+            type: q.type,
+            prompt: q.prompt,
+            points: q.points,
+            orderIndex: q.orderIndex,
+            correctAnswer: q.correctAnswer,
+            caseSensitive: q.caseSensitive,
+            choices: q.choices.length
               ? {
-                  create: choices.map((c: any, ci: number) => ({
+                  create: q.choices.map((c, ci) => ({
                     schoolId,
-                    label: String(c?.label ?? String.fromCharCode(65 + ci)),
-                    text: String(c?.text ?? ""),
-                    isCorrect: Boolean(c?.isCorrect),
-                    orderIndex: Number(c?.orderIndex) || ci,
+                    label: c.label,
+                    text: c.text,
+                    isCorrect: c.isCorrect,
+                    orderIndex: ci,
                   })),
                 }
               : undefined,

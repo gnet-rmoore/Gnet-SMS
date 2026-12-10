@@ -109,9 +109,9 @@ export function EditSubjectModal({
     if (!active) {
       return "bg-slate-100 text-slate-600 hover:bg-slate-200 border border-transparent";
     }
-    if (scope === "ARTS") return "bg-violet-600 text-white border border-violet-600 shadow-sm";
-    if (scope === "SCIENCE") return "bg-teal-600 text-white border border-teal-600 shadow-sm";
-    return "bg-slate-700 text-white border border-slate-700 shadow-sm";
+    if (scope === "ARTS") return "bg-violet-600 text-white border border-violet-600 shadow-xs";
+    if (scope === "SCIENCE") return "bg-teal-600 text-white border border-teal-600 shadow-xs";
+    return "bg-slate-700 text-white border border-slate-700 shadow-xs";
   };
 
   const scopeRowClass = (scope: string) =>

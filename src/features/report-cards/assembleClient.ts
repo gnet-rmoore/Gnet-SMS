@@ -29,6 +29,21 @@ function avg(nums: number[]): number | null {
   return Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10;
 }
 
+/**
+ * Normalize a grade to a 0–100 percentage before it is shown/weighted.
+ * `score` is stored in the column's points, which may be out of 10/25/50.
+ */
+function gradePercent(g: any): number | null {
+  const score = typeof g?.score === "number" ? g.score : null;
+  if (score == null || Number.isNaN(score)) return null;
+  const stored = typeof g?.scorePercent === "number" ? g.scorePercent : null;
+  if (stored != null && Number.isFinite(stored)) return Math.round(stored * 10) / 10;
+  const max = typeof g?.maxScore === "number" ? g.maxScore : null;
+  if (max && max > 0) return Math.round((score / max) * 1000) / 10;
+  // Legacy rows were entered directly as percentages.
+  return score;
+}
+
 function scoresFromKeys(
   cells: ReportCardSubjectRow["cells"],
   keys: readonly string[]
@@ -114,7 +129,7 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
     }
     const row = bySubject.get(subjectId)!;
     const incomplete = Boolean((g as any).isIncomplete);
-    const score = typeof g.score === "number" ? g.score : null;
+    const score = gradePercent(g);
     if (score == null && !incomplete) continue;
 
     if (useLiberia) {

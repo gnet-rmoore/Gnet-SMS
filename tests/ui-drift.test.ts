@@ -23,7 +23,7 @@ const ALLOWLIST_PATH_RE =
  */
 const BASELINE = {
   rounded3xl: 0,
-  cardShadowSm: 28,
+  cardShadowSm: 26,
   text10px: 19,
 } as const;
 

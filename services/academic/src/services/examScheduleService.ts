@@ -1163,6 +1163,19 @@ export const examScheduleService = {
         "PAPER_NOT_APPROVED"
       );
     }
+    // Cross-check the denormalized flag against the current paper head.
+    const paperHead = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+      select: { status: true },
+    });
+    if (paperHead && paperHead.status !== "APPROVED") {
+      throw httpError(
+        "The current exam paper revision is not approved",
+        409,
+        "PAPER_NOT_APPROVED"
+      );
+    }
 
     const prepared = await Promise.all(
       proposals.map(async (proposal) => {
@@ -1376,6 +1389,19 @@ export const examScheduleService = {
     if (exam.paperStatus !== "APPROVED") {
       throw httpError(
         "The exam paper must be approved before sittings can be scheduled",
+        409,
+        "PAPER_NOT_APPROVED"
+      );
+    }
+    // Cross-check the denormalized flag against the current paper head.
+    const paperHead = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+      select: { status: true },
+    });
+    if (paperHead && paperHead.status !== "APPROVED") {
+      throw httpError(
+        "The current exam paper revision is not approved",
         409,
         "PAPER_NOT_APPROVED"
       );
@@ -2174,6 +2200,18 @@ export const examScheduleService = {
     }
     if (allocation.checkedInAt) {
       return { checkedIn: true, alreadyCheckedIn: true, checkedInAt: allocation.checkedInAt };
+    }
+    const now = new Date();
+    const opensAt = new Date(allocation.schedule.startAt.getTime() - 2 * 60 * 60 * 1000);
+    if (now < opensAt) {
+      throw httpError(
+        "Check-in has not opened for this sitting yet",
+        409,
+        "CHECK_IN_NOT_OPEN"
+      );
+    }
+    if (now > allocation.schedule.endAt) {
+      throw httpError("This sitting has already ended", 409, "CHECK_IN_CLOSED");
     }
     const exam = await prisma.exam.findFirst({
       where: { id: allocation.examId, schoolId },
