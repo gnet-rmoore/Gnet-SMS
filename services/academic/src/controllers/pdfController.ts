@@ -10,6 +10,11 @@ import {
 import prisma from "../lib/prisma";
 import QRCode from "qrcode";
 import { gradesheetVerificationService } from "../services/gradesheetVerificationService";
+import { gradeReleaseService } from "../services/gradeReleaseService";
+import {
+  isGradeVisibleToFamily,
+  type GradeScopeReleaseLike,
+} from "../lib/gradeVisibility";
 import { appBaseUrl } from "../lib/appUrl";
 
 const GRADE_SHEET_TEMPLATES = {
@@ -181,7 +186,12 @@ function getGradeSheetHTML(
   `;
 }
 
-async function getGradeSheetData(examId: string, studentId: string, schoolId: string) {
+async function getGradeSheetData(
+  examId: string,
+  studentId: string,
+  schoolId: string,
+  opts?: { releases?: GradeScopeReleaseLike[] }
+) {
   const exam = await prisma.exam.findUnique({ where: { id: examId } });
   if (!exam) throw new Error("Exam not found");
 
@@ -207,8 +217,30 @@ async function getGradeSheetData(examId: string, studentId: string, schoolId: st
       subject: true,
       exam: true,
       classroom: true,
+      examComponent: { select: { periodId: true } },
     },
   });
+
+  // Family downloads must pass the same release resolver as the grades API:
+  // the exam-level mirror alone ignores per-student exclusions and
+  // class/subject narrowing.
+  const visibleGradeEntries = opts?.releases
+    ? gradeEntries.filter((g) =>
+        isGradeVisibleToFamily(
+          {
+            studentId: g.studentId,
+            schoolId: g.schoolId,
+            classId: g.classId,
+            subjectId: g.subjectId,
+            examId: g.examId,
+            examComponentId: g.examComponentId,
+            periodId: g.examComponent?.periodId ?? null,
+            status: g.status,
+          },
+          opts.releases
+        )
+      )
+    : gradeEntries;
 
   const gradeLegends = await prisma.gradeLegend.findMany({
     where: { schoolId },
@@ -235,7 +267,7 @@ async function getGradeSheetData(examId: string, studentId: string, schoolId: st
     studentName: student.name,
     examTitle: exam.title,
     examDate: exam.startDate,
-    grades: gradeEntries.map((g) => ({
+    grades: visibleGradeEntries.map((g) => ({
       subject: { name: g.subject?.name, code: g.subject?.code },
       classroom: { name: g.classroom?.name },
       score: g.score,
@@ -287,19 +319,24 @@ export const pdfController = {
       const ok = await assertParentLinked(user.id, studentId);
       if (!ok) return res.status(403).json({ error: "Unauthorized" });
     }
-    if (["STUDENT", "PARENT"].includes(user.role)) {
-      const exam = await prisma.exam.findUnique({
-        where: { id: examId },
-        select: { isGradesReleased: true, title: true },
-      });
-      if (!exam?.isGradesReleased) {
-        return res.status(403).json({ error: "Grades for this exam have not been released yet" });
-      }
+    const isFamily = ["STUDENT", "PARENT"].includes(user.role);
+    // The release rows are the source of truth; the Exam mirror ignores
+    // per-student exclusions and class/subject narrowing.
+    const familyReleases = isFamily
+      ? await gradeReleaseService.releasesForStudent(studentId, user.schoolId)
+      : null;
+    if (isFamily && !familyReleases?.length) {
+      return res.status(403).json({ error: "Grades for this exam have not been released yet" });
     }
 
     try {
       const schoolId = user.schoolId;
-      const data = await getGradeSheetData(examId, studentId, schoolId);
+      const data = await getGradeSheetData(examId, studentId, schoolId, {
+        releases: familyReleases ?? undefined,
+      });
+      if (isFamily && !data.grades.length) {
+        return res.status(403).json({ error: "Grades for this exam have not been released yet" });
+      }
       const templateId = resolveGradeSheetTemplateKey(
         (await prisma.school.findUnique({ where: { id: schoolId }, select: { gradeSheetTemplate: true } }))?.gradeSheetTemplate
       );

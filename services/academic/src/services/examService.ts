@@ -400,12 +400,19 @@ export const examService = {
     const limit = Math.min(50, Math.max(1, opts?.limit || 20));
     const skip = (page - 1) * limit;
 
+    // A batch is pending only while it still has a SUBMITTED entry. A fully
+    // reviewed batch can be MIXED (some accepted, some rejected) and would
+    // otherwise be counted in the queue forever with nothing left to review.
+    const pendingBatchWhere = {
+      schoolId,
+      status: { in: ["SUBMITTED", "MIXED"] },
+      entries: { some: { status: "SUBMITTED" } },
+    };
+
     const [totalBatches, batches] = await Promise.all([
-      prisma.gradeSubmissionBatch.count({
-        where: { schoolId, status: { in: ["SUBMITTED", "MIXED"] } },
-      }),
+      prisma.gradeSubmissionBatch.count({ where: pendingBatchWhere }),
       prisma.gradeSubmissionBatch.findMany({
-        where: { schoolId, status: { in: ["SUBMITTED", "MIXED"] } },
+        where: pendingBatchWhere,
         orderBy: { submittedAt: "desc" },
         skip,
         take: limit,
