@@ -1,5 +1,6 @@
 import {
   buildSimpleGradeHeaders,
+  buildSimpleGradeRows,
   getSimpleGradeHeaderIssues,
   parseSimpleGradeRecords,
   resolveSimpleGradeRows,
@@ -168,6 +169,55 @@ const scopedScope = resolveSimpleGradeRows(
 assert(
   scopedScope.errors.some((message) => message.includes("STREAM_UNASSIGNED_STUDENT")),
   "a stream-scoped subject still requires the student's stream"
+);
+
+// Download → upload round trip: an All-students subject with mixed streams and
+// an unassigned student must resolve every row back.
+const cell = (grade: number) => ({
+  grade,
+  status: "DRAFT",
+  isLocked: false,
+  isIncomplete: false,
+  incompleteNote: null,
+  notes: null,
+});
+const roundTripPayload: GradeImportTemplatePayload = {
+  ...payload(true),
+  subjectStreamScope: "ALL",
+  subjectStreamScopeApplies: true,
+  subjectStreamScoped: false,
+  students: [
+    { studentId: "st1", name: "Ada", studentNumber: "1", stream: "ARTS", email: "" },
+    { studentId: "st2", name: "Grace", studentNumber: "2", stream: "SCIENCE", email: "" },
+    { studentId: "st9", name: "Unassigned", studentNumber: "9", stream: "", email: "" },
+  ],
+  cells: {
+    "st1:s1:a1::HW": cell(8),
+    "st2:s1:a1::HW": cell(9),
+    "st9:s1:a1::HW": cell(7),
+  },
+};
+const roundTripHeaders = buildSimpleGradeHeaders(roundTripPayload, "a1");
+const roundTripMatrix = [
+  roundTripHeaders,
+  ...buildSimpleGradeRows(roundTripPayload, "a1").map((row) => [
+    row.classGroup,
+    row.subject,
+    row.student,
+    row.studentIdNumber,
+    row.assessment,
+    ...(roundTripHeaders.includes("Stream") ? [row.stream] : []),
+    ...Object.values(row.scores),
+  ]),
+];
+const roundTrip = resolveSimpleGradeRows(
+  parseSimpleGradeRecords(roundTripMatrix),
+  roundTripPayload,
+  "a1"
+);
+assert(
+  roundTrip.errors.length === 0 && roundTrip.rows.length === 3,
+  "a downloaded template round-trips every student for an All-students subject"
 );
 
 summary("grades-import-stream");
