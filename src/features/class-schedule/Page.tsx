@@ -654,7 +654,6 @@ export function ClassSchedulePage() {
       daysOfWeek: bell.daysOfWeek,
       cells: draft,
       schoolName,
-      address: school?.address,
       academicYear,
       logoUrl: school?.logoUrl,
       effectiveFrom,

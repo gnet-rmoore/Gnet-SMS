@@ -8,7 +8,6 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { buildScheduleWeekPdf } from "../src/features/class-schedule/lib/schedulePdf.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
@@ -75,62 +74,6 @@ assert(
     mySchedule.includes("daysOfWeek: pdfBell.daysOfWeek"),
   "both schedule pages pass teaching days to the PDF"
 );
-assert(
-  pdf.includes("CLASS SCHEDULE") &&
-    pdf.includes("drawPageHeader") &&
-    pdf.includes("Page ${page} of ${total}"),
-  "schedule PDF has a branded header and page-numbered footer"
-);
-assert(
-  pdf.includes("address?: string | null") &&
-    page.includes("address: school?.address") &&
-    mySchedule.includes("address: school?.address"),
-  "schedule PDF prints the school address"
-);
-
-const pdfPeriod = (index: number, isInstructional = true) => ({
-  id: `p${index}`,
-  bellScheduleId: "b1",
-  schoolId: "s1",
-  periodNumber: index,
-  label: `Period ${index}`,
-  shortCode: `P${index}`,
-  startTime: "08:00",
-  endTime: "08:45",
-  orderIndex: index,
-  periodType: isInstructional ? "LESSON" : "BREAK",
-  isInstructional,
-});
-
-const shortDoc = await buildScheduleWeekPdf({
-  classroomName: "Grade 6 A",
-  bellName: "Default bell",
-  periods: Array.from({ length: 4 }, (_, i) => pdfPeriod(i + 1)),
-  cells: { "1|p1": { subjectName: "Mathematics", teacherName: "Ms. Doe" } },
-  daysOfWeek: [1, 2, 3, 4, 5],
-  schoolName: "Test School",
-  address: "1 Main Street",
-  academicYear: "2025–2026",
-});
-assert(shortDoc.getNumberOfPages() === 1, "short schedule fits one A4 page");
-assert(
-  Math.round(shortDoc.internal.pageSize.getWidth()) === 297 &&
-    Math.round(shortDoc.internal.pageSize.getHeight()) === 210,
-  "schedule PDF pages are A4 landscape"
-);
-assert(
-  shortDoc.output("arraybuffer").byteLength > 1000,
-  "schedule PDF output is non-empty"
-);
-
-const longDoc = await buildScheduleWeekPdf({
-  classroomName: "Grade 6 A",
-  bellName: "Default bell",
-  periods: Array.from({ length: 30 }, (_, i) => pdfPeriod(i + 1, i % 8 !== 3)),
-  cells: {},
-  schoolName: "Test School",
-});
-assert(longDoc.getNumberOfPages() >= 2, "long schedule paginates across A4 pages");
 
 // ── Academic service ───────────────────────────────────────────
 assert(

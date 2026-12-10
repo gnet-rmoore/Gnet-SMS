@@ -6,8 +6,14 @@
  */
 import prisma from "../lib/prisma";
 import { getClassroomMembers } from "../lib/classroomClient";
-import { getStudentParentIds } from "../lib/identityClient";
+import {
+  getIdentityUsersByIds,
+  getSchoolStreamSettings,
+  getStudentParentIds,
+} from "../lib/identityClient";
 import { notifyInAppMany } from "../lib/notifyInApp";
+import { resolveEffectiveAssessmentStructure } from "../lib/assessmentStructure";
+import { normalizeStream } from "../lib/streamStructure";
 
 export type ReleaseUser = {
   id: string;
@@ -92,16 +98,23 @@ export type ReleaseReadiness = {
   canRelease: boolean;
   students: Array<{
     studentId: string;
+    name?: string;
     accepted: number;
     pending: number;
     rejected: number;
     drafts: number;
+    /** Missing structure cells, when the scope allows computing them. */
+    missing?: number;
   }>;
-  teachers: Array<{ teacherId: string; submitted: number; pending: number }>;
+  teachers: Array<{ teacherId: string; name?: string; submitted: number; pending: number }>;
   /** Roster size when the scope has a class, null when it could not be checked. */
   rosterSize?: number | null;
   /** Students on the roster with no grade rows at all. */
   missingStudents?: number;
+  /** Expected grade cells (roster × active structure columns), when computable. */
+  expectedCells?: number | null;
+  /** Cells with no entry for their student/column. */
+  missingCells?: number;
 };
 
 async function computeReadiness(
@@ -152,6 +165,7 @@ async function computeReadiness(
           enteredBy: true,
           examComponentId: true,
           examId: true,
+          structureColumnId: true,
         },
       })
     : [];
@@ -225,11 +239,13 @@ async function computeReadiness(
   // Roster completeness: flag students who have no grade rows at all. (Partial
   // rows per structure column are not detected without the full structure.)
   let rosterSize: number | null = null;
+  let rosterMemberIds: string[] = [];
   const rosterClassId = filters.classId || exam.classId;
   if (rosterClassId) {
     try {
       const members = await getClassroomMembers(rosterClassId, "STUDENT");
       rosterSize = members.length;
+      rosterMemberIds = members.map((member) => member.userId);
       for (const member of members) {
         if (!studentMap.has(member.userId)) {
           studentMap.set(member.userId, {
@@ -260,6 +276,84 @@ async function computeReadiness(
     });
   }
 
+  // Structure completeness: roster × active columns for this student's stream.
+  // Period scopes are skipped (they span several components with structures).
+  let expectedCells: number | null = null;
+  let missingCells = 0;
+  const structureComponentId =
+    scopeType === "COMPONENT" ? scopeId : scopeType === "EXAM" ? exam.examComponentId : null;
+  if (rosterMemberIds.length && structureComponentId) {
+    try {
+      const [users, streamSettings, component] = await Promise.all([
+        getIdentityUsersByIds(rosterMemberIds),
+        getSchoolStreamSettings(schoolId),
+        tx.examComponent.findUnique({
+          where: { id: structureComponentId },
+          select: { gradebookStructure: true, gradebookStructureCustom: true },
+        }),
+      ]);
+      const columnCache = new Map<string, string[]>();
+      const columnsFor = (stream: string | null): string[] => {
+        const key = stream || "__default__";
+        let columns = columnCache.get(key);
+        if (!columns) {
+          columns = resolveEffectiveAssessmentStructure({
+            componentStructureRaw: component?.gradebookStructure ?? null,
+            schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+            structureCustom: component?.gradebookStructureCustom === true,
+            stream: streamSettings.enforcement ? stream : null,
+          })
+            .columns.filter((column) => column.isActive !== false)
+            .map((column) => column.id);
+          columnCache.set(key, columns);
+        }
+        return columns;
+      };
+      const enteredByStudent = new Map<string, Set<string>>();
+      for (const entry of entries) {
+        const set = enteredByStudent.get(entry.studentId) || new Set<string>();
+        // Legacy rows have no column: count them as covering one cell.
+        set.add(entry.structureColumnId || "__legacy__");
+        enteredByStudent.set(entry.studentId, set);
+      }
+      expectedCells = 0;
+      for (const memberId of rosterMemberIds) {
+        const stream = normalizeStream(users.get(memberId)?.stream);
+        const columns = columnsFor(stream);
+        expectedCells += columns.length;
+        const got = enteredByStudent.get(memberId) || new Set<string>();
+        const covered = new Set([...got].filter((id) => id !== "__legacy__"));
+        let missing = columns.filter((id) => !covered.has(id)).length;
+        if (got.has("__legacy__") && missing > 0) missing -= 1;
+        missingCells += missing;
+        const student = studentMap.get(memberId);
+        if (student) student.missing = missing;
+      }
+      if (missingCells > 0) {
+        blockers.push({
+          code: "MISSING_CELLS",
+          count: missingCells,
+          message: `${missingCells} of ${expectedCells} grade cell(s) are missing`,
+        });
+      }
+    } catch {
+      expectedCells = null;
+      missingCells = 0;
+    }
+  }
+
+  // Human-readable names for the release panel (best effort).
+  const peopleIds = [...new Set([...studentMap.keys(), ...teacherMap.keys()])];
+  if (peopleIds.length) {
+    try {
+      const users = await getIdentityUsersByIds(peopleIds);
+      for (const [id, person] of studentMap) person.name = users.get(id)?.name || "";
+      for (const [id, person] of teacherMap) person.name = users.get(id)?.name || "";
+    } catch {
+      /* names are cosmetic */
+    }
+  }
+
   return {
     examId,
     scopeType,
@@ -267,6 +361,8 @@ async function computeReadiness(
     componentIds,
     rosterSize,
     missingStudents,
+    expectedCells,
+    missingCells,
     counts,
     blockers,
     canRelease: entries.length > 0 && blockers.length === 0,

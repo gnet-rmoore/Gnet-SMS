@@ -27,6 +27,7 @@ import autoTable from "jspdf-autotable";
 import { useExamDetailsQuery } from "./hooks/useExamDetailsQuery";
 import { ResultsModal } from "./components/ResultsModal";
 import { HistoryModal } from "./components/HistoryModal";
+import { GradeReleasePanel } from "./components/GradeReleasePanel";
 import { ExamScheduleModal } from "../exams/components/ExamScheduleModal";
 import { ExamSeatingModal } from "./components/ExamSeatingModal";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
@@ -146,6 +147,7 @@ export const ExamDetails = () => {
   const [historyModal, setHistoryModal] = React.useState<GradeEntry | null>(null);
   const [resultsModal, setResultsModal] = React.useState<StudentResult[] | null>(null);
   const [showSchedule, setShowSchedule] = React.useState(false);
+  const [releasePanelOpen, setReleasePanelOpen] = React.useState(false);
   const [seatingScheduleId, setSeatingScheduleId] = React.useState<string | null>(null);
 
   const isAdmin = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "");
@@ -684,7 +686,7 @@ export const ExamDetails = () => {
               <button type="button" onClick={handleProcessResults} disabled={processing} className="flex items-center gap-2 px-4 py-2.5 bg-indigo-50 text-indigo-600 rounded-xl text-sm font-bold hover:bg-indigo-100 transition-colors disabled:opacity-50">
                 <BarChart3 className="w-4 h-4" />{processing ? t("examDetails.processing") : t("examDetails.processResults")}
               </button>
-              <button type="button" onClick={handleToggleRelease} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors ${exam.isGradesReleased ? "bg-emerald-50 text-emerald-600 hover:bg-emerald-100" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>
+              <button type="button" onClick={() => setReleasePanelOpen(true)} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors ${exam.isGradesReleased ? "bg-emerald-50 text-emerald-600 hover:bg-emerald-100" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>
                 {exam.isGradesReleased ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}{exam.isGradesReleased ? t("examDetails.gradesReleased") : t("examDetails.releaseGrades")}
               </button>
             </div>
@@ -819,6 +821,16 @@ export const ExamDetails = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {releasePanelOpen && exam && (
+        <GradeReleasePanel
+          examId={exam.id}
+          schoolId={school?.id || ""}
+          accessToken={accessToken}
+          onClose={() => setReleasePanelOpen(false)}
+          onChanged={(updated) => setExam(updated)}
+        />
       )}
 
       <HistoryModal
