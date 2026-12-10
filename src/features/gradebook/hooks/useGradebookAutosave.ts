@@ -43,9 +43,19 @@ export function useGradebookAutosave({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const entriesRef = useRef(entries);
-  const syncingRef = useRef(false);
-  /** A save was requested while another one was in flight. */
-  const pendingRef = useRef(false);
+  /**
+   * Serializes saves. flush() queues behind every earlier save instead of
+   * returning early, so a caller that awaits it knows the server has the
+   * latest entries (submit must never race a late DRAFT write).
+   */
+  const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const scopeKeyOf = (s: Scope | null) =>
+    s
+      ? [s.schoolId, s.examId ?? "", s.examComponentId ?? "", s.classId, s.subjectId].join("|")
+      : "";
+  const scopeKey = scopeKeyOf(scope);
+  const scopeKeyRef = useRef(scopeKey);
+  scopeKeyRef.current = scopeKey;
   entriesRef.current = entries;
 
   const persistLocal = useCallback(
@@ -68,19 +78,13 @@ export function useGradebookAutosave({
     [scope]
   );
 
-  const flush = useCallback(async () => {
+  const runSave = useCallback(async () => {
     if (!scope || !enabled) return;
     if (!navigator.onLine) {
       persistLocal(entriesRef.current, true);
       setStatus("offline");
       return;
     }
-    if (syncingRef.current) {
-      // Do not drop edits made during an in-flight save; run again when it ends.
-      pendingRef.current = true;
-      return;
-    }
-    syncingRef.current = true;
     setStatus("saving");
     setErrorMessage(null);
     try {
@@ -102,14 +106,37 @@ export function useGradebookAutosave({
       persistLocal(entriesRef.current, true);
       setStatus(navigator.onLine ? "error" : "offline");
       setErrorMessage(err?.message || "Sync failed");
-    } finally {
-      syncingRef.current = false;
-      if (pendingRef.current) {
-        pendingRef.current = false;
-        void flush();
-      }
     }
   }, [scope, enabled, syncDraft, persistLocal]);
+
+  const flush = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (!scope || !enabled) return Promise.resolve();
+    // A queued save must never write the current sheet's entries into the
+    // scope it was queued for after the user switched class/assessment.
+    const queuedFor = scopeKeyRef.current;
+    const runGuarded = async () => {
+      if (scopeKeyRef.current !== queuedFor) return;
+      await runSave();
+    };
+    const next = saveChainRef.current.then(runGuarded, runGuarded);
+    saveChainRef.current = next.catch(() => {});
+    return next;
+  }, [scope, enabled, runSave]);
+
+  // Switching scope: drop a debounced save that still belongs to the old one.
+  // Its entries were already persisted locally and can sync in the background.
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [scopeKey]);
 
   const scheduleSync = useCallback(() => {
     if (!enabled || !scope) return;
@@ -142,9 +169,7 @@ export function useGradebookAutosave({
     const flushBestEffort = () => {
       if (!scope || !enabled) return;
       persistLocal(entriesRef.current, true);
-      if (navigator.onLine && !syncingRef.current) {
-        void flush();
-      }
+      if (navigator.onLine) void flush();
     };
     const onVis = () => {
       if (document.visibilityState === "hidden") flushBestEffort();

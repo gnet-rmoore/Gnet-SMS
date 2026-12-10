@@ -23,7 +23,10 @@ import { gradebookHubCardClass } from "./components/gradebookUi";
 import { workspaceApi } from "../classroom-workspace/api";
 import { useGradebookAutosave } from "./hooks/useGradebookAutosave";
 import { useGradebookPendingCount } from "./hooks/useGradebookPendingCount";
-import { flushAllPendingGradebookDrafts } from "./lib/gradebookBackgroundSync";
+import {
+  assertGradeBulkResult,
+  flushAllPendingGradebookDrafts,
+} from "./lib/gradebookBackgroundSync";
 import {
   mergeLocalOverServer,
   type LocalGradeCell,
@@ -247,13 +250,15 @@ export const Gradebook = () => {
   const syncExamDraft = useCallback(
     async (entries: LocalGradeCell[]) => {
       if (!selectedExamId || !examScope) return;
-      await gradebookApi.bulkExamGrades(selectedExamId, {
+      const result = await gradebookApi.bulkExamGrades(selectedExamId, {
         classId: examScope.classId,
         subjectId: examScope.subjectId,
         status: "DRAFT",
         examComponentId: examScope.examComponentId,
         entries,
       });
+      // Keep the local draft pending when a retryable mark was not saved.
+      assertGradeBulkResult(result);
     },
     [selectedExamId, examScope]
   );
@@ -327,6 +332,15 @@ export const Gradebook = () => {
       const editable = rows.filter(
         (r) => !r.isLocked && r.status !== "SUBMITTED" && r.status !== "ACCEPTED"
       );
+      if (!editable.length) {
+        showToast(
+          t("gradebook.toast.nothingToSubmit", {
+            defaultValue: "Nothing new to submit for review.",
+          }),
+          "info"
+        );
+        return;
+      }
       const result = await gradebookApi.bulkExamGrades(selectedExamId, {
         classId: examScope.classId,
         subjectId: examScope.subjectId,
@@ -339,14 +353,21 @@ export const Gradebook = () => {
       });
       const failed = Array.isArray(result?.failed) ? result.failed : [];
       if (failed.length) {
+        // Keep the sheet (and its unsaved values) as-is so the teacher can
+        // retry; reloading would silently drop the failed cells from the UI.
         showToast(
-          `${failed.length} mark(s) were not submitted: ${failed[0]?.error || ""}`,
+          t("gradebook.toast.submitPartial", {
+            count: failed.length,
+            error: failed[0]?.error || "",
+            defaultValue:
+              "{{count}} mark(s) were not submitted: {{error}}",
+          }),
           "error"
         );
-      } else {
-        examAutosave.clearLocal();
-        showToast(t("gradebook.toast.submitted"), "success");
+        return;
       }
+      examAutosave.clearLocal();
+      showToast(t("gradebook.toast.submitted"), "success");
       await openExamClass(selectedExamId, examScope.classId);
     } catch (err: any) {
       showToast(err?.message || t("gradebook.toast.submitFailed"), "error");
@@ -422,7 +443,7 @@ export const Gradebook = () => {
   const syncAssessmentDraft = useCallback(
     async (entries: LocalGradeCell[]) => {
       if (!assessmentScope || !school?.id) return;
-      await gradebookApi.bulkComponentGrades(school.id, {
+      const result = await gradebookApi.bulkComponentGrades(school.id, {
         classId: assessmentScope.classId,
         subjectId: assessmentScope.subjectId,
         examComponentId: assessmentScope.examComponentId!,
@@ -434,6 +455,8 @@ export const Gradebook = () => {
           isIncomplete: e.isIncomplete,
         })),
       });
+      // Keep the local draft pending when a retryable mark was not saved.
+      assertGradeBulkResult(result);
     },
     [assessmentScope, school?.id]
   );
@@ -609,7 +632,16 @@ export const Gradebook = () => {
       : null;
 
   const handleAssessmentSubmit = async () => {
-    if (!school?.id || !assessmentScope) return;
+    if (!school?.id) return;
+    if (!assessmentScope) {
+      showToast(
+        t("gradebook.toast.openAssessmentFirst", {
+          defaultValue: "Open an assessment before submitting grades.",
+        }),
+        "error"
+      );
+      return;
+    }
 
     let emptyCells = 0;
     let filledCells = 0;
@@ -673,14 +705,20 @@ export const Gradebook = () => {
       });
       const failed = Array.isArray(result?.failed) ? result.failed : [];
       if (failed.length) {
+        // Keep the sheet (and its unsaved values) as-is so the teacher can
+        // retry; reloading would silently drop the failed cells from the UI.
         showToast(
-          `${failed.length} mark(s) were not submitted: ${failed[0]?.error || ""}`,
+          t("gradebook.toast.submitPartial", {
+            count: failed.length,
+            error: failed[0]?.error || "",
+            defaultValue: "{{count}} mark(s) were not submitted: {{error}}",
+          }),
           "error"
         );
-      } else {
-        assessmentAutosave.clearLocal();
-        showToast(t("gradebook.toast.submitted"), "success");
+        return;
       }
+      assessmentAutosave.clearLocal();
+      showToast(t("gradebook.toast.submitted"), "success");
       if (assessmentClassId && assessmentPeriodId && assessmentId) {
         await openAssessment(assessmentClassId, assessmentPeriodId, assessmentId);
       }

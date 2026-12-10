@@ -31,7 +31,11 @@ export function GradeReviewPage() {
   });
 
   const fetchData = React.useCallback(async () => {
-    if (!school?.id) return;
+    if (!school?.id) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     try {
       if (isReviewer) {
         const data = await gradeReviewApi.fetchPending(school.id, {

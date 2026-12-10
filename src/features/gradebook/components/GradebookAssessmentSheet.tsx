@@ -305,40 +305,61 @@ export function GradebookAssessmentSheet({
     direction: "up" | "down" | "left" | "right"
   ) => {
     const rowIndex = visibleRows.findIndex((row) => row.studentId === studentId);
-    const rowColumns =
-      rowIndex >= 0 ? columnsForRow(visibleRows[rowIndex]) : activeColumns;
-    const columnIndex = rowColumns.findIndex((column) => column.id === columnId);
-    if (rowIndex < 0 || columnIndex < 0) return;
+    if (rowIndex < 0) return;
+    const columnIndex = columnsForRow(visibleRows[rowIndex]).findIndex(
+      (column) => column.id === columnId
+    );
+    if (columnIndex < 0) return;
 
-    const rowStep = direction === "up" ? -1 : direction === "down" ? 1 : 0;
-    const columnStep = direction === "left" ? -1 : direction === "right" ? 1 : 0;
-    let nextRowIndex = rowIndex + rowStep;
-    let nextColumnIndex = columnIndex + columnStep;
-    while (
-      nextRowIndex >= 0 &&
-      nextRowIndex < visibleRows.length &&
-      nextColumnIndex >= 0
-    ) {
-      const nextRow = visibleRows[nextRowIndex];
-      const nextColumns = columnsForRow(nextRow);
-      if (!nextColumns.length) break;
-      if (nextColumnIndex >= nextColumns.length) {
-        nextRowIndex += rowStep;
-        nextColumnIndex = columnStep < 0 ? nextColumns.length - 1 : 0;
+    const cellIsEditable = (r: number, c: number) => {
+      const row = visibleRows[r];
+      if (!row) return false;
+      const columns = columnsForRow(row);
+      const column = columns[c];
+      if (!column) return false;
+      const cell = row.cells[column.id];
+      return cellEditable
+        ? cellEditable(row.studentId, column.id, cell)
+        : canEdit(cell);
+    };
+
+    if (direction === "up" || direction === "down") {
+      const step = direction === "up" ? -1 : 1;
+      for (let r = rowIndex + step; r >= 0 && r < visibleRows.length; r += step) {
+        const columns = columnsForRow(visibleRows[r]);
+        // Keep the same logical column when the row has it, else clamp.
+        const c = Math.min(columnIndex, columns.length - 1);
+        if (c >= 0 && cellIsEditable(r, c)) {
+          focusCell(visibleRows[r].studentId, columns[c].id);
+          return;
+        }
+      }
+      return;
+    }
+
+    // Horizontal movement flows across row boundaries (never wraps inside
+    // the same row, which could loop forever on a row with no editable cell).
+    const step = direction === "left" ? -1 : 1;
+    let r = rowIndex;
+    let c = columnIndex + step;
+    for (let guard = 0; guard < 10000; guard += 1) {
+      if (r < 0 || r >= visibleRows.length) return;
+      const columns = columnsForRow(visibleRows[r]);
+      if (c < 0) {
+        r -= 1;
+        c = r >= 0 ? columnsForRow(visibleRows[r]).length - 1 : -1;
         continue;
       }
-      const nextColumn = nextColumns[nextColumnIndex];
-      const cell = nextRow.cells[nextColumn.id];
-      if (
-        cellEditable
-          ? cellEditable(nextRow.studentId, nextColumn.id, cell)
-          : canEdit(cell)
-      ) {
-        focusCell(nextRow.studentId, nextColumn.id);
+      if (c >= columns.length) {
+        r += 1;
+        c = 0;
+        continue;
+      }
+      if (cellIsEditable(r, c)) {
+        focusCell(visibleRows[r].studentId, columns[c].id);
         return;
       }
-      nextRowIndex += rowStep;
-      nextColumnIndex += columnStep;
+      c += step;
     }
   };
 

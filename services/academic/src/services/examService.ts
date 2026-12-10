@@ -272,7 +272,7 @@ async function syncSubmissionBatchStatus(batchId: string | null | undefined, rev
   else if (statuses.some((s) => s === "SUBMITTED")) status = "SUBMITTED";
   else status = "MIXED";
 
-  await prisma.gradeSubmissionBatch.update({
+  await prisma.gradeSubmissionBatch.updateMany({
     where: { id: batchId },
     data: {
       status,
@@ -1393,6 +1393,9 @@ export const examService = {
         ...(scopedTeacherId ? { enteredBy: scopedTeacherId } : {}),
       },
       include: { history: true },
+      // A student can own several rows (one per structure column); resolve the
+      // newest deterministically instead of relying on storage order.
+      orderBy: { updatedAt: "desc" },
     });
 
     const historyActorIds = existingGrades.flatMap((g) =>
@@ -1403,7 +1406,10 @@ export const examService = {
       ...historyActorIds,
     ]);
 
-    const gradesMap = new Map(existingGrades.map((g) => [g.studentId, g]));
+    const gradesMap = new Map<string, (typeof existingGrades)[number]>();
+    for (const grade of existingGrades) {
+      if (!gradesMap.has(grade.studentId)) gradesMap.set(grade.studentId, grade);
+    }
 
     return members.map((m) => {
       const g = gradesMap.get(m.userId);
@@ -1624,24 +1630,40 @@ export const examService = {
 
     if (existing) {
       return prisma.$transaction(async (tx) => {
-        const updated = await tx.gradeEntry.update({
-          where: { id: existing.id },
-          data: {
-            score,
-            status,
-            examComponentId: resolvedComponentId || existing.examComponentId,
-            feedback:
-              status === "DRAFT" || status === "SUBMITTED"
-                ? null
-                : existing.feedback,
-            isLocked: status === "DRAFT" || status === "SUBMITTED" ? false : existing.isLocked,
-            submissionBatchId: status === "DRAFT" ? null : existing.submissionBatchId,
-            reviewedBy: status === "SUBMITTED" ? null : existing.reviewedBy,
-            reviewedAt: status === "SUBMITTED" ? null : existing.reviewedAt,
-            updatedAt: new Date(),
-            ...incompleteData,
-          },
-        });
+        const updated = await tx.gradeEntry
+          .update({
+            // Optimistic guard: if a concurrent submit/review changed the row
+            // after our read, fail instead of overwriting the newer status.
+            where: matchedGrant
+              ? { id: existing.id }
+              : { id: existing.id, status: existing.status },
+            data: {
+              score,
+              status,
+              examComponentId: resolvedComponentId || existing.examComponentId,
+              feedback:
+                status === "DRAFT" || status === "SUBMITTED"
+                  ? null
+                  : existing.feedback,
+              isLocked: status === "DRAFT" || status === "SUBMITTED" ? false : existing.isLocked,
+              submissionBatchId: status === "DRAFT" ? null : existing.submissionBatchId,
+              reviewedBy: status === "SUBMITTED" ? null : existing.reviewedBy,
+              reviewedAt: status === "SUBMITTED" ? null : existing.reviewedAt,
+              updatedAt: new Date(),
+              ...incompleteData,
+            },
+          })
+          .catch((err: any) => {
+            if (err?.code === "P2025") {
+              throw Object.assign(
+                new Error(
+                  "This grade was submitted or reviewed while you were editing. Refresh before saving."
+                ),
+                { status: 409, code: "GRADE_STATUS_CHANGED" }
+              );
+            }
+            throw err;
+          });
 
         await tx.gradeHistory.create({
           data: {
@@ -2427,31 +2449,47 @@ export const examService = {
 
     if (existing) {
       return prisma.$transaction(async (tx) => {
-        const updated = await tx.gradeEntry.update({
-          where: { id: existing.id },
-          data: {
-            score,
-            status,
-            examId: examId || existing.examId,
-            feedback:
-              status === "DRAFT" || status === "SUBMITTED"
-                ? null
-                : existing.feedback,
-            isLocked: status === "DRAFT" || status === "SUBMITTED" ? false : existing.isLocked,
-            submissionBatchId:
-              status === "DRAFT" ? null : existing.submissionBatchId,
-            reviewedBy: status === "SUBMITTED" ? null : existing.reviewedBy,
-            reviewedAt: status === "SUBMITTED" ? null : existing.reviewedAt,
-            updatedAt: new Date(),
-            ...incompleteData,
-            ...(source ? { source: String(source) } : {}),
-            ...(sourceRef ? { sourceRef: String(sourceRef) } : {}),
-            ...(notes !== undefined ? { notes: notes == null ? null : String(notes) } : {}),
-            ...(requestedYearId && existing.schoolYearId === "CURRENT_YEAR"
-              ? { schoolYearId: requestedYearId }
-              : {}),
-          },
-        });
+        const updated = await tx.gradeEntry
+          .update({
+            // Optimistic guard: if a concurrent submit/review changed the row
+            // after our read, fail instead of overwriting the newer status.
+            where: matchedGrant
+              ? { id: existing.id }
+              : { id: existing.id, status: existing.status },
+            data: {
+              score,
+              status,
+              examId: examId || existing.examId,
+              feedback:
+                status === "DRAFT" || status === "SUBMITTED"
+                  ? null
+                  : existing.feedback,
+              isLocked: status === "DRAFT" || status === "SUBMITTED" ? false : existing.isLocked,
+              submissionBatchId:
+                status === "DRAFT" ? null : existing.submissionBatchId,
+              reviewedBy: status === "SUBMITTED" ? null : existing.reviewedBy,
+              reviewedAt: status === "SUBMITTED" ? null : existing.reviewedAt,
+              updatedAt: new Date(),
+              ...incompleteData,
+              ...(source ? { source: String(source) } : {}),
+              ...(sourceRef ? { sourceRef: String(sourceRef) } : {}),
+              ...(notes !== undefined ? { notes: notes == null ? null : String(notes) } : {}),
+              ...(requestedYearId && existing.schoolYearId === "CURRENT_YEAR"
+                ? { schoolYearId: requestedYearId }
+                : {}),
+            },
+          })
+          .catch((err: any) => {
+            if (err?.code === "P2025") {
+              throw Object.assign(
+                new Error(
+                  "This grade was submitted or reviewed while you were editing. Refresh before saving."
+                ),
+                { status: 409, code: "GRADE_STATUS_CHANGED" }
+              );
+            }
+            throw err;
+          });
         await tx.gradeHistory.create({
           data: {
             gradeEntryId: updated.id,
@@ -2863,6 +2901,8 @@ export const examService = {
         data: {
           status: "DRAFT",
           isLocked: false,
+          // The entry leaves its review batch; the batch is resynced below.
+          submissionBatchId: null,
           feedback: reason,
           reviewedBy: reviewerId,
           reviewedAt: new Date(),

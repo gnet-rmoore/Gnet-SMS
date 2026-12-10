@@ -25,11 +25,41 @@ export type FlushPendingResult = {
 
 const DRAFT_KEY_PREFIX = "gb:v1:";
 
+export type BulkGradeResult = {
+  saved?: number;
+  failed?: Array<{ studentId?: string; error?: string; code?: string }>;
+};
+
+/**
+ * Codes where the server already holds a final state for the cell, so a local
+ * draft must not stay pending forever because of them.
+ */
+const FINAL_STATE_GRADE_CODES = new Set(["ALREADY_SUBMITTED", "GRADE_LOCKED"]);
+
+/**
+ * Throw when a bulk grade call left failures that could still be retried.
+ * A caller that ignores them would mark the local draft clean and lose the
+ * unsaved marks.
+ */
+export function assertGradeBulkResult(
+  result: BulkGradeResult | null | undefined
+): void {
+  const failed = Array.isArray(result?.failed) ? result!.failed! : [];
+  const retryable = failed.filter(
+    (row) => !row?.code || !FINAL_STATE_GRADE_CODES.has(row.code)
+  );
+  if (retryable.length) {
+    throw new Error(retryable[0]?.error || "Some marks were not saved");
+  }
+}
+
 export function draftScopeKey(scope: GradebookDraftScope): string {
   const examPart = scope.examId
     ? `exam:${scope.examId}`
     : `comp:${scope.examComponentId || "none"}`;
-  return `${DRAFT_KEY_PREFIX}${scope.schoolId}:${examPart}:${scope.classId}`;
+  // Must match gradebookLocalStore's key exactly (subject included), or a
+  // draft would be read/written under a different entry than the sheet uses.
+  return `${DRAFT_KEY_PREFIX}${scope.schoolId}:${examPart}:${scope.classId}:${scope.subjectId || "none"}`;
 }
 
 export function scopesMatch(
@@ -101,9 +131,7 @@ export async function syncGradebookDraftToServer(
         grade: e.grade,
       })),
     });
-    if (!result?.saved && Array.isArray(result?.failed) && result.failed.length) {
-      throw new Error(result.failed[0]?.error || "Sync failed");
-    }
+    assertGradeBulkResult(result);
   } else if (draft.examComponentId) {
     const result = await gradebookApi.bulkComponentGrades(draft.schoolId, {
       classId: draft.classId,
@@ -118,9 +146,7 @@ export async function syncGradebookDraftToServer(
         incompleteNote: e.incompleteNote,
       })),
     });
-    if (!result?.saved && Array.isArray(result?.failed) && result.failed.length) {
-      throw new Error(result.failed[0]?.error || "Sync failed");
-    }
+    assertGradeBulkResult(result);
   } else {
     throw new Error("Draft has no exam or assessment scope");
   }
