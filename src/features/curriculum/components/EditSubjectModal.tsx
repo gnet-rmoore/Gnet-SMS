@@ -5,6 +5,14 @@ import {
   fieldInput,
   fieldLabel,
 } from "../../academics-shared/FeatureModalShell";
+import { useAuthStore } from "../../../store/authStore";
+import { api } from "../../../services/api";
+import {
+  buildClassScopeRows,
+  scopeAssignmentsToSave,
+  scopeMismatch,
+  type ClassScopeRow,
+} from "../lib/classStreamScopes";
 
 export type EditSubjectModalProps = {
   subject: any | null;
@@ -13,6 +21,8 @@ export type EditSubjectModalProps = {
   submitting?: boolean;
 };
 
+const SCOPES = ["ALL", "ARTS", "SCIENCE"] as const;
+
 export function EditSubjectModal({
   subject,
   handleUpdateSubject,
@@ -20,6 +30,7 @@ export function EditSubjectModal({
   submitting,
 }: EditSubjectModalProps) {
   const { t } = useTranslation(["pages", "common"]);
+  const school = useAuthStore((state) => state.school);
   const [formData, setFormData] = useState({
     name: "",
     code: "",
@@ -27,6 +38,9 @@ export function EditSubjectModal({
     streamScope: "ALL",
   });
   const [saving, setSaving] = useState(false);
+  const [classScopes, setClassScopes] = useState<ClassScopeRow[]>([]);
+  const [scopesLoading, setScopesLoading] = useState(false);
+  const [scopeError, setScopeError] = useState("");
 
   useEffect(() => {
     if (subject) {
@@ -39,7 +53,45 @@ export function EditSubjectModal({
     }
   }, [subject]);
 
+  // Load every class currently using this subject + its stored stream scope.
+  useEffect(() => {
+    if (!subject?.id || !school?.id) return;
+    let cancelled = false;
+    (async () => {
+      setScopesLoading(true);
+      setScopeError("");
+      try {
+        const [roomsRaw, assignmentsRaw] = await Promise.all([
+          api.get(`/api/schools/${school.id}/classrooms`),
+          api.get(`/api/schools/${school.id}/subject-class-scopes?subjectId=${subject.id}`),
+        ]);
+        const rooms: any[] = Array.isArray(roomsRaw) ? roomsRaw : [];
+        const assignments: any[] = Array.isArray(assignmentsRaw) ? assignmentsRaw : [];
+        const rows = buildClassScopeRows({ subjectId: subject.id, rooms, assignments });
+        if (!cancelled) setClassScopes(rows);
+      } catch (err: any) {
+        if (!cancelled) {
+          setClassScopes([]);
+          setScopeError(err?.message || "Unable to load class stream settings.");
+        }
+      } finally {
+        if (!cancelled) setScopesLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [subject?.id, school?.id]);
+
   if (!subject) return null;
+
+  const setRowScope = (roomId: string, scope: string) =>
+    setClassScopes((prev) =>
+      prev.map((row) => (row.roomId === roomId ? { ...row, scope } : row))
+    );
+
+  const setAllScopes = (scope: string) =>
+    setClassScopes((prev) => prev.map((row) => ({ ...row, scope })));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,9 +102,27 @@ export function EditSubjectModal({
       streamScope: formData.streamScope,
     };
     setSaving(true);
+    setScopeError("");
     try {
       const saved = await handleUpdateSubject(subject.id, payload);
-      if (saved) setShowEditSubjectModal(false);
+      if (!saved) return;
+
+      const assignments = scopeAssignmentsToSave(subject.id, classScopes);
+      if (assignments.length && school?.id) {
+        try {
+          await api.put(`/api/schools/${school.id}/subject-class-scopes`, {
+            assignments,
+          });
+        } catch (err: any) {
+          // The subject itself was saved; report the stream failure clearly.
+          setScopeError(
+            err?.message ||
+              "Class stream settings could not be saved. Reopen the subject and retry."
+          );
+          return;
+        }
+      }
+      setShowEditSubjectModal(false);
     } finally {
       setSaving(false);
     }
@@ -97,7 +167,7 @@ export function EditSubjectModal({
 
         <div className="space-y-1.5">
           <label className={fieldLabel}>
-            {t("curriculum.subjectModal.availableTo", { defaultValue: "Available to" })}
+            {t("curriculum.subjectModal.availableTo", { defaultValue: "Default availability" })}
           </label>
           <select
             value={formData.streamScope}
@@ -114,6 +184,90 @@ export function EditSubjectModal({
               {t("curriculum.subjectModal.streamScience", { defaultValue: "Science only" })}
             </option>
           </select>
+          <p className="text-xs text-slate-500 font-medium">
+            {t("curriculum.subjectModal.streamDefaultHint", {
+              defaultValue:
+                "This only labels the subject and pre-fills Quick Assign. It never removes the subject from a class.",
+            })}
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className={fieldLabel}>
+              {t("curriculum.subjectModal.streamByClass", {
+                defaultValue: "Stream availability by class",
+              })}
+            </label>
+            {classScopes.length > 0 ? (
+              <div className="flex gap-1 text-[11px] font-bold">
+                {SCOPES.map((scope) => (
+                  <button
+                    key={scope}
+                    type="button"
+                    onClick={() => setAllScopes(scope)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  >
+                    {scope === "ALL"
+                      ? t("curriculum.subjectModal.streamAll", { defaultValue: "All students" })
+                      : scope === "ARTS"
+                        ? t("curriculum.subjectModal.streamArts", { defaultValue: "Arts only" })
+                        : t("curriculum.subjectModal.streamScience", { defaultValue: "Science only" })}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {scopesLoading ? (
+            <p className="text-xs text-slate-500">{t("common:loading")}</p>
+          ) : classScopes.length === 0 ? (
+            <p className="text-xs text-slate-500 font-medium">
+              {t("curriculum.subjectModal.streamNoClasses", {
+                defaultValue:
+                  "This subject is not assigned to any class yet. Use Quick Assign Subjects to assign it.",
+              })}
+            </p>
+          ) : (
+            <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 max-h-64 overflow-y-auto">
+              {classScopes.map((row) => {
+                const mismatch = scopeMismatch(row);
+                return (
+                  <div
+                    key={row.roomId}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-800 truncate">{row.label}</p>
+                      <p className={`text-[11px] ${mismatch ? "text-rose-600 font-semibold" : "text-slate-500"}`}>
+                        {row.classStream
+                          ? `${t("pages:students.stream", { defaultValue: "Stream" })}: ${row.classStream}`
+                          : t("curriculum.subjectModal.noSingleClassStream", {
+                              defaultValue: "No single class stream (mixed or streams off)",
+                            })}
+                        {!row.stored ? " · default" : ""}
+                        {mismatch ? " · conflicts with the class stream" : ""}
+                      </p>
+                    </div>
+                    <select
+                      value={row.scope}
+                      onChange={(e) => setRowScope(row.roomId, e.target.value)}
+                      className="sm:w-44 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="ALL">
+                        {t("curriculum.subjectModal.streamAll", { defaultValue: "All students" })}
+                      </option>
+                      <option value="ARTS">Arts</option>
+                      <option value="SCIENCE">Science</option>
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {scopeError ? (
+            <p className="text-xs font-semibold text-rose-600">{scopeError}</p>
+          ) : null}
         </div>
 
         <div className="space-y-1.5">

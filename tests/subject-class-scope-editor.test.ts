@@ -1,0 +1,133 @@
+import {
+  buildClassScopeRows,
+  scopeAssignmentsToSave,
+  scopeMismatch,
+} from "../src/features/curriculum/lib/classStreamScopes.ts";
+import { createAssert } from "./helpers/assert.ts";
+
+const { assert, summary } = createAssert();
+
+console.log("=========================================");
+console.log(" SUBJECT → CLASS STREAM EDITOR TESTS");
+console.log("=========================================\n");
+
+const rooms = [
+  {
+    id: "group-arts",
+    name: "Grade 10-A",
+    subjectId: null,
+    stream: "ARTS",
+    gradeLevel: { name: "Grade 10" },
+    parentClassroomId: null,
+  },
+  {
+    id: "room-physics-arts",
+    name: "Grade 10-A - Physics",
+    subjectId: "physics",
+    parentClassroomId: "group-arts",
+  },
+  {
+    id: "group-mixed",
+    name: "Grade 10-B",
+    subjectId: null,
+    stream: null,
+    parentClassroomId: null,
+  },
+  {
+    id: "room-physics-mixed",
+    name: "Grade 10-B - Physics",
+    subjectId: "physics",
+    parentClassroomId: "group-mixed",
+  },
+  {
+    id: "room-math",
+    name: "Grade 10-A - Math",
+    subjectId: "math",
+    parentClassroomId: "group-arts",
+  },
+];
+
+const assignments = [
+  // Stored directly on the Arts subject room.
+  { classroomId: "room-physics-arts", classGroupId: "group-arts", streamScope: "ARTS" },
+  // Stored on the mixed class group.
+  { classroomId: "group-mixed", classGroupId: null, streamScope: "SCIENCE" },
+];
+
+const rows = buildClassScopeRows({ subjectId: "physics", rooms, assignments });
+assert(rows.length === 2, "only rooms of this subject are listed");
+assert(
+  rows[0].label.startsWith("Grade 10-A"),
+  "rows are sorted by class label"
+);
+const arts = rows.find((row) => row.roomId === "room-physics-arts")!;
+assert(arts.scope === "ARTS" && arts.stored, "room assignment resolves");
+assert(arts.classStream === "ARTS", "class stream is shown");
+assert(arts.assignmentClassroomId === "room-physics-arts", "existing assignment key is kept");
+
+const mixed = rows.find((row) => row.roomId === "room-physics-mixed")!;
+assert(mixed.scope === "SCIENCE" && mixed.stored, "class-group assignment resolves for the room");
+assert(mixed.assignmentClassroomId === "group-mixed", "class-group assignment key is kept");
+
+const lowercased = buildClassScopeRows({
+  subjectId: "physics",
+  rooms: [
+    { id: "group-lower", name: "Grade 9-C", subjectId: null, stream: "arts" },
+    { id: "room-lower", name: "Grade 9-C - Physics", subjectId: "physics", parentClassroomId: "group-lower" },
+  ],
+  assignments: [],
+});
+assert(lowercased[0].classStream === "ARTS", "class stream is normalized for display and checks");
+
+const unassigned = buildClassScopeRows({ subjectId: "math", rooms, assignments: [] });
+assert(
+  unassigned.length === 1 && unassigned[0].scope === "ALL" && !unassigned[0].stored,
+  "no assignment means All (access preserved)"
+);
+
+const toSave = scopeAssignmentsToSave("physics", [
+  ...rows,
+  {
+    roomId: "room-new",
+    assignmentClassroomId: null,
+    classGroupId: "group-new",
+    label: "New",
+    classStream: null,
+    scope: "ALL",
+    stored: false,
+  },
+]);
+assert(
+  toSave.every((item) => item.classroomId !== "room-new"),
+  "an untouched All row is not written"
+);
+assert(
+  toSave.some((item) => item.classroomId === "room-physics-arts" && item.scope === "ARTS"),
+  "stored scopes are kept"
+);
+assert(
+  toSave.some((item) => item.classroomId === "group-mixed"),
+  "the existing class-group key is reused instead of duplicating"
+);
+
+const storedAll = scopeAssignmentsToSave("physics", [
+  {
+    roomId: "room-x",
+    assignmentClassroomId: "room-x",
+    classGroupId: "group-x",
+    label: "X",
+    classStream: "ARTS",
+    scope: "ALL",
+    stored: true,
+  },
+]);
+assert(storedAll.length === 1 && storedAll[0].scope === "ALL", "an explicit reset to All is saved");
+
+assert(scopeMismatch({ classStream: "ARTS", scope: "SCIENCE" }), "contradiction is detected");
+assert(scopeMismatch({ classStream: "arts", scope: "SCIENCE" }), "comparison is case-insensitive");
+assert(!scopeMismatch({ classStream: "arts", scope: "ARTS" }), "lowercase class stream still matches");
+assert(!scopeMismatch({ classStream: "ARTS", scope: "ALL" }), "All never contradicts");
+assert(!scopeMismatch({ classStream: "ARTS", scope: "ARTS" }), "matching scope is fine");
+assert(!scopeMismatch({ classStream: null, scope: "SCIENCE" }), "no class stream means no contradiction");
+
+summary("subject-class-scope-editor");

@@ -209,7 +209,7 @@ export function SubjectModal({
           <p className="text-xs text-slate-500 font-medium">
             {t("curriculum.subjectModal.streamHint", {
               defaultValue:
-                "Restrict this subject to one stream. “All students” keeps today's behavior.",
+                "This labels the subject and pre-fills Quick Assign. It does not remove the subject from any class.",
             })}
           </p>
         </div>

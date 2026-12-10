@@ -161,8 +161,10 @@ export function GradebookAssessmentSheet({
 
   // --- Arts/Science stream tabs (only when the school enforces streams) ---
   type StreamTab = "ARTS" | "SCIENCE";
-  const normalizeTab = (value?: string | null): StreamTab | null =>
-    value === "ARTS" || value === "SCIENCE" ? value : null;
+  const normalizeTab = (value?: string | null): StreamTab | null => {
+    const key = String(value ?? "").trim().toUpperCase();
+    return key === "ARTS" || key === "SCIENCE" ? key : null;
+  };
   const [streamTabChoice, setStreamTabChoice] = useState<StreamTab | null>(
     normalizeTab(initialStream)
   );
@@ -195,8 +197,9 @@ export function GradebookAssessmentSheet({
     if (!streamEnforcement) return columns;
     const track = streamStructures?.[activeStreamTab];
     if (track?.length) return track;
-    return columns;
-  }, [columns, streamEnforcement, activeStreamTab, streamStructures]);
+    // Empty stream: do not borrow the other stream's columns (or its weights).
+    return streamRows.length ? columns : [];
+  }, [columns, streamEnforcement, activeStreamTab, streamStructures, streamRows]);
 
   const activeColumns = useMemo(
     () => tabColumns.filter((c) => c.isActive !== false),
