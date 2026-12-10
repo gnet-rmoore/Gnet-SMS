@@ -28,7 +28,9 @@ export function PageHeader({
         {subtitle ? <p className={typeClass.subtitle}>{subtitle}</p> : null}
       </div>
       {actions ? (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+          {actions}
+        </div>
       ) : null}
     </div>
   );

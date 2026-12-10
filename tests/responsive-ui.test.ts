@@ -43,6 +43,12 @@ assert(search.includes("hidden sm:block") || search.includes("sm:w-48"), "Global
 assert(!pageShellClass.default.includes("px-6"), "PageShell does not double-pad horizontally");
 assert(pageShellClass.default.includes("min-w-0"), "PageShell min-w-0 for flex children");
 
+const pageHeader = fs.readFileSync(path.join(root, "src/components/ui/PageHeader.tsx"), "utf8");
+assert(
+  pageHeader.includes("min-w-0 flex-wrap") && !pageHeader.includes("shrink-0"),
+  "PageHeader actions shrink and wrap instead of overlapping the title"
+);
+
 const dataTable = fs.readFileSync(path.join(root, "src/components/ui/DataTable.tsx"), "utf8");
 assert(dataTable.includes("table-fixed"), "DataTable uses fixed layout for list tables");
 assert(!dataTable.includes("overflow-x-auto"), "DataTable avoids horizontal scroll wrapper");
