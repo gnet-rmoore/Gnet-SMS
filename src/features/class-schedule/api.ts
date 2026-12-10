@@ -189,7 +189,7 @@ export const classScheduleApi = {
     >,
 
   listSchedulingProfiles: (schoolId: string) =>
-    api.get(`/api/schools/${schoolId}/scheduling-profiles`) as Promise<
+    api.get(`/api/schools/${schoolId}/timetable/scheduling-profiles`) as Promise<
       TeacherSchedulingProfileDto[]
     >,
 
@@ -197,7 +197,7 @@ export const classScheduleApi = {
     schoolId: string,
     teacherId: string,
     body: Partial<TeacherSchedulingProfileDto>
-  ) => api.put(`/api/schools/${schoolId}/scheduling-profiles/${teacherId}`, body),
+  ) => api.put(`/api/schools/${schoolId}/timetable/scheduling-profiles/${teacherId}`, body),
 
   deleteEntry: (id: string) => api.delete(`/api/timetable-entries/${id}`),
 

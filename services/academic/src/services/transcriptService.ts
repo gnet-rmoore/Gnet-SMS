@@ -1,4 +1,6 @@
 import prisma from "../lib/prisma";
+import { isGradeVisibleToFamily } from "../lib/gradeVisibility";
+import { gradeReleaseService } from "./gradeReleaseService";
 import { notifyInApp, notifyInAppMany } from "../lib/notifyInApp";
 import { getIdentitySchool, getIdentityUser, getIdentityUsersByRoles } from "../lib/identityClient";
 import { generatePDF } from "../lib/pdfService";
@@ -116,29 +118,60 @@ function gradeFromScale(
   return fallbackGrade(score);
 }
 
+/** Normalize a stored mark to 0–100 before mixing columns with different maxima. */
+function gradePercent(row: {
+  score: number | null;
+  maxScore?: number | null;
+  scorePercent?: number | null;
+}): number {
+  const score = Number(row.score);
+  if (row.scorePercent != null && Number.isFinite(Number(row.scorePercent))) {
+    return Number(row.scorePercent);
+  }
+  if (row.maxScore != null && Number(row.maxScore) > 0) {
+    return (score / Number(row.maxScore)) * 100;
+  }
+  // Legacy rows were entered directly as percentages.
+  return score;
+}
+
 /** Aggregate released/accepted grade entries into transcript course rows. */
 export async function buildSnapshot(
   schoolId: string,
   studentId: string
 ): Promise<TranscriptSnapshot> {
-  const rows = await prisma.gradeEntry.findMany({
+  const rawRows = await prisma.gradeEntry.findMany({
     where: {
       schoolId,
       studentId,
-      // Approved marks only; exam marks additionally require the explicit
-      // school release so a transcript can never include unreleased grades.
-      OR: [
-        { examId: null, status: { in: ["ACCEPTED", "RELEASED"] } },
-        { exam: { isGradesReleased: true }, status: { in: ["ACCEPTED", "RELEASED"] } },
-      ],
+      // Approved marks only; release is applied right below by the shared
+      // family-visibility resolver (never by an `examId: null` shortcut).
+      status: { in: ["ACCEPTED", "RELEASED"] },
     },
     include: {
       subject: { select: { id: true, name: true, code: true } },
       exam: { select: { id: true, title: true, startDate: true } },
-      examComponent: { select: { id: true, label: true, weightPct: true } },
+      examComponent: { select: { id: true, label: true, weightPct: true, periodId: true } },
     },
     orderBy: [{ exam: { startDate: "asc" } }, { subject: { name: "asc" } }],
   });
+
+  const releases = await gradeReleaseService.releasesForStudent(studentId, schoolId);
+  const rows = rawRows.filter((row) =>
+    isGradeVisibleToFamily(
+      {
+        studentId,
+        schoolId,
+        classId: row.classId,
+        subjectId: row.subjectId,
+        examId: row.examId,
+        examComponentId: row.examComponentId,
+        periodId: row.examComponent?.periodId ?? null,
+        status: row.status,
+      },
+      releases
+    )
+  );
 
   const scales = await loadScales(schoolId);
 
@@ -168,7 +201,7 @@ export async function buildSnapshot(
       groups.set(key, group);
     }
     const weight = Number(row.examComponent?.weightPct);
-    group.scores.push(Number(row.score));
+    group.scores.push(gradePercent(row));
     group.weights.push(Number.isFinite(weight) && weight > 0 ? weight : 1);
   }
 

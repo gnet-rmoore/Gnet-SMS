@@ -193,7 +193,7 @@ router.get(
 );
 
 router.get(
-  "/api/schools/:schoolId/scheduling-profiles",
+  "/api/schools/:schoolId/timetable/scheduling-profiles",
   authenticate,
   requireTenant,
   requireCapability("action.schedules.manage", [...WRITE_ROLES]),
@@ -201,7 +201,7 @@ router.get(
 );
 
 router.put(
-  "/api/schools/:schoolId/scheduling-profiles/:teacherId",
+  "/api/schools/:schoolId/timetable/scheduling-profiles/:teacherId",
   authenticate,
   requireTenant,
   requireCapability("action.schedules.manage", [...WRITE_ROLES]),

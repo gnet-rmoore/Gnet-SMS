@@ -2,19 +2,20 @@ import prisma from "../lib/prisma";
 import { getClassroomsByMember, getClassroomById, getClassroomMembers, listClassroomsBySchool } from "../lib/classroomClient";
 import {
   getIdentityUsersByIds,
-  getStudentParentIds,
   getSchoolGradebookConfig,
   getSchoolStreamSettings,
 } from "../lib/identityClient";
-import { notifyInAppMany } from "../lib/notifyInApp";
 import {
   assertStudentInClass,
   assertTeacherClassAccess,
   assertClassroomInSchool,
+  assertScopeNotReleased,
   assertWithinSubmissionWindow,
   notifyTeacherGradeDecision,
 } from "../lib/gradeAccess";
 import { gradeEditGrantService } from "./gradeEditGrantService";
+import { gradeReleaseService } from "./gradeReleaseService";
+import { isGradeVisibleToFamily } from "../lib/gradeVisibility";
 import {
   defaultMaxScoreForColumn,
   mergeStructureColumns,
@@ -1069,6 +1070,12 @@ export const examService = {
         { status: 409, code: "GRADES_RELEASED" }
       );
     }
+    if (deliveryMode !== existing.deliveryMode && existing.paperStatus === "APPROVED") {
+      throw Object.assign(
+        new Error("The paper is approved for the current delivery mode; return it for review before changing it"),
+        { status: 409, code: "PAPER_REVIEW_REQUIRED" }
+      );
+    }
     if (windowChanged) {
       const inProgress = await prisma.examAttempt.count({
         where: { examId: id, status: "IN_PROGRESS" },
@@ -1342,6 +1349,11 @@ export const examService = {
     if (caller?.id) {
       await assertTeacherClassAccess(caller.id, classroomId, caller.role);
     }
+    const exam = await prisma.exam.findUnique({
+      where: { id: examId },
+      select: { schoolId: true },
+    });
+    if (exam) await assertClassroomInSchool(classroomId, exam.schoolId);
     const isAdminReader =
       caller &&
       ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(caller.role);
@@ -1508,11 +1520,16 @@ export const examService = {
       });
     }
 
-    if (status === "SUBMITTED" && !matchedGrant && !wasReopened) {
+    if (status === "SUBMITTED") {
+      // Grants/reopens may extend the deadline, but never bypass a release.
       await assertWithinSubmissionWindow({
         examId,
         examComponentId: resolvedComponentId,
+        schoolId,
         prisma,
+        studentId,
+        classId,
+        allowAfterDeadline: Boolean(matchedGrant) || wasReopened,
       });
     }
 
@@ -2269,11 +2286,16 @@ export const examService = {
       });
     }
 
-    if (status === "SUBMITTED" && !matchedGrant && !wasReopened) {
+    if (status === "SUBMITTED") {
+      // Grants/reopens may extend the deadline, but never bypass a release.
       await assertWithinSubmissionWindow({
         examId: examId || null,
         examComponentId,
+        schoolId,
         prisma,
+        studentId,
+        classId,
+        allowAfterDeadline: Boolean(matchedGrant) || wasReopened,
       });
     }
 
@@ -2512,18 +2534,18 @@ export const examService = {
     return { saved: saved.length, failed, total: data.entries.length };
   },
 
-  async getStudentGrades(studentId: string, schoolId?: string) {
-    const visibleStatus = { in: ["ACCEPTED", "RELEASED"] };
+  async getStudentGrades(
+    studentId: string,
+    schoolId?: string,
+    opts?: { includeUnreleased?: boolean }
+  ) {
+    // Approved marks only; release is applied below by the one visibility
+    // resolver (never by an `examId: null` shortcut).
     const rows = await prisma.gradeEntry.findMany({
       where: {
         studentId,
         ...(schoolId ? { schoolId } : {}),
-        // Only approved marks are visible, and exam marks additionally need
-        // the school's explicit release. Draft/submitted/rejected never leak.
-        OR: [
-          { examId: null, status: visibleStatus },
-          { exam: { isGradesReleased: true }, status: visibleStatus },
-        ],
+        status: { in: ["ACCEPTED", "RELEASED"] },
       },
       include: {
         subject: { select: { id: true, name: true, code: true } },
@@ -2535,6 +2557,7 @@ export const examService = {
             label: true,
             shortCode: true,
             weightPct: true,
+            periodId: true,
             gradebookStructure: true,
             gradebookStructureCustom: true,
           },
@@ -2542,8 +2565,34 @@ export const examService = {
       },
       orderBy: { updatedAt: "desc" },
     });
+    if (!rows.length) return [];
+    let visible = rows;
+    if (!opts?.includeUnreleased) {
+      const releases = (
+        await Promise.all(
+          [...new Set(rows.map((row) => row.schoolId))].map((id) =>
+            gradeReleaseService.releasesForStudent(studentId, id)
+          )
+        )
+      ).flat();
+      visible = rows.filter((row) =>
+        isGradeVisibleToFamily(
+          {
+            studentId: row.studentId,
+            schoolId: row.schoolId,
+            classId: row.classId,
+            subjectId: row.subjectId,
+            examId: row.examId,
+            examComponentId: row.examComponentId,
+            periodId: row.examComponent?.periodId ?? null,
+            status: row.status,
+          },
+          releases
+        )
+      );
+    }
 
-    return rows.map((r) => ({
+    return visible.map((r) => ({
       id: r.id,
       studentId: r.studentId,
       subjectId: r.subjectId,
@@ -2551,7 +2600,11 @@ export const examService = {
       classId: r.classId,
       classroom: r.classroom,
       score: r.score,
+      maxScore: r.maxScore,
+      scorePercent: r.scorePercent,
       status: r.status,
+      isIncomplete: r.isIncomplete,
+      incompleteNote: r.incompleteNote,
       examId: r.examId,
       exam: r.exam,
       examComponentId: r.examComponentId,
@@ -2590,17 +2643,11 @@ export const examService = {
       );
     }
 
-    if (existing.examId) {
-      const exam = await prisma.exam.findUnique({
-        where: { id: existing.examId },
-        select: { isGradesReleased: true, title: true },
-      });
-      if (exam?.isGradesReleased) {
-        throw Object.assign(
-          new Error(`Grades for ${exam.title || "this exam"} are released; un-release before reviewing`),
-          { status: 409, code: "GRADES_RELEASED" }
-        );
-      }
+    if (existing.enteredBy && existing.enteredBy === userId) {
+      throw Object.assign(
+        new Error("You cannot review your own grade entry. Another reviewer must approve or reject it."),
+        { status: 403, code: "SELF_REVIEW_FORBIDDEN" }
+      );
     }
 
     const feedback =
@@ -2609,6 +2656,18 @@ export const examService = {
     const reviewedAt = new Date();
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Serialize with release/revoke of the same scope.
+      await lockGradeScope(tx, {
+        examId: existing.examId,
+        examComponentId: existing.examComponentId,
+        prisma: tx,
+      });
+      await assertScopeNotReleased({
+        examId: existing.examId,
+        examComponentId: existing.examComponentId,
+        schoolId: existing.schoolId,
+        prisma: tx,
+      });
       // Conditional write: two reviewers acting on the same entry must not
       // both succeed (last-write-wins) or duplicate history.
       const claimed = await tx.gradeEntry.updateMany({
@@ -2638,6 +2697,19 @@ export const examService = {
           feedback: row.feedback,
           changedBy: userId,
           changedAt: reviewedAt,
+        },
+      });
+
+      await (tx as any).gradeAudit.create({
+        data: {
+          schoolId: existing.schoolId,
+          actorId: userId,
+          action: status,
+          entityType: "GradeEntry",
+          entityId: id,
+          before: { status: existing.status, score: existing.score },
+          after: { status, feedback },
+          reason: feedback,
         },
       });
 
@@ -2688,21 +2760,19 @@ export const examService = {
         { status: 409, code: "NOT_ACCEPTED" }
       );
     }
-    if (existing.examId) {
-      const exam = await prisma.exam.findUnique({
-        where: { id: existing.examId },
-        select: { isGradesReleased: true, title: true },
-      });
-      if (exam?.isGradesReleased) {
-        throw Object.assign(
-          new Error(`Grades for ${exam.title || "this exam"} are released; un-release before reopening`),
-          { status: 409, code: "GRADES_RELEASED" }
-        );
-      }
-    }
-
     const reason = data?.reason ? String(data.reason).trim().slice(0, 2000) : null;
     const updated = await prisma.$transaction(async (tx) => {
+      await lockGradeScope(tx, {
+        examId: existing.examId,
+        examComponentId: existing.examComponentId,
+        prisma: tx,
+      });
+      await assertScopeNotReleased({
+        examId: existing.examId,
+        examComponentId: existing.examComponentId,
+        schoolId: existing.schoolId,
+        prisma: tx,
+      });
       const claimed = await tx.gradeEntry.updateMany({
         where: { id, OR: [{ status: "ACCEPTED" }, { isLocked: true }] },
         data: {
@@ -2731,6 +2801,18 @@ export const examService = {
           changedAt: new Date(),
         },
       });
+      await (tx as any).gradeAudit.create({
+        data: {
+          schoolId: existing.schoolId,
+          actorId: reviewerId,
+          action: "REOPEN",
+          entityType: "GradeEntry",
+          entityId: id,
+          before: { status: existing.status, isLocked: existing.isLocked },
+          after: { status: "DRAFT", isLocked: false },
+          reason,
+        },
+      });
       return row;
     });
 
@@ -2749,111 +2831,6 @@ export const examService = {
     }
 
     return updated;
-  },
-
-  async releaseGrades(
-    examId: string,
-    isGradesReleased: boolean,
-    opts?: { force?: boolean }
-  ) {
-    if (typeof isGradesReleased !== "boolean") {
-      throw Object.assign(new Error("isGradesReleased must be a boolean"), {
-        status: 400,
-        code: "INVALID_RELEASE_FLAG",
-      });
-    }
-
-    const existing = await prisma.exam.findUnique({ where: { id: examId } });
-    if (!existing) {
-      throw Object.assign(new Error("Exam not found"), { status: 404 });
-    }
-
-    if (isGradesReleased) {
-      const entries = await prisma.gradeEntry.findMany({
-        where: { examId },
-        select: { status: true },
-      });
-      const counts = entries.reduce<Record<string, number>>((acc, entry) => {
-        acc[entry.status] = (acc[entry.status] || 0) + 1;
-        return acc;
-      }, {});
-      const finalCount = (counts.ACCEPTED || 0) + (counts.RELEASED || 0);
-      if (!entries.length) {
-        throw Object.assign(new Error("There are no grades to release for this exam"), {
-          status: 409,
-          code: "NO_GRADES",
-        });
-      }
-      if (!finalCount) {
-        throw Object.assign(new Error("No approved grades to release yet"), {
-          status: 409,
-          code: "NO_ACCEPTED_GRADES",
-        });
-      }
-      const blocking = entries.filter(
-        (entry) =>
-          !["ACCEPTED", "RELEASED"].includes(entry.status) &&
-          !(opts?.force && entry.status === "SUBMITTED")
-      ).length;
-      if (blocking > 0) {
-        const detail = Object.entries(counts)
-          .map(([status, count]) => `${status}: ${count}`)
-          .join(", ");
-        throw Object.assign(
-          new Error(
-            `Some grades are not approved yet (${detail}). Approve them, or force-release the approved ones.`
-          ),
-          { status: 409, code: "GRADES_NOT_READY" }
-        );
-      }
-    }
-
-    const exam = await prisma.exam.update({
-      where: { id: examId },
-      data: { isGradesReleased, updatedAt: new Date() },
-    });
-
-    // Notify only on the transition into released, never on repeated toggles.
-    if (isGradesReleased && !existing.isGradesReleased) {
-      try {
-        const entries = await prisma.gradeEntry.findMany({
-          where: { examId, status: { in: ["ACCEPTED", "RELEASED"] } },
-          select: { studentId: true },
-          distinct: ["studentId"],
-        });
-        const studentIds = [...new Set(entries.map((e) => e.studentId).filter(Boolean))];
-        const payloads: {
-          schoolId: string;
-          userId: string;
-          eventKey: string;
-          title: string;
-          body: string;
-          href: string;
-          meta: Record<string, unknown>;
-        }[] = [];
-        for (const studentId of studentIds) {
-          const recipients = new Set<string>([studentId]);
-          const parentIds = await getStudentParentIds(studentId);
-          for (const parentId of parentIds) recipients.add(parentId);
-          for (const userId of recipients) {
-            payloads.push({
-              schoolId: exam.schoolId,
-              userId,
-              eventKey: "GRADE_RELEASED",
-              title: "Grades released",
-              body: `Results for ${exam.title || "an exam"} are now available.`,
-              href: `/grades/${studentId}`,
-              meta: { examId, studentId },
-            });
-          }
-        }
-        await notifyInAppMany(payloads);
-      } catch (err: any) {
-        console.warn("[academic] GRADE_RELEASED notify failed:", err?.message || err);
-      }
-    }
-
-    return exam;
   },
 
   async processResults(examId: string) {

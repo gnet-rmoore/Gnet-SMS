@@ -4,6 +4,7 @@ import { FeatureModalShell, fieldInput, fieldLabel } from "../../academics-share
 import { useAuthStore } from "../../../store/authStore";
 import { PageToast, usePageToast } from "../../academics-shared/PageToast";
 import { examsApi } from "../api";
+import { toIsoEndOfDay, toIsoInstant } from "../../../lib/dateTime";
 import type { Exam } from "../types";
 
 type Props = {
@@ -34,9 +35,25 @@ export function EditExamModal({ examId, initial, onClose, onSave }: Props) {
     }
     setSaving(true);
     try {
-      await examsApi.updateExam(examId, form);
+      // Inputs are timezone-naive; send absolute instants instead.
+      const payload = {
+        ...form,
+        startDate: toIsoInstant(form.startDate as unknown as string),
+        endDate: toIsoInstant(form.endDate as unknown as string),
+        gradeSubmissionDeadline: toIsoInstant(
+          form.gradeSubmissionDeadline as unknown as string
+        ),
+        paperDueAt: toIsoEndOfDay(form.paperDueAt as unknown as string),
+        schedulingWindowStartAt: toIsoInstant(
+          form.schedulingWindowStartAt as unknown as string
+        ),
+        schedulingWindowEndAt: toIsoInstant(
+          form.schedulingWindowEndAt as unknown as string
+        ),
+      };
+      await examsApi.updateExam(examId, payload);
       showToast(t("exams.toast.updated"), "success");
-      onSave(form);
+      onSave(payload);
       onClose();
     } catch (err: any) {
       showToast(err?.message || t("exams.toast.scheduleFailed"), "error");

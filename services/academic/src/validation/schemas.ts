@@ -66,6 +66,27 @@ export const releaseGradesSchema = z.object({
   isGradesReleased: z.boolean(),
   /** Allow releasing approved grades while other marks are still under review. */
   force: z.boolean().optional(),
+  scopeType: z.enum(["EXAM", "COMPONENT", "PERIOD"]).optional(),
+  scopeId: z.string().min(1).optional(),
+  excludeStudentIds: z.array(z.string().min(1)).max(5000).optional(),
+  reason: z.string().max(2000).optional(),
+  includeComponent: z.boolean().optional(),
+});
+
+export const gradeReleaseSchema = z.object({
+  scopeType: z.enum(["EXAM", "COMPONENT", "PERIOD"]).optional(),
+  scopeId: z.string().min(1).optional(),
+  classId: z.string().min(1).nullable().optional(),
+  subjectId: z.string().min(1).nullable().optional(),
+  force: z.boolean().optional(),
+  excludeStudentIds: z.array(z.string().min(1)).max(5000).optional(),
+  reason: z.string().max(2000).optional(),
+  includeComponent: z.boolean().optional(),
+});
+
+export const gradeReleaseRevokeSchema = z.object({
+  releaseId: z.string().min(1),
+  reason: z.string().max(2000).optional(),
 });
 
 export const gradeImportRowsSchema = z.object({
