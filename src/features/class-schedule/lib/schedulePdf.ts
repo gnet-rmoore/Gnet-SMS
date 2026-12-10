@@ -39,6 +39,8 @@ export async function downloadScheduleWeekPdf(opts: {
   periods: SchedulePeriodDto[];
   /** Map of `${day}|${periodId}` → cell */
   cells: Record<string, DraftLike>;
+  /** Teaching days of the bell schedule (defaults to Mon–Fri). */
+  daysOfWeek?: number[];
   schoolName?: string;
   academicYear?: string;
   logoUrl?: string | null;
@@ -47,6 +49,10 @@ export async function downloadScheduleWeekPdf(opts: {
 }) {
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "landscape" });
   const margin = 12;
+  const requestedDays = (opts.daysOfWeek || []).filter((d) => DAY_LABELS[d]);
+  const days = requestedDays.length
+    ? [...new Set(requestedDays)].sort((a, b) => a - b)
+    : [...GRID_DAYS];
   let y = margin;
 
   const logo = await loadImageData(opts.logoUrl);
@@ -92,7 +98,7 @@ export async function downloadScheduleWeekPdf(opts: {
   doc.setTextColor(0);
   const pageW = 297 - margin * 2;
   const periodColW = 28;
-  const dayColW = (pageW - periodColW) / GRID_DAYS.length;
+  const dayColW = (pageW - periodColW) / days.length;
   const rowH = 16;
   const startY = y;
 
@@ -102,14 +108,14 @@ export async function downloadScheduleWeekPdf(opts: {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.text("Period", margin + 2, startY + 5.5);
-  GRID_DAYS.forEach((d, i) => {
+  days.forEach((d, i) => {
     doc.text(DAY_LABELS[d] || String(d), margin + periodColW + i * dayColW + 2, startY + 5.5);
   });
 
   let rowY = startY + 8;
   doc.setFont("helvetica", "normal");
   opts.periods.forEach((period, idx) => {
-    if (rowY + rowH > 200) {
+    if (rowY + rowH > 210 - margin) {
       doc.addPage();
       rowY = margin;
     }
@@ -129,7 +135,7 @@ export async function downloadScheduleWeekPdf(opts: {
     doc.text(`${period.startTime}–${period.endTime}`, margin + 2, rowY + 10);
     doc.setTextColor(0);
 
-    GRID_DAYS.forEach((d, i) => {
+    days.forEach((d, i) => {
       const x = margin + periodColW + i * dayColW;
       doc.line(x, rowY, x, rowY + rowH);
       const cell = opts.cells[cellKey(d, period.id)];

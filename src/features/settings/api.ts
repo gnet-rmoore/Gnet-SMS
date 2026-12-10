@@ -27,7 +27,7 @@ export const settingsApi = {
   updateCertificateSettings: (schoolId: string, data: unknown) =>
     api.patch(`/api/schools/${schoolId}/certificate-settings`, data),
   fetchNotificationPrefs: (schoolId: string) =>
-    api.get(`/api/schools/${schoolId}/notification-prefs`),
+    api.get(`/api/schools/${schoolId}/notification-preferences`),
   updateNotificationPrefs: (
     schoolId: string,
     preferences: {
@@ -39,7 +39,7 @@ export const settingsApi = {
     }[],
     removeEventKeys: string[]
   ) =>
-    api.post(`/api/schools/${schoolId}/notification-prefs`, {
+    api.patch(`/api/schools/${schoolId}/notification-preferences`, {
       preferences,
       removeEventKeys,
     }),

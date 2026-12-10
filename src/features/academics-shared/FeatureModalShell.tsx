@@ -20,6 +20,9 @@ type Props = {
   lockBodyScroll?: boolean;
 };
 
+/** Stack of open dialogs so Escape only closes the topmost one. */
+const openModalStack: symbol[] = [];
+
 /** Shared Executive Slate modal chrome for Curriculum / Classrooms. */
 export function FeatureModalShell({
   title,
@@ -37,14 +40,43 @@ export function FeatureModalShell({
   const width = maxWidthClass || (wide ? "max-w-3xl" : "max-w-lg");
   const titleId = React.useId();
   const dialogRef = React.useRef<HTMLDivElement>(null);
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+
+  React.useEffect(() => {
+    if (!dialogRef.current?.contains(document.activeElement)) {
+      dialogRef.current?.focus();
+    }
+  }, []);
+
+  React.useEffect(() => {
+    const id = Symbol("modal");
+    openModalStack.push(id);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (openModalStack[openModalStack.length - 1] !== id) return;
+      event.stopPropagation();
+      onCloseRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      const index = openModalStack.indexOf(id);
+      if (index >= 0) openModalStack.splice(index, 1);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
 
   React.useEffect(() => {
     if (!lockBodyScroll || typeof document === "undefined") return;
-    const previous = document.body.style.overflow;
+    const appMain =
+      typeof document !== "undefined" ? document.getElementById("app-main") : null;
+    const previousBody = document.body.style.overflow;
+    const previousMain = appMain?.style.overflow;
     document.body.style.overflow = "hidden";
-    dialogRef.current?.focus();
+    if (appMain) appMain.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = previous;
+      document.body.style.overflow = previousBody;
+      if (appMain) appMain.style.overflow = previousMain || "";
     };
   }, [lockBodyScroll]);
 

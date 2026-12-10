@@ -131,6 +131,7 @@ export function ClassSchedulePage() {
   const [auditRows, setAuditRows] = useState<ScheduleAuditDto[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
   const slotReqRef = useRef(0);
+  const lensReqRef = useRef(0);
 
   const selectedClassroom = useMemo(
     () => classrooms.find((c) => c.id === classroomId) || null,
@@ -257,30 +258,45 @@ export function ClassSchedulePage() {
   );
 
   const loadTeacherLens = async (teacherId: string) => {
+    const reqId = ++lensReqRef.current;
     setLensTeacherId(teacherId);
     if (!teacherId || !schoolId || !bell) {
       setLensEntries([]);
+      setLensLoading(false);
       return;
     }
     setLensLoading(true);
     try {
-      setLensEntries(
-        await classScheduleApi.listTimetable(schoolId, {
-          bellScheduleId: bell.id,
-          teacherId,
-        })
-      );
+      const rows = await classScheduleApi.listTimetable(schoolId, {
+        bellScheduleId: bell.id,
+        teacherId,
+      });
+      if (lensReqRef.current === reqId) setLensEntries(rows);
     } catch (err: any) {
-      showToast(err?.message || "Failed to load the teacher view", "error");
-      setLensEntries([]);
+      if (lensReqRef.current === reqId) {
+        showToast(err?.message || "Failed to load the teacher view", "error");
+        setLensEntries([]);
+      }
     } finally {
-      setLensLoading(false);
+      if (lensReqRef.current === reqId) setLensLoading(false);
     }
   };
 
   const onClassroomChange = async (id: string) => {
+    if (id === classroomId) return;
     if (dirty) {
-      showToast(t("classSchedule.toast.unsavedDiscarded"), "info");
+      const ok = await confirmAction({
+        title: t("classSchedule.confirm.discardTitle", {
+          defaultValue: "Discard unsaved changes?",
+        }),
+        text: t("classSchedule.confirm.discardText", {
+          defaultValue:
+            "Switching classrooms will discard your unsaved timetable edits.",
+        }),
+        confirmText: t("common:discard", { defaultValue: "Discard" }),
+        danger: true,
+      });
+      if (!ok) return;
     }
     setClassroomId(id);
     if (bell) await loadClassroomTimetable(bell.id, id);
@@ -343,19 +359,22 @@ export function ClassSchedulePage() {
 
   const applyCell = () => {
     if (!cellModal || !classroomId) return;
-    const teacher = teachers.find((t) => t.id === cellForm.teacherId);
-    if (!teacher) {
+    const teacherId = cellForm.teacherId;
+    const staffMatch = teachers.find((t) => t.id === teacherId);
+    const slotMatch = slotInfo?.teachers.find((a) => a.teacherId === teacherId);
+    if (!teacherId || (!staffMatch && !slotMatch)) {
       showToast(t("classSchedule.toast.selectTeacher"), "error");
       return;
     }
+    const teacherName = staffMatch?.name || slotMatch?.teacherName || "";
     const subject = subjects.find((s) => s.id === cellForm.subjectId);
     const key = cellKey(cellModal.day, cellModal.periodId);
     setDraft((prev) => ({
       ...prev,
       [key]: {
         classroomId,
-        teacherId: teacher.id,
-        teacherName: teacher.name,
+        teacherId,
+        teacherName,
         subjectId: subject?.id || null,
         subjectName: subject?.name || null,
         dayOfWeek: cellModal.day,
@@ -400,8 +419,10 @@ export function ClassSchedulePage() {
     const link = document.createElement("a");
     link.href = url;
     link.download = `schedule-findings-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const publishGrid = async () => {
@@ -574,13 +595,22 @@ export function ClassSchedulePage() {
     if (!chosen.length) return;
     setDraft((prev) => {
       const next = { ...prev };
+      // Repair assignments are keyed `repair-N`, matching damagedEntryIds[N].
+      // Only drop a conflicting original when its replacement is selected;
+      // unplaced or deselected repairs must leave the original untouched.
       if (autoMode === "repair" && autoProposal.damagedEntryIds?.length) {
-        const damaged = new Set(autoProposal.damagedEntryIds);
-        for (const entry of entries) {
-          if (damaged.has(entry.id)) {
-            delete next[cellKey(entry.dayOfWeek, entry.schedulePeriodId)];
+        const damagedByIndex = autoProposal.damagedEntryIds;
+        const entryById = new Map(entries.map((entry) => [entry.id, entry]));
+        autoProposal.assignments.forEach((suggestion, index) => {
+          if (!autoSelected.has(index)) return;
+          const match = /^repair-(\d+)$/.exec(suggestion.requirementId);
+          if (!match) return;
+          const damagedId = damagedByIndex[Number(match[1])];
+          const damagedEntry = damagedId ? entryById.get(damagedId) : null;
+          if (damagedEntry) {
+            delete next[cellKey(damagedEntry.dayOfWeek, damagedEntry.schedulePeriodId)];
           }
-        }
+        });
       }
       for (const suggestion of chosen) {
         const slots = [
@@ -621,6 +651,7 @@ export function ClassSchedulePage() {
       classroomName: selectedClassroom.name,
       bellName: bell.name,
       periods: bell.periods || [],
+      daysOfWeek: bell.daysOfWeek,
       cells: draft,
       schoolName,
       academicYear,
@@ -1409,22 +1440,29 @@ export function ClassSchedulePage() {
           wide
           onClose={() => setBellModal(false)}
           footer={
-            <div className="flex justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Button
                 type="button"
                 variant="secondary"
                 onClick={() =>
-                  setPeriodDraft((rows) => [
-                    ...rows,
-                    {
-                      periodNumber: rows.length + 1,
-                      label: `Period ${rows.length + 1}`,
-                      shortCode: `P${rows.length + 1}`,
-                      startTime: "08:00",
-                      endTime: "08:45",
-                      periodType: "LESSON",
-                    },
-                  ])
+                  setPeriodDraft((rows) => {
+                    const nextNumber =
+                      rows.reduce(
+                        (max, row) => Math.max(max, Number(row.periodNumber) || 0),
+                        0
+                      ) + 1;
+                    return [
+                      ...rows,
+                      {
+                        periodNumber: nextNumber,
+                        label: `Period ${nextNumber}`,
+                        shortCode: `P${nextNumber}`,
+                        startTime: "08:00",
+                        endTime: "08:45",
+                        periodType: "LESSON",
+                      },
+                    ];
+                  })
                 }
               >
                 Add period
@@ -1483,7 +1521,7 @@ export function ClassSchedulePage() {
             {periodDraft.map((p, idx) => (
               <div
                 key={idx}
-                className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-7 gap-2 rounded-2xl border border-slate-100 p-3"
+                className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-100 p-3 sm:grid-cols-7"
               >
                 <input
                   value={p.label}
@@ -1494,6 +1532,7 @@ export function ClassSchedulePage() {
                   }
                   className="sm:col-span-2 rounded-xl border border-slate-200 px-3 py-2 text-sm"
                   placeholder={t("classSchedule.modals.label")}
+                  aria-label={t("classSchedule.modals.label")}
                 />
                 <input
                   value={p.shortCode}
@@ -1504,6 +1543,7 @@ export function ClassSchedulePage() {
                   }
                   className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono"
                   placeholder="P1"
+                  aria-label="Short code"
                 />
                 <input
                   type="time"
@@ -1514,6 +1554,7 @@ export function ClassSchedulePage() {
                     )
                   }
                   className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono"
+                  aria-label="Start time"
                 />
                 <input
                   type="time"
@@ -1524,6 +1565,7 @@ export function ClassSchedulePage() {
                     )
                   }
                   className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono"
+                  aria-label="End time"
                 />
                 <select
                   value={p.periodType}
@@ -1534,6 +1576,7 @@ export function ClassSchedulePage() {
                   }
                   className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
                   title="Period type"
+                  aria-label="Period type"
                 >
                   <option value="LESSON">Lesson</option>
                   <option value="BREAK">Break</option>
@@ -1564,7 +1607,11 @@ export function ClassSchedulePage() {
             conflictModal.selected.has(finding.key) &&
             (conflictModal.reasons[finding.key] || "").trim().length < 10
         );
-        const canOverride = mustFix.length === 0 && shortReasons.length === 0;
+        const unselected = conflictModal.findings.filter(
+          (finding) => finding.overrideable && !conflictModal.selected.has(finding.key)
+        );
+        const canOverride =
+          mustFix.length === 0 && shortReasons.length === 0 && unselected.length === 0;
         return (
           <FeatureModalShell
             title="Schedule conflicts"

@@ -481,11 +481,22 @@ export const scheduleService = {
 
   async ensureDefaultBellSchedule(user: ScheduleUser) {
     const existing = await prisma.bellSchedule.findFirst({
-      where: { schoolId: user.schoolId, isActive: true },
+      where: { schoolId: user.schoolId },
       include: { periods: { orderBy: { orderIndex: "asc" } } },
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
     });
-    if (existing) return mapBell(existing);
+    if (existing) {
+      // Re-activate instead of creating a new bell every load when all are inactive.
+      if (!existing.isActive && this.canWrite(user.role, user.capabilities)) {
+        const activated = await prisma.bellSchedule.update({
+          where: { id: existing.id },
+          data: { isActive: true },
+          include: { periods: { orderBy: { orderIndex: "asc" } } },
+        });
+        return mapBell(activated);
+      }
+      return mapBell(existing);
+    }
     // Read-only roles see an empty state instead of a 404 when nothing exists.
     if (!this.canWrite(user.role, user.capabilities)) return null;
     return this.createBellSchedule(user, { name: "Default bell schedule", withDefaults: true });
@@ -520,17 +531,26 @@ export const scheduleService = {
         );
       }
     }
-    const row = await prisma.bellSchedule.update({
-      where: { id },
-      data: {
-        ...(input.name !== undefined ? { name: input.name.trim() || existing.name } : {}),
-        ...(input.isActive !== undefined ? { isActive: Boolean(input.isActive) } : {}),
-        ...(input.schoolYearId !== undefined ? { schoolYearId: input.schoolYearId } : {}),
-        ...(input.daysOfWeek !== undefined
-          ? { daysOfWeek: normalizeGridDays(input.daysOfWeek) }
-          : {}),
-      },
-      include: { periods: { orderBy: { orderIndex: "asc" } } },
+    const row = await prisma.$transaction(async (tx) => {
+      // Only one bell schedule can be active for a school.
+      if (input.isActive === true) {
+        await tx.bellSchedule.updateMany({
+          where: { schoolId: user.schoolId, isActive: true, id: { not: id } },
+          data: { isActive: false },
+        });
+      }
+      return tx.bellSchedule.update({
+        where: { id },
+        data: {
+          ...(input.name !== undefined ? { name: input.name.trim() || existing.name } : {}),
+          ...(input.isActive !== undefined ? { isActive: Boolean(input.isActive) } : {}),
+          ...(input.schoolYearId !== undefined ? { schoolYearId: input.schoolYearId } : {}),
+          ...(input.daysOfWeek !== undefined
+            ? { daysOfWeek: normalizeGridDays(input.daysOfWeek) }
+            : {}),
+        },
+        include: { periods: { orderBy: { orderIndex: "asc" } } },
+      });
     });
     return mapBell(row);
   },
@@ -1021,7 +1041,12 @@ export const scheduleService = {
     }
 
     const subjectIds = [
-      ...new Set(entries.map((e) => e.subjectId).filter(Boolean) as string[]),
+      ...new Set([
+        ...(entries.map((e) => e.subjectId).filter(Boolean) as string[]),
+        ...[...classroomMap.values()]
+          .map((room) => room?.subjectId)
+          .filter(Boolean) as string[],
+      ]),
     ];
     const subjects =
       subjectIds.length > 0
@@ -1197,7 +1222,9 @@ export const scheduleService = {
       }
     }
 
-    const staleIds = existingRows.filter((r) => !keptIds.has(r.id)).map((r) => r.id);
+    const staleIds = replaceClassroomId
+      ? existingRows.filter((r) => !keptIds.has(r.id)).map((r) => r.id)
+      : [];
 
     const created = await prisma.$transaction(async (tx) => {
       // Serialize saves for this school, then defer the exclusion constraints
@@ -1367,17 +1394,22 @@ export const scheduleService = {
   ) {
     if (!this.canWrite(user.role, user.capabilities)) throw httpError("Forbidden", 403);
     if (!input.bellScheduleId) throw httpError("bellScheduleId is required", 400);
+    const bell = await prisma.bellSchedule.findFirst({
+      where: { id: input.bellScheduleId, schoolId: user.schoolId },
+      select: { id: true },
+    });
+    if (!bell) throw httpError("Bell schedule not found", 404);
     const status = input.status === "DRAFT" ? "DRAFT" : "PUBLISHED";
     const result = await prisma.timetableEntry.updateMany({
       where: {
         schoolId: user.schoolId,
-        bellScheduleId: input.bellScheduleId,
+        bellScheduleId: bell.id,
         ...(input.classroomId ? { classroomId: input.classroomId } : {}),
       },
       data: { status } as any,
     });
     await (prisma as any).bellSchedule.update({
-      where: { id: input.bellScheduleId },
+      where: { id: bell.id },
       data: { revision: { increment: 1 } },
     });
     await (prisma as any).scheduleAudit.create({
@@ -1425,8 +1457,15 @@ export const scheduleService = {
     input: { bellScheduleId: string; fromClassroomId: string; toClassroomId: string }
   ) {
     if (!this.canWrite(user.role, user.capabilities)) throw httpError("Forbidden", 403);
+    if (!input.fromClassroomId || !input.toClassroomId) {
+      throw httpError("Source and target classrooms are required", 400);
+    }
     if (input.fromClassroomId === input.toClassroomId) {
       throw httpError("Source and target classrooms must differ", 400);
+    }
+    const fromRoom = await getClassroomById(input.fromClassroomId);
+    if (!fromRoom || fromRoom.schoolId !== user.schoolId) {
+      throw httpError("Source classroom not found", 400);
     }
     const source = await prisma.timetableEntry.findMany({
       where: {
@@ -1435,20 +1474,32 @@ export const scheduleService = {
         classroomId: input.fromClassroomId,
       },
     });
+    if (!source.length) {
+      // Never let an empty source wipe the target timetable.
+      throw httpError("Source classroom has no timetable to copy", 400);
+    }
     const toRoom = await getClassroomById(input.toClassroomId);
     if (!toRoom || toRoom.schoolId !== user.schoolId) {
       throw httpError("Target classroom not found", 400);
     }
-    const teacherId = toRoom.ownerTeacherId;
-    const teacher = await getIdentityUser(teacherId);
-    if (!teacher) throw httpError("Target classroom has no valid teacher", 400);
+    const ownerTeacherId = toRoom.ownerTeacherId || "";
+    if (ownerTeacherId) {
+      const teacher = await getIdentityUser(ownerTeacherId);
+      if (!teacher) throw httpError("Target classroom has no valid teacher", 400);
+    }
+    // Deterministic primary range when the source has historical ranges.
+    const primaryRange = [...source].sort((a, b) =>
+      String(a.effectiveFrom || "").localeCompare(String(b.effectiveFrom || ""))
+    )[source.length - 1];
 
     return this.putTimetable(user, {
       bellScheduleId: input.bellScheduleId,
       classroomId: input.toClassroomId,
+      effectiveFrom: primaryRange.effectiveFrom || undefined,
+      effectiveTo: primaryRange.effectiveTo || undefined,
       entries: source.map((e) => ({
         classroomId: input.toClassroomId,
-        teacherId,
+        teacherId: ownerTeacherId || e.teacherId,
         subjectId: toRoom.subjectId || e.subjectId,
         dayOfWeek: e.dayOfWeek,
         schedulePeriodId: e.schedulePeriodId,
@@ -1830,19 +1881,40 @@ export const scheduleService = {
       );
     }
 
+    // The grid sends every visible cell back as "locked", including cells that
+    // already exist in the bell. Dedupe by slot (draft wins) so the solver does
+    // not double-count teacher/class load.
+    const solverEntries = new Map<
+      string,
+      { classroomId: string; teacherId: string; dayOfWeek: number; schedulePeriodId: string }
+    >();
+    const solverSlotKey = (row: {
+      classroomId: string;
+      dayOfWeek: number;
+      schedulePeriodId: string;
+    }) => `${row.classroomId}|${row.dayOfWeek}|${row.schedulePeriodId}`;
+    for (const entry of entries) {
+      solverEntries.set(solverSlotKey(entry), {
+        classroomId: entry.classroomId,
+        teacherId: entry.teacherId,
+        dayOfWeek: entry.dayOfWeek,
+        schedulePeriodId: entry.schedulePeriodId,
+      });
+    }
+    for (const locked of input.lockedEntries || []) {
+      solverEntries.set(solverSlotKey(locked), {
+        classroomId: locked.classroomId,
+        teacherId: locked.teacherId,
+        dayOfWeek: locked.dayOfWeek,
+        schedulePeriodId: locked.schedulePeriodId,
+      });
+    }
+
     const proposal = solveTimetable({
       periods: bell.periods.map(mapPeriodWindow),
       teachers: teachers.map((teacher) => ({ id: teacher.id, name: teacher.name })),
       requirements,
-      entries: [
-        ...entries.map((entry) => ({
-          classroomId: entry.classroomId,
-          teacherId: entry.teacherId,
-          dayOfWeek: entry.dayOfWeek,
-          schedulePeriodId: entry.schedulePeriodId,
-        })),
-        ...(input.lockedEntries || []),
-      ],
+      entries: [...solverEntries.values()],
       gridDays: days,
       prefsByTeacher,
       seed: input.seed ?? 1,
@@ -2057,7 +2129,7 @@ export const scheduleService = {
       teachers: mergeTeacherCandidates(staff, scheduled),
       subjects: subjects.map((s) => ({ id: s.id, name: s.name })),
       allowedSubjectIds,
-      gridDays: [1, 2, 3, 4, 5],
+      gridDays: normalizeGridDays((bell as any).daysOfWeek),
     });
 
     return {
@@ -2106,7 +2178,12 @@ export const scheduleService = {
       where: { schoolId: user.schoolId },
       include: { schedulePeriod: true },
     });
-    const visible = entries.filter((e) => entryVisible(e, scope));
+    const canWrite = this.canWrite(user.role, user.capabilities);
+    const visible = entries.filter(
+      (e) =>
+        entryVisible(e, scope) &&
+        (canWrite || (e.status || "PUBLISHED") === "PUBLISHED")
+    );
     if (visible.length === 0) return [];
 
     const blocks = await prisma.schoolCalendarEvent.findMany({

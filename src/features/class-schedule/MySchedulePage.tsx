@@ -258,6 +258,7 @@ export function MySchedulePage() {
           : t("classSchedule.myScheduleLabel"),
       bellName: pdfBell.name,
       periods: pdfBell.periods,
+      daysOfWeek: pdfBell.daysOfWeek,
       cells: entriesToPdfCells(pdfEntries),
       schoolName,
       academicYear: academicYear || undefined,

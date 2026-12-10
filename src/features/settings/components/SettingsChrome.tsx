@@ -34,7 +34,7 @@ export function SettingsChrome({
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2 }}
-      className={`flex flex-col md:flex-row md:items-center justify-between gap-4 p-8 ${cardShell}`}
+      className={`flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 sm:p-8 ${cardShell}`}
     >
       <div>
         <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">

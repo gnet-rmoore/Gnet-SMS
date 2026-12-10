@@ -15,6 +15,7 @@ import {
   CreditCard,
   Key,
   CalendarDays,
+  ScrollText,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { useSettingsQuery } from "./hooks/useSettingsQuery";
@@ -531,7 +532,7 @@ export const Settings = () => {
   const allTabs = [
     { id: "GENERAL", label: t("settings.tabs.general"), icon: SchoolIcon },
     { id: "APPEARANCE", label: t("settings.tabs.appearance"), icon: Palette },
-    { id: "CERTIFICATES", label: t("pages:settings.certificateSettingsTab"), icon: Award },
+    { id: "CERTIFICATES", label: t("pages:settings.certificateSettingsTab"), icon: ScrollText },
     { id: "GRADING", label: t("settings.tabs.grading"), icon: Award },
     { id: "SCHOOL_YEAR", label: "School Year", icon: CalendarDays },
     { id: "SECURITY", label: t("settings.tabs.security"), icon: Shield },
@@ -899,28 +900,12 @@ export const Settings = () => {
         onRefresh={handleRefresh}
       />
 
-      {activeTab === "GENERAL" && (
-        <>
-          <AttendancePayrollSettingsCard
-            rules={attendanceRules}
-            setRules={setAttendanceRules}
-            saving={saving}
-            onSave={() => void handleSaveAttendanceOnly()}
-          />
-          {canManageLeavePolicies && (
-            <LeavePoliciesSettingsCard
-              policies={leavePolicies}
-              setPolicies={setLeavePolicies}
-              saving={saving}
-              onSave={() => void handleSaveLeavePolicies()}
-            />
-          )}
-        </>
-      )}
-
-      <div className={receiptTemplateOnly ? "w-full" : "flex flex-col lg:flex-row gap-8"}>
+      <div className={receiptTemplateOnly ? "w-full" : "flex flex-col gap-4 lg:flex-row lg:gap-8"}>
         {!receiptTemplateOnly && (
-          <nav className={`lg:w-56 shrink-0 p-3 space-y-1 lg:sticky lg:top-6 lg:self-start lg:max-h-[calc(100vh-11rem)] lg:overflow-y-auto lg:z-20 ${cardShell}`}>
+          <nav
+            aria-label={t("settings.chromeTitle")}
+            className={`sticky top-0 z-20 flex shrink-0 gap-1.5 overflow-x-auto p-3 lg:w-56 lg:flex-col lg:gap-1 lg:overflow-x-hidden lg:overflow-y-auto lg:top-6 lg:self-start lg:max-h-[calc(100vh-11rem)] ${cardShell}`}
+          >
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -929,13 +914,14 @@ export const Settings = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id as TabId)}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-colors ${
+                  aria-current={active ? "page" : undefined}
+                  className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-bold transition-colors lg:w-full lg:gap-3 lg:whitespace-normal lg:px-4 lg:py-3 ${
                     active
                       ? "bg-indigo-600 text-white"
                       : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
                   }`}
                 >
-                  <Icon className="w-5 h-5" />
+                  <Icon className="w-4 h-4 lg:w-5 lg:h-5" />
                   {tab.label}
                 </button>
               );
@@ -943,7 +929,25 @@ export const Settings = () => {
           </nav>
         )}
 
-        <div className={`${receiptTemplateOnly ? "w-full" : "flex-1"} ${cardShell} p-8 space-y-8 min-w-0`}>
+        <div className={`${receiptTemplateOnly ? "w-full" : "flex-1"} ${cardShell} p-5 sm:p-8 space-y-8 min-w-0`}>
+          {activeTab === "GENERAL" && (
+            <>
+              <AttendancePayrollSettingsCard
+                rules={attendanceRules}
+                setRules={setAttendanceRules}
+                saving={saving}
+                onSave={() => void handleSaveAttendanceOnly()}
+              />
+              {canManageLeavePolicies && (
+                <LeavePoliciesSettingsCard
+                  policies={leavePolicies}
+                  setPolicies={setLeavePolicies}
+                  saving={saving}
+                  onSave={() => void handleSaveLeavePolicies()}
+                />
+              )}
+            </>
+          )}
           {activeTab === "GENERAL" && (
             <motion.div
               initial={{ opacity: 0, y: 15 }}
