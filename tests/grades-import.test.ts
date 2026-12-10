@@ -19,6 +19,7 @@ import {
   buildGradeImportGroups,
   buildGradeScopeIndex,
   expandGradeFiles,
+  resolveParsedFileScope,
 } from "../src/features/grade-import/gradeImportBundle.ts";
 import { strToU8, zipSync } from "fflate";
 import {
@@ -564,6 +565,33 @@ const template: GradeImportTemplatePayload = {
   assert(
     conflict.issues.some((issue) => issue.code === "CONFLICTING_SCORE"),
     "different scores for the same cell across files are a conflict"
+  );
+
+  // An All-students subject template carries both Arts and Science students.
+  // It must resolve to one subject, not be rejected as a mixed scope.
+  const mixedIndex = buildGradeScopeIndex([
+    {
+      room: { id: "room-1", subjectId: "subject-1", subjectName: "Math" },
+      payload: { ...template, stream: "ARTS" },
+    },
+    {
+      room: { id: "room-1", subjectId: "subject-1", subjectName: "Math" },
+      payload: { ...template, stream: "SCIENCE" },
+    },
+  ]);
+  const mixedCsv =
+    "Class Group,Subject,Student,Assessment,Stream,Midterm score\nGrade 10A,Math,Ada,Midterm,ARTS,19\nGrade 10A,Math,Grace,Midterm,SCIENCE,18\n";
+  const mixedParsed = await parseSimpleGradeTemplateContent({
+    name: "Mixed.csv",
+    bytes: strToU8(mixedCsv),
+  });
+  const mixedScope = resolveParsedFileScope(mixedParsed, mixedIndex, {
+    periodId: "term-1",
+  });
+  assert(
+    Boolean(mixedScope.ref) &&
+      !mixedScope.issues.some((issue) => issue.code === "MIXED_SCOPE_IN_FILE"),
+    "a template with both streams resolves to one subject group"
   );
 }
 

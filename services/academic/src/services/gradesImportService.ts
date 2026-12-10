@@ -307,8 +307,13 @@ async function resolveSubjectScope(
   if (requestedStream && !["ARTS", "SCIENCE"].includes(requestedStream)) {
     throw httpError("Stream must be ARTS or SCIENCE", 400, "STREAM_INVALID");
   }
-  // Stream scoping only applies when the school has enabled streams.
-  const streamFilter = streamSettings.enforcement ? requestedStream : "";
+  // A stream filter only applies to a subject that is actually scoped to a
+  // stream. An All-students subject keeps the whole roster, even when the
+  // school enforces streams.
+  const subjectStreamScoped =
+    subjectScope.applies && subjectScope.allowedStreams !== "BOTH";
+  const streamFilter =
+    streamSettings.enforcement && subjectStreamScoped ? requestedStream : "";
   const students = members
     .map((member) => {
       const user = users.get(member.userId);
@@ -349,6 +354,7 @@ async function resolveSubjectScope(
     streamEnforcement: streamSettings.enforcement,
     subjectStreamScope: subjectScope.scope,
     subjectStreamScopeApplies: subjectScope.applies,
+    subjectStreamScoped,
   };
 }
 
@@ -476,6 +482,16 @@ async function buildTemplate(
     gradingClassroomId: first(query.gradingClassroomId),
     stream: streamFilter,
   });
+  // Ignore the requested stream for an All-students subject: it must not
+  // split the roster or the Gradebook structure. For an Arts/Science-only
+  // subject, default to that stream so the template matches validation.
+  const scopeStream =
+    scope.subjectStreamScope === "ARTS" || scope.subjectStreamScope === "SCIENCE"
+      ? scope.subjectStreamScope
+      : null;
+  const effectiveStream = scope.subjectStreamScoped
+    ? streamFilter || scopeStream
+    : null;
 
   const years = await prisma.academicYear.findMany({
     where: { schoolId },
@@ -505,7 +521,7 @@ async function buildTemplate(
   const basePayload = {
     class: scope.class,
     subject: scope.subject,
-    stream: streamFilter || null,
+    stream: effectiveStream,
     streamEnforcement: scope.streamEnforcement,
     gradingClassroom: scope.gradingClassroom
       ? {
@@ -577,7 +593,7 @@ async function buildTemplate(
   const resolved = await resolveAssessmentColumns(
     components,
     schoolGradebookConfig,
-    scope.streamEnforcement ? streamFilter : null
+    effectiveStream
   );
 
   const assessments: ImportAssessment[] = components.map((component, index) => ({
@@ -753,9 +769,10 @@ async function validateImport(
   }
 
   const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
-  const requestedStream = scope.streamEnforcement
-    ? String(body.stream || "").trim().toUpperCase() || null
-    : null;
+  const requestedStream =
+    scope.streamEnforcement && subjectStreamScoped
+      ? String(body.stream || "").trim().toUpperCase() || null
+      : null;
   const resolved = await resolveAssessmentColumns(
     components,
     schoolGradebookConfig,
@@ -863,6 +880,7 @@ async function validateImport(
     const declaredRowStream = String(row.stream || "").trim().toUpperCase();
     if (
       scope.streamEnforcement &&
+      subjectStreamScoped &&
       row.studentId &&
       declaredRowStream &&
       declaredRowStream !== (rowStream || "")
@@ -877,11 +895,17 @@ async function validateImport(
     if (!component) {
       appendImportError(row, "Assessment is not in the selected school scope");
     } else {
+      const columnKey = `${row.assessmentId}::${row.structureColumnId}`;
       const rowColumnMap =
         scope.streamEnforcement && subjectStreamScoped
           ? await columnMapForStream(rowStream)
           : columnMap;
-      column = rowColumnMap.get(`${row.assessmentId}::${row.structureColumnId}`);
+      column = rowColumnMap.get(columnKey);
+      // An All-students subject accepts a template built for the student's
+      // stream track as well as the default structure.
+      if (!column && !subjectStreamScoped && rowStream) {
+        column = (await columnMapForStream(rowStream)).get(columnKey);
+      }
       if (!column) {
         appendImportError(
           row,

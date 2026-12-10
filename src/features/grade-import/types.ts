@@ -30,6 +30,8 @@ export type GradeImportTemplatePayload = {
   /** Effective subject scope for this class-subject pair: ALL | ARTS | SCIENCE. */
   subjectStreamScope?: string;
   subjectStreamScopeApplies?: boolean;
+  /** True only when the effective scope actually splits the roster by stream. */
+  subjectStreamScoped?: boolean;
   gradingClassroom: {
     id: string;
     name: string;

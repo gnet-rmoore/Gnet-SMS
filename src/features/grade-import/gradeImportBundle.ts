@@ -377,13 +377,21 @@ export function resolveParsedFileScope(
   options: { periodId?: string } = {}
 ): { ref?: GradeScopeRef; issues: GradeImportIssue[] } {
   const issues: GradeImportIssue[] = [];
-  const scopes = new Map<string, ReturnType<typeof rowScope>>();
+  const scopes = new Map<
+    string,
+    { classGroup: string; subject: string; assessment: string; streams: Set<string> }
+  >();
   for (const row of parsed.rows) {
     const scope = rowScope(row);
-    scopes.set(
-      `${scope.classGroup}|${scope.subject}|${scope.assessment}|${scope.stream}`,
-      scope
-    );
+    const key = `${scope.classGroup}|${scope.subject}|${scope.assessment}`;
+    const current = scopes.get(key) || {
+      classGroup: scope.classGroup,
+      subject: scope.subject,
+      assessment: scope.assessment,
+      streams: new Set<string>(),
+    };
+    if (scope.stream) current.streams.add(scope.stream);
+    scopes.set(key, current);
   }
   if (!scopes.size) {
     return {
@@ -410,6 +418,7 @@ export function resolveParsedFileScope(
     };
   }
   const wanted = [...scopes.values()][0];
+  const wantedStreams = [...wanted.streams];
   let matches = index.filter(
     (ref) =>
       ref.classGroup === wanted.classGroup &&
@@ -426,28 +435,36 @@ export function resolveParsedFileScope(
     });
     return { issues };
   }
-  if (wanted.stream) {
+  if (wantedStreams.length === 1) {
     const streamMatches = matches.filter(
-      (ref) => normalize(ref.stream || "") === wanted.stream
+      (ref) => normalize(ref.stream || "") === wantedStreams[0]
     );
     if (!streamMatches.length) {
       issues.push({
         code: "STREAM_MISMATCH",
         severity: "error",
         file: parsed.sourceFileName,
-        message: `${parsed.sourceFileName} declares stream ${wanted.stream}, but no matching template exists for that stream.`,
+        message: `${parsed.sourceFileName} declares stream ${wantedStreams[0]}, but no matching template exists for that stream.`,
       });
       return { issues };
     }
     matches = streamMatches;
-  } else if (matches.length > 1 && matches.some((ref) => ref.stream)) {
-    issues.push({
-      code: "STREAM_AMBIGUOUS",
-      severity: "error",
-      file: parsed.sourceFileName,
-      message: `${parsed.sourceFileName} matches more than one stream. Include the Stream column or download the file again.`,
-    });
-    return { issues };
+  } else {
+    // No stream, or a mix of streams in one file: an All-students subject
+    // template contains every student. Collapse refs that only differ by
+    // stream for the same room/subject/assessment.
+    const byRoom = new Map<string, GradeScopeRef>();
+    for (const ref of matches) {
+      const key = [
+        ref.gradingClassroomId,
+        ref.subjectId,
+        ref.assessmentId,
+        ref.periodId,
+      ].join("|");
+      const current = byRoom.get(key);
+      if (!current || (current.stream && !ref.stream)) byRoom.set(key, ref);
+    }
+    matches = [...byRoom.values()];
   }
   if (matches.length > 1) {
     issues.push({

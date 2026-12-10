@@ -555,7 +555,7 @@ export function SchoolGradeImportPage() {
 
   const handleDownload = async () => {
     if (!scopedPayload || !activeAssessment || busy) return;
-    if (streamEnforcement && !stream) {
+    if (streamEnforcement && scopedPayload.subjectStreamScoped !== false && !stream) {
       setError("Choose a stream (Arts or Science) to download a single subject template, or use the bundle download for all streams.");
       return;
     }
@@ -593,6 +593,7 @@ export function SchoolGradeImportPage() {
       const files: Record<string, Uint8Array> = {};
       const manifestFiles: Array<Record<string, unknown>> = [];
       const usedPaths = new Set<string>();
+      const seenTemplates = new Set<string>();
       let totalBytes = 0;
 
       const uniquePath = (path: string) => {
@@ -626,12 +627,19 @@ export function SchoolGradeImportPage() {
           if (!payload.students.length || !payload.columns.length) {
             manifestFiles.push({
               subjectName: source.subjectName,
-              ...streamField,
+              ...(payload.stream ? { stream: payload.stream } : {}),
               status: "skipped",
               reason: "No students or no active Gradebook columns",
             });
             return;
           }
+          // The API ignores the requested stream for an All-students
+          // subject, so the Arts and Science jobs can return the same
+          // template. Keep one file and one manifest row.
+          const effectiveStream = String(payload.stream || "").toUpperCase();
+          const seenKey = `${source.id}:${effectiveStream}`;
+          if (seenTemplates.has(seenKey)) return;
+          seenTemplates.add(seenKey);
           const bytes = await buildSimpleSchoolGradeImportWorkbook(
             payload,
             selectedAssessment.id,
@@ -640,8 +648,8 @@ export function SchoolGradeImportPage() {
           if (totalBytes > 100 * 1024 * 1024) {
             throw new Error("The template bundle is larger than 100 MB. Narrow the scope.");
           }
-          const streamSuffix = trackStream
-            ? ` - ${trackStream === "ARTS" ? "Arts" : "Science"}`
+          const streamSuffix = effectiveStream
+            ? ` - ${effectiveStream === "ARTS" ? "Arts" : "Science"}`
             : "";
           const path = uniquePath(
             `${safeSegment(classGroupName)}/${safeSegment(selectedAssessmentLabel)}/${safeSegment(source.subjectName)}${streamSuffix}.xlsx`,
@@ -652,7 +660,7 @@ export function SchoolGradeImportPage() {
             subjectId: source.subjectId,
             subjectName: source.subjectName,
             gradingClassroomId: source.id,
-            ...(trackStream ? { stream: trackStream } : {}),
+            ...(effectiveStream ? { stream: effectiveStream } : {}),
             students: payload.students.length,
             columns: payload.columns.length,
             status: "ok",
@@ -730,7 +738,7 @@ export function SchoolGradeImportPage() {
 
   const handleFile = async (file: File | null) => {
     if (!file || busy || !scopedPayload || !selectedAssessment) return;
-    if (streamEnforcement && !stream) {
+    if (streamEnforcement && scopedPayload.subjectStreamScoped !== false && !stream) {
       setError(
         "Choose a stream (Arts or Science) before uploading a single template, or upload the bundle ZIP instead."
       );
@@ -1174,7 +1182,8 @@ export function SchoolGradeImportPage() {
                         <option value="SCIENCE">Science</option>
                       </select>
                       <p className="mt-1.5 text-[11px] font-medium text-slate-500">
-                        Each stream downloads only its students and its Gradebook structure columns.
+                        Streams apply only to Arts- or Science-scoped subjects. An
+                        All-students subject always includes the whole roster.
                       </p>
                     </label>
                   ) : null}
