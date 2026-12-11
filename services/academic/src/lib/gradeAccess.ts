@@ -236,6 +236,8 @@ async function loadWindowInputs(opts: {
   let exists = true;
   let graded: boolean | undefined;
   let componentId = opts.examComponentId || null;
+  /** A scheduled Exam's dates override the calendar component's planned dates. */
+  let examWindowApplied = false;
 
   if (opts.examId) {
     const exam = await opts.prisma.exam.findUnique({
@@ -283,6 +285,7 @@ async function loadWindowInputs(opts: {
         opensAt,
         closesAt: exam.gradeSubmissionDeadline,
       });
+      examWindowApplied = true;
     }
   }
 
@@ -306,14 +309,12 @@ async function loadWindowInputs(opts: {
       context.periodId = component.periodId;
       context.componentLabel = component.label;
       if (component.isGraded === false) graded = false;
-      inputs.push({
-        source: "COMPONENT",
-        opensAt: component.examEndDate,
-        closesAt: component.gradeSubmissionDeadline,
-      });
 
-      if (!opts.examId) {
-        // Assessment-mode entry: a linked Exam's window also applies.
+      if (!examWindowApplied) {
+        // Assessment-mode entry. A scheduled Exam is the real sitting and owns
+        // the window; the component's planned dates are only a fallback. Never
+        // combine both, or a stale calendar entry can make a valid Exam window
+        // look misconfigured.
         const where: any = { examComponentId: component.id };
         if (opts.classId) {
           where.OR = [{ classId: opts.classId }, { classId: null }];
@@ -355,7 +356,16 @@ async function loadWindowInputs(opts: {
             opensAt,
             closesAt: current.gradeSubmissionDeadline,
           });
+          examWindowApplied = true;
         }
+      }
+
+      if (!examWindowApplied) {
+        inputs.push({
+          source: "COMPONENT",
+          opensAt: component.examEndDate,
+          closesAt: component.gradeSubmissionDeadline,
+        });
       }
     }
   }

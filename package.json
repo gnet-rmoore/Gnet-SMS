@@ -67,7 +67,7 @@
     "test:certificates": "tsx tests/certificate-templates.test.ts && tsx tests/certificate-verify.test.ts",
     "test:pdf-download": "tsx tests/pdf-download-engine.test.ts",
     "test:promotion-statement": "tsx tests/promotion-statement.test.ts",
-    "test:gradebook": "tsx tests/gradebook-local.test.ts && tsx tests/assessment-structure.test.ts && tsx tests/gradebook-streams.test.ts && tsx tests/gradebook-row-columns.test.ts && tsx tests/gradebook-row-rollup.test.ts && tsx tests/grade-review-groups.test.ts && tsx tests/gradebook-column-fork.test.ts && tsx tests/grade-release-visibility.test.ts && tsx tests/grade-window.test.ts && tsx tests/grade-window-wiring.test.ts && tsx tests/stream-column-migration.test.ts",
+    "test:gradebook": "tsx tests/gradebook-local.test.ts && tsx tests/assessment-structure.test.ts && tsx tests/gradebook-streams.test.ts && tsx tests/gradebook-row-columns.test.ts && tsx tests/gradebook-row-rollup.test.ts && tsx tests/grade-review-groups.test.ts && tsx tests/gradebook-column-fork.test.ts && tsx tests/grade-release-visibility.test.ts && tsx tests/grade-window.test.ts && tsx tests/grade-window-wiring.test.ts && tsx tests/grade-window-precedence.test.ts && tsx tests/stream-column-migration.test.ts",
     "test:grades-import": "tsx tests/grades-import.test.ts && tsx tests/grades-import-stream.test.ts && tsx tests/grades-import-roles.test.ts",
     "test:grade-edit-grant": "tsx tests/grade-edit-grant.test.ts",
     "test:classroom": "tsx tests/classroom-workspace.test.ts && tsx tests/class-organization.test.ts && tsx tests/section-subject-code.test.ts && tsx tests/classroom-bulk-members.test.ts && tsx tests/classroom-support-staff.test.ts",
