@@ -1,4 +1,24 @@
 import { api } from "../../services/api";
+import type { ReportEnvelope, ReportFilters } from "./reports/reportTypes";
+
+function reportQuery(filters: ReportFilters & { section?: string }): string {
+  const q = new URLSearchParams();
+  if (filters.section) q.set("section", filters.section);
+  q.set("scopeType", filters.scopeType);
+  if (filters.periodId) q.set("periodId", filters.periodId);
+  if (filters.examComponentId) q.set("examComponentId", filters.examComponentId);
+  if (filters.classId) q.set("classId", filters.classId);
+  if (filters.gradeLevelId) q.set("gradeLevelId", filters.gradeLevelId);
+  if (filters.divisionId) q.set("divisionId", filters.divisionId);
+  if (filters.stream) q.set("stream", filters.stream);
+  if (filters.gender) q.set("gender", filters.gender);
+  if (filters.statusMode) q.set("statusMode", filters.statusMode);
+  if (filters.auditFilter) q.set("auditFilter", filters.auditFilter);
+  if (filters.topN) q.set("topN", String(filters.topN));
+  if (filters.page) q.set("page", String(filters.page));
+  if (filters.pageSize) q.set("pageSize", String(filters.pageSize));
+  return q.toString();
+}
 
 export const gradeReviewApi = {
   fetchPending: (schoolId: string, opts?: { page?: number; limit?: number }) => {
@@ -37,4 +57,27 @@ export const gradeReviewApi = {
 
   reopenEntry: (id: string, data?: { reason?: string }) =>
     api.post(`/api/grade-entries/${id}/reopen`, data || {}),
+
+  fetchReports: (schoolId: string, filters: ReportFilters) =>
+    api.get(
+      `/api/schools/${schoolId}/grade-review/reports/all?${reportQuery(filters)}`
+    ) as Promise<ReportEnvelope>,
+
+  fetchReportClassrooms: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/classrooms`) as Promise<
+      Array<{ id: string; name: string; subjectId?: string | null; parentClassroomId?: string | null }>
+    >,
+
+  fetchReportDivisions: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/divisions`) as Promise<
+      Array<{ id: string; name: string }>
+    >,
+
+  exportReportsUrl: (schoolId: string, filters: ReportFilters & { section?: string }) =>
+    `/api/schools/${schoolId}/grade-review/reports/export?${reportQuery(filters)}`,
+
+  exportReportsCsv: (schoolId: string, filters: ReportFilters & { section?: string }) =>
+    api.get(
+      `/api/schools/${schoolId}/grade-review/reports/export?${reportQuery(filters)}`
+    ) as Promise<string>,
 };

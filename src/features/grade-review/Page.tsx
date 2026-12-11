@@ -1,11 +1,13 @@
 import React from "react";
 import { RefreshCw } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { gradeReviewApi } from "./api";
 import { academicCalendarApi } from "../academics-shared/calendar/api";
 import { ReviewerQueue } from "./components/ReviewerQueue";
 import { TeacherSubmissions } from "./components/TeacherSubmissions";
+import { ReportsTab } from "./reports/ReportsTab";
 import type { ReviewGrade } from "./types";
 import { useTranslation } from "react-i18next";
 import { ListPagination } from "../../components/ui";
@@ -46,6 +48,14 @@ export function GradeReviewPage() {
 
   const isReviewer = user?.role ? REVIEWER_ROLES.has(user.role) : false;
   const slug = school?.slug || "";
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = isReviewer && searchParams.get("tab") === "reports" ? "reports" : "queue";
+  const setTab = (next: "queue" | "reports") => {
+    const params = new URLSearchParams(searchParams);
+    if (next === "reports") params.set("tab", "reports");
+    else params.delete("tab");
+    setSearchParams(params, { replace: true });
+  };
 
   const filters = useListFilters({
     fields: [],
@@ -98,9 +108,13 @@ export function GradeReviewPage() {
   }, [school?.id, isReviewer, showToast, filters.page, filters.pageSize]);
 
   React.useEffect(() => {
+    if (tab === "reports") {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     fetchData();
-  }, [fetchData]);
+  }, [fetchData, tab]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -135,6 +149,32 @@ export function GradeReviewPage() {
       </div>
 
       {isReviewer ? (
+        <div className="flex flex-wrap gap-1 border-b border-slate-200" role="tablist" aria-label={t("gradeReview.title")}>
+          {([
+            ["queue", t("gradeReview.tabs.queue")],
+            ["reports", t("gradeReview.tabs.reports")],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              aria-selected={tab === key}
+              role="tab"
+              className={`border-b-2 px-4 py-3 text-sm font-bold transition-colors ${
+                tab === key
+                  ? "border-indigo-600 text-indigo-600"
+                  : "border-transparent text-slate-400 hover:text-slate-600"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {tab === "reports" && isReviewer ? (
+        <ReportsTab />
+      ) : isReviewer ? (
         <ReviewerQueue
           schoolId={school?.id || ""}
           slug={slug}
@@ -153,7 +193,7 @@ export function GradeReviewPage() {
         />
       )}
 
-      {total > filters.pageSize ? (
+      {tab !== "reports" && total > filters.pageSize ? (
         <div className="rounded-[32px] border border-slate-200 bg-white shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden">
           <ListPagination
             total={total}

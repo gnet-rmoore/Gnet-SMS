@@ -1,0 +1,126 @@
+/**
+ * Grade Review report math (pure).
+ * Run: npx tsx tests/grade-review-report-math.test.ts
+ */
+import {
+  applyPassPolicy,
+  classifyAudit,
+  honorBandFor,
+  normalizeGender,
+  pct,
+  rankGroups,
+  summarizeStudentOutcomes,
+} from "../services/academic/src/lib/gradeReviewReportMath.ts";
+
+let failed = 0;
+function check(cond: boolean, label: string) {
+  if (cond) console.log(`PASSED: ${label}`);
+  else {
+    failed++;
+    console.error(`FAILED: ${label}`);
+  }
+}
+
+check(pct(1, 4) === 25, "pct rounds to one decimal");
+check(pct(0, 0) === 0, "empty denominator is 0, not NaN");
+check(normalizeGender("M") === "MALE" && normalizeGender("f") === "FEMALE", "gender aliases normalize");
+check(normalizeGender("") === "UNKNOWN", "missing gender is unknown");
+
+const outcomes = summarizeStudentOutcomes([
+  { studentId: "s1", subjectId: "math", componentId: "exam", weightPct: 50, percent: 80 },
+  { studentId: "s1", subjectId: "math", componentId: "ca", weightPct: 50, percent: 60 },
+  { studentId: "s1", subjectId: "eng", componentId: "exam", weightPct: 100, percent: 90 },
+  { studentId: "s2", subjectId: "math", componentId: "exam", weightPct: 100, percent: 40 },
+]);
+const s1 = outcomes.get("s1")!;
+check(s1.subjectAverages.math === 70, "component weights produce the subject average");
+check(s1.overallAverage === 80, "overall average is the mean of subject averages");
+check(s1.subjectsGraded === 2, "subject count is tracked");
+const policy = applyPassPolicy(outcomes, 60, "OVERALL");
+check(policy.get("s1")?.passed === true && policy.get("s2")?.passed === false, "pass policy uses the threshold");
+
+const allSubjects = applyPassPolicy(outcomes, 75, "ALL_SUBJECTS");
+check(allSubjects.get("s1")?.passed === false, "all-subjects policy fails on the lowest subject");
+
+const auditEmpty = classifyAudit({
+  expectedCells: 8,
+  scoredCells: 0,
+  missingCells: 8,
+  zeroCells: 0,
+  draftOnly: false,
+  hasInvalid: false,
+  hasOrphan: false,
+  hasDuplicate: false,
+});
+check(
+  auditEmpty.classification === "NO_GRADES" && auditEmpty.completeness === "NONE",
+  "no numeric scores is NO_GRADES"
+);
+const auditZero = classifyAudit({
+  expectedCells: 8,
+  scoredCells: 3,
+  missingCells: 5,
+  zeroCells: 3,
+  draftOnly: false,
+  hasInvalid: false,
+  hasOrphan: false,
+  hasDuplicate: false,
+});
+check(
+  auditZero.classification === "ZERO_ONLY" &&
+    auditZero.zeroProfile === "ALL" &&
+    auditZero.completeness === "PARTIAL",
+  "all-zero stays ZERO_ONLY while completeness remains PARTIAL"
+);
+const auditMixed = classifyAudit({
+  expectedCells: 8,
+  scoredCells: 4,
+  missingCells: 4,
+  zeroCells: 1,
+  draftOnly: false,
+  hasInvalid: false,
+  hasOrphan: false,
+  hasDuplicate: false,
+});
+check(
+  auditMixed.classification === "PARTIAL" && auditMixed.zeroProfile === "SOME",
+  "partial with one zero keeps PARTIAL and SOME"
+);
+const auditInvalid = classifyAudit({
+  expectedCells: 8,
+  scoredCells: 4,
+  missingCells: 4,
+  zeroCells: 1,
+  draftOnly: false,
+  hasInvalid: true,
+  hasOrphan: false,
+  hasDuplicate: false,
+});
+check(auditInvalid.classification === "INVALID", "invalid data wins the primary label");
+
+const ranked = rankGroups(
+  [
+    { id: "a", overallAverage: 90, subjectsGraded: 4 },
+    { id: "b", overallAverage: 90, subjectsGraded: 4 },
+    { id: "c", overallAverage: 80, subjectsGraded: 4 },
+    { id: "d", overallAverage: 70, subjectsGraded: 1 },
+  ],
+  () => "all",
+  { minSubjects: 3, topN: 1 }
+);
+check(
+  ranked.get("all")?.map((row) => row.id).join(",") === "a,b",
+  "dense ties are kept at the topN cutoff"
+);
+
+check(honorBandFor(92, 85) === "PRINCIPALS_LIST", "principal's list band");
+check(honorBandFor(86, 75) === "HONOR_ROLL", "honor roll band");
+check(honorBandFor(81, 70) === "MERIT", "merit band uses the lowest subject");
+check(honorBandFor(79, 79) === "NEAR_MISS", "near miss is separate");
+
+console.log("");
+if (failed) {
+  console.error(`${failed} grade-review report math assertion(s) failed`);
+  process.exit(1);
+}
+console.log("All grade-review report math checks passed");

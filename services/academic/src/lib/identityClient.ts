@@ -34,6 +34,8 @@ export type IdentityUserRef = {
   studentIdNumber?: string | null;
   gradeLevelId?: string | null;
   stream?: string | null;
+  gender?: string | null;
+  isActive?: boolean;
   photoUrl?: string | null;
   signatureUrl?: string | null;
 };
@@ -238,6 +240,7 @@ export type IdentityStudentRef = {
   email?: string;
   gender?: string | null;
   gradeLevelId?: string | null;
+  stream?: string | null;
   feeCohort?: string | null;
   isActive?: boolean;
 };
@@ -247,6 +250,33 @@ export async function listIdentityStudents(schoolId: string): Promise<IdentitySt
     headers: internalHeaders(),
   });
   if (!res.ok) throw new Error(`Identity list students failed: ${res.status} ${await res.text()}`);
+  const data = await res.json();
+  return Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
+}
+
+export type IdentitySchoolUserRef = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  schoolId?: string | null;
+  gender?: string | null;
+  isActive?: boolean;
+};
+
+/** Active users of one school by role (teacher/staff directories). */
+export async function listIdentityUsersByRoles(
+  schoolId: string,
+  roles: string[]
+): Promise<IdentitySchoolUserRef[]> {
+  const params = new URLSearchParams({ roles: roles.join(",") });
+  const res = await fetch(
+    `${IDENTITY_URL}/api/internal/schools/${encodeURIComponent(schoolId)}/users?${params}`,
+    { headers: internalHeaders() }
+  );
+  if (!res.ok) {
+    throw new Error(`Identity list users failed: ${res.status} ${await res.text()}`);
+  }
   const data = await res.json();
   return Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
 }

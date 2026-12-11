@@ -3,6 +3,7 @@ import { authenticate, requireTenant, requireRoles, requireResourceTenant, requi
 import { validateBody } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { examController } from "../controllers/examController";
+import { gradeReviewReportController } from "../controllers/gradeReviewReportController";
 import { requireExamCapability } from "../middleware/examAccess";
 import { SCHOOL_EXAM_CREATE_ROLES } from "../lib/examAuthorScope";
 import { GRADE_IMPORT_ROLES as DOMAIN_GRADE_IMPORT_ROLES } from "../domain/gradeImport";
@@ -70,6 +71,23 @@ router.post(
   requireTenant,
   requireRoles(EXAM_ADMIN_ROLES),
   examController.bulkReviewGradeEntries
+);
+
+// Grade Review → Reports. Keep `export` before `:section`.
+router.get(
+  "/api/schools/:schoolId/grade-review/reports/export",
+  authenticate,
+  requireTenant,
+  requireRoles(EXAM_ADMIN_ROLES),
+  gradeReviewReportController.exportReport
+);
+
+router.get(
+  "/api/schools/:schoolId/grade-review/reports/:section",
+  authenticate,
+  requireTenant,
+  requireRoles(EXAM_ADMIN_ROLES),
+  gradeReviewReportController.getReport
 );
 
 router.get(

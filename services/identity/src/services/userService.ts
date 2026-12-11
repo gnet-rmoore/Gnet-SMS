@@ -661,7 +661,7 @@ export const userService = {
         isActive: true,
         role: { in: cleaned },
       },
-      select: { id: true, name: true, email: true, role: true, schoolId: true },
+      select: { id: true, name: true, email: true, role: true, schoolId: true, gender: true, isActive: true },
       orderBy: [{ name: "asc" }, { id: "asc" }],
       ...(paging ? { skip: offset } : {}),
       take: limit,
@@ -875,6 +875,9 @@ export const userService = {
         photoUrl: true,
         studentIdNumber: true,
         stream: true,
+        gender: true,
+        gradeLevelId: true,
+        isActive: true,
       },
     });
   },

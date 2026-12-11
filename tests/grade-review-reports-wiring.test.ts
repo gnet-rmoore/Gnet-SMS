@@ -1,0 +1,47 @@
+/**
+ * Grade Review → Reports wiring.
+ * Run: npx tsx tests/grade-review-reports-wiring.test.ts
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+const root = path.resolve(import.meta.dirname, "..");
+const read = (relative: string) => fs.readFileSync(path.join(root, relative), "utf8");
+
+let failed = 0;
+function check(cond: boolean, label: string) {
+  if (cond) console.log(`PASSED: ${label}`);
+  else {
+    failed++;
+    console.error(`FAILED: ${label}`);
+  }
+}
+
+const page = read("src/features/grade-review/Page.tsx");
+const tab = read("src/features/grade-review/reports/ReportsTab.tsx");
+const route = read("services/academic/src/routes/examRoutes.ts");
+
+check(page.includes("ReportsTab") && page.includes('"reports"'), "Grade Review exposes the Reports tab");
+check(
+  tab.includes("ReportChartFrame") &&
+    tab.includes("SubmissionCompositionChart") &&
+    tab.includes("PassFailDonut") &&
+    tab.includes("TeacherScatter"),
+  "Reports tab renders the chart system"
+);
+check(
+  tab.includes("ReportPrintDocument") && tab.includes("exportPdf"),
+  "Reports tab wires the PDF print document"
+);
+check(
+  route.includes("/grade-review/reports/:section") &&
+    route.includes("/grade-review/reports/export"),
+  "academic routes expose report sections and export"
+);
+
+console.log("");
+if (failed) {
+  console.error(`${failed} reports wiring assertion(s) failed`);
+  process.exit(1);
+}
+console.log("All Grade Review reports wiring checks passed");
