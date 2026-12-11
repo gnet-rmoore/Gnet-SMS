@@ -22,6 +22,7 @@ import {
 import { letterFromScore, type GradeLegendLike } from "../../../lib/gradeLegend";
 import type { AssessmentGradeCell, AssessmentGradeRow } from "../api";
 import { columnsForStudentRow } from "../lib/rowColumns";
+import { isMissingGrade } from "../lib/missingGrades";
 import { isStreamScopedGradebook } from "../lib/streamTabs";
 import { computeRowRollup } from "../lib/rowRollup";
 import { GradebookToolbar } from "./GradebookToolbar";
@@ -288,12 +289,24 @@ export function GradebookAssessmentSheet({
     return streamRows.filter((row) => {
       if (q && !row.student.name.toLowerCase().includes(q)) return false;
       if (!showMissingOnly) return true;
-      return columnsForRow(row).some((col) => {
-        const g = row.cells[col.id]?.grade;
-        return g === null || g === undefined;
-      });
+      return columnsForRow(row).some((col) =>
+        isMissingGrade(row.cells[col.id]?.grade)
+      );
     });
   }, [streamRows, studentQuery, showMissingOnly, columnsForRow]);
+
+  /** Missing cells in the current tab, for the filter button badge. */
+  const missingGradeCount = useMemo(
+    () =>
+      streamRows.reduce(
+        (sum, row) =>
+          sum +
+          columnsForRow(row).filter((col) => isMissingGrade(row.cells[col.id]?.grade))
+            .length,
+        0
+      ),
+    [streamRows, columnsForRow]
+  );
 
   const focusCell = (studentId: string, columnId: string) => {
     const refs = inputRefs.current[`${studentId}:${columnId}`];
@@ -413,6 +426,8 @@ export function GradebookAssessmentSheet({
     const isActive = col.id === activeColumnId;
     const locked = !editable;
     const maxScore = defaultMaxScoreForColumn(rowColumn);
+    // When the missing filter is on, point at every empty/zero cell.
+    const missingHighlight = showMissingOnly && isMissingGrade(cell.grade);
 
     if (layout === "card") {
       return (
@@ -422,7 +437,9 @@ export function GradebookAssessmentSheet({
             isActive
               ? "border-indigo-300 bg-indigo-50/50 ring-1 ring-indigo-200"
               : "border-slate-200 bg-white"
-          } ${locked ? "opacity-75" : ""}`}
+          } ${locked ? "opacity-75" : ""} ${
+            missingHighlight ? "!border-amber-300 !bg-amber-50/70" : ""
+          }`}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -478,7 +495,9 @@ export function GradebookAssessmentSheet({
         key={col.id}
         className={`p-2 sm:p-2.5 text-center border-r border-slate-100/80 transition-colors ${
           isActive ? "bg-indigo-50/40" : ""
-        } ${locked ? "bg-slate-50/50" : ""}`}
+        } ${locked ? "bg-slate-50/50" : ""} ${
+          missingHighlight ? "!bg-amber-50" : ""
+        }`}
       >
         <div className="inline-flex flex-col items-center gap-1.5">
           <GradebookScoreInput
@@ -741,6 +760,17 @@ export function GradebookAssessmentSheet({
         >
           <Filter className="w-4 h-4" />
           {t("gradebook.missingScoresOnly", { defaultValue: "Missing scores" })}
+          {missingGradeCount > 0 ? (
+            <span
+              className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] ${
+                showMissingOnly
+                  ? "bg-amber-200/70 text-amber-900"
+                  : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {missingGradeCount}
+            </span>
+          ) : null}
         </button>
       </div>
 

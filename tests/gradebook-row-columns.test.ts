@@ -4,6 +4,7 @@
  */
 import type { AssessmentStructureColumn } from "../src/lib/assessmentStructure.ts";
 import { columnsForStudentRow } from "../src/features/gradebook/lib/rowColumns.ts";
+import { isMissingGrade } from "../src/features/gradebook/lib/missingGrades.ts";
 
 let failed = 0;
 function assert(cond: boolean, msg: string) {
@@ -101,6 +102,15 @@ const inactive = columnsForStudentRow(
   true
 );
 assert(inactive.map((c) => c.id).join(",") === "hw", "inactive columns are filtered");
+
+assert(isMissingGrade(null), "missing filter: null is missing");
+assert(isMissingGrade(undefined), "missing filter: undefined is missing");
+assert(isMissingGrade(""), "missing filter: empty string is missing");
+assert(isMissingGrade(" "), "missing filter: whitespace is missing");
+assert(isMissingGrade(0), "missing filter: zero is missing");
+assert(isMissingGrade("0"), "missing filter: string zero is missing");
+assert(!isMissingGrade(5), "missing filter: a real score is not missing");
+assert(!isMissingGrade("85"), "missing filter: a numeric string score is not missing");
 
 // Shared "All students" subject: the sheet passes no stream structures, so an
 // Arts and a Science student in the same class both get exactly the Default list.
