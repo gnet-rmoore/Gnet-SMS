@@ -165,10 +165,11 @@ export function AuditCompositionChart({ data }: { data?: GradebookAuditSummary }
   const row = [
     {
       name: "Audit",
-      noGrades: data?.noGradeStudents ?? 0,
-      zeroOnly: data?.zeroOnlyStudents ?? 0,
-      partial: Math.max(0, (data?.partialStudents ?? 0) - (data?.zeroOnlyStudents ?? 0)),
-      complete: data?.completeStudents ?? 0,
+      noGrades: data?.composition?.noGrades ?? data?.noGradeStudents ?? 0,
+      zeroOnly: data?.composition?.zeroOnly ?? data?.zeroOnlyStudents ?? 0,
+      invalid: data?.composition?.invalid ?? 0,
+      partial: data?.composition?.partial ?? 0,
+      complete: data?.composition?.complete ?? data?.completeStudents ?? 0,
     },
   ];
   return (
@@ -180,6 +181,7 @@ export function AuditCompositionChart({ data }: { data?: GradebookAuditSummary }
         <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, fontWeight: 600 }} />
         <Bar dataKey="noGrades" name="No grades" stackId="a" fill={REPORT_COLORS.missing} isAnimationActive={false} />
         <Bar dataKey="zeroOnly" name="All-zero" stackId="a" fill={REPORT_COLORS.returned} isAnimationActive={false} />
+        <Bar dataKey="invalid" name="Invalid" stackId="a" fill="#9f1239" isAnimationActive={false} />
         <Bar dataKey="partial" name="Partial" stackId="a" fill={REPORT_COLORS.pending} isAnimationActive={false} />
         <Bar dataKey="complete" name="Complete" stackId="a" fill={REPORT_COLORS.accepted} radius={[0, 6, 6, 0]} isAnimationActive={false} />
       </BarChart>

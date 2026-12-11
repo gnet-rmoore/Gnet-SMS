@@ -204,6 +204,13 @@ export type GradebookAuditSummary = {
   noGradePct: number;
   zeroOnlyPct: number;
   completePct: number;
+  composition?: {
+    noGrades: number;
+    zeroOnly: number;
+    invalid: number;
+    partial: number;
+    complete: number;
+  };
 };
 
 export type GradebookAuditRow = {

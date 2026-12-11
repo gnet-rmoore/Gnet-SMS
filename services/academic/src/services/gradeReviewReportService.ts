@@ -73,6 +73,9 @@ const STAFF_ROLES = [
   "DRIVER",
 ];
 
+/** Hard guard before a full-school request can exhaust memory. */
+const MAX_EXPECTED_CELLS = 50_000;
+
 type Any = any;
 
 export type ResolvedReportScope = {
@@ -546,6 +549,25 @@ async function loadContext(
     return resolved;
   };
 
+  const subjectScopeByRoom = new Map<
+    string,
+    Awaited<ReturnType<typeof resolveClassroomSubjectScope>>
+  >();
+  for (const room of subjectRooms) {
+    subjectScopeByRoom.set(
+      room.id,
+      await resolveClassroomSubjectScope({
+        schoolId,
+        subjectId: room.subjectId,
+        classroomId: room.id,
+        classGroupId: room.parentClassroomId,
+        classroomStream: room.stream,
+        classroomPolicy: room.streamPolicy,
+        cache: streamCache,
+      })
+    );
+  }
+
   const expectedCells: ExpectedCell[] = [];
   const expectedBySlot = new Map<string, ExpectedCell>();
   const expectedByStudent = new Map<string, ExpectedCell[]>();
@@ -555,15 +577,7 @@ async function loadContext(
         allowedStudentIds.has(id)
       );
       if (!members.length) continue;
-      const subjectScope = await resolveClassroomSubjectScope({
-        schoolId,
-        subjectId: room.subjectId,
-        classroomId: room.id,
-        classGroupId: room.parentClassroomId,
-        classroomStream: room.stream,
-        classroomPolicy: room.streamPolicy,
-        cache: streamCache,
-      });
+      const subjectScope = subjectScopeByRoom.get(room.id)!;
       const streamScoped =
         subjectScope.applies && subjectScope.allowedStreams !== "BOTH";
       for (const studentId of members) {
@@ -572,6 +586,14 @@ async function loadContext(
         const structure = structureFor(component, streamForRow);
         const homeroomId = dimensions.get(studentId)?.homeroomId || null;
         for (const column of structure.columns.filter((item) => item.isActive !== false)) {
+          if (expectedCells.length >= MAX_EXPECTED_CELLS) {
+            throw Object.assign(
+              new Error(
+                "This report scope is too large to build safely. Narrow it to one period or one class."
+              ),
+              { status: 409, code: "REPORT_TOO_LARGE" }
+            );
+          }
           const cell: ExpectedCell = {
             studentId,
             subjectId: String(room.subjectId),
@@ -625,12 +647,21 @@ async function loadContext(
 
   const closesAtByComponent = new Map<string, string | null>();
   for (const component of components) {
-    const examDeadlines = exams
-      .filter((exam) => exam.examComponentId === component.id)
-      .map((exam) => (exam.gradeSubmissionDeadline ? new Date(exam.gradeSubmissionDeadline).getTime() : null))
-      .filter((value): value is number => value !== null);
-    const closesAt = examDeadlines.length
-      ? new Date(Math.max(...examDeadlines)).toISOString()
+    const componentExams = exams.filter(
+      (exam) => exam.examComponentId === component.id
+    );
+    const classSpecific = componentExams.filter(
+      (exam) => input.classId && exam.classId === input.classId
+    );
+    const schoolWide = componentExams.filter((exam) => !exam.classId);
+    const candidates = classSpecific.length ? classSpecific : schoolWide;
+    // Same "current cycle" rule as the submission-window resolver.
+    const current = [...candidates].sort(
+      (a, b) =>
+        new Date(b.endDate || 0).getTime() - new Date(a.endDate || 0).getTime()
+    )[0];
+    const closesAt = current?.gradeSubmissionDeadline
+      ? new Date(current.gradeSubmissionDeadline).toISOString()
       : component.gradeSubmissionDeadline
         ? new Date(component.gradeSubmissionDeadline).toISOString()
         : null;
@@ -662,6 +693,9 @@ async function loadContext(
       structureColumnId: entry.structureColumnId,
     });
     const expected = expectedBySlot.get(key);
+    // Only columns in the student's effective structure contribute to totals.
+    // Orphans stay visible in the audit instead of silently changing averages.
+    if (entry.structureColumnId && !expected) continue;
     const component = componentById.get(String(componentId));
     outcomeRows.push({
       studentId: entry.studentId,
@@ -1082,7 +1116,11 @@ function buildPassFail(context: ReportContext) {
       ? round2(averages.reduce((sum, value) => sum + value, 0) / averages.length)
       : null,
     medianScore: averages.length
-      ? averages[Math.floor(averages.length / 2)]
+      ? averages.length % 2
+        ? averages[Math.floor(averages.length / 2)]
+        : round2(
+            (averages[averages.length / 2 - 1] + averages[averages.length / 2]) / 2
+          )
       : null,
     highestScore: averages.length ? averages[averages.length - 1] : null,
     lowestScore: averages.length ? averages[0] : null,
@@ -1332,6 +1370,12 @@ function buildPerformers(context: ReportContext) {
 function buildHonorRoll(context: ReportContext) {
   const rows = [...context.outcomes.values()]
     .filter((outcome) => outcome.subjectsGraded >= 3)
+    .filter(
+      (outcome) =>
+        !(context.entriesByStudent.get(outcome.studentId) || []).some(
+          (entry) => entry.isIncomplete
+        )
+    )
     .map((outcome) => {
       const dim = context.dimensions.get(outcome.studentId);
       const band = honorBandFor(outcome.overallAverage, outcome.lowestSubjectAverage);
@@ -1339,6 +1383,13 @@ function buildHonorRoll(context: ReportContext) {
         (scale) =>
           outcome.overallAverage >= scale.minScore && outcome.overallAverage <= scale.maxScore
       );
+      const blockers = [
+        ...(outcome.subjectsGraded < 3 ? ["MIN_SUBJECTS"] : []),
+        ...(outcome.lowestSubjectAverage != null && outcome.lowestSubjectAverage < 70
+          ? ["LOW_SUBJECT"]
+          : []),
+        ...(outcome.overallAverage < 80 ? ["AVERAGE"] : []),
+      ];
       return {
         studentId: outcome.studentId,
         name: dim?.name || "Unknown student",
@@ -1353,7 +1404,7 @@ function buildHonorRoll(context: ReportContext) {
         band,
         rankInClass: null as number | null,
         rankInDivision: null as number | null,
-        blockers: [] as string[],
+        blockers,
       };
     })
     .filter((row) => row.band !== null);
@@ -1534,11 +1585,14 @@ function buildAudit(context: ReportContext, input: ReportScopeInput) {
     const hasInvalid = entries.some((entry) => {
       if (entry.score == null) return false;
       const score = Number(entry.score);
-      const cell = expected.find(
-        (item) =>
-          item.examComponentId === entry.resolvedComponentId &&
-          item.structureColumnId === entry.structureColumnId
-      );
+      const slot = slotKey({
+        studentId: entry.studentId,
+        subjectId: entry.subjectId,
+        classId: entry.classId,
+        examComponentId: entry.resolvedComponentId,
+        structureColumnId: entry.structureColumnId,
+      });
+      const cell = context.expectedBySlot.get(slot);
       const max = entryMaxScore(entry, cell?.maxScore ?? 10);
       return !Number.isFinite(score) || score < 0 || score > max;
     });
@@ -1631,6 +1685,15 @@ function buildAudit(context: ReportContext, input: ReportScopeInput) {
       a.name.localeCompare(b.name)
   );
   const start = (input.page - 1) * input.pageSize;
+  const noGrades = rows.filter((row) => row.classification === "NO_GRADES").length;
+  const zeroOnly = rows.filter((row) => row.classification === "ZERO_ONLY").length;
+  const invalid = rows.filter((row) => row.classification === "INVALID").length;
+  const remaining = rows.filter(
+    (row) =>
+      row.classification !== "NO_GRADES" &&
+      row.classification !== "ZERO_ONLY" &&
+      row.classification !== "INVALID"
+  );
   return {
     summary: {
       studentsAudited: rows.length,
@@ -1649,6 +1712,13 @@ function buildAudit(context: ReportContext, input: ReportScopeInput) {
       noGradePct: pct(rows.filter((row) => row.classification === "NO_GRADES").length, rows.length),
       zeroOnlyPct: pct(rows.filter((row) => row.classification === "ZERO_ONLY").length, rows.length),
       completePct: pct(rows.filter((row) => row.completeness === "COMPLETE").length, rows.length),
+      composition: {
+        noGrades,
+        zeroOnly,
+        invalid,
+        partial: remaining.filter((row) => row.completeness === "PARTIAL").length,
+        complete: remaining.filter((row) => row.completeness === "COMPLETE").length,
+      },
     },
     rows: sorted.slice(start, start + input.pageSize),
     allRows: sorted,
