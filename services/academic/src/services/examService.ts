@@ -1694,6 +1694,17 @@ export const examService = {
         code: "INVALID_GRADE",
       });
     }
+    // A reviewer correcting a returned/reopened mark puts it back in the
+    // review queue instead of leaving it as an invisible draft. Unchanged
+    // rows in the same autosave keep their current status.
+    const adminOverrideResubmit =
+      isAdmin &&
+      existing != null &&
+      (existing.status === "REJECTED" ||
+        (existing.status === "DRAFT" && Boolean(existing.reviewedBy))) &&
+      (score !== existing.score ||
+        (typeof isIncomplete === "boolean" && isIncomplete !== existing.isIncomplete));
+    if (adminOverrideResubmit) status = "SUBMITTED";
 
     const incompleteData: { isIncomplete?: boolean; incompleteNote?: string | null } = {};
     if (typeof isIncomplete === "boolean") {
@@ -1757,6 +1768,9 @@ export const examService = {
         return updated;
       }).then(async (updated) => {
         if (existing.submissionBatchId && status === "DRAFT") {
+          await syncSubmissionBatchStatus(existing.submissionBatchId);
+        }
+        if (adminOverrideResubmit) {
           await syncSubmissionBatchStatus(existing.submissionBatchId);
         }
         if (status === "SUBMITTED" && !opts?.skipBatch) {
@@ -2556,6 +2570,17 @@ export const examService = {
         code: "INVALID_GRADE",
       });
     }
+    // A reviewer correcting a returned/reopened mark puts it back in the
+    // review queue instead of leaving it as an invisible draft. Unchanged
+    // rows in the same autosave keep their current status.
+    const adminOverrideResubmit =
+      isAdmin &&
+      existing != null &&
+      (existing.status === "REJECTED" ||
+        (existing.status === "DRAFT" && Boolean(existing.reviewedBy))) &&
+      (score !== existing.score ||
+        (typeof isIncomplete === "boolean" && isIncomplete !== existing.isIncomplete));
+    if (adminOverrideResubmit) status = "SUBMITTED";
 
     const incompleteData: { isIncomplete?: boolean; incompleteNote?: string | null } = {};
     if (typeof isIncomplete === "boolean") {
@@ -2623,6 +2648,9 @@ export const examService = {
         return updated;
       }).then(async (updated) => {
         if (existing.submissionBatchId && status === "DRAFT") {
+          await syncSubmissionBatchStatus(existing.submissionBatchId);
+        }
+        if (adminOverrideResubmit) {
           await syncSubmissionBatchStatus(existing.submissionBatchId);
         }
         if (status === "SUBMITTED" && !opts?.skipBatch) {
