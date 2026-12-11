@@ -105,6 +105,7 @@ const SCHOOL_SUFFIX_TO_SERVICE: Record<string, ServiceKey> = {
   "question-bank": "academic",
   "exam-papers": "academic",
   grades: "academic",
+  "grade-review": "academic",
   transcripts: "academic",
   gradebook: "academic",
   promotion: "academic",
@@ -495,10 +496,14 @@ function createApiProxy(timeoutMs: number) {
 
 const importProxy = createApiProxy(300_000);
 const standardProxy = createApiProxy(120_000);
-const IMPORT_PATH = /^\/api\/schools\/[^/]+\/(?:students|staff|teachers)\/import(?:\/|$)/;
+// Grade review reports aggregate a whole school (all grades, students,
+// classrooms); give them the same generous budget as imports instead of the
+// 120s default so a large year cannot hit the proxy timeout.
+const LONG_RUNNING_PATH =
+  /^\/api\/schools\/[^/]+\/(?:students|staff|teachers)\/import(?:\/|$)|\/grade-review\/reports(?:\/|$)/;
 
 app.use("/api", (req, res, next) => {
-  const proxy = IMPORT_PATH.test(pathnameOf(req)) ? importProxy : standardProxy;
+  const proxy = LONG_RUNNING_PATH.test(pathnameOf(req)) ? importProxy : standardProxy;
   return proxy(req, res, next);
 });
 

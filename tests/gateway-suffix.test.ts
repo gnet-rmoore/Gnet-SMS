@@ -23,17 +23,29 @@ function parseSuffixMap(src: string): Set<string> {
   return keys;
 }
 
-function schoolSuffixesFromInventory(): Set<string> {
-  const invPath = path.join(root, "docs/generated/api-endpoint-inventory.json");
-  if (!fs.existsSync(invPath)) {
-    throw new Error("Missing api-endpoint-inventory.json — run npm run inventory:api");
-  }
-  const inv = JSON.parse(fs.readFileSync(invPath, "utf8"));
+/**
+ * School-scoped suffixes straight from the route sources. The generated
+ * inventory used to live under docs/, which is no longer tracked, and a
+ * checked-out copy can be stale.
+ */
+function schoolSuffixesFromRoutes(): Set<string> {
   const suffixes = new Set<string>();
-  for (const e of inv.endpoints as { path: string; internal?: boolean }[]) {
-    if (e.internal) continue;
-    const m = e.path.match(/^\/api\/schools\/:[^/]+\/([^/:?]+)/);
-    if (m) suffixes.add(m[1]);
+  const servicesDir = path.join(root, "services");
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".ts")) {
+        const src = fs.readFileSync(full, "utf8");
+        for (const m of src.matchAll(/["'`]\/api\/schools\/:schoolId\/([A-Za-z0-9_-]+)/g)) {
+          suffixes.add(m[1]);
+        }
+      }
+    }
+  };
+  for (const service of fs.readdirSync(servicesDir)) {
+    const routesDir = path.join(servicesDir, service, "src", "routes");
+    if (fs.existsSync(routesDir)) walk(routesDir);
   }
   return suffixes;
 }
@@ -47,10 +59,14 @@ const gatewaySrc = fs.readFileSync(
   "utf8"
 );
 const mapKeys = parseSuffixMap(gatewaySrc);
-const fromRoutes = schoolSuffixesFromInventory();
+const fromRoutes = schoolSuffixesFromRoutes();
 
 assert(mapKeys.has("documents"), "map includes documents → comms");
 assert(mapKeys.has("classrooms"), "map includes classrooms → classroom");
+assert(
+  mapKeys.has("grade-review") && /"grade-review":\s*"academic"/.test(gatewaySrc),
+  "map routes school-scoped grade-review endpoints (reports) to academic"
+);
 assert(mapKeys.has("leave-requests"), "map includes leave-requests → staff");
 assert(mapKeys.has("fees"), "map includes fees → finance");
 assert(mapKeys.has("fee-payment-txns"), "map includes fee-payment-txns → finance");
