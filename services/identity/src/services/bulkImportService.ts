@@ -191,6 +191,8 @@ async function loadClassrooms(schoolId: string) {
       gradeLevelId: String(c.gradeLevelId || ""),
       schoolYearId: String(c.schoolYearId || ""),
       subjectId: String(c.subjectId || ""),
+      stream: String(c.stream || ""),
+      streamPolicy: String(c.streamPolicy || "INHERIT"),
     }))
     .filter((c) => c.id && (c.classCode || c.name));
 }
@@ -342,22 +344,68 @@ async function loadStreamEnforcement(schoolId: string) {
 const CLASSROOM_URL = process.env.CLASSROOM_URL || "http://localhost:3014";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
 
+type ClassAssignReason = "not_found" | "stream_mismatch" | "member_failed";
+type ClassAssignResult = { ok: boolean; reason?: ClassAssignReason };
+
+/**
+ * A student can only join a single-stream classroom when their stream matches.
+ * When the student has no stream yet, adopt the classroom's stream (the class
+ * is the authoritative placement); never silently override an existing one.
+ */
+async function matchStudentStreamToClassroom(
+  userId: string,
+  classroom: { stream?: string | null; streamPolicy?: string | null }
+): Promise<"ok" | "stream_mismatch"> {
+  const classStream = String(classroom.stream || "").toUpperCase();
+  const policy = String(classroom.streamPolicy || "INHERIT").toUpperCase();
+  if (!classStream || policy === "OFF") return "ok";
+  const student = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { stream: true },
+  });
+  const studentStream = String(student?.stream || "").toUpperCase();
+  if (!studentStream) {
+    await prisma.user.update({ where: { id: userId }, data: { stream: classStream } });
+    return "ok";
+  }
+  return studentStream === classStream ? "ok" : "stream_mismatch";
+}
+
+async function addStudentMember(
+  classroomId: string,
+  userId: string
+): Promise<ClassAssignResult> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (INTERNAL_TOKEN) headers["x-internal-token"] = INTERNAL_TOKEN;
+  const memberRes = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ userId, role: "STUDENT" }),
+  });
+  if (memberRes.ok) return { ok: true };
+  const data = await memberRes.json().catch(() => null);
+  return {
+    ok: false,
+    reason: data?.code === "CLASSROOM_STREAM_MISMATCH" ? "stream_mismatch" : "member_failed",
+  };
+}
+
 async function assignStudentClassroomByCode(
   schoolId: string,
   userId: string,
   classroomCode: string,
   knownClassrooms?: Awaited<ReturnType<typeof loadClassrooms>> | null
-): Promise<{ ok: boolean }> {
+): Promise<ClassAssignResult> {
   const code = String(classroomCode || "").trim();
   if (!code) return { ok: false };
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (INTERNAL_TOKEN) headers["x-internal-token"] = INTERNAL_TOKEN;
   let classrooms = knownClassrooms;
   if (!classrooms) {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (INTERNAL_TOKEN) headers["x-internal-token"] = INTERNAL_TOKEN;
     const listRes = await fetch(`${CLASSROOM_URL}/api/internal/schools/${schoolId}/classrooms`, {
       headers,
     });
-    if (!listRes.ok) return { ok: false };
+    if (!listRes.ok) return { ok: false, reason: "not_found" };
     const list = await listRes.json();
     classrooms = (Array.isArray(list) ? list : []).map((c: any) => ({
       id: String(c.id || ""),
@@ -366,6 +414,8 @@ async function assignStudentClassroomByCode(
       gradeLevelId: String(c.gradeLevelId || ""),
       schoolYearId: String(c.schoolYearId || ""),
       subjectId: String(c.subjectId || ""),
+      stream: String(c.stream || ""),
+      streamPolicy: String(c.streamPolicy || "INHERIT"),
     }));
   }
   const match = classrooms.find(
@@ -374,20 +424,17 @@ async function assignStudentClassroomByCode(
         .trim()
         .toLowerCase() === code.toLowerCase()
   );
-  if (!match?.id) return { ok: false };
-  const memberRes = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${match.id}/members`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ userId, role: "STUDENT" }),
-  });
-  return { ok: memberRes.ok };
+  if (!match?.id) return { ok: false, reason: "not_found" };
+  const streamCheck = await matchStudentStreamToClassroom(userId, match);
+  if (streamCheck !== "ok") return { ok: false, reason: streamCheck };
+  return addStudentMember(match.id, userId);
 }
 
 async function assignStudentClassroomById(
   schoolId: string,
   userId: string,
   classroomId: string
-): Promise<{ ok: boolean }> {
+): Promise<ClassAssignResult> {
   const id = String(classroomId || "").trim();
   if (!id) return { ok: false };
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -395,16 +442,14 @@ async function assignStudentClassroomById(
   const listRes = await fetch(`${CLASSROOM_URL}/api/internal/schools/${schoolId}/classrooms`, {
     headers,
   });
-  if (!listRes.ok) return { ok: false };
+  if (!listRes.ok) return { ok: false, reason: "not_found" };
   const list = await listRes.json();
   const classrooms = Array.isArray(list) ? list : [];
-  if (!classrooms.some((classroom: any) => String(classroom.id) === id)) return { ok: false };
-  const memberRes = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${id}/members`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ userId, role: "STUDENT" }),
-  });
-  return { ok: memberRes.ok };
+  const match = classrooms.find((classroom: any) => String(classroom.id) === id);
+  if (!match) return { ok: false, reason: "not_found" };
+  const streamCheck = await matchStudentStreamToClassroom(userId, match);
+  if (streamCheck !== "ok") return { ok: false, reason: streamCheck };
+  return addStudentMember(id, userId);
 }
 
 /**
@@ -985,11 +1030,15 @@ export const bulkImportService = {
               classrooms
             );
         if (!assigned.ok) {
-          warnings.push(
-            row.classroomId
-              ? `${row.email}: class group not found — student created without class assign`
-              : `${row.email}: classroom "${row.classroomCode}" not found — student created without class assign`
-          );
+          const reason =
+            assigned.reason === "stream_mismatch"
+              ? "student stream does not match the class group stream"
+              : assigned.reason === "not_found"
+                ? row.classroomId
+                  ? "class group not found"
+                  : `classroom "${row.classroomCode}" not found`
+                : "classroom assign failed";
+          warnings.push(`${row.email}: ${reason} — student created without class assign`);
         }
       } catch {
         warnings.push(`${row.email}: classroom assign failed — student still created`);

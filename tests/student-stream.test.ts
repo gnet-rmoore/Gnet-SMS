@@ -75,10 +75,11 @@ const missing = validateStudentRows({
   streamEnforcement: true,
   rows: [{ name: "Ada", email: "ada@example.com", gradeLevelId: "g1" }],
 });
-assert(!missing.canImport, "enforcement blocks a row without a stream");
+assert(missing.canImport, "enforcement does not block a row without a stream");
+assert(missing.prepared[0]?.stream === null, "an unassigned student imports without a stream");
 assert(
-  missing.rows[0]?.errors.some((message) => message.includes("stream is required")),
-  "the missing stream error is explained"
+  missing.warnings.some((message) => message.includes("no Arts/Science stream")),
+  "the missing stream is reported as a warning"
 );
 
 const disabled = validateStudentRows({

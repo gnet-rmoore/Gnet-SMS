@@ -69,7 +69,7 @@ async function main() {
   const student = readWorkbook(studentBytes);
   check(
     STUDENT_XLSX_HEADERS.join(",") ===
-      "name,email,studentIdNumber,classGroup,feeCohort,parentName,parentEmail,parentPhone,parent2Name,parent2Email,parent2Phone",
+      "name,email,studentIdNumber,classGroup,feeCohort,parentName,parentEmail,parentPhone,parent2Name,parent2Email,parent2Phone,stream",
     "student template uses classGroup and includes both guardian columns"
   );
   check(

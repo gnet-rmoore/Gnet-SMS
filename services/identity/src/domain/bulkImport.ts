@@ -631,9 +631,6 @@ export function validateStudentRows(opts: {
     const streamRaw = cellStr(row.stream);
     const stream = normalizeStudentStream(streamRaw);
     if (streamRaw && !stream) errors.push("stream must be ARTS or SCIENCE");
-    if (opts.streamEnforcement && !stream) {
-      errors.push("stream is required when streams are enabled");
-    }
 
     const dob = parseOptionalDate(cellStr(row.dob), "dob", errors);
     const passwordRaw = cellStr(row.password);
@@ -708,6 +705,14 @@ export function validateStudentRows(opts: {
 
   const errorCount = results.filter((r) => !r.ok).length;
   const validCount = results.filter((r) => r.ok).length;
+  // Streams are a school capability, not a per-student requirement: many
+  // students are not streamed yet. Report them instead of blocking the import.
+  const missingStreamRows = prepared.filter((row) => !row.stream).length;
+  if (opts.streamEnforcement && missingStreamRows) {
+    warnings.push(
+      `${missingStreamRows} student(s) have no Arts/Science stream; assign them later from Students.`
+    );
+  }
   return {
     ok: errorCount === 0 && opts.rows.length > 0,
     canImport: validCount > 0,

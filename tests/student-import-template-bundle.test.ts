@@ -9,7 +9,7 @@ import { createZipArchive } from "../services/identity/src/lib/zip";
 {
   const header = studentImportTemplateCsv().split("\n")[0];
   assert(
-    header === "name,email,studentIdNumber,gradeLevel,feeCohort,classroomCode",
+    header === "name,email,studentIdNumber,gradeLevel,feeCohort,stream,classroomCode",
     "template has only essential headers"
   );
 }
