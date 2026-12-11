@@ -269,10 +269,12 @@ export function ReviewerQueue({
             Awaiting review
           </p>
           <p className="text-3xl font-extrabold tracking-tight font-mono mt-2">
-            {grades.length}
+            {bundles.length}
           </p>
           <p className="text-xs text-slate-500 mt-1">
-            {bundles.length} submission{bundles.length === 1 ? "" : "s"}
+            {bundles.length === 1 ? "submission" : "submissions"} · {grades.length} mark
+            {grades.length === 1 ? "" : "s"} · {assessmentGroups.length} assessment
+            {assessmentGroups.length === 1 ? "" : "s"}
           </p>
         </div>
         <div className="bg-white p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">

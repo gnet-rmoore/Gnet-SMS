@@ -62,7 +62,8 @@ export function ReviewFilters({
     const map = new Map<string, number>();
     for (const group of groups) {
       const key = termKeyOf(group);
-      map.set(key, (map.get(key) || 0) + group.grades.length);
+      // Count submissions, not marks: one student can hold several marks.
+      map.set(key, (map.get(key) || 0) + group.bundles.length);
     }
     return [...map.entries()];
   }, [groups]);
@@ -72,7 +73,7 @@ export function ReviewFilters({
     [groups, term]
   );
 
-  const totalMarks = groups.reduce((sum, group) => sum + group.grades.length, 0);
+  const totalSubmissions = groups.reduce((sum, group) => sum + group.bundles.length, 0);
 
   // Nothing meaningful to navigate when everything sits in one term with one
   // assessment.
@@ -95,7 +96,7 @@ export function ReviewFilters({
             className={segmentClass(term === "ALL", "primary")}
           >
             All terms
-            <span className={countClass(term === "ALL", "primary")}>{totalMarks}</span>
+            <span className={countClass(term === "ALL", "primary")}>{totalSubmissions}</span>
           </button>
           {termCounts.map(([id, count]) => (
             <button
@@ -121,28 +122,19 @@ export function ReviewFilters({
             Assessment
           </span>
           <div className="flex gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50 p-1.5">
-            <button
-              type="button"
-              aria-pressed={assessment === "ALL"}
-              onClick={() => onAssessmentChange("ALL")}
-              className={segmentClass(assessment === "ALL", "secondary")}
-            >
-              All assessments
-              <span className={countClass(assessment === "ALL", "secondary")}>
-                {inTerm.reduce((sum, group) => sum + group.grades.length, 0)}
-              </span>
-            </button>
             {inTerm.map((group) => (
               <button
                 key={group.key}
                 type="button"
                 aria-pressed={assessment === group.key}
-                onClick={() => onAssessmentChange(group.key)}
+                onClick={() =>
+                  onAssessmentChange(assessment === group.key ? "ALL" : group.key)
+                }
                 className={segmentClass(assessment === group.key, "secondary")}
               >
                 {group.title}
                 <span className={countClass(assessment === group.key, "secondary")}>
-                  {group.grades.length}
+                  {group.bundles.length}
                 </span>
               </button>
             ))}

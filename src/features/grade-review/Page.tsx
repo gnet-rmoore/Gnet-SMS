@@ -132,7 +132,7 @@ export function GradeReviewPage() {
               </span>
               <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-slate-200">
                 {isReviewer
-                  ? `${total} submission${total === 1 ? "" : "s"} in queue`
+                  ? `${total} review item${total === 1 ? "" : "s"} in queue`
                   : `${total} mark${total === 1 ? "" : "s"} tracked`}
               </span>
             </div>
