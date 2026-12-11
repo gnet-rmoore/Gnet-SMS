@@ -9,11 +9,23 @@ export type ReviewPeriodRef = {
 
 const termKeyOf = (group: AssessmentGroup) => group.periodId || "";
 
-const pillClass = (active: boolean) =>
-  `inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
+/** Same segmented-control language as Quick Assign, sized up for the page. */
+const segmentClass = (active: boolean, tone: "primary" | "secondary") =>
+  `shrink-0 inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-colors ${
     active
-      ? "border-indigo-200 bg-indigo-50 text-indigo-700"
-      : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+      ? tone === "primary"
+        ? "bg-indigo-600 text-white shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.12)]"
+        : "bg-white text-indigo-700 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.08)] ring-1 ring-indigo-100"
+      : "text-slate-500 hover:bg-white/70 hover:text-slate-700"
+  }`;
+
+const countClass = (active: boolean, tone: "primary" | "secondary") =>
+  `rounded-md px-1.5 py-0.5 font-mono text-[11px] ${
+    active
+      ? tone === "primary"
+        ? "bg-white/20 text-white"
+        : "bg-indigo-50 text-indigo-700"
+      : "bg-slate-200/70 text-slate-600"
   }`;
 
 /**
@@ -67,64 +79,74 @@ export function ReviewFilters({
   if (termCounts.length <= 1 && inTerm.length <= 1) return null;
 
   return (
-    <div className="space-y-2 rounded-[24px] border border-slate-200 bg-white p-3 shadow-[0_1px_2px_rgb(15,23,42,0.04)]">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="px-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400">
+    <div className="space-y-4 rounded-[24px] border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] sm:p-5">
+      <div className="space-y-1.5">
+        <span className="px-1 text-[11px] font-extrabold uppercase tracking-[0.16em] text-slate-400">
           Term
         </span>
-        <button
-          type="button"
-          onClick={() => {
-            onTermChange("ALL");
-            onAssessmentChange("ALL");
-          }}
-          className={pillClass(term === "ALL")}
-        >
-          All terms
-          <span className="font-mono opacity-70">{totalMarks}</span>
-        </button>
-        {termCounts.map(([id, count]) => (
+        <div className="flex gap-2 overflow-x-auto rounded-2xl bg-slate-100 p-1.5">
           <button
-            key={id || "none"}
             type="button"
+            aria-pressed={term === "ALL"}
             onClick={() => {
-              onTermChange(id);
+              onTermChange("ALL");
               onAssessmentChange("ALL");
             }}
-            className={pillClass(term === id)}
+            className={segmentClass(term === "ALL", "primary")}
           >
-            {termLabel(id)}
-            <span className="font-mono opacity-70">{count}</span>
+            All terms
+            <span className={countClass(term === "ALL", "primary")}>{totalMarks}</span>
           </button>
-        ))}
+          {termCounts.map(([id, count]) => (
+            <button
+              key={id || "none"}
+              type="button"
+              aria-pressed={term === id}
+              onClick={() => {
+                onTermChange(id);
+                onAssessmentChange("ALL");
+              }}
+              className={segmentClass(term === id, "primary")}
+            >
+              {termLabel(id)}
+              <span className={countClass(term === id, "primary")}>{count}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {inTerm.length > 1 ? (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
-          <span className="px-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400">
+        <div className="space-y-1.5">
+          <span className="px-1 text-[11px] font-extrabold uppercase tracking-[0.16em] text-slate-400">
             Assessment
           </span>
-          <button
-            type="button"
-            onClick={() => onAssessmentChange("ALL")}
-            className={pillClass(assessment === "ALL")}
-          >
-            All assessments
-            <span className="font-mono opacity-70">
-              {inTerm.reduce((sum, group) => sum + group.grades.length, 0)}
-            </span>
-          </button>
-          {inTerm.map((group) => (
+          <div className="flex gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50 p-1.5">
             <button
-              key={group.key}
               type="button"
-              onClick={() => onAssessmentChange(group.key)}
-              className={pillClass(assessment === group.key)}
+              aria-pressed={assessment === "ALL"}
+              onClick={() => onAssessmentChange("ALL")}
+              className={segmentClass(assessment === "ALL", "secondary")}
             >
-              {group.title}
-              <span className="font-mono opacity-70">{group.grades.length}</span>
+              All assessments
+              <span className={countClass(assessment === "ALL", "secondary")}>
+                {inTerm.reduce((sum, group) => sum + group.grades.length, 0)}
+              </span>
             </button>
-          ))}
+            {inTerm.map((group) => (
+              <button
+                key={group.key}
+                type="button"
+                aria-pressed={assessment === group.key}
+                onClick={() => onAssessmentChange(group.key)}
+                className={segmentClass(assessment === group.key, "secondary")}
+              >
+                {group.title}
+                <span className={countClass(assessment === group.key, "secondary")}>
+                  {group.grades.length}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       ) : null}
     </div>
