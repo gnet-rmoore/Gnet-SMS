@@ -21,10 +21,14 @@ function reportQuery(filters: ReportFilters & { section?: string }): string {
 }
 
 export const gradeReviewApi = {
-  fetchPending: (schoolId: string, opts?: { page?: number; limit?: number }) => {
+  fetchPending: (
+    schoolId: string,
+    opts?: { page?: number; limit?: number; compact?: boolean }
+  ) => {
     const q = new URLSearchParams();
     if (opts?.page) q.set("page", String(opts.page));
     if (opts?.limit) q.set("limit", String(opts.limit));
+    if (opts?.compact) q.set("compact", "1");
     const qs = q.toString();
     return api.get(
       `/api/schools/${schoolId}/grades/pending${qs ? `?${qs}` : ""}`

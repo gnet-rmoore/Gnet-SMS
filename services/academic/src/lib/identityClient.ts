@@ -66,29 +66,30 @@ export async function getIdentityUsersByIds(
   }
   if (missing.length === 0) return map;
   if (BATCH_ENABLED) {
-    try {
-      const batch = missing.slice(0, 500);
-      const res = await fetch(`${IDENTITY_URL}/api/internal/users/bulk`, {
-        method: "POST",
-        headers: { ...internalHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: batch }),
-      });
-      if (res.ok) {
+    for (let i = 0; i < missing.length; i += 500) {
+      const batch = missing.slice(i, i + 500);
+      try {
+        const res = await fetch(`${IDENTITY_URL}/api/internal/users/bulk`, {
+          method: "POST",
+          headers: { ...internalHeaders(), "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: batch }),
+        });
+        if (!res.ok) continue;
         const data: any = await res.json();
         const list: IdentityUserRef[] = data.users || [];
         for (const u of list) {
           map.set(u.id, u);
           setCached(u.id, u);
         }
-        return map;
+      } catch {
+        // This chunk falls through to the per-user fallback below.
       }
-    } catch {
-      // fall through to chunked
     }
   }
+  const stillMissing = missing.filter((id) => !map.has(id));
   const CHUNK = 50;
-  for (let i = 0; i < missing.length; i += CHUNK) {
-    const chunk = missing.slice(i, i + CHUNK);
+  for (let i = 0; i < stillMissing.length; i += CHUNK) {
+    const chunk = stillMissing.slice(i, i + CHUNK);
     await Promise.all(
       chunk.map(async (id) => {
         const u = await getIdentityUser(id);

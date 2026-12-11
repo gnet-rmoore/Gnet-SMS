@@ -14,6 +14,8 @@ export type GradeImportTemplateQuery = {
   periodId?: string;
   assessmentIds?: string;
   stream?: string;
+  /** Discovery only: periods/assessments, no cells or student matrix. */
+  descriptor?: string;
 };
 
 export const gradeImportApi = {

@@ -231,7 +231,7 @@ export function SchoolGradeImportPage() {
   };
 
   const loadSources = React.useCallback(async () => {
-    if (!schoolId || !academicYearId) {
+    if (!schoolId) {
       setRooms([]);
       setBusy(false);
       return;
@@ -313,7 +313,7 @@ export function SchoolGradeImportPage() {
     } finally {
       setBusy(false);
     }
-  }, [schoolId, academicYearId, t]);
+  }, [schoolId, t]);
 
   // One lightweight template request per class group (not one per subject room).
   React.useEffect(() => {
@@ -332,6 +332,7 @@ export function SchoolGradeImportPage() {
         subjectId: representative.subjectId,
         gradingClassroomId: representative.id,
         academicYearId,
+        descriptor: "1",
         ...(stream ? { stream } : {}),
       })
       .then((payload) => {
@@ -421,7 +422,14 @@ export function SchoolGradeImportPage() {
         cancelled = true;
       };
     }
-    if (!schoolId || !selectedRoom || !periodId || !assessmentId) {
+    if (
+      !schoolId ||
+      !selectedRoom ||
+      !periodId ||
+      !assessmentId ||
+      !periodOptions.some((period) => period.id === periodId) ||
+      !assessmentOptions.some((assessment) => assessment.id === assessmentId)
+    ) {
       setScopedPayload(null);
       return () => {
         cancelled = true;
@@ -470,6 +478,8 @@ export function SchoolGradeImportPage() {
     academicYearId,
     stream,
     bundleEditingKey,
+    periodOptions,
+    assessmentOptions,
     t,
   ]);
 

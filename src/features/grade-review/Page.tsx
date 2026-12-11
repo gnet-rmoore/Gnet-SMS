@@ -74,12 +74,15 @@ export function GradeReviewPage() {
         const data = await gradeReviewApi.fetchPending(school.id, {
           page: filters.page,
           limit: filters.pageSize,
+          compact: true,
         });
-        const list = Array.isArray(data?.grades)
+        const list = Array.isArray(data?.grades) && data.grades.length
           ? data.grades
-          : Array.isArray(data)
-            ? data
-            : [];
+          : Array.isArray(data?.batches)
+            ? data.batches.flatMap((batch: any) => batch.grades || [])
+            : Array.isArray(data)
+              ? data
+              : [];
         setGrades(list);
         setTotal(
           Number(data?.totalPending) || Number(data?.totalBatches) || list.length

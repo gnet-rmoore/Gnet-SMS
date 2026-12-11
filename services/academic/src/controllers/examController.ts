@@ -44,6 +44,7 @@ export const examController = {
       const pendingGrades = await examService.getPendingGrades(schoolId, {
         page,
         limit,
+        compact: String(req.query.compact ?? "") === "1",
       });
       res.json(pendingGrades);
     } catch (err: any) {

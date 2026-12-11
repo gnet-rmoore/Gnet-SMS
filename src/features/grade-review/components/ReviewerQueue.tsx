@@ -150,6 +150,31 @@ export function ReviewerQueue({
   );
   const reviewFilterActive = term !== "ALL" || assessment !== "ALL";
 
+  // Derived per-bundle tab/column data is expensive on large review queues and
+  // must not be recomputed for every checkbox or expand toggle.
+  const bundleViews = React.useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        tabs: ReturnType<typeof reviewStreamTabs>;
+        columnGroups: ReturnType<typeof groupGradesByColumn>;
+      }
+    >();
+    for (const group of visibleGroups) {
+      for (const bundle of group.bundles) {
+        const tabs = reviewStreamTabs(bundle.grades);
+        const activeTab = streamTab[bundle.key] || "ALL";
+        map.set(bundle.key, {
+          tabs,
+          columnGroups: groupGradesByColumn(
+            filterByStreamTab(bundle.grades, activeTab)
+          ),
+        });
+      }
+    }
+    return map;
+  }, [visibleGroups, streamTab]);
+
   const toggleExpand = (key: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -485,11 +510,10 @@ export function ReviewerQueue({
             const ids = bundle.grades.map((g) => g.id);
             const allSelected = ids.every((id) => selected.has(id));
             const avg = avgScore(bundle);
-            const tabs = reviewStreamTabs(bundle.grades);
+            const view = bundleViews.get(bundle.key);
+            const tabs = view?.tabs || [];
             const activeTab = streamTab[bundle.key] || "ALL";
-            const columnGroups = groupGradesByColumn(
-              filterByStreamTab(bundle.grades, activeTab)
-            );
+            const columnGroups = view?.columnGroups || [];
             return (
               <motion.div
                 key={bundle.key}

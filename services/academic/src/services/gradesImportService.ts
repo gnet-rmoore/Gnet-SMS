@@ -476,6 +476,8 @@ async function buildTemplate(
   if (streamFilter && !["ARTS", "SCIENCE"].includes(streamFilter)) {
     throw httpError("Stream must be ARTS or SCIENCE", 400, "STREAM_INVALID");
   }
+  /** Discovery request: periods/assessments only, no cells or student matrix. */
+  const descriptorOnly = String(first(query.descriptor) || "") === "1";
   const scope = await resolveSubjectScope(schoolId, actor, {
     classId: first(query.classId) || "",
     subjectId: first(query.subjectId),
@@ -553,7 +555,7 @@ async function buildTemplate(
         notes: string | null;
       }
     >,
-    legend: await legendBands(schoolId),
+    legend: descriptorOnly ? [] : await legendBands(schoolId),
     limits: {
       maxRows: GRADE_IMPORT_MAX_ROWS,
       maxFileBytes: 5 * 1024 * 1024,
@@ -613,7 +615,7 @@ async function buildTemplate(
     academicYearId === "CURRENT_YEAR"
       ? ["CURRENT_YEAR"]
       : [academicYearId, ...(isActiveYear ? ["CURRENT_YEAR"] : [])];
-  const existingGrades = components.length
+  const existingGrades = components.length && !descriptorOnly
     ? await prisma.gradeEntry.findMany({
         where: {
           schoolId,
@@ -655,7 +657,7 @@ async function buildTemplate(
   // assessments. Only block a download once the caller has narrowed the scope,
   // otherwise the School-wide page could not even list a large class.
   const scopeNarrowed = Boolean(selectedPeriodId) || Boolean(requestedIds?.length);
-  if (scopeNarrowed && estimatedRows > GRADE_IMPORT_MAX_ROWS) {
+  if (!descriptorOnly && scopeNarrowed && estimatedRows > GRADE_IMPORT_MAX_ROWS) {
     throw httpError(
       `Template would contain ${estimatedRows} rows. Narrow the term or select fewer assessments (max ${GRADE_IMPORT_MAX_ROWS}).`,
       413,
@@ -671,9 +673,10 @@ async function buildTemplate(
       orderIndex: period.orderIndex ?? 0,
     })),
     scope: { academicYearId, periodId: selectedPeriodId, assessments },
-    columns: resolved.columns,
+    columns: descriptorOnly ? [] : resolved.columns,
+    students: descriptorOnly ? [] : scope.students,
     cells,
-    limits: { ...basePayload.limits, estimatedRows },
+    limits: { ...basePayload.limits, estimatedRows: descriptorOnly ? 0 : estimatedRows },
   };
 }
 

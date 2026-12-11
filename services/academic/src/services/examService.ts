@@ -180,11 +180,47 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
     ...rows.flatMap((r) => [r.studentId, r.enteredBy, r.reviewedBy].filter(Boolean) as string[]),
   ];
   const classIds = [...new Set(rows.map((r) => r.classId).filter(Boolean))];
-  const users = await getIdentityUsersByIds(userIds);
-  const classrooms = await Promise.all(classIds.map((id) => getClassroomById(id)));
+  const examIds = [...new Set(rows.map((r) => r.examId).filter(Boolean))];
+  const componentIds = [...new Set(rows.map((r) => r.examComponentId).filter(Boolean))];
+  const subjectIds = [...new Set(rows.map((r) => r.subjectId).filter(Boolean))];
+  const schoolIds = [...new Set(rows.map((r) => r.schoolId).filter(Boolean))];
+  const tenant = schoolIds.length ? { schoolId: { in: schoolIds } } : {};
+  const [users, classrooms, exams, components, subjects] = await Promise.all([
+    getIdentityUsersByIds(userIds),
+    // A classroom-service hiccup must not take down the whole review queue.
+    Promise.all(classIds.map((id) => getClassroomById(id).catch(() => null))),
+    examIds.length
+      ? prisma.exam.findMany({
+          where: { id: { in: examIds }, ...tenant },
+          select: { id: true, title: true },
+        })
+      : Promise.resolve([]),
+    componentIds.length
+      ? prisma.examComponent.findMany({
+          where: { id: { in: componentIds }, ...tenant },
+          select: {
+            id: true,
+            label: true,
+            shortCode: true,
+            periodId: true,
+            gradebookStructure: true,
+            gradebookStructureCustom: true,
+          },
+        })
+      : Promise.resolve([]),
+    subjectIds.length
+      ? prisma.subject.findMany({
+          where: { id: { in: subjectIds }, ...tenant },
+          select: { id: true, name: true, code: true },
+        })
+      : Promise.resolve([]),
+  ]);
   const classroomMap = new Map(
     classrooms.filter(Boolean).map((c) => [c!.id, c!])
   );
+  const examMap = new Map(exams.map((exam) => [exam.id, exam]));
+  const componentMap = new Map(components.map((component) => [component.id, component]));
+  const subjectMap = new Map(subjects.map((subject) => [subject.id, subject]));
   const streamSettings = context.streamSettings;
 
   // One structure per (assessment, stream); a review batch can mix both.
@@ -192,8 +228,7 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
     string,
     ReturnType<typeof resolveEffectiveAssessmentStructure>
   >();
-  const structureFor = (row: any, stream: "ARTS" | "SCIENCE" | null) => {
-    const component = row.examComponent;
+  const structureFor = (component: any, stream: "ARTS" | "SCIENCE" | null) => {
     const key = `${component?.id || "none"}:${stream || "default"}`;
     let resolved = structureCache.get(key);
     if (!resolved) {
@@ -213,19 +248,24 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
     const teacher = row.enteredBy ? users.get(row.enteredBy) : null;
     const reviewer = row.reviewedBy ? users.get(row.reviewedBy) : null;
     const cls = classroomMap.get(row.classId);
+    const exam = row.examId ? examMap.get(row.examId) || null : null;
+    const component = row.examComponentId
+      ? componentMap.get(row.examComponentId) || null
+      : null;
+    const subject = row.subjectId ? subjectMap.get(row.subjectId) || null : null;
     const assessmentTitle =
-      row.exam?.title ||
-      row.examComponent?.label ||
-      row.subject?.name ||
-      "Assessment";
+      exam?.title || component?.label || subject?.name || "Assessment";
     const stream = normalizeReviewStream(student?.stream);
     const structureColumn = streamSettings
-      ? structureFor(row, stream).columns.find(
+      ? structureFor(component, stream).columns.find(
           (column) => column.id === row.structureColumnId
         ) || null
       : null;
     return {
       ...row,
+      exam,
+      examComponent: component,
+      subject,
       assessmentTitle,
       structureColumn: structureColumn
         ? {
@@ -377,20 +417,11 @@ async function createSubmissionBatch(opts: {
   return batch;
 }
 
-const gradeReviewInclude = {
-  exam: { select: { id: true, title: true } },
-  examComponent: {
-    select: {
-      id: true,
-      label: true,
-      shortCode: true,
-      periodId: true,
-      gradebookStructure: true,
-      gradebookStructureCustom: true,
-    },
-  },
-  subject: { select: { id: true, name: true, code: true } },
-} as const;
+/**
+ * Grade rows stay lean in the DB round-trip: exam/component/subject metadata
+ * is repeated on every row when included. `enrichGradeRows` batches the unique
+ * ids once and attaches the same objects in memory.
+ */
 
 /**
  * Ported from src/server/services/examService.ts.
@@ -411,7 +442,7 @@ async function resolveSchoolYearId(schoolId: string): Promise<string> {
 export const examService = {
   async getPendingGrades(
     schoolId: string,
-    opts?: { page?: number; limit?: number }
+    opts?: { page?: number; limit?: number; compact?: boolean }
   ) {
     const page = Math.max(1, opts?.page || 1);
     const limit = Math.min(50, Math.max(1, opts?.limit || 20));
@@ -441,7 +472,6 @@ export const examService = {
         include: {
           entries: {
             where: { status: "SUBMITTED" },
-            include: gradeReviewInclude,
             orderBy: { updatedAt: "desc" },
           },
         },
@@ -458,7 +488,6 @@ export const examService = {
       orphanTake > 0
         ? await prisma.gradeEntry.findMany({
             where: orphanWhere,
-            include: gradeReviewInclude,
             orderBy: { updatedAt: "desc" },
             skip: orphanSkip,
             take: orphanTake,
@@ -541,16 +570,22 @@ export const examService = {
       }
     }
 
-    const flatGrades = enrichedBatches.flatMap((b) => b.grades);
+    const totalGrades = enrichedBatches.reduce(
+      (sum, batch) => sum + batch.grades.length,
+      0
+    );
+    const flatGrades = opts?.compact
+      ? []
+      : enrichedBatches.flatMap((b) => b.grades);
     return {
       page,
       limit,
       totalBatches: batchCount,
       // Pagination total: batches + legacy orphan rows, in listing order.
       totalPending: batchCount + orphanCount,
-      totalGrades: flatGrades.length,
+      totalGrades,
       batches: enrichedBatches,
-      /** @deprecated flat list for older clients */
+      /** @deprecated flat list for older clients; omit with ?compact=1 */
       grades: flatGrades,
     };
   },
@@ -593,7 +628,6 @@ export const examService = {
       prisma.gradeEntry.count({ where }),
       prisma.gradeEntry.findMany({
         where,
-        include: gradeReviewInclude,
         orderBy: { updatedAt: "desc" },
         skip,
         take: limit,
