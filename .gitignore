@@ -16,3 +16,13 @@ playwright/.cache/
 recovered-from-image/
 config_debug.txt
 config_output.txt
+
+# Documentation folders and loose document files are not tracked.
+# (Already-tracked documents stay in the repo; this only ignores new ones.)
+docs/
+doc/
+production-docs/
+*.md
+*.txt
+*.pdf
+*.docx
