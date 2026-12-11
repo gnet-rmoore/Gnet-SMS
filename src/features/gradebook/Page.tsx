@@ -128,6 +128,9 @@ export const Gradebook = () => {
   const { toast, showToast } = usePageToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  // Latest URL without making loaders depend on the search string.
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
   const slug = school?.slug;
 
   const [hubMode, setHubMode] = useState<HubMode>(() => {
@@ -202,8 +205,13 @@ export const Gradebook = () => {
     setCalendarLoadError("");
     setClassroomLoadError("");
     try {
+      // The exam list is only needed for staff (Exam hub) or an exam deep link.
+      // Teachers work in assessment mode; fetching every school exam would
+      // block their whole hub for no reason.
+      const needsExamList =
+        user?.role !== "TEACHER" || Boolean(searchParamsRef.current.get("examId"));
       const [examList, grants, legendList] = await Promise.all([
-        gradebookApi.fetchExams(school.id),
+        needsExamList ? gradebookApi.fetchExams(school.id) : Promise.resolve([]),
         api
           .get(`/api/schools/${school.id}/grades/edit-grants/mine`)
           .catch(() => []),
@@ -250,7 +258,7 @@ export const Gradebook = () => {
     } finally {
       setLoading(false);
     }
-  }, [school?.id, showToast, t]);
+  }, [school?.id, showToast, t, user?.role]);
 
   useEffect(() => {
     void loadHub();

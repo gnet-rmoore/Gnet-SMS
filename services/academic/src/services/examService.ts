@@ -466,11 +466,19 @@ export const examService = {
         : [];
 
     const reviewStreamSettings = await getSchoolStreamSettings(schoolId);
+    // Enrich every row once: this deduplicates student/teacher lookups and
+    // classroom fetches across all batches instead of paying per batch.
+    const allRows = [...batches.flatMap((b) => b.entries), ...orphanRows];
+    const enriched = await enrichGradeRows(allRows, {
+      streamSettings: reviewStreamSettings,
+    });
+    const enrichedById = new Map(enriched.map((row) => [row.id, row]));
+
     const enrichedBatches = [];
     for (const b of batches) {
-      const grades = await enrichGradeRows(b.entries, {
-        streamSettings: reviewStreamSettings,
-      });
+      const grades = b.entries
+        .map((entry) => enrichedById.get(entry.id))
+        .filter(Boolean) as typeof enriched;
       if (!grades.length) continue;
       const sample = grades[0];
       enrichedBatches.push({
@@ -498,9 +506,9 @@ export const examService = {
     }
 
     if (orphanRows.length) {
-      const grades = await enrichGradeRows(orphanRows, {
-        streamSettings: reviewStreamSettings,
-      });
+      const grades = orphanRows
+        .map((entry) => enrichedById.get(entry.id))
+        .filter(Boolean) as typeof enriched;
       // Group orphans client-compat as synthetic batches
       const map = new Map<string, any[]>();
       for (const g of grades) {

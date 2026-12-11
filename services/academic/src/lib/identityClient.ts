@@ -3,7 +3,9 @@
  */
 const IDENTITY_URL = process.env.IDENTITY_URL || process.env.MONOLITH_URL || "http://localhost:3011";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
-const BATCH_ENABLED = process.env.EXAM_IDENTITY_BATCH_ENABLED === "true";
+// Bulk lookup is the default (one request per 500 users). Set to "false" only
+// for an identity deployment that predates /api/internal/users/bulk.
+const BATCH_ENABLED = process.env.EXAM_IDENTITY_BATCH_ENABLED !== "false";
 const CACHE_TTL_MS = Number(process.env.EXAM_IDENTITY_CACHE_TTL_MS) || 60_000;
 
 function internalHeaders() {
