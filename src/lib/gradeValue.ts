@@ -64,10 +64,15 @@ export function cleanGradeValue(input: unknown): CleanGradeValue {
     } else {
       const separator = raw[last];
       const [before, after] = raw.split(separator);
-      // A single comma with three digits after is a thousands separator;
-      // a single dot is always a decimal point in this app.
+      // A single comma with three digits after is a thousands separator,
+      // except after a leading zero ("0,500" is a decimal); a single dot is
+      // always a decimal point in this app.
       decimalIndex =
-        separator === "," && after.length === 3 && before.length >= 1 && before.length <= 3
+        separator === "," &&
+        after.length === 3 &&
+        before.length >= 1 &&
+        before.length <= 3 &&
+        before !== "0"
           ? -1
           : last;
     }

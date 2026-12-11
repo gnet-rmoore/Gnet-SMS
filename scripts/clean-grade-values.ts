@@ -113,6 +113,7 @@ async function main() {
   let scanned = 0;
   let needsFix = 0;
   let applied = 0;
+  let skippedConcurrent = 0;
   let cursor: string | undefined;
 
   while (true) {
@@ -128,6 +129,7 @@ async function main() {
         maxScore: true,
         scorePercent: true,
         status: true,
+        updatedAt: true,
       },
       orderBy: { id: "asc" },
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -155,13 +157,20 @@ async function main() {
     }
 
     if (args.apply && fixes.length) {
-      await prisma.$transaction(
-        fixes.flatMap(({ row, fix }) => [
-          prisma.gradeEntry.update({
-            where: { id: row.id },
+      // Optimistic guard: a grade edited while the migration runs is skipped,
+      // never overwritten.
+      applied += await prisma.$transaction(async (tx) => {
+        let written = 0;
+        for (const { row, fix } of fixes) {
+          const updated = await tx.gradeEntry.updateMany({
+            where: { id: row.id, updatedAt: row.updatedAt },
             data: { score: fix.score, scorePercent: fix.scorePercent },
-          }),
-          prisma.gradeHistory.create({
+          });
+          if (!updated.count) {
+            skippedConcurrent++;
+            continue;
+          }
+          await tx.gradeHistory.create({
             data: {
               gradeEntryId: row.id,
               score: fix.score,
@@ -169,10 +178,11 @@ async function main() {
               feedback: `migration:clean-grade-value (${fix.actions.join(",")})`,
               changedBy: actorId,
             },
-          }),
-        ])
-      );
-      applied += fixes.length;
+          });
+          written++;
+        }
+        return written;
+      });
     }
   }
 
@@ -186,6 +196,11 @@ async function main() {
   }
   if (args.apply) console.log(`\nApplied ${applied} fix(es).`);
   else console.log("\nDry run only. Re-run with --apply to write the fixes.");
+  if (skippedConcurrent) {
+    console.log(
+      `${skippedConcurrent} row(s) changed while the migration ran and were skipped; re-run to re-check them.`
+    );
+  }
 }
 
 main()

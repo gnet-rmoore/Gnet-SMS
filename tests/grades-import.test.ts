@@ -626,6 +626,7 @@ const template: GradeImportTemplatePayload = {
   assert(cleanSpaGrade("'1,234.5'").value === 1234.5, "quotes + grouping + decimal are cleaned");
   assert(cleanSpaGrade("7,5").value === 7.5, "a decimal comma is read as a decimal");
   assert(cleanSpaGrade("1,234").value === 1234, "a thousands comma is removed");
+  assert(cleanSpaGrade("0,500").value === 0.5, "a leading-zero comma is a decimal");
   assert(cleanSpaGrade("10/20").error !== null, "a fraction is rejected instead of mangled");
   assert(cleanSpaGrade("''").blank, "quotes alone are blank");
 

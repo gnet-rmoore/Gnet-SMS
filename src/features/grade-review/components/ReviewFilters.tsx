@@ -81,40 +81,42 @@ export function ReviewFilters({
 
   return (
     <div className="space-y-4 rounded-[24px] border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] sm:p-5">
-      <div className="space-y-1.5">
-        <span className="px-1 text-[11px] font-extrabold uppercase tracking-[0.16em] text-slate-400">
-          Term
-        </span>
-        <div className="flex gap-2 overflow-x-auto rounded-2xl bg-slate-100 p-1.5">
-          <button
-            type="button"
-            aria-pressed={term === "ALL"}
-            onClick={() => {
-              onTermChange("ALL");
-              onAssessmentChange("ALL");
-            }}
-            className={segmentClass(term === "ALL", "primary")}
-          >
-            All terms
-            <span className={countClass(term === "ALL", "primary")}>{totalSubmissions}</span>
-          </button>
-          {termCounts.map(([id, count]) => (
+      {termCounts.length > 1 ? (
+        <div className="space-y-1.5">
+          <span className="px-1 text-[11px] font-extrabold uppercase tracking-[0.16em] text-slate-400">
+            Term
+          </span>
+          <div className="flex gap-2 overflow-x-auto rounded-2xl bg-slate-100 p-1.5">
             <button
-              key={id || "none"}
               type="button"
-              aria-pressed={term === id}
+              aria-pressed={term === "ALL"}
               onClick={() => {
-                onTermChange(id);
+                onTermChange("ALL");
                 onAssessmentChange("ALL");
               }}
-              className={segmentClass(term === id, "primary")}
+              className={segmentClass(term === "ALL", "primary")}
             >
-              {termLabel(id)}
-              <span className={countClass(term === id, "primary")}>{count}</span>
+              All terms
+              <span className={countClass(term === "ALL", "primary")}>{totalSubmissions}</span>
             </button>
-          ))}
+            {termCounts.map(([id, count]) => (
+              <button
+                key={id || "none"}
+                type="button"
+                aria-pressed={term === id}
+                onClick={() => {
+                  onTermChange(id);
+                  onAssessmentChange("ALL");
+                }}
+                className={segmentClass(term === id, "primary")}
+              >
+                {termLabel(id)}
+                <span className={countClass(term === id, "primary")}>{count}</span>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {inTerm.length > 1 ? (
         <div className="space-y-1.5">
