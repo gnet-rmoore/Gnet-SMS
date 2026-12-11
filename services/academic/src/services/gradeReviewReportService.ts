@@ -21,6 +21,7 @@ import {
   type IdentityUserRef,
 } from "../lib/identityClient";
 import { resolveClassroomSubjectScope } from "../lib/subjectEligibility";
+import { isStreamAllowedByScope } from "../lib/subjectStreamScope";
 import { createStreamStructureCache } from "../lib/streamStructure";
 import { structureStreamForRow } from "../lib/gradebookStreamScope";
 import {
@@ -73,8 +74,16 @@ const STAFF_ROLES = [
   "DRIVER",
 ];
 
-/** Hard guard before a full-school request can exhaust memory. */
-const MAX_EXPECTED_CELLS = 50_000;
+/**
+ * Hard guard before a full-school request can exhaust memory. A whole-year
+ * report for a large school legitimately needs more than the old fixed 50k,
+ * so it is configurable, with a hard ceiling to make an env typo harmless.
+ */
+const MAX_EXPECTED_CELLS = (() => {
+  const raw = Number(process.env.GRADE_REVIEW_REPORT_MAX_CELLS);
+  const value = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 150_000;
+  return Math.min(500_000, Math.max(10_000, value));
+})();
 
 type Any = any;
 
@@ -582,6 +591,15 @@ async function loadContext(
         subjectScope.applies && subjectScope.allowedStreams !== "BOTH";
       for (const studentId of members) {
         const studentStream = studentStreams.get(studentId) || null;
+        // Same exclusion as the gradebook read path: a student who belongs to
+        // another stream is not expected to have grades in this subject room.
+        if (
+          streamScoped &&
+          studentStream &&
+          !isStreamAllowedByScope(subjectScope, studentStream)
+        ) {
+          continue;
+        }
         const streamForRow = structureStreamForRow({ streamScoped, studentStream });
         const structure = structureFor(component, streamForRow);
         const homeroomId = dimensions.get(studentId)?.homeroomId || null;
@@ -589,9 +607,17 @@ async function loadContext(
           if (expectedCells.length >= MAX_EXPECTED_CELLS) {
             throw Object.assign(
               new Error(
-                "This report scope is too large to build safely. Narrow it to one period or one class."
+                `This report scope is too large to build safely (limit ${MAX_EXPECTED_CELLS.toLocaleString()} grade cells). Narrow it to one period or one class.`
               ),
-              { status: 409, code: "REPORT_TOO_LARGE" }
+              {
+                status: 409,
+                code: "REPORT_TOO_LARGE",
+                details: {
+                  maxCells: MAX_EXPECTED_CELLS,
+                  scopeType: input.scopeType,
+                  periodId: scopeResolved.scopeBase.periodId,
+                },
+              }
             );
           }
           const cell: ExpectedCell = {

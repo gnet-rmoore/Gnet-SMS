@@ -76,6 +76,7 @@ export const gradeReviewReportController = {
       res.status(err?.status || 500).json({
         error: err?.message || "Failed to build the report",
         ...(err?.code ? { code: err.code } : {}),
+        ...(err?.details ? { details: err.details } : {}),
       });
     }
   },

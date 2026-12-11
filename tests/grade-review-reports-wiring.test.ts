@@ -20,6 +20,8 @@ function check(cond: boolean, label: string) {
 const page = read("src/features/grade-review/Page.tsx");
 const tab = read("src/features/grade-review/reports/ReportsTab.tsx");
 const route = read("services/academic/src/routes/examRoutes.ts");
+const service = read("services/academic/src/services/gradeReviewReportService.ts");
+const controller = read("services/academic/src/controllers/gradeReviewReportController.ts");
 
 check(page.includes("ReportsTab") && page.includes('"reports"'), "Grade Review exposes the Reports tab");
 check(
@@ -37,6 +39,15 @@ check(
   route.includes("/grade-review/reports/:section") &&
     route.includes("/grade-review/reports/export"),
   "academic routes expose report sections and export"
+);
+check(
+  service.includes("isStreamAllowedByScope") &&
+    service.includes("GRADE_REVIEW_REPORT_MAX_CELLS"),
+  "expected-cell matrix is stream-scoped and the size guard is configurable"
+);
+check(
+  controller.includes("details: err.details"),
+  "report errors carry scope details"
 );
 
 console.log("");
