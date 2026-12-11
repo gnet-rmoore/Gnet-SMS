@@ -20,6 +20,7 @@ import {
   gradebookHref,
   type ReviewGrade,
 } from "../types";
+import { ReviewFilters, type ReviewPeriodRef } from "./ReviewFilters";
 
 type Tab = "REJECTED" | "SUBMITTED" | "ACCEPTED";
 
@@ -27,6 +28,7 @@ type Props = {
   slug: string;
   grades: ReviewGrade[];
   loading: boolean;
+  periods: ReviewPeriodRef[];
 };
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
@@ -42,9 +44,11 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
 const submissionTab = (grade: ReviewGrade): Tab =>
   grade.status === "DRAFT" ? "REJECTED" : (grade.status as Tab);
 
-export function TeacherSubmissions({ slug, grades, loading }: Props) {
+export function TeacherSubmissions({ slug, grades, loading, periods }: Props) {
   const [tab, setTab] = React.useState<Tab>("REJECTED");
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [term, setTerm] = React.useState("ALL");
+  const [assessment, setAssessment] = React.useState("ALL");
   const tabInitialized = React.useRef(false);
 
   const counts = React.useMemo(() => {
@@ -82,6 +86,15 @@ export function TeacherSubmissions({ slug, grades, loading }: Props) {
   const assessmentGroups = React.useMemo(
     () => groupBundlesByAssessment(bundles),
     [bundles]
+  );
+  const visibleGroups = React.useMemo(
+    () =>
+      assessmentGroups.filter(
+        (group) =>
+          (term === "ALL" || (group.periodId || "") === term) &&
+          (assessment === "ALL" || group.key === assessment)
+      ),
+    [assessmentGroups, term, assessment]
   );
 
   return (
@@ -152,6 +165,17 @@ export function TeacherSubmissions({ slug, grades, loading }: Props) {
         {TABS.find((t) => t.id === tab)?.hint}
       </p>
 
+      {!loading ? (
+        <ReviewFilters
+          groups={assessmentGroups}
+          periods={periods}
+          term={term}
+          assessment={assessment}
+          onTermChange={setTerm}
+          onAssessmentChange={setAssessment}
+        />
+      ) : null}
+
       {loading ? (
         <div className="space-y-4">
           {[1, 2].map((i) => (
@@ -198,7 +222,25 @@ export function TeacherSubmissions({ slug, grades, loading }: Props) {
         </div>
       ) : (
         <div className="space-y-7">
-          {assessmentGroups.map((group) => (
+          {visibleGroups.length === 0 ? (
+            <div className="rounded-[32px] border border-dashed border-slate-200 bg-white py-12 text-center">
+              <p className="text-sm font-extrabold text-slate-900">Nothing in this view</p>
+              <p className="mt-1 text-xs text-slate-500">
+                No submissions match the selected term and assessment.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setTerm("ALL");
+                  setAssessment("ALL");
+                }}
+                className="mt-4 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : null}
+          {visibleGroups.map((group) => (
             <section key={group.key} className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div className="min-w-0">

@@ -36,12 +36,14 @@ import {
 } from "../types";
 import { ListFilterBar } from "../../../components/ui";
 import { useListFilters, type FilterFieldDef } from "../../list-filters";
+import { ReviewFilters, type ReviewPeriodRef } from "./ReviewFilters";
 
 type Props = {
   schoolId: string;
   slug: string;
   grades: ReviewGrade[];
   loading: boolean;
+  periods: ReviewPeriodRef[];
   onRefresh: () => Promise<void>;
   showToast: (msg: string, type?: "success" | "error" | "info") => void;
 };
@@ -51,6 +53,7 @@ export function ReviewerQueue({
   slug,
   grades,
   loading,
+  periods,
   onRefresh,
   showToast,
 }: Props) {
@@ -58,6 +61,9 @@ export function ReviewerQueue({
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
   /** Active stream tab per submission bundle (defaults to ALL). */
   const [streamTab, setStreamTab] = React.useState<Record<string, string>>({});
+  /** Term (Exam period) then assessment navigation. */
+  const [term, setTerm] = React.useState("ALL");
+  const [assessment, setAssessment] = React.useState("ALL");
   const [busy, setBusy] = React.useState(false);
   const [rejectModal, setRejectModal] = React.useState<{
     ids: string[];
@@ -133,6 +139,16 @@ export function ReviewerQueue({
     () => groupBundlesByAssessment(bundles),
     [bundles]
   );
+  const visibleGroups = React.useMemo(
+    () =>
+      assessmentGroups.filter(
+        (group) =>
+          (term === "ALL" || (group.periodId || "") === term) &&
+          (assessment === "ALL" || group.key === assessment)
+      ),
+    [assessmentGroups, term, assessment]
+  );
+  const reviewFilterActive = term !== "ALL" || assessment !== "ALL";
 
   const toggleExpand = (key: string) => {
     setExpanded((prev) => {
@@ -303,6 +319,15 @@ export function ReviewerQueue({
         </button>
       </div>
 
+      <ReviewFilters
+        groups={assessmentGroups}
+        periods={periods}
+        term={term}
+        assessment={assessment}
+        onTermChange={setTerm}
+        onAssessmentChange={setAssessment}
+      />
+
       {selected.size > 0 && (
         <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 p-4 bg-indigo-50 border border-indigo-100 rounded-2xl">
           <p className="text-sm font-bold text-indigo-900">
@@ -348,32 +373,44 @@ export function ReviewerQueue({
             />
           ))}
         </div>
-      ) : bundles.length === 0 ? (
+      ) : visibleGroups.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-[32px] border border-dashed border-slate-200">
-          <div className="w-14 h-14 bg-emerald-50 rounded-2xl flex items-center justify-center mx-auto mb-4 text-emerald-500">
-            <CheckCircle2 className="w-7 h-7" />
+          <div
+            className={`w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-4 ${
+              bundles.length === 0 ? "bg-emerald-50 text-emerald-500" : "bg-slate-100 text-slate-400"
+            }`}
+          >
+            {bundles.length === 0 ? (
+              <CheckCircle2 className="w-7 h-7" />
+            ) : (
+              <Inbox className="w-7 h-7" />
+            )}
           </div>
           <h3 className="text-lg font-extrabold tracking-tight text-slate-900">
-            Queue is clear
+            {bundles.length === 0 ? "Queue is clear" : "Nothing in this view"}
           </h3>
           <p className="text-slate-500 max-w-sm mx-auto mt-2 text-sm">
-            {filters.hasActiveFilters
+            {filters.hasActiveFilters || reviewFilterActive
               ? "No submissions match your filters."
               : "No teacher submissions waiting for review."}
           </p>
-          {filters.hasActiveFilters && (
+          {filters.hasActiveFilters || reviewFilterActive ? (
             <button
               type="button"
-              onClick={filters.clear}
+              onClick={() => {
+                filters.clear();
+                setTerm("ALL");
+                setAssessment("ALL");
+              }}
               className="mt-4 px-4 py-2 border border-slate-200 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-50"
             >
               Clear filters
             </button>
-          )}
+          ) : null}
         </div>
       ) : (
         <div className="space-y-8">
-          {assessmentGroups.map((group) => {
+          {visibleGroups.map((group) => {
             const groupIds = group.grades.map((g) => g.id);
             const groupAllSelected =
               groupIds.length > 0 && groupIds.every((id) => selected.has(id));

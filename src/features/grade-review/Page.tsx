@@ -3,6 +3,7 @@ import { RefreshCw, ClipboardCheck } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { gradeReviewApi } from "./api";
+import { academicCalendarApi } from "../academics-shared/calendar/api";
 import { ReviewerQueue } from "./components/ReviewerQueue";
 import { TeacherSubmissions } from "./components/TeacherSubmissions";
 import type { ReviewGrade } from "./types";
@@ -20,6 +21,28 @@ export function GradeReviewPage() {
   const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [periods, setPeriods] = React.useState<
+    Array<{ id: string; label?: string | null; shortCode?: string | null }>
+  >([]);
+
+  React.useEffect(() => {
+    if (!school?.id) {
+      setPeriods([]);
+      return;
+    }
+    let cancelled = false;
+    academicCalendarApi
+      .fetchCalendar(school.id)
+      .then((calendar: any) => {
+        if (!cancelled) setPeriods(calendar?.periods || []);
+      })
+      .catch(() => {
+        if (!cancelled) setPeriods([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [school?.id]);
 
   const isReviewer = user?.role ? REVIEWER_ROLES.has(user.role) : false;
   const slug = school?.slug || "";
@@ -134,6 +157,7 @@ export function GradeReviewPage() {
           slug={slug}
           grades={grades}
           loading={loading}
+          periods={periods}
           onRefresh={onRefresh}
           showToast={showToast}
         />
@@ -142,6 +166,7 @@ export function GradeReviewPage() {
           slug={slug}
           grades={grades}
           loading={loading}
+          periods={periods}
         />
       )}
 
