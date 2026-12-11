@@ -217,8 +217,13 @@ export function GradebookAssessmentSheet({
   /** Active columns that apply to one student (its stream structure). */
   const columnsForRow = React.useCallback(
     (row: AssessmentGradeRow) =>
-      columnsForStudentRow(row, activeColumns, streamStructures, Boolean(streamEnforcement)),
-    [streamEnforcement, streamStructures, activeColumns]
+      columnsForStudentRow(
+        row,
+        activeColumns,
+        streamScoped ? streamStructures : undefined,
+        Boolean(streamEnforcement)
+      ),
+    [streamEnforcement, streamStructures, activeColumns, streamScoped]
   );
 
   const weightTotal = useMemo(() => {

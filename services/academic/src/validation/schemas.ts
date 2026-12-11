@@ -46,6 +46,7 @@ export const componentGradeBulkSchema = z.object({
   classId: z.string().min(1),
   subjectId: z.string().min(1),
   examComponentId: z.string().min(1),
+  periodId: z.string().min(1).optional(),
   status: gradeWriteStatusSchema,
   entries: z
     .array(

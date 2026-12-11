@@ -159,11 +159,14 @@ export const examController = {
     }
 
     try {
-      const exam = await examService.updateExam(id, req.body);
+      const exam = await examService.updateExam(id, req.body, user.id);
       res.json(exam);
     } catch (err: any) {
       const status = err?.status || 500;
-      res.status(status).json({ error: err?.message || "Failed to update exam" });
+      res.status(status).json({
+        error: err?.message || "Failed to update exam",
+        ...(err?.code ? { code: err.code } : {}),
+      });
     }
   },
 
@@ -310,10 +313,11 @@ export const examController = {
 
   async getAssessmentGrades(req: Request, res: Response) {
     const { schoolId } = req.params;
-    const { classId, examComponentId, subjectId } = req.query as {
+    const { classId, examComponentId, subjectId, periodId } = req.query as {
       classId?: string;
       examComponentId?: string;
       subjectId?: string;
+      periodId?: string;
     };
     if (!classId || !examComponentId) {
       return res
@@ -327,11 +331,16 @@ export const examController = {
         classId,
         examComponentId,
         subjectId,
-        { id: user.id, role: user.role }
+        { id: user.id, role: user.role },
+        periodId
       );
       res.json(payload);
     } catch (err: any) {
-      res.status(err.status || 500).json({ error: err.message || "Failed to fetch assessment grades" });
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to fetch assessment grades",
+        ...(err.code ? { code: err.code } : {}),
+        ...(err.details ? { details: err.details } : {}),
+      });
     }
   },
 

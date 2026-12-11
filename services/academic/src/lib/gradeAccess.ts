@@ -3,6 +3,11 @@ import {
   getClassroomsByMember,
   getClassroomMembers,
 } from "./classroomClient";
+import {
+  resolveGradeSubmissionWindow,
+  type GradeSubmissionWindow,
+  type GradeWindowInput,
+} from "./gradeWindow";
 
 const COMMS_URL = process.env.COMMS_URL || "http://localhost:3017";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
@@ -132,7 +137,8 @@ export async function assertScopeNotReleased(opts: ScopeInput) {
 /**
  * Enforce the grade-submission window:
  * - the scope must not be released;
- * - grades may not be submitted before the exam/sitting has ended;
+ * - grades may not be submitted before the exam/sitting has ended
+ *   (`allowBeforeStart` relaxes this for draft saves);
  * - grades may not be submitted after the configured deadline.
  *
  * `allowAfterDeadline` is only for explicit grants/reopens (never release).
@@ -147,88 +153,246 @@ export async function assertWithinSubmissionWindow(opts: {
   allowAfterDeadline?: boolean;
   allowBeforeStart?: boolean;
 }) {
-  const now = new Date();
+  // Keep the release error exactly as before (it carries the release scope).
   await assertScopeNotReleased(opts);
+
+  const { inputs, exists, graded, context } = await loadWindowInputs(opts);
+  const window = resolveGradeSubmissionWindow(inputs, {
+    exists,
+    graded,
+    released: false,
+  });
+  const label = context.componentLabel || context.examTitle || "this assessment";
+
+  if (window.state === "NOT_CREATED") {
+    throw Object.assign(
+      new Error(
+        window.reason === "EXAM_NOT_SCHEDULED"
+          ? `No exam has been scheduled for ${label} yet`
+          : `${label} has not been created yet`
+      ),
+      { status: 409, code: "NOT_CREATED", details: window }
+    );
+  }
+  if (window.state === "INVALID") {
+    throw Object.assign(
+      new Error(`The grade submission window for ${label} is misconfigured`),
+      { status: 409, code: "INVALID_WINDOW", details: window }
+    );
+  }
+  if (!opts.allowBeforeStart && window.state === "UPCOMING") {
+    throw Object.assign(
+      new Error(`Grade submission for ${label} opens after the exam ends`),
+      { status: 409, code: "WINDOW_NOT_OPEN", opensAt: window.opensAt, details: window }
+    );
+  }
+  if (!opts.allowAfterDeadline && window.state === "CLOSED") {
+    throw Object.assign(
+      new Error(`Grade submission deadline has passed for ${label}`),
+      { status: 409, code: "DEADLINE_PASSED", closesAt: window.closesAt, details: window }
+    );
+  }
+}
+
+type WindowContext = {
+  examId: string | null;
+  examComponentId: string | null;
+  periodId: string | null;
+  examTitle: string | null;
+  componentLabel: string | null;
+  examScheduled: boolean;
+};
+
+export type ResolvedSubmissionWindow = GradeSubmissionWindow & {
+  context: WindowContext;
+};
+
+/**
+ * Load every date source that applies to one class/subject/assessment scope.
+ * Kept separate from the release lookup so the write guard can reuse the
+ * already-checked release state.
+ */
+async function loadWindowInputs(opts: {
+  prisma: any;
+  examId?: string | null;
+  examComponentId?: string | null;
+  classId?: string | null;
+  studentId?: string | null;
+}): Promise<{
+  inputs: GradeWindowInput[];
+  exists: boolean;
+  graded?: boolean;
+  context: WindowContext;
+}> {
+  const inputs: GradeWindowInput[] = [];
+  const context: WindowContext = {
+    examId: null,
+    examComponentId: null,
+    periodId: null,
+    examTitle: null,
+    componentLabel: null,
+    examScheduled: false,
+  };
+  let exists = true;
+  let graded: boolean | undefined;
+  let componentId = opts.examComponentId || null;
 
   if (opts.examId) {
     const exam = await opts.prisma.exam.findUnique({
       where: { id: opts.examId },
       select: {
-        gradeSubmissionDeadline: true,
+        id: true,
         title: true,
         endDate: true,
+        gradeSubmissionDeadline: true,
+        examComponentId: true,
       },
     });
-    if (exam) {
-      const label = exam.title || "this exam";
-      let opensAt: Date | null = exam.endDate ? new Date(exam.endDate) : null;
-      if (opts.classId || opts.studentId) {
-        const sitting = opts.classId
-          ? await opts.prisma.examSchedule.findFirst({
-              where: { examId: opts.examId, classId: opts.classId },
-              orderBy: { endAt: "desc" },
-              select: { endAt: true },
+    if (!exam) {
+      exists = false;
+    } else {
+      context.examId = exam.id;
+      context.examTitle = exam.title;
+      context.examScheduled = true;
+      componentId = componentId || exam.examComponentId || null;
+
+      let opensAt: Date | null = exam.endDate ?? null;
+      // The real sitting end is the opening gate when one exists.
+      const sitting = opts.classId
+        ? await opts.prisma.examSchedule.findFirst({
+            where: { examId: opts.examId, classId: opts.classId },
+            orderBy: { endAt: "desc" },
+            select: { endAt: true },
+          })
+        : opts.studentId
+          ? await opts.prisma.examSeatAllocation.findFirst({
+              where: {
+                examId: opts.examId,
+                studentId: opts.studentId,
+                examScheduleId: { not: null },
+              },
+              orderBy: { updatedAt: "desc" },
+              select: { schedule: { select: { endAt: true } } },
             })
           : null;
-        if (sitting?.endAt) {
-          opensAt = new Date(sitting.endAt);
-        } else if (opts.studentId) {
-          const seat = await opts.prisma.examSeatAllocation.findFirst({
-            where: {
-              examId: opts.examId,
-              studentId: opts.studentId,
-              examScheduleId: { not: null },
-            },
-            orderBy: { updatedAt: "desc" },
-            select: { schedule: { select: { endAt: true } } },
-          });
-          if (seat?.schedule?.endAt) opensAt = new Date(seat.schedule.endAt);
+      const sittingEnd = (sitting as any)?.endAt || (sitting as any)?.schedule?.endAt;
+      if (sittingEnd) opensAt = new Date(sittingEnd);
+
+      inputs.push({
+        source: "EXAM",
+        opensAt,
+        closesAt: exam.gradeSubmissionDeadline,
+      });
+    }
+  }
+
+  if (componentId) {
+    const component = await opts.prisma.examComponent.findUnique({
+      where: { id: componentId },
+      select: {
+        id: true,
+        label: true,
+        periodId: true,
+        examEndDate: true,
+        gradeSubmissionDeadline: true,
+        isGraded: true,
+      },
+    });
+    if (!component) {
+      // A dangling component id on an existing Exam must not lock grade entry.
+      if (!context.examId) exists = false;
+    } else {
+      context.examComponentId = component.id;
+      context.periodId = component.periodId;
+      context.componentLabel = component.label;
+      if (component.isGraded === false) graded = false;
+      inputs.push({
+        source: "COMPONENT",
+        opensAt: component.examEndDate,
+        closesAt: component.gradeSubmissionDeadline,
+      });
+
+      if (!opts.examId) {
+        // Assessment-mode entry: a linked Exam's window also applies.
+        const where: any = { examComponentId: component.id };
+        if (opts.classId) {
+          where.OR = [{ classId: opts.classId }, { classId: null }];
         }
-      }
-      if (!opts.allowBeforeStart && opensAt && now < opensAt) {
-        throw Object.assign(
-          new Error(`Grade submission for ${label} opens after the exam ends`),
-          { status: 409, code: "WINDOW_NOT_OPEN", opensAt }
+        const linkedExams = await opts.prisma.exam.findMany({
+          where,
+          select: {
+            id: true,
+            classId: true,
+            endDate: true,
+            gradeSubmissionDeadline: true,
+          },
+        });
+        context.examScheduled = linkedExams.length > 0;
+        // Use the current cycle only: the class-specific sitting if there is
+        // one, else the school-wide exam, and the newest of those. Taking an
+        // older exam's deadline would lock the gradebook forever.
+        const classSpecific = linkedExams.filter(
+          (exam) => opts.classId && exam.classId === opts.classId
         );
-      }
-      if (
-        !opts.allowAfterDeadline &&
-        exam.gradeSubmissionDeadline &&
-        now > new Date(exam.gradeSubmissionDeadline)
-      ) {
-        throw Object.assign(
-          new Error(`Grade submission deadline has passed for ${label}`),
-          { status: 409, code: "DEADLINE_PASSED" }
-        );
+        const schoolWide = linkedExams.filter((exam) => !exam.classId);
+        const candidates = classSpecific.length ? classSpecific : schoolWide;
+        const current = [...candidates].sort(
+          (a, b) =>
+            new Date(b.endDate || 0).getTime() - new Date(a.endDate || 0).getTime()
+        )[0];
+        if (current) {
+          let opensAt: Date | null = current.endDate ?? null;
+          if (opts.classId && current.classId === opts.classId) {
+            const sitting = await opts.prisma.examSchedule.findFirst({
+              where: { examId: current.id, classId: opts.classId },
+              orderBy: { endAt: "desc" },
+              select: { endAt: true },
+            });
+            if (sitting?.endAt) opensAt = new Date(sitting.endAt);
+          }
+          inputs.push({
+            source: "EXAM",
+            opensAt,
+            closesAt: current.gradeSubmissionDeadline,
+          });
+        }
       }
     }
   }
 
-  if (opts.examComponentId) {
-    const comp = await opts.prisma.examComponent.findUnique({
-      where: { id: opts.examComponentId },
-      select: { gradeSubmissionDeadline: true, label: true, examEndDate: true },
-    });
-    if (comp) {
-      const label = comp.label || "this assessment";
-      if (!opts.allowBeforeStart && comp.examEndDate && now < new Date(comp.examEndDate)) {
-        throw Object.assign(
-          new Error(`Grade submission for ${label} opens after the assessment ends`),
-          { status: 409, code: "WINDOW_NOT_OPEN", opensAt: comp.examEndDate }
-        );
-      }
-      if (
-        !opts.allowAfterDeadline &&
-        comp.gradeSubmissionDeadline &&
-        now > new Date(comp.gradeSubmissionDeadline)
-      ) {
-        throw Object.assign(
-          new Error(`Grade submission deadline has passed for ${label}`),
-          { status: 409, code: "DEADLINE_PASSED" }
-        );
-      }
-    }
-  }
+  return { inputs, exists, graded, context };
+}
+
+/**
+ * Authoritative window for read payloads (assessment sheet, exam hub).
+ * Includes the active release state, so callers can render the exact state
+ * the write guard will enforce.
+ */
+export async function resolveSubmissionWindow(opts: {
+  prisma: any;
+  schoolId?: string | null;
+  examId?: string | null;
+  examComponentId?: string | null;
+  classId?: string | null;
+  studentId?: string | null;
+  now?: Date;
+}): Promise<ResolvedSubmissionWindow> {
+  const { inputs, exists, graded, context } = await loadWindowInputs(opts);
+  const release = await activeReleaseForScope({
+    examId: opts.examId || undefined,
+    examComponentId: context.examComponentId || opts.examComponentId || undefined,
+    schoolId: opts.schoolId || undefined,
+    prisma: opts.prisma,
+  });
+  return {
+    ...resolveGradeSubmissionWindow(inputs, {
+      exists,
+      graded,
+      released: Boolean(release),
+      now: opts.now,
+    }),
+    context,
+  };
 }
 
 export async function notifyTeacherGradeDecision(opts: {

@@ -13,6 +13,7 @@ import {
   assertWithinSubmissionWindow,
   lockGradeScope,
   notifyTeacherGradeDecision,
+  resolveSubmissionWindow,
 } from "../lib/gradeAccess";
 import { gradeEditGrantService } from "./gradeEditGrantService";
 import { gradeReleaseService } from "./gradeReleaseService";
@@ -37,6 +38,7 @@ import {
 import { isStreamAllowedByScope } from "../lib/subjectStreamScope";
 import { planForkEntries, type ForkGradeRow } from "../lib/columnFork";
 import { buildSubmissionSummary } from "../lib/submissionSummary";
+import { structureStreamForRow } from "../lib/gradebookStreamScope";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
 
@@ -959,15 +961,10 @@ export const examService = {
     return exam;
   },
 
-  async updateExam(id: string, data: any) {
+  async updateExam(id: string, data: any, actorId?: string) {
     const existing = await prisma.exam.findUnique({ where: { id } });
     if (!existing) {
       throw Object.assign(new Error("Exam not found"), { status: 404 });
-    }
-    if (existing.status === "COMPLETED") {
-      throw Object.assign(new Error("Completed exams cannot be edited"), {
-        status: 409,
-      });
     }
 
     const title = data.title !== undefined ? String(data.title || "").trim() : existing.title;
@@ -1139,28 +1136,84 @@ export const examService = {
       throw Object.assign(new Error("Availability window end must be on or after start"), { status: 400 });
     }
 
-    const exam = await prisma.exam.update({
-      where: { id },
-      data: {
-        title,
-        startDate,
-        endDate,
-        gradeSubmissionDeadline,
-        duration: Math.round(duration),
-        examComponentId,
-        deliveryMode,
-        isOnline,
-        paperDueAt,
-        classId,
-        subjectId,
-        schedulingWindowStartAt,
-        schedulingWindowEndAt,
-        status: deriveExamDisplayStatus({
-          status: existing.status,
+    // A completed exam may still have its deadline extended (late submissions
+    // must stay reviewable), but nothing structural may change. Check this
+    // BEFORE writing anything.
+    const time = (value: unknown): number | null => {
+      if (!value) return null;
+      const date = value instanceof Date ? value : new Date(String(value));
+      return Number.isNaN(date.getTime()) ? null : date.getTime();
+    };
+    const structuralChange =
+      title !== existing.title ||
+      startDate.getTime() !== existing.startDate.getTime() ||
+      endDate.getTime() !== existing.endDate.getTime() ||
+      Math.round(duration) !== existing.duration ||
+      (examComponentId ?? null) !== (existing.examComponentId ?? null) ||
+      deliveryMode !== existing.deliveryMode ||
+      isOnline !== existing.isOnline ||
+      time(paperDueAt) !== time((existing as any).paperDueAt) ||
+      (classId ?? null) !== (existing.classId ?? null) ||
+      (subjectId ?? null) !== (existing.subjectId ?? null) ||
+      time(schedulingWindowStartAt) !== time((existing as any).schedulingWindowStartAt) ||
+      time(schedulingWindowEndAt) !== time((existing as any).schedulingWindowEndAt);
+    if (existing.status === "COMPLETED" && structuralChange) {
+      throw Object.assign(
+        new Error(
+          "Completed exams can only have their grade submission deadline extended"
+        ),
+        { status: 409, code: "EXAM_COMPLETED" }
+      );
+    }
+
+    const deadlineChanged =
+      gradeSubmissionDeadline.getTime() !== existing.gradeSubmissionDeadline.getTime();
+
+    const exam = await prisma.$transaction(async (tx) => {
+      const updated = await tx.exam.update({
+        where: { id },
+        data: {
+          title,
           startDate,
           endDate,
-        }),
-      } as any,
+          gradeSubmissionDeadline,
+          duration: Math.round(duration),
+          examComponentId,
+          deliveryMode,
+          isOnline,
+          paperDueAt,
+          classId,
+          subjectId,
+          schedulingWindowStartAt,
+          schedulingWindowEndAt,
+          status: deriveExamDisplayStatus({
+            status: existing.status,
+            startDate,
+            endDate,
+          }),
+        } as any,
+      });
+
+      if (deadlineChanged) {
+        await tx.gradeAudit.create({
+          data: {
+            schoolId: existing.schoolId,
+            actorId: actorId || "system",
+            action: "EXTEND_DEADLINE",
+            entityType: "Exam",
+            entityId: id,
+            before: {
+              gradeSubmissionDeadline: existing.gradeSubmissionDeadline.toISOString(),
+            },
+            after: { gradeSubmissionDeadline: gradeSubmissionDeadline.toISOString() },
+            reason:
+              typeof data.reason === "string" && data.reason.trim()
+                ? data.reason.trim().slice(0, 500)
+                : null,
+          },
+        });
+      }
+      return updated;
     });
 
     // Keep the single default schedule in step with a direct date edit.
@@ -1544,8 +1597,10 @@ export const examService = {
       });
     }
 
-    if (status === "SUBMITTED") {
+    if (status === "SUBMITTED" || status === "DRAFT") {
       // Grants/reopens may extend the deadline, but never bypass a release.
+      // Draft saves skip the "exam ended" start gate (same as before) but are
+      // now blocked once the deadline has passed or grades are released.
       await assertWithinSubmissionWindow({
         examId,
         examComponentId: resolvedComponentId,
@@ -1554,6 +1609,7 @@ export const examService = {
         studentId,
         classId,
         allowAfterDeadline: Boolean(matchedGrant) || wasReopened,
+        allowBeforeStart: status === "DRAFT",
       });
     }
 
@@ -1956,7 +2012,8 @@ export const examService = {
     classroomId: string,
     examComponentId: string,
     subjectId?: string,
-    caller?: { id: string; role: string }
+    caller?: { id: string; role: string },
+    periodId?: string
   ) {
     if (caller?.id) {
       await assertTeacherClassAccess(caller.id, classroomId, caller.role);
@@ -1967,7 +2024,16 @@ export const examService = {
       include: { period: { select: { id: true, label: true, shortCode: true } } },
     });
     if (!component) {
-      throw Object.assign(new Error("Assessment not found"), { status: 404 });
+      throw Object.assign(new Error("Assessment not found"), {
+        status: 404,
+        code: "NOT_CREATED",
+      });
+    }
+    if (periodId && component.periodId !== periodId) {
+      throw Object.assign(
+        new Error("This assessment does not belong to the selected term"),
+        { status: 400, code: "ASSESSMENT_PERIOD_MISMATCH" }
+      );
     }
 
     const streamSettings = await getSchoolStreamSettings(schoolId);
@@ -2032,17 +2098,18 @@ export const examService = {
       classroomStream: classroom?.stream ?? null,
       classroomPolicy: (classroom as any)?.streamPolicy ?? null,
     });
-    // Only an Arts- or Science-only subject is split by stream. An "All
-    // students" subject keeps one roster even when the school enforces
-    // streams, but each student keeps their own stream structure so existing
-    // grades stay visible.
+    // Only an Arts- or Science-scoped subject is split by stream. A subject
+    // assigned to "All students" is neither Arts nor Science, so every student
+    // in the class (Arts, Science, or unassigned) uses the Default structure.
     const streamScoped = subjectScope.applies && subjectScope.allowedStreams !== "BOTH";
     const excludedByStream: Record<string, number> = {};
 
     const rows = members.map((m) => {
       const user = users.get(m.userId);
       const rowStream = streamOf(m.userId);
-      const rowStructure = streamSettings.enforcement ? structureFor(rowStream) : structure;
+      const rowStructure = structureFor(
+        structureStreamForRow({ streamScoped, studentStream: rowStream })
+      );
       const needsStream = streamScoped && !rowStream;
       if (
         streamScoped &&
@@ -2061,6 +2128,7 @@ export const examService = {
           isIncomplete: boolean;
           incompleteNote: string | null;
           entryId: string | null;
+          isReopened: boolean;
         }
       > = {};
 
@@ -2073,6 +2141,8 @@ export const examService = {
           isIncomplete: Boolean(g?.isIncomplete),
           incompleteNote: g?.incompleteNote || null,
           entryId: g?.id || null,
+          // A reviewer reopened this cell: it stays editable after the window.
+          isReopened: g?.status === "DRAFT" && Boolean(g?.reviewedBy),
         };
       }
 
@@ -2091,6 +2161,7 @@ export const examService = {
             isIncomplete: Boolean(legacy.isIncomplete),
             incompleteNote: legacy.incompleteNote || null,
             entryId: legacy.id,
+            isReopened: legacy.status === "DRAFT" && Boolean(legacy.reviewedBy),
           };
         }
       }
@@ -2112,11 +2183,22 @@ export const examService = {
       };
     }).filter((row): row is NonNullable<typeof row> => row !== null);
 
-    const presentStreams = [...new Set(rows.map((r) => r.stream).filter(Boolean))] as string[];
+    const presentStreams = streamScoped
+      ? ([...new Set(rows.map((r) => r.stream).filter(Boolean))] as string[])
+      : [];
     const streamStructures: Record<string, AssessmentStructureColumn[]> = {};
     for (const stream of presentStreams) {
       streamStructures[stream] = structureFor(stream).columns;
     }
+
+    // Authoritative window (dates from Exam + component, plus release state).
+    const submissionWindow = await resolveSubmissionWindow({
+      prisma,
+      schoolId,
+      examComponentId,
+      classId: classroomId,
+      subjectId,
+    });
 
     return {
       assessment: {
@@ -2128,13 +2210,8 @@ export const examService = {
         periodLabel: component.period.label,
         periodShortCode: component.period.shortCode,
         gradebookStructure: mergeStructureColumns(
-          Object.keys(streamStructures).length
-            ? streamScoped
-              ? Object.values(streamStructures)
-              // All-students subject: the default structure is still the
-              // header for students without a stream, without dropping the
-              // stream columns that already hold grades.
-              : [...Object.values(streamStructures), structure.columns]
+          streamScoped && Object.keys(streamStructures).length
+            ? Object.values(streamStructures)
             : [structure.columns]
         ),
         gradebookStructureCustom: component.gradebookStructureCustom,
@@ -2151,6 +2228,7 @@ export const examService = {
           byStream: excludedByStream,
         },
         gradeSubmissionDeadline: component.gradeSubmissionDeadline?.toISOString?.() || null,
+        submissionWindow,
       },
       rows,
     };
@@ -2235,6 +2313,7 @@ export const examService = {
       subjectId,
       examComponentId,
       examId,
+      periodId,
       isIncomplete,
       incompleteNote,
       structureColumnId,
@@ -2257,13 +2336,19 @@ export const examService = {
 
     const component = await prisma.examComponent.findFirst({
       where: { id: examComponentId, schoolId },
-      select: { id: true },
+      select: { id: true, periodId: true },
     });
     if (!component) {
       throw Object.assign(new Error("Assessment component not found for this school"), {
         status: 400,
         code: "INVALID_COMPONENT",
       });
+    }
+    if (periodId && component.periodId !== periodId) {
+      throw Object.assign(
+        new Error("This assessment does not belong to the selected term"),
+        { status: 400, code: "ASSESSMENT_PERIOD_MISMATCH" }
+      );
     }
     if (examId) {
       const exam = await prisma.exam.findFirst({
@@ -2364,8 +2449,10 @@ export const examService = {
       });
     }
 
-    if (status === "SUBMITTED") {
+    if (status === "SUBMITTED" || status === "DRAFT") {
       // Grants/reopens may extend the deadline, but never bypass a release.
+      // Draft saves skip the "assessment ended" start gate (same as before)
+      // but are now blocked once the deadline has passed or grades are released.
       await assertWithinSubmissionWindow({
         examId: examId || null,
         examComponentId,
@@ -2374,6 +2461,7 @@ export const examService = {
         studentId,
         classId,
         allowAfterDeadline: Boolean(matchedGrant) || wasReopened,
+        allowBeforeStart: status === "DRAFT",
       });
     }
 
@@ -2580,6 +2668,7 @@ export const examService = {
       classId: string;
       subjectId: string;
       examComponentId: string;
+      periodId?: string;
       status: string;
       examId?: string | null;
       entries: Array<{
@@ -2611,6 +2700,7 @@ export const examService = {
             subjectId: data.subjectId,
             examComponentId: data.examComponentId,
             examId: data.examId,
+            ...(data.periodId ? { periodId: data.periodId } : {}),
           },
           { ...opts, skipBatch: true, streamCache }
         );

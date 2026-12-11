@@ -428,9 +428,15 @@ export const ExamDetails = () => {
                     );
                     return;
                   }
-                  navigate(
-                    `/${school.slug}/gradebook?mode=assessment&classId=${cls.id}&periodId=${periodId}&assessmentId=${componentId}`
-                  );
+                  const params = new URLSearchParams({
+                    mode: "assessment",
+                    classId: cls.id,
+                    periodId,
+                    assessmentId: componentId,
+                  });
+                  const subjectId = cls.subject?.id;
+                  if (subjectId) params.set("subjectId", subjectId);
+                  navigate(`/${school.slug}/gradebook?${params.toString()}`);
                 }}
                 className="text-left bg-white p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] hover:border-indigo-100 transition-colors group"
               >
@@ -481,7 +487,24 @@ export const ExamDetails = () => {
                 initial={{ opacity: 0, y: 15 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2 }}
-                onClick={() => handleSelectClassroom(sub.classroom.id, sub.teacherId)}
+                onClick={() => {
+                  const periodId = exam?.examComponent?.period?.id;
+                  const componentId =
+                    exam?.examComponentId || exam?.examComponent?.id;
+                  if (school?.slug && periodId && componentId) {
+                    // Same direct entry as teachers: skip the class/term/
+                    // assessment dropdowns and open this exact gradebook.
+                    const params = new URLSearchParams({
+                      mode: "assessment",
+                      classId: sub.classroom.id,
+                      periodId,
+                      assessmentId: componentId,
+                    });
+                    navigate(`/${school.slug}/gradebook?${params.toString()}`);
+                    return;
+                  }
+                  handleSelectClassroom(sub.classroom.id, sub.teacherId);
+                }}
                 className="text-left bg-white p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] hover:border-indigo-100 transition-colors group"
               >
                 <div className="flex items-start justify-between mb-4">

@@ -16,6 +16,7 @@ import {
   FileSearch,
   MonitorPlay,
   Trash2,
+  AlarmClock,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
@@ -28,6 +29,7 @@ import { useAcademicCalendarQuery } from "../academic-calendar/hooks/useAcademic
 import { ScheduleExamModal } from "./components/ScheduleExamModal";
 import { ExamScheduleModal } from "./components/ExamScheduleModal";
 import { EditExamModal } from "./components/EditExamModal";
+import { ExtendDeadlineModal } from "./components/ExtendDeadlineModal";
 import { GradeReleasePreviewModal } from "./components/GradeReleasePreviewModal";
 import { examsApi } from "./api";
 import {
@@ -61,6 +63,7 @@ export const Exams = () => {
   const [previewExam, setPreviewExam] = React.useState<Exam | null>(null);
   const [editExamForm, setEditExamForm] = React.useState<Partial<Exam>>({});
   const [editExamId, setEditExamId] = React.useState<string>("");
+  const [extendExam, setExtendExam] = React.useState<Exam | null>(null);
 
   const canSchedule = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "");
   const canManageSchedules = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(
@@ -468,6 +471,16 @@ export const Exams = () => {
             onSave={handleEditSave}
           />
         )}
+        {extendExam && (
+          <ExtendDeadlineModal
+            exam={extendExam}
+            onClose={() => setExtendExam(null)}
+            onSaved={() => {
+              setExtendExam(null);
+              void fetchExams();
+            }}
+          />
+        )}
         <GradeReleasePreviewModal
           open={showReleasePreview}
           onClose={() => {
@@ -592,6 +605,21 @@ export const Exams = () => {
                           <Pencil className="w-4 h-4" />
                           <span className="text-xs font-bold uppercase tracking-wider">
                             {t("exams.editExam")}
+                          </span>
+                        </button>
+                      )}
+                      {["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "") && (
+                        <button
+                          type="button"
+                          onClick={() => setExtendExam(exam)}
+                          className="p-2 rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors flex items-center gap-2"
+                          title={t("exams.extendDeadline", {
+                            defaultValue: "Extend deadline",
+                          })}
+                        >
+                          <AlarmClock className="w-4 h-4" />
+                          <span className="text-xs font-bold uppercase tracking-wider">
+                            {t("exams.extendDeadlineShort", { defaultValue: "Extend" })}
                           </span>
                         </button>
                       )}

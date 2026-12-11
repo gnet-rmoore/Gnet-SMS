@@ -1,6 +1,7 @@
 import { api } from "../../services/api";
 import { academicCalendarApi } from "../academics-shared/calendar/api";
 import type { AssessmentStructureColumn } from "../../lib/assessmentStructure";
+import type { GradeSubmissionWindow } from "./lib/gradeWindow";
 
 export type AssessmentGradeCell = {
   grade: number | null;
@@ -9,6 +10,8 @@ export type AssessmentGradeCell = {
   isIncomplete: boolean;
   incompleteNote: string | null;
   entryId: string | null;
+  /** A reviewer reopened this cell (DRAFT with reviewedBy set). */
+  isReopened?: boolean;
 };
 
 export type AssessmentGradeRow = {
@@ -52,6 +55,8 @@ export type AssessmentGradesPayload = {
     classStreamPolicy?: string | null;
     excludedStudents?: { count: number; byStream: Record<string, number> };
     gradeSubmissionDeadline: string | null;
+    /** Authoritative grade window (dates + release) resolved by the server. */
+    submissionWindow?: GradeSubmissionWindow;
   };
   rows: AssessmentGradeRow[];
 };
@@ -81,13 +86,14 @@ export const gradebookApi = {
     api.get(`/api/schools/${schoolId}/classrooms`),
   fetchAssessmentGrades: (
     schoolId: string,
-    opts: { classId: string; examComponentId: string; subjectId?: string }
+    opts: { classId: string; examComponentId: string; subjectId?: string; periodId?: string }
   ) => {
     const q = new URLSearchParams({
       classId: opts.classId,
       examComponentId: opts.examComponentId,
     });
     if (opts.subjectId) q.set("subjectId", opts.subjectId);
+    if (opts.periodId) q.set("periodId", opts.periodId);
     return api.get(
       `/api/schools/${schoolId}/gradebook/assessment-grades?${q}`
     ) as Promise<AssessmentGradesPayload>;
@@ -111,6 +117,7 @@ export const gradebookApi = {
       classId: string;
       subjectId: string;
       examComponentId: string;
+      periodId?: string;
       status: "DRAFT" | "SUBMITTED";
       entries: Array<{
         studentId: string;

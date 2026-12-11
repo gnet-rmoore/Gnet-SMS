@@ -41,8 +41,67 @@ import {
   grantAllowsPeriodCell,
   type MineGrant,
 } from "../../lib/gradeEditGrant";
+import { useGradeWindowNow } from "./hooks/useGradeWindowNow";
+import {
+  isWindowBlockedForTeacher,
+  resolveGradeSubmissionWindow,
+  windowStateAt,
+  type GradeSubmissionWindow,
+} from "./lib/gradeWindow";
+import { GradeWindowNotice } from "./components/GradeWindowNotice";
+import { GradebookLockedSurface } from "./components/GradebookLockedSurface";
+import { ExtendDeadlineModal } from "../exams/components/ExtendDeadlineModal";
 
 type HubMode = "exams" | "assessment";
+
+function windowBadgeLabel(window: GradeSubmissionWindow): string {
+  switch (window.state) {
+    case "OPEN":
+      return window.closesAt
+        ? `Open · closes ${new Date(window.closesAt).toLocaleString()}`
+        : "Open · no deadline";
+    case "UPCOMING":
+      return window.opensAt
+        ? `Opens ${new Date(window.opensAt).toLocaleString()}`
+        : "Not open yet";
+    case "CLOSED":
+      return window.closesAt
+        ? `Closed ${new Date(window.closesAt).toLocaleString()}`
+        : "Closed";
+    case "RELEASED":
+      return "Released";
+    case "NOT_GRADED":
+      return "Not graded";
+    case "INVALID":
+      return "Window misconfigured";
+    default:
+      return "Not created";
+  }
+}
+
+function windowBadgeClass(state: GradeSubmissionWindow["state"]): string {
+  switch (state) {
+    case "OPEN":
+      return "bg-emerald-50 text-emerald-700";
+    case "UPCOMING":
+    case "INVALID":
+      return "bg-amber-50 text-amber-700";
+    case "CLOSED":
+      return "bg-rose-50 text-rose-700";
+    default:
+      return "bg-slate-100 text-slate-500";
+  }
+}
+
+/** Synthetic window for "assessment does not exist" deep links. */
+const NOT_CREATED_WINDOW: GradeSubmissionWindow = {
+  state: "NOT_CREATED",
+  opensAt: null,
+  closesAt: null,
+  sources: [],
+  isReleased: false,
+  reason: "NOT_CREATED",
+};
 
 function statusChip(status: string, t: (key: string, options?: any) => any) {
   const map: Record<string, string> = {
@@ -107,6 +166,30 @@ export const Gradebook = () => {
   const [assessmentRows, setAssessmentRows] = useState<AssessmentGradeRow[]>([]);
   const [assessmentSubjectId, setAssessmentSubjectId] = useState("");
   const [mineGrants, setMineGrants] = useState<MineGrant[]>([]);
+  /** Blocked deep link: render the locked surface instead of the sheet. */
+  const [lockedScope, setLockedScope] = useState<{
+    title: string;
+    subtitle?: string;
+    window: GradeSubmissionWindow | null;
+  } | null>(null);
+  /** Staff quick-extend modal target. */
+  const [extendExam, setExtendExam] = useState<any | null>(null);
+  const now = useGradeWindowNow();
+  const isStaff = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "");
+  // Teacher sheet is blocked while the window is not open (grants/reopens
+  // are decided per cell after the payload loads).
+  const currentWindowState = assessmentMeta?.submissionWindow
+    ? windowStateAt(assessmentMeta.submissionWindow, now)
+    : null;
+  const hasReopenedCells = assessmentRows.some((row) =>
+    Object.values(row.cells || {}).some((cell) => Boolean(cell?.isReopened))
+  );
+  const windowBlocksEntry =
+    !isStaff &&
+    Boolean(currentWindowState) &&
+    currentWindowState !== "OPEN" &&
+    !mineGrants.length &&
+    !hasReopenedCells;
 
   const classroomMeta = useMemo(
     () => examClassrooms.find((c) => c.id === selectedClassId),
@@ -247,6 +330,21 @@ export const Gradebook = () => {
         }
       : null;
 
+  // Exam-mode window (client mirror; the server guard stays authoritative).
+  const examWindow = examMeta
+    ? resolveGradeSubmissionWindow(
+        [
+          {
+            source: "EXAM",
+            opensAt: examMeta.endDate,
+            closesAt: examMeta.gradeSubmissionDeadline,
+          },
+        ],
+        { released: Boolean(examMeta.isGradesReleased), now }
+      )
+    : null;
+  const examWindowBlocked = !isStaff && isWindowBlockedForTeacher(examWindow);
+
   const syncExamDraft = useCallback(
     async (entries: LocalGradeCell[]) => {
       if (!selectedExamId || !examScope) return;
@@ -304,6 +402,15 @@ export const Gradebook = () => {
 
   const handleExamSubmit = async () => {
     if (!selectedExamId || !examScope) return;
+    if (examWindowBlocked) {
+      showToast(
+        t("gradebook.toast.windowClosed", {
+          defaultValue: "Grade entry is closed for this assessment.",
+        }),
+        "error"
+      );
+      return;
+    }
     const empty = rows.filter(
       (r) =>
         !r.isLocked &&
@@ -383,33 +490,58 @@ export const Gradebook = () => {
   const openAssessment = async (
     classId: string,
     pId: string,
-    componentId: string
+    componentId: string,
+    subjectIdOverride?: string
   ) => {
     if (!school?.id) return;
     const room = myClassrooms.find((c) => c.id === classId);
     const period = periods.find((p: any) => p.id === pId);
-    const component = period?.examComponents?.find((c: any) => c.id === componentId);
-    if (!room || !period || !component) {
-      showToast(t("gradebook.toast.loadPeriodFailed"), "error");
-      return;
-    }
-
-    setAssessmentClassId(classId);
-    setAssessmentPeriodId(pId);
-    setAssessmentId(componentId);
-    setAssessmentSubjectId(room.subjectId || room.subject?.id || "");
-    setSearchParams({
-      mode: "assessment",
-      classId,
-      periodId: pId,
-      assessmentId: componentId,
-    });
+    const subjectId = subjectIdOverride || room?.subjectId || room?.subject?.id || "";
 
     try {
+      // Resolve from the API, not hub state: deep links from Exam Details must
+      // open even when the hub has not loaded this room/period yet.
       const payload = await gradebookApi.fetchAssessmentGrades(school.id, {
         classId,
         examComponentId: componentId,
-        subjectId: room.subjectId || room.subject?.id,
+        subjectId: subjectId || undefined,
+        periodId: pId || undefined,
+      });
+      const window = payload.assessment?.submissionWindow || null;
+      const state = window ? windowStateAt(window, now) || window.state : null;
+      const hasReopened = (payload.rows || []).some((row) =>
+        Object.values(row.cells || {}).some((cell) => Boolean(cell?.isReopened))
+      );
+      if (
+        !isStaff &&
+        state &&
+        state !== "OPEN" &&
+        !mineGrants.length &&
+        !hasReopened
+      ) {
+        setLockedScope({
+          title: payload.assessment?.label || t("gradebook.periodFallback"),
+          subtitle: payload.assessment?.periodLabel || period?.label,
+          window,
+        });
+        setAssessmentClassId(null);
+        setAssessmentPeriodId(null);
+        setAssessmentId(null);
+        setAssessmentMeta(null);
+        return;
+      }
+
+      setLockedScope(null);
+      setAssessmentClassId(classId);
+      setAssessmentPeriodId(pId || payload.assessment?.periodId || null);
+      setAssessmentId(componentId);
+      setAssessmentSubjectId(subjectId);
+      setSearchParams({
+        mode: "assessment",
+        classId,
+        ...(pId ? { periodId: pId } : {}),
+        assessmentId: componentId,
+        ...(subjectId ? { subjectId } : {}),
       });
       setAssessmentMeta(payload.assessment);
       setStructureColumns(payload.assessment.gradebookStructure || []);
@@ -419,12 +551,26 @@ export const Gradebook = () => {
         classId,
         periodId: pId,
         assessmentId: componentId,
-        className: subjectRoomLabel(room.name, room.subject?.name),
-        periodLabel: period.label,
-        assessmentLabel: component.label,
+        className: subjectRoomLabel(
+          room?.name || payload.assessment?.label || "",
+          room?.subject?.name
+        ),
+        periodLabel: payload.assessment?.periodLabel || period?.label || "",
+        assessmentLabel: payload.assessment?.label || "",
         updatedAt: new Date().toISOString(),
       });
     } catch (err: any) {
+      const code = err?.code;
+      if (code === "NOT_CREATED" || code === "ASSESSMENT_PERIOD_MISMATCH") {
+        setLockedScope({
+          title: t("gradebook.assessmentLockedTitle", {
+            defaultValue: "Gradebook unavailable",
+          }),
+          subtitle: err?.message,
+          window: err?.response?.data?.details || NOT_CREATED_WINDOW,
+        });
+        return;
+      }
       showToast(err?.message || t("gradebook.toast.loadPeriodFailed"), "error");
     }
   };
@@ -436,6 +582,7 @@ export const Gradebook = () => {
           classId: assessmentClassId,
           subjectId: assessmentSubjectId,
           examComponentId: assessmentId,
+          periodId: assessmentPeriodId,
           examId: null as string | null,
         }
       : null;
@@ -447,6 +594,7 @@ export const Gradebook = () => {
         classId: assessmentScope.classId,
         subjectId: assessmentScope.subjectId,
         examComponentId: assessmentScope.examComponentId!,
+        ...(assessmentScope.periodId ? { periodId: assessmentScope.periodId } : {}),
         status: "DRAFT",
         entries: entries.map((e) => ({
           studentId: e.studentId,
@@ -492,7 +640,8 @@ export const Gradebook = () => {
   const assessmentAutosave = useGradebookAutosave({
     scope: assessmentScope,
     entries: assessmentEntries,
-    enabled: Boolean(assessmentScope) && hubMode === "assessment",
+    enabled:
+      Boolean(assessmentScope) && hubMode === "assessment" && !windowBlocksEntry,
     syncDraft: syncAssessmentDraft,
   });
 
@@ -568,28 +717,45 @@ export const Gradebook = () => {
   const assessmentCellEditable = (
     studentId: string,
     columnId: string,
-    cell: { grade: number | null; status: string; isLocked: boolean; isIncomplete?: boolean } | undefined
+    cell:
+      | {
+          grade: number | null;
+          status: string;
+          isLocked: boolean;
+          isIncomplete?: boolean;
+          isReopened?: boolean;
+        }
+      | undefined
   ) => {
     if (isAdminGrader) return true;
+    const state = assessmentMeta?.submissionWindow
+      ? windowStateAt(assessmentMeta.submissionWindow, now)
+      : null;
+    const windowBlocked = Boolean(state) && state !== "OPEN";
+    const grantCellOk = () => {
+      if (!assessmentClassId || !assessmentId) return false;
+      const col = structureColumns.find((c) => c.id === columnId);
+      if (!col) return false;
+      return grantAllowsPeriodCell({
+        grants: mineGrants,
+        classId: assessmentClassId,
+        subjectId: assessmentSubjectId,
+        column: {
+          id: assessmentId,
+          label: assessmentMeta?.label || "",
+          shortCode: assessmentMeta?.shortCode || "",
+          componentType: col.componentType,
+        },
+        cell: cell || {},
+      });
+    };
+    // Outside the window only reopened cells and granted cells stay editable.
+    if (windowBlocked && !cell?.isReopened && !grantCellOk()) return false;
     if (!cell) return true;
     if (!cell.isLocked && cell.status !== "SUBMITTED" && cell.status !== "ACCEPTED") {
       return true;
     }
-    if (!assessmentClassId || !assessmentId) return false;
-    const col = structureColumns.find((c) => c.id === columnId);
-    if (!col) return false;
-    return grantAllowsPeriodCell({
-      grants: mineGrants,
-      classId: assessmentClassId,
-      subjectId: assessmentSubjectId,
-      column: {
-        id: assessmentId,
-        label: assessmentMeta?.label || "",
-        shortCode: assessmentMeta?.shortCode || "",
-        componentType: col.componentType,
-      },
-      cell: cell || {},
-    });
+    return grantCellOk();
   };
 
   const handleAssessmentToggleIncomplete = (
@@ -637,6 +803,15 @@ export const Gradebook = () => {
       showToast(
         t("gradebook.toast.openAssessmentFirst", {
           defaultValue: "Open an assessment before submitting grades.",
+        }),
+        "error"
+      );
+      return;
+    }
+    if (windowBlocksEntry) {
+      showToast(
+        t("gradebook.toast.windowClosed", {
+          defaultValue: "Grade entry is closed for this assessment.",
         }),
         "error"
       );
@@ -700,6 +875,7 @@ export const Gradebook = () => {
         classId: assessmentScope.classId,
         subjectId: assessmentScope.subjectId,
         examComponentId: assessmentScope.examComponentId!,
+        ...(assessmentScope.periodId ? { periodId: assessmentScope.periodId } : {}),
         status: "SUBMITTED",
         entries,
       });
@@ -744,6 +920,7 @@ export const Gradebook = () => {
 
   // Deep-link open
   const openedExamRef = useRef<string | null>(null);
+  const openedAssessmentRef = useRef<string | null>(null);
   useEffect(() => {
     if (loading) return;
     const examId = searchParams.get("examId");
@@ -751,10 +928,16 @@ export const Gradebook = () => {
     const mode = searchParams.get("mode");
     if (mode === "assessment" || mode === "period") {
       setHubMode("assessment");
-      const pId = searchParams.get("periodId");
+      const pId = searchParams.get("periodId") || "";
       const aId = searchParams.get("assessmentId");
-      if (classId && pId && aId && calendar) {
-        void openAssessment(classId, pId, aId);
+      const subjectIdParam = searchParams.get("subjectId") || undefined;
+      // Do not require hub state: openAssessment resolves the assessment from
+      // the API so Exam Details links work before the hub has loaded.
+      if (classId && aId) {
+        const key = `${classId}:${pId}:${aId}:${subjectIdParam || ""}`;
+        if (openedAssessmentRef.current === key) return;
+        openedAssessmentRef.current = key;
+        void openAssessment(classId, pId, aId, subjectIdParam);
       }
       return;
     }
@@ -848,7 +1031,7 @@ export const Gradebook = () => {
     <PageShell width="wide" className="pb-16">
       <PageToast toast={toast} />
 
-      {!showExamSheet && !showAssessmentSheet && (
+      {!showExamSheet && !showAssessmentSheet && !lockedScope && (
         <>
           <PageHeader
             title={
@@ -883,7 +1066,10 @@ export const Gradebook = () => {
               exams={exams}
               slug={slug}
               t={t}
+              now={now}
+              isStaff={isStaff}
               canBrowseExams={user?.role !== "TEACHER"}
+              onExtendDeadline={(exam) => setExtendExam(exam)}
               onPickExam={async (examId) => {
                 try {
                   const classrooms =
@@ -915,6 +1101,8 @@ export const Gradebook = () => {
               classroomLoadError={classroomLoadError}
               canManageCalendar={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(user?.role || "")}
               lastSession={lastSession}
+              now={now}
+              isStaff={isStaff}
               t={t}
               onRetry={() => void loadHub()}
               onOpen={(classId, pId, aId) =>
@@ -931,7 +1119,34 @@ export const Gradebook = () => {
         </>
       )}
 
-      {showExamSheet && (
+      {lockedScope && (
+        <GradebookLockedSurface
+          title={lockedScope.title}
+          subtitle={lockedScope.subtitle}
+          window={lockedScope.window}
+          now={now}
+          onBack={() => {
+            setLockedScope(null);
+            setSearchParams({});
+            openedAssessmentRef.current = null;
+          }}
+        />
+      )}
+
+      {showExamSheet && examWindowBlocked && (
+        <GradebookLockedSurface
+          title={examMeta?.title || t("gradebook.examGradesFallback")}
+          subtitle={subjectRoomLabel(
+            classroomMeta?.name || t("gradebook.classFallback"),
+            classroomMeta?.subject?.name
+          )}
+          window={examWindow}
+          now={now}
+          onBack={closeSheet}
+        />
+      )}
+
+      {showExamSheet && !examWindowBlocked && (
         <GradebookSheet
           title={examMeta?.title || t("gradebook.examGradesFallback")}
           subtitle={subjectRoomLabel(
@@ -956,6 +1171,17 @@ export const Gradebook = () => {
           submitting={submitting}
         />
       )}
+
+      {showAssessmentSheet &&
+        !isStaff &&
+        currentWindowState &&
+        currentWindowState !== "OPEN" && (
+          <GradeWindowNotice
+            window={assessmentMeta?.submissionWindow}
+            now={now}
+            className="mb-4"
+          />
+        )}
 
       {showAssessmentSheet && (
         <GradebookAssessmentSheet
@@ -1006,6 +1232,17 @@ export const Gradebook = () => {
           submitting={submitting}
         />
       )}
+
+      {extendExam && (
+        <ExtendDeadlineModal
+          exam={extendExam}
+          onClose={() => setExtendExam(null)}
+          onSaved={() => {
+            setExtendExam(null);
+            void loadHub();
+          }}
+        />
+      )}
     </PageShell>
   );
 };
@@ -1014,6 +1251,9 @@ function ExamHub({
   exams,
   slug,
   t,
+  now,
+  isStaff,
+  onExtendDeadline,
   onPickExam,
   onClearExam,
   selectedExamId,
@@ -1025,6 +1265,9 @@ function ExamHub({
   exams: any[];
   slug?: string;
   t: (key: string, opts?: Record<string, unknown>) => string;
+  now: Date;
+  isStaff: boolean;
+  onExtendDeadline: (exam: any) => void;
   onPickExam: (id: string) => void;
   onClearExam: () => void;
   selectedExamId: string | null;
@@ -1057,41 +1300,73 @@ function ExamHub({
           </Surface>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {exams.map((exam) => (
-              <motion.button
-                key={exam.id}
-                type="button"
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2 }}
-                onClick={() => onPickExam(exam.id)}
-                className={`${gradebookHubCardClass} p-6 text-left hover:border-indigo-200 transition-colors min-h-[88px]`}
-              >
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                    <BookOpen className="w-5 h-5" />
+            {exams.map((exam) => {
+              const examWindow = resolveGradeSubmissionWindow(
+                [
+                  {
+                    source: "EXAM",
+                    opensAt: exam.endDate,
+                    closesAt: exam.gradeSubmissionDeadline,
+                  },
+                ],
+                { released: Boolean(exam.isGradesReleased), now }
+              );
+              return (
+                <motion.button
+                  key={exam.id}
+                  type="button"
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2 }}
+                  onClick={() => onPickExam(exam.id)}
+                  className={`${gradebookHubCardClass} p-6 text-left hover:border-indigo-200 transition-colors min-h-[88px]`}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                      <BookOpen className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="font-extrabold tracking-tight text-slate-900 truncate">
+                        {exam.title}
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {t("common:deadline")}{" "}
+                        {exam.gradeSubmissionDeadline
+                          ? new Date(
+                              exam.gradeSubmissionDeadline
+                            ).toLocaleString()
+                          : "—"}
+                      </p>
+                      <span
+                        className={`inline-flex mt-2 px-2 py-0.5 rounded-lg text-[11px] font-bold uppercase tracking-wider ${windowBadgeClass(examWindow.state)}`}
+                      >
+                        {windowBadgeLabel(examWindow)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="font-extrabold tracking-tight text-slate-900 truncate">
-                      {exam.title}
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-1">
-                      {t("common:deadline")}{" "}
-                      {exam.gradeSubmissionDeadline
-                        ? new Date(
-                            exam.gradeSubmissionDeadline
-                          ).toLocaleDateString()
-                        : "—"}
-                    </p>
-                  </div>
-                </div>
-              </motion.button>
-            ))}
+                </motion.button>
+              );
+            })}
           </div>
         )}
       </div>
     );
   }
+
+  const selectedExam = exams.find((e) => e.id === selectedExamId);
+  const selectedWindow = selectedExam
+    ? resolveGradeSubmissionWindow(
+        [
+          {
+            source: "EXAM",
+            opensAt: selectedExam.endDate,
+            closesAt: selectedExam.gradeSubmissionDeadline,
+          },
+        ],
+        { released: Boolean(selectedExam.isGradesReleased), now }
+      )
+    : null;
+  const selectedBlocked = !isStaff && isWindowBlockedForTeacher(selectedWindow);
 
   return (
     <div className="space-y-4">
@@ -1102,13 +1377,38 @@ function ExamHub({
       >
         {t("gradebook.allExams")}
       </button>
+
+      {selectedExam && selectedWindow && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4">
+          <div className="min-w-0">
+            <p className="font-extrabold tracking-tight text-slate-900 truncate">
+              {selectedExam.title}
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              {windowBadgeLabel(selectedWindow)}
+            </p>
+          </div>
+          {isStaff && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => onExtendDeadline(selectedExam)}
+              className="shrink-0"
+            >
+              Extend deadline
+            </Button>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {classrooms.map((c) => (
           <button
             key={c.id}
             type="button"
+            disabled={selectedBlocked}
             onClick={() => onOpenClass(c.id)}
-            className={`${gradebookHubCardClass} p-5 text-left hover:border-indigo-200 transition-colors min-h-[88px]`}
+            className={`${gradebookHubCardClass} p-5 text-left hover:border-indigo-200 transition-colors min-h-[88px] disabled:opacity-50 disabled:cursor-not-allowed`}
           >
             <div className="flex items-center justify-between gap-2 mb-2">
               <h3 className="font-extrabold tracking-tight text-slate-900 truncate">
@@ -1140,6 +1440,8 @@ function AssessmentHub({
   classroomLoadError,
   canManageCalendar,
   lastSession,
+  now,
+  isStaff,
   t,
   onOpen,
   onContinue,
@@ -1153,6 +1455,8 @@ function AssessmentHub({
   classroomLoadError: string;
   canManageCalendar: boolean;
   lastSession: GradebookLastSession | null;
+  now: Date;
+  isStaff: boolean;
   t: (key: string, opts?: Record<string, unknown>) => string;
   onOpen: (classId: string, periodId: string, assessmentId: string) => void;
   onContinue: (session: GradebookLastSession) => void;
@@ -1171,6 +1475,19 @@ function AssessmentHub({
   const assessments = selectedPeriod?.examComponents || [];
   const selectedClass = subjectClassrooms.find((c) => c.id === classId);
   const selectedAssessment = assessments.find((a: any) => a.id === assessmentId);
+  const selectedWindow = selectedAssessment
+    ? resolveGradeSubmissionWindow(
+        [
+          {
+            source: "COMPONENT",
+            opensAt: selectedAssessment.examEndDate,
+            closesAt: selectedAssessment.gradeSubmissionDeadline,
+          },
+        ],
+        { graded: selectedAssessment.isGraded !== false, now }
+      )
+    : null;
+  const selectedBlocked = !isStaff && isWindowBlockedForTeacher(selectedWindow);
 
   useEffect(() => {
     if (!subjectClassrooms.some((classroom) => classroom.id === classId)) {
@@ -1378,24 +1695,29 @@ function AssessmentHub({
         </SelectField>
 
         {selectedClass && selectedAssessment && (
-          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 text-sm">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-              {t("gradebook.readyToGrade", { defaultValue: "Ready to grade" })}
-            </p>
-            <p className="font-extrabold text-slate-900">
-              {subjectRoomLabel(selectedClass.name, selectedClass.subject?.name)} · {selectedPeriod?.label} · {selectedAssessment.label}
-            </p>
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 text-sm space-y-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                {t("gradebook.readyToGrade", { defaultValue: "Ready to grade" })}
+              </p>
+              <p className="font-extrabold text-slate-900">
+                {subjectRoomLabel(selectedClass.name, selectedClass.subject?.name)} · {selectedPeriod?.label} · {selectedAssessment.label}
+              </p>
+            </div>
+            <GradeWindowNotice window={selectedWindow} now={now} />
           </div>
         )}
 
         <Button
           type="button"
           variant="primary"
-          disabled={!classId || !periodId || !assessmentId}
+          disabled={!classId || !periodId || !assessmentId || selectedBlocked}
           onClick={() => onOpen(classId, periodId, assessmentId)}
           className="w-full min-h-[52px] text-base sm:text-sm"
         >
-          {t("gradebook.openAssessment", { defaultValue: "Open gradebook" })}
+          {selectedBlocked
+            ? t("gradebook.locked", { defaultValue: "Grade entry locked" })
+            : t("gradebook.openAssessment", { defaultValue: "Open gradebook" })}
         </Button>
       </div>
     </div>
