@@ -1,5 +1,5 @@
 import React from "react";
-import { RefreshCw, ClipboardCheck } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { gradeReviewApi } from "./api";
@@ -111,45 +111,28 @@ export function GradeReviewPage() {
     <div className="max-w-6xl mx-auto space-y-8 w-full min-w-0 pb-16">
       <PageToast toast={toast} />
 
-      <section className="relative overflow-hidden rounded-[32px] border border-slate-800/70 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 p-6 text-white shadow-[0_1px_2px_rgb(15,23,42,0.08),0_24px_64px_rgb(15,23,42,0.18)] sm:p-8">
-        <div className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full bg-indigo-500/25 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-36 left-1/4 h-80 w-80 rounded-full bg-sky-400/10 blur-3xl" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 space-y-2.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
-              <ClipboardCheck size={13} />
-              {isReviewer ? "Academic supervision" : "My teaching"}
-            </span>
-            <h1 className="font-heading text-2xl font-extrabold tracking-tight sm:text-3xl">
-              {t("gradeReview.title")}
-            </h1>
-            <p className="max-w-2xl text-sm font-medium leading-relaxed text-slate-300">
-              {t("gradeReview.subtitle")}
-            </p>
-            <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-bold">
-              <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-slate-200">
-                {grades.length} mark{grades.length === 1 ? "" : "s"} loaded
-              </span>
-              <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-slate-200">
-                {isReviewer
-                  ? `${total} review item${total === 1 ? "" : "s"} in queue`
-                  : `${total} mark${total === 1 ? "" : "s"} tracked`}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing || loading}
-            className="inline-flex w-fit items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-white/15 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </button>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-600">
+            {isReviewer ? "Academic supervision" : "My teaching"}
+          </p>
+          <h1 className="mt-1 font-heading text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+            {t("gradeReview.title")}
+          </h1>
+          <p className="mt-1 font-medium text-slate-500">
+            {t("gradeReview.subtitle")}
+          </p>
         </div>
-      </section>
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={refreshing || loading}
+          className="inline-flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 shadow-[0_1px_2px_rgb(15,23,42,0.04)] transition-colors hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
+          Refresh
+        </button>
+      </div>
 
       {isReviewer ? (
         <ReviewerQueue

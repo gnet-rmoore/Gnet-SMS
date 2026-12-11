@@ -1617,6 +1617,10 @@ export const examService = {
         isIncompleteTarget: wantsIncomplete || Boolean(existing?.isIncomplete),
       });
     }
+    // Reviewers may correct a mark that is waiting for them. It stays
+    // SUBMITTED so it does not vanish from the review queue; accepted marks
+    // still have to be reopened first.
+    const adminEditSubmitted = isAdmin && existing?.status === "SUBMITTED";
 
     if (status === "SUBMITTED" || status === "DRAFT") {
       // Grants/reopens may extend the deadline, but never bypass a release.
@@ -1629,7 +1633,7 @@ export const examService = {
         prisma,
         studentId,
         classId,
-        allowAfterDeadline: Boolean(matchedGrant) || wasReopened,
+        allowAfterDeadline: Boolean(matchedGrant) || wasReopened || adminEditSubmitted,
         allowBeforeStart: status === "DRAFT",
       });
     }
@@ -1643,6 +1647,7 @@ export const examService = {
     if (
       existing &&
       !matchedGrant &&
+      !adminEditSubmitted &&
       ["SUBMITTED", "ACCEPTED"].includes(existing.status) &&
       status === "DRAFT"
     ) {
@@ -1654,6 +1659,7 @@ export const examService = {
     if (
       existing &&
       !matchedGrant &&
+      !adminEditSubmitted &&
       existing.status === "SUBMITTED" &&
       status === "SUBMITTED"
     ) {
@@ -1676,6 +1682,7 @@ export const examService = {
     if (matchedGrant && existing && ["SUBMITTED", "ACCEPTED"].includes(existing.status)) {
       if (status !== "SUBMITTED") status = "DRAFT";
     }
+    if (adminEditSubmitted) status = "SUBMITTED";
 
     const score =
       grade === null || grade === undefined || grade === ""
@@ -2472,6 +2479,10 @@ export const examService = {
         isIncompleteTarget: wantsIncomplete || Boolean(existing?.isIncomplete),
       });
     }
+    // Reviewers may correct a mark that is waiting for them. It stays
+    // SUBMITTED so it does not vanish from the review queue; accepted marks
+    // still have to be reopened first.
+    const adminEditSubmitted = isAdmin && existing?.status === "SUBMITTED";
 
     if (status === "SUBMITTED" || status === "DRAFT") {
       // Grants/reopens may extend the deadline, but never bypass a release.
@@ -2484,7 +2495,7 @@ export const examService = {
         prisma,
         studentId,
         classId,
-        allowAfterDeadline: Boolean(matchedGrant) || wasReopened,
+        allowAfterDeadline: Boolean(matchedGrant) || wasReopened || adminEditSubmitted,
         allowBeforeStart: status === "DRAFT",
       });
     }
@@ -2498,6 +2509,7 @@ export const examService = {
     if (
       existing &&
       !matchedGrant &&
+      !adminEditSubmitted &&
       ["SUBMITTED", "ACCEPTED"].includes(existing.status) &&
       status === "DRAFT"
     ) {
@@ -2509,6 +2521,7 @@ export const examService = {
     if (
       existing &&
       !matchedGrant &&
+      !adminEditSubmitted &&
       existing.status === "SUBMITTED" &&
       status === "SUBMITTED"
     ) {
@@ -2531,6 +2544,7 @@ export const examService = {
     if (matchedGrant && existing && ["SUBMITTED", "ACCEPTED"].includes(existing.status)) {
       if (status !== "SUBMITTED") status = "DRAFT";
     }
+    if (adminEditSubmitted) status = "SUBMITTED";
 
     const score =
       grade === null || grade === undefined || grade === ""
