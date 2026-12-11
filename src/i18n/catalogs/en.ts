@@ -3779,6 +3779,15 @@ export const enPages = {
     myScheduleSubtitle:
       "Weekly class times from the school timetable. Holidays are skipped on the School Calendar.",
     downloadPdf: "Download PDF",
+    byClass: "By class",
+    byTeacher: "By teacher",
+    classGroup: "Class",
+    homeroom: "Homeroom",
+    allClasses: "All classes",
+    loadingClassTimetable: "Loading class timetable…",
+    classTimetableSummary: "Class timetable · {{lessons}} lessons across {{rooms}} rooms",
+    noSubjectRoom:
+      "This subject has no room in this class yet. Assign it to the class first.",
     bellPeriods: "Bell periods",
     copyTo: "Copy to…",
     classroom: "Classroom",

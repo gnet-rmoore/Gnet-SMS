@@ -11,6 +11,8 @@ export type { FieldDensity } from "./Field";
 export { TableScroll } from "./TableScroll";
 export { DataTable, dataTableClass } from "./DataTable";
 export { MatrixScrollHint } from "./MatrixScrollHint";
+export { SegmentedTabs } from "./SegmentedTabs";
+export type { SegmentedTabOption, SegmentedTabsProps } from "./SegmentedTabs";
 export { ListFilterBar } from "./ListFilterBar";
 export type { ListFilterBarProps } from "./ListFilterBar";
 export { ListPagination } from "./ListPagination";

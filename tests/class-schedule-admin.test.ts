@@ -8,7 +8,10 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { buildScheduleWeekPdf } from "../src/features/class-schedule/lib/schedulePdf.ts";
+import {
+  buildScheduleWeekPdf,
+  entriesToTeacherPdfCells,
+} from "../src/features/class-schedule/lib/schedulePdf.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
@@ -34,6 +37,41 @@ const service = read("services/academic/src/services/scheduleService.ts");
 const settingsPage = read("src/features/settings/Page.tsx");
 const settingsApi = read("src/features/settings/api.ts");
 const gateway = read("services/gateway/src/server.ts");
+const segmented = read("src/components/ui/SegmentedTabs.tsx");
+const wizard = read("src/features/classrooms/components/ClassroomWizardModal.tsx");
+
+// ── Shared big tabs ─────────────────────────────────────────────
+assert(
+  segmented.includes("bg-indigo-600 text-white") && segmented.includes("py-3.5"),
+  "segmented tabs are big and the selected tab has a filled background"
+);
+assert(
+  wizard.includes("<SegmentedTabs") && !wizard.includes("bg-white text-indigo-600 shadow-"),
+  "Quick Assign uses the shared segmented tabs instead of its inline switcher"
+);
+assert(
+  mySchedule.includes("<SegmentedTabs") &&
+    mySchedule.includes("downloadClassSchedulePdf") &&
+    mySchedule.includes("downloadTeacherSchedulePdf"),
+  "My Schedule groups by class and offers class + teacher PDF downloads"
+);
+assert(
+  page.includes("<SegmentedTabs") &&
+    page.includes("downloadClassSchedulePdf") &&
+    page.includes("downloadTeacherSchedulePdf"),
+  "Class Schedules page offers class and teacher tabs with both PDFs"
+);
+assert(
+  page.includes("classGroupId,") &&
+    page.includes("loadClassGrid") &&
+    page.includes("classReqRef") &&
+    page.includes("noSubjectRoom"),
+  "class grid edits save by class, guard stale loads and warn when a subject has no room"
+);
+assert(
+  pdf.includes("for (const raw of extra)"),
+  "PDF renders every line of a cell (subtitle and room meta)"
+);
 
 // ── Frontend grid ────────────────────────────────────────────────
 assert(
@@ -86,6 +124,40 @@ assert(
     page.includes("address: school?.address") &&
     mySchedule.includes("address: school?.address"),
   "schedule PDF prints the school address"
+);
+assert(
+  pdf.includes("TEACHER SCHEDULE") &&
+    pdf.includes("EFFECTIVE RANGE") &&
+    pdf.includes("TEACHING WEEK") &&
+    pdf.includes("GENERATED"),
+  "schedule PDF header separates school identity, document identity and meta"
+);
+assert(
+  pdf.includes("pdfSafe") && pdf.includes("PDF_CHAR_REPLACEMENTS"),
+  "PDF text is normalized to WinAnsi-safe characters"
+);
+
+const teacherCells = entriesToTeacherPdfCells([
+  {
+    dayOfWeek: 1,
+    schedulePeriodId: "p1",
+    classGroupName: "Grade 6 A",
+    classroomName: "Grade 6 A - Math",
+    subjectName: "Mathematics",
+    teacherName: "Ms. Doe",
+  },
+  {
+    dayOfWeek: 1,
+    schedulePeriodId: "p1",
+    classGroupName: "Grade 6 A",
+    classroomName: "Grade 6 A - English",
+    subjectName: "English",
+    teacherName: "Ms. Doe",
+  },
+] as any);
+assert(
+  teacherCells["1|p1"]?.length === 2 && teacherCells["1|p1"][0].title === "Grade 6 A",
+  "teacher PDF cells stack lessons instead of overwriting them and lead with the class"
 );
 
 const pdfPeriod = (index: number, isInstructional = true) => ({
@@ -161,6 +233,17 @@ assert(
 assert(
   service.includes("gridDays: normalizeGridDays((bell as any).daysOfWeek)"),
   "suggestions use the bell schedule's teaching days"
+);
+assert(
+  service.includes("classGroupRoomIds") &&
+    service.includes("expandClassroomScope") &&
+    service.includes("classGroupId?: string"),
+  "timetable service aggregates class groups and expands student visibility"
+);
+assert(
+  service.includes("replaceGridFilter") &&
+    service.includes("All entries must belong to the class being saved"),
+  "class grid saves replace every room of the class and reject foreign rooms"
 );
 
 // ── Settings tab strip ────────────────────────────────────────

@@ -56,6 +56,8 @@ export const classScheduleApi = {
     body: {
       bellScheduleId: string;
       classroomId?: string;
+      /** Replace the whole class grid (class group + its subject rooms). */
+      classGroupId?: string;
       effectiveFrom?: string;
       effectiveTo?: string;
       entries: Array<{

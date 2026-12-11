@@ -4,6 +4,7 @@ import {
   getClassroomMembers,
   getClassroomsByMember,
   listClassroomsBySchool,
+  type ClassroomRef,
 } from "../lib/classroomClient";
 import {
   assertParentLinked,
@@ -377,7 +378,14 @@ async function resolveVisibilityClassroomIds(
 
   if (user.role === "STUDENT") {
     const rooms = await getClassroomsByMember(user.id, ["STUDENT"], user.schoolId);
-    return { schoolWide: false, classroomIds: rooms.map((r) => r.id), teacherId: null };
+    return {
+      schoolWide: false,
+      classroomIds: await expandClassroomScope(
+        user.schoolId,
+        rooms.map((r) => r.id)
+      ),
+      teacherId: null,
+    };
   }
 
   if (user.role === "PARENT") {
@@ -386,7 +394,14 @@ async function resolveVisibilityClassroomIds(
       const linked = await assertParentLinked(user.id, studentId);
       if (!linked) throw httpError("Not linked to this student", 403);
       const rooms = await getClassroomsByMember(studentId, ["STUDENT"], user.schoolId);
-      return { schoolWide: false, classroomIds: rooms.map((r) => r.id), teacherId: null };
+      return {
+        schoolWide: false,
+        classroomIds: await expandClassroomScope(
+          user.schoolId,
+          rooms.map((r) => r.id)
+        ),
+        teacherId: null,
+      };
     }
     const children = await getParentChildren(user.id);
     const allIds = new Set<string>();
@@ -396,10 +411,69 @@ async function resolveVisibilityClassroomIds(
         rooms.forEach((r) => allIds.add(r.id));
       })
     );
-    return { schoolWide: false, classroomIds: [...allIds], teacherId: null };
+    return {
+      schoolWide: false,
+      classroomIds: await expandClassroomScope(user.schoolId, [...allIds]),
+      teacherId: null,
+    };
   }
 
   return { schoolWide: false, classroomIds: [], teacherId: null };
+}
+
+/**
+ * A student belongs to a class, not just to individual subject rooms: include
+ * the class group and every sibling subject room so a stale roster sync does
+ * not hide lessons from their timetable.
+ */
+async function expandClassroomScope(
+  schoolId: string,
+  classroomIds: string[]
+): Promise<string[]> {
+  if (!classroomIds.length) return classroomIds;
+  const rooms = await listClassroomsBySchool(schoolId);
+  const byId = new Map(rooms.map((room) => [room.id, room]));
+  const classGroupIds = new Set<string>();
+  for (const id of classroomIds) {
+    const room = byId.get(id);
+    classGroupIds.add(room?.parentClassroomId || id);
+  }
+  const out = new Set(classroomIds);
+  for (const room of rooms) {
+    if (classGroupIds.has(room.id)) out.add(room.id);
+    if (room.parentClassroomId && classGroupIds.has(room.parentClassroomId)) {
+      out.add(room.id);
+    }
+  }
+  return [...out];
+}
+
+/** Every room that belongs to a class: the class group itself plus its subject rooms. */
+function classGroupRoomIds(rooms: ClassroomRef[], classGroupId: string): string[] {
+  return [
+    classGroupId,
+    ...rooms
+      .filter((room) => room.parentClassroomId === classGroupId && Boolean(room.subjectId))
+      .map((room) => room.id),
+  ];
+}
+
+/** Display fields that let the UI group timetable rows by class. */
+function classGroupForRoom(
+  roomId: string,
+  roomById: Map<string, ClassroomRef>,
+  fallbackName?: string
+): { classGroupId: string; classGroupName: string } {
+  const room = roomById.get(roomId);
+  if (!room) return { classGroupId: roomId, classGroupName: fallbackName || "" };
+  if (room.parentClassroomId) {
+    const parent = roomById.get(room.parentClassroomId);
+    return {
+      classGroupId: room.parentClassroomId,
+      classGroupName: parent?.name || room.name,
+    };
+  }
+  return { classGroupId: room.id, classGroupName: room.name };
 }
 
 function entryVisible(
@@ -779,6 +853,8 @@ export const scheduleService = {
     query: {
       bellScheduleId?: string;
       classroomId?: string;
+      /** Whole class: the class group plus its subject rooms. */
+      classGroupId?: string;
       teacherId?: string;
       studentId?: string;
       /** Only entries effective on this YYYY-MM-DD. */
@@ -789,10 +865,16 @@ export const scheduleService = {
     }
   ) {
     const scope = await resolveVisibilityClassroomIds(user, { studentId: query.studentId });
+    const rooms = await listClassroomsBySchool(user.schoolId);
+    const roomById = new Map(rooms.map((room) => [room.id, room]));
     const where: any = { schoolId: user.schoolId };
     if (query.bellScheduleId) where.bellScheduleId = query.bellScheduleId;
-    if (query.classroomId) where.classroomId = query.classroomId;
     if (query.teacherId) where.teacherId = query.teacherId;
+    if (query.classGroupId) {
+      where.classroomId = { in: classGroupRoomIds(rooms, query.classGroupId) };
+    } else if (query.classroomId) {
+      where.classroomId = query.classroomId;
+    }
 
     const rows = await prisma.timetableEntry.findMany({
       where,
@@ -802,7 +884,13 @@ export const scheduleService = {
 
     const canWrite = this.canWrite(user.role, user.capabilities);
     return rows
-      .map(mapEntry)
+      .map((row) => {
+        const entry = mapEntry(row);
+        return {
+          ...entry,
+          ...classGroupForRoom(entry.classroomId, roomById, entry.classroomName),
+        };
+      })
       .filter((entry) => entryVisible(entry, scope))
       .filter((entry) => canWrite || entry.status === "PUBLISHED")
       .filter((entry) =>
@@ -946,6 +1034,8 @@ export const scheduleService = {
       bellScheduleId: string;
       /** When set, replace all entries for this classroom in the bell schedule. */
       classroomId?: string;
+      /** When set, replace all entries for this class group and its subject rooms. */
+      classGroupId?: string;
       effectiveFrom?: string;
       effectiveTo?: string;
       entries: Array<{
@@ -1016,6 +1106,7 @@ export const scheduleService = {
 
     const classroomIds = [...new Set(entries.map((e) => e.classroomId))];
     if (input.classroomId) classroomIds.push(input.classroomId);
+    if (input.classGroupId) classroomIds.push(input.classGroupId);
     const classroomMap = new Map<string, Awaited<ReturnType<typeof getClassroomById>>>();
     await Promise.all(
       [...new Set(classroomIds)].map(async (id) => {
@@ -1074,16 +1165,51 @@ export const scheduleService = {
     }
 
     const replaceClassroomId = input.classroomId;
+    if (replaceClassroomId && input.classGroupId) {
+      throw httpError("Send either classroomId or classGroupId, not both", 400);
+    }
+    let replaceClassRoomIds: string[] | null = null;
+    if (input.classGroupId) {
+      const rooms = await listClassroomsBySchool(user.schoolId);
+      if (!rooms.some((room) => room.id === input.classGroupId)) {
+        throw httpError("Class group not found", 400);
+      }
+      replaceClassRoomIds = classGroupRoomIds(rooms, input.classGroupId);
+      const allowedRoomIds = new Set(replaceClassRoomIds);
+      for (const entry of entries) {
+        if (!allowedRoomIds.has(entry.classroomId)) {
+          throw httpError("All entries must belong to the class being saved", 400);
+        }
+      }
+      // A class is split across subject rooms: the per-room check above cannot
+      // see a class double-booking, so enforce one lesson per class slot.
+      const classSlots = new Set<string>();
+      for (const entry of entries) {
+        const key = `${entry.dayOfWeek}|${entry.schedulePeriodId}`;
+        if (classSlots.has(key)) {
+          throw httpError(
+            "Duplicate timetable slot for the same class, day, and period",
+            400
+          );
+        }
+        classSlots.add(key);
+      }
+    }
     const slotKey = (e: {
       classroomId: string;
       dayOfWeek: number;
       schedulePeriodId: string;
     }) => `${e.classroomId}|${e.dayOfWeek}|${e.schedulePeriodId}`;
+    const replaceGridFilter = replaceClassroomId
+      ? { classroomId: replaceClassroomId }
+      : replaceClassRoomIds
+        ? { classroomId: { in: replaceClassRoomIds } }
+        : null;
     const existingRows = await prisma.timetableEntry.findMany({
       where: {
         schoolId: user.schoolId,
         bellScheduleId: input.bellScheduleId,
-        ...(replaceClassroomId ? { classroomId: replaceClassroomId } : {}),
+        ...(replaceGridFilter || {}),
       },
     });
     const existingBySlot = new Map<string, (typeof existingRows)[number]>();
@@ -1224,7 +1350,9 @@ export const scheduleService = {
 
     const staleIds = replaceClassroomId
       ? existingRows.filter((r) => !keptIds.has(r.id)).map((r) => r.id)
-      : [];
+      : replaceClassRoomIds
+        ? existingRows.filter((r) => !keptIds.has(r.id)).map((r) => r.id)
+        : [];
 
     const created = await prisma.$transaction(async (tx) => {
       // Serialize saves for this school, then defer the exclusion constraints
@@ -1377,7 +1505,7 @@ export const scheduleService = {
         where: {
           schoolId: user.schoolId,
           bellScheduleId: input.bellScheduleId,
-          ...(replaceClassroomId ? { classroomId: replaceClassroomId } : {}),
+          ...(replaceGridFilter || {}),
         },
         include: { schedulePeriod: true },
         orderBy: [{ dayOfWeek: "asc" }, { schedulePeriod: { orderIndex: "asc" } }],
@@ -1635,10 +1763,13 @@ export const scheduleService = {
       listClassroomsBySchool(user.schoolId),
       loadWorkloadPrefs(user.schoolId),
       loadSchedulingEntries(user.schoolId),
-      prisma.$queryRaw<Array<{ conname: string }>>`
-        SELECT conname FROM pg_constraint
-        WHERE conname IN ('timetable_teacher_no_overlap', 'timetable_class_no_overlap')
-      `,
+      prisma
+        .$queryRaw<Array<{ conname: string }>>`
+          SELECT conname FROM pg_constraint
+          WHERE conname IN ('timetable_teacher_no_overlap', 'timetable_class_no_overlap')
+            AND conrelid = 'academic."TimetableEntry"'::regclass
+        `
+        .catch(() => []),
     ]);
     const scheduled: ScheduledItem[] = entries.map((e) => ({
       classroomId: e.classroomId,

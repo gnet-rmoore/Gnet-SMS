@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
 import { X, Sparkles, Info, BookOpen, Users } from "lucide-react";
 import { motion } from "motion/react";
+import { SegmentedTabs } from "../../../components/ui";
 import { resolveOrganizationType, type OrganizationType } from "../utils";
 import {
   requiresSpecialistTeacher,
@@ -352,30 +353,22 @@ export function ClassroomWizardModal({
         </div>
 
         <div className="px-6 pt-4 shrink-0 space-y-3">
-          <div className="flex gap-2 p-1 rounded-2xl bg-slate-100">
-            <button
-              type="button"
-              onClick={() => setWizardMode("CLASS_TO_SUBJECTS")}
-              className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-colors ${
-                wizardMode === "CLASS_TO_SUBJECTS"
-                  ? "bg-white text-indigo-600 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]"
-                  : "text-slate-500 hover:text-slate-700"
-              }`}
-            >
-              {t("classrooms.wizard.modeClassToSubjects")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setWizardMode("SUBJECT_TO_CLASSES")}
-              className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-colors ${
-                wizardMode === "SUBJECT_TO_CLASSES"
-                  ? "bg-white text-indigo-600 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]"
-                  : "text-slate-500 hover:text-slate-700"
-              }`}
-            >
-              {t("classrooms.wizard.modeSubjectToClasses")}
-            </button>
-          </div>
+          <SegmentedTabs
+            size="lg"
+            ariaLabel={t("classrooms.wizard.title")}
+            value={wizardMode}
+            onChange={setWizardMode}
+            options={[
+              {
+                value: "CLASS_TO_SUBJECTS",
+                label: t("classrooms.wizard.modeClassToSubjects"),
+              },
+              {
+                value: "SUBJECT_TO_CLASSES",
+                label: t("classrooms.wizard.modeSubjectToClasses"),
+              },
+            ]}
+          />
           <div className="space-y-1.5">
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
               {t("classrooms.wizard.filterByOrganization")}

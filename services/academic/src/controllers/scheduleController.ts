@@ -128,6 +128,7 @@ export const scheduleController = {
       const rows = await scheduleService.listTimetable(user, {
         bellScheduleId: req.query.bellScheduleId as string | undefined,
         classroomId: req.query.classroomId as string | undefined,
+        classGroupId: req.query.classGroupId as string | undefined,
         teacherId: req.query.teacherId as string | undefined,
         studentId: req.query.studentId as string | undefined,
         date: req.query.date as string | undefined,

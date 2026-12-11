@@ -31,6 +31,9 @@ export type TimetableEntryDto = {
   bellScheduleId: string;
   classroomId: string;
   classroomName: string;
+  /** Class group this room belongs to (the room itself for standalone rooms). */
+  classGroupId?: string;
+  classGroupName?: string;
   teacherId: string;
   teacherName: string;
   subjectId: string | null;
@@ -63,6 +66,8 @@ export type ClassroomOption = {
   id: string;
   name: string;
   subjectId?: string | null;
+  gradeLevelId?: string | null;
+  parentClassroomId?: string | null;
   ownerTeacherId?: string;
   subject?: { id: string; name: string } | null;
   ownerTeacher?: { id: string; name: string } | null;

@@ -4,11 +4,16 @@ import { useTranslation } from "react-i18next";
 import { CalendarClock, ChevronLeft, ChevronRight, FileDown, Loader2 } from "lucide-react";
 import { ChildSwitcher } from "../../components/ChildSwitcher";
 import { useParentChild } from "../../context/ParentChildContext";
-import { PageShell, PageHeader, Surface, Button, MatrixScrollHint } from "../../components/ui";
+import { PageShell, PageHeader, Surface, Button, MatrixScrollHint, SegmentedTabs } from "../../components/ui";
 import { useAuthStore } from "../../store/authStore";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { classScheduleApi } from "./api";
-import { downloadScheduleWeekPdf, entriesToPdfCells } from "./lib/schedulePdf";
+import {
+  downloadClassSchedulePdf,
+  downloadTeacherSchedulePdf,
+  entriesToClassPdfCells,
+  entriesToTeacherPdfCells,
+} from "./lib/schedulePdf";
 import { academicYearLabel } from "../academics-shared/calendar/selectors";
 import {
   cellKey,
@@ -138,19 +143,29 @@ function WeekTable({
                                   : "border-slate-100 bg-slate-50/40"
                               }`}
                             >
-                              {cells.map((cell) => (
-                                <div key={cell.id} className="mb-2 last:mb-0">
-                                  <p className="text-sm font-bold text-slate-900 leading-snug">
-                                    {cell.subjectName || t("classSchedule.classFallback")}
-                                  </p>
-                                  <p className="text-xs text-slate-500 mt-0.5">
-                                    {cell.classroomName}
-                                    {viewerRole !== "TEACHER" && cell.teacherName
-                                      ? ` · ${cell.teacherName}`
-                                      : ""}
-                                  </p>
-                                </div>
-                              ))}
+                              {cells.map((cell) => {
+                                const classLabel = cell.classGroupName || cell.classroomName;
+                                const primary =
+                                  viewerRole === "TEACHER"
+                                    ? classLabel
+                                    : cell.subjectName || t("classSchedule.classFallback");
+                                const secondary =
+                                  viewerRole === "TEACHER"
+                                    ? [cell.subjectName, cell.classroomName !== classLabel ? cell.classroomName : null]
+                                        .filter(Boolean)
+                                        .join(" · ")
+                                    : [classLabel, cell.teacherName].filter(Boolean).join(" · ");
+                                return (
+                                  <div key={cell.id} className="mb-2 last:mb-0">
+                                    <p className="text-sm font-bold text-slate-900 leading-snug">
+                                      {primary}
+                                    </p>
+                                    {secondary ? (
+                                      <p className="text-xs text-slate-500 mt-0.5">{secondary}</p>
+                                    ) : null}
+                                  </div>
+                                );
+                              })}
                             </div>
                           </td>
                         );
@@ -223,15 +238,35 @@ export function MySchedulePage() {
     })();
   }, [schoolId, user?.id, user?.role, studentId, showToast, range.from, range.to]);
 
+  const [classFilter, setClassFilter] = useState("ALL");
+
+  const classGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      { id: string; name: string; entries: TimetableEntryDto[] }
+    >();
+    for (const entry of entries) {
+      const id = entry.classGroupId || entry.classGroupName || entry.classroomId;
+      const name = entry.classGroupName || entry.classroomName || "Class";
+      const group = map.get(id) || { id, name, entries: [] };
+      group.entries.push(entry);
+      map.set(id, group);
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [entries]);
+
+  const selectedClass = classGroups.find((group) => group.id === classFilter) || null;
+  const visibleEntries = selectedClass ? selectedClass.entries : entries;
+
   const entriesByBell = useMemo(() => {
     const map = new Map<string, TimetableEntryDto[]>();
-    for (const entry of entries) {
+    for (const entry of visibleEntries) {
       const list = map.get(entry.bellScheduleId) || [];
       list.push(entry);
       map.set(entry.bellScheduleId, list);
     }
     return map;
-  }, [entries]);
+  }, [visibleEntries]);
 
   const activeBell = useMemo(
     () => bells.find((b) => b.isActive) || bells[0] || null,
@@ -251,19 +286,37 @@ export function MySchedulePage() {
       showToast(t("classSchedule.toast.pdfNoBell"), "info");
       return;
     }
-    void downloadScheduleWeekPdf({
-      classroomName:
-        user?.role === "TEACHER"
-          ? t("classSchedule.myClassesLabel", { name: user.name || t("common:teacher") })
-          : t("classSchedule.myScheduleLabel"),
+    const common = {
       bellName: pdfBell.name,
       periods: pdfBell.periods,
       daysOfWeek: pdfBell.daysOfWeek,
-      cells: entriesToPdfCells(pdfEntries),
       schoolName,
       address: school?.address,
       academicYear: academicYear || undefined,
       logoUrl: school?.logoUrl,
+    };
+    if (selectedClass) {
+      void downloadClassSchedulePdf({
+        ...common,
+        title: selectedClass.name,
+        cells: entriesToClassPdfCells(
+          selectedClass.entries.filter((entry) => entry.bellScheduleId === pdfBell.id)
+        ),
+      });
+      return;
+    }
+    if (user?.role === "TEACHER") {
+      void downloadTeacherSchedulePdf({
+        ...common,
+        title: user.name || t("common:teacher"),
+        cells: entriesToTeacherPdfCells(pdfEntries),
+      });
+      return;
+    }
+    void downloadClassSchedulePdf({
+      ...common,
+      title: t("classSchedule.myScheduleLabel"),
+      cells: entriesToTeacherPdfCells(pdfEntries),
     });
   };
 
@@ -300,7 +353,7 @@ export function MySchedulePage() {
               {user?.role === "PARENT" && children.length > 0 && (
                 <ChildSwitcher children={children} studentId={studentId || ""} onChange={selectChild} />
               )}
-              <Button type="button" variant="secondary" size="compact" onClick={downloadPdf} disabled={entries.length === 0}>
+              <Button type="button" variant="secondary" size="compact" onClick={downloadPdf} disabled={visibleEntries.length === 0}>
                 <FileDown className="w-4 h-4" />
                 {t("classSchedule.downloadPdf")}
               </Button>
@@ -310,6 +363,26 @@ export function MySchedulePage() {
       </motion.div>
 
       <Surface as="div" className="p-6 sm:p-8 space-y-5">
+        {classGroups.length > 1 ? (
+          <SegmentedTabs
+            size="lg"
+            ariaLabel={t("classSchedule.myScheduleTitle")}
+            value={selectedClass ? classFilter : "ALL"}
+            onChange={setClassFilter}
+            options={[
+              {
+                value: "ALL",
+                label: t("classSchedule.allClasses", { defaultValue: "All classes" }),
+                count: entries.length,
+              },
+              ...classGroups.map((group) => ({
+                value: group.id,
+                label: group.name,
+                count: group.entries.length,
+              })),
+            ]}
+          />
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-bold text-slate-700">{range.label}</p>
           <div className="flex items-center gap-1.5">

@@ -16,14 +16,19 @@ import {
   Wrench,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { PageShell, PageHeader, Surface, Button, SelectField, TextField, MatrixScrollHint } from "../../components/ui";
+import { PageShell, PageHeader, Surface, Button, SelectField, TextField, MatrixScrollHint, SegmentedTabs } from "../../components/ui";
 import { useAuthStore } from "../../store/authStore";
 import { FeatureModalShell } from "../academics-shared/FeatureModalShell";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { confirmAction } from "../../lib/swal";
 import { classScheduleApi } from "./api";
 import { canEditClassSchedule } from "./access";
-import { downloadScheduleWeekPdf } from "./lib/schedulePdf";
+import {
+  downloadClassSchedulePdf,
+  downloadTeacherSchedulePdf,
+  entriesToClassPdfCells,
+  entriesToTeacherPdfCells,
+} from "./lib/schedulePdf";
 import {
   cellKey,
   DAY_LABELS,
@@ -71,6 +76,9 @@ export function ClassSchedulePage() {
   const [teachers, setTeachers] = useState<StaffRow[]>([]);
   const [subjects, setSubjects] = useState<SubjectRow[]>([]);
   const [classroomId, setClassroomId] = useState("");
+  const [viewMode, setViewMode] = useState<"CLASS" | "TEACHER">("CLASS");
+  const [classGroupId, setClassGroupId] = useState("");
+  const [classLoading, setClassLoading] = useState(false);
   const [lensTeacherId, setLensTeacherId] = useState("");
   const [lensEntries, setLensEntries] = useState<TimetableEntryDto[]>([]);
   const [lensLoading, setLensLoading] = useState(false);
@@ -132,10 +140,61 @@ export function ClassSchedulePage() {
   const [auditLoading, setAuditLoading] = useState(false);
   const slotReqRef = useRef(0);
   const lensReqRef = useRef(0);
+  const classReqRef = useRef(0);
 
   const selectedClassroom = useMemo(
     () => classrooms.find((c) => c.id === classroomId) || null,
     [classrooms, classroomId]
+  );
+
+  const classGroups = useMemo(
+    () => classrooms.filter((c) => !c.subjectId),
+    [classrooms]
+  );
+  const selectedClassGroup = useMemo(
+    () => classrooms.find((c) => c.id === classGroupId) || null,
+    [classrooms, classGroupId]
+  );
+  const classPickerOptions = classGroups.length ? classGroups : classrooms;
+  const classRooms = useMemo(
+    () =>
+      classrooms.filter(
+        (c) => c.id === classGroupId || c.parentClassroomId === classGroupId
+      ),
+    [classrooms, classGroupId]
+  );
+
+  const loadClassGrid = useCallback(
+    async (bellId: string, classId: string) => {
+      const reqId = ++classReqRef.current;
+      if (!schoolId || !bellId || !classId) {
+        setEntries([]);
+        setDraft({});
+        setClassLoading(false);
+        return;
+      }
+      setClassLoading(true);
+      try {
+        const rows = await classScheduleApi.listTimetable(schoolId, {
+          bellScheduleId: bellId,
+          classGroupId: classId,
+        });
+        if (classReqRef.current !== reqId) return;
+        setEntries(rows);
+        setDraft(entriesToDraft(rows));
+        applyEffectiveFromEntries(rows, setEffectiveFrom, setEffectiveTo);
+        setDirty(false);
+      } catch (err: any) {
+        if (classReqRef.current === reqId) {
+          setEntries([]);
+          setDraft({});
+          showToast(err?.message || "Failed to load timetable", "error");
+        }
+      } finally {
+        if (classReqRef.current === reqId) setClassLoading(false);
+      }
+    },
+    [schoolId, showToast]
   );
 
   const loadHealth = useCallback(
@@ -219,15 +278,16 @@ export function ClassSchedulePage() {
         setTeachers(asArray<StaffRow>(staffRaw).filter((s) => !s.role || s.role === "TEACHER"));
         setSubjects(asArray<SubjectRow>(subjectsRaw));
         const firstId = rooms[0]?.id || "";
-        setClassroomId(firstId);
-        if (firstId && bellRow) {
-          const tt = await classScheduleApi.listTimetable(schoolId, {
-            bellScheduleId: bellRow.id,
-            classroomId: firstId,
-          });
-          setEntries(tt);
-          setDraft(entriesToDraft(tt));
-          applyEffectiveFromEntries(tt, setEffectiveFrom, setEffectiveTo);
+        const firstRoom = rooms.find((room) => room.id === firstId);
+        const initialClassId =
+          firstRoom?.parentClassroomId ||
+          firstId ||
+          rooms.find((room) => !room.subjectId)?.id ||
+          "";
+        setClassGroupId(initialClassId);
+        setClassroomId(initialClassId || firstId);
+        if (initialClassId && bellRow) {
+          await loadClassGrid(bellRow.id, initialClassId);
         }
         setDirty(false);
       } catch (err: any) {
@@ -236,26 +296,7 @@ export function ClassSchedulePage() {
         setLoading(false);
       }
     })();
-  }, [schoolId, showToast, loadHealth]);
-
-  const loadClassroomTimetable = useCallback(
-    async (bellId: string, roomId: string) => {
-      if (!schoolId || !bellId || !roomId) return;
-      try {
-        const tt = await classScheduleApi.listTimetable(schoolId, {
-          bellScheduleId: bellId,
-          classroomId: roomId,
-        });
-        setEntries(tt);
-        setDraft(entriesToDraft(tt));
-        applyEffectiveFromEntries(tt, setEffectiveFrom, setEffectiveTo);
-        setDirty(false);
-      } catch (err: any) {
-        showToast(err?.message || t("classSchedule.toast.loadTimetableFailed"), "error");
-      }
-    },
-    [schoolId, showToast]
-  );
+  }, [schoolId, showToast, loadHealth, loadClassGrid]);
 
   const loadTeacherLens = async (teacherId: string) => {
     const reqId = ++lensReqRef.current;
@@ -282,24 +323,28 @@ export function ClassSchedulePage() {
     }
   };
 
-  const onClassroomChange = async (id: string) => {
-    if (id === classroomId) return;
-    if (dirty) {
-      const ok = await confirmAction({
-        title: t("classSchedule.confirm.discardTitle", {
-          defaultValue: "Discard unsaved changes?",
-        }),
-        text: t("classSchedule.confirm.discardText", {
-          defaultValue:
-            "Switching classrooms will discard your unsaved timetable edits.",
-        }),
-        confirmText: t("common:discard", { defaultValue: "Discard" }),
-        danger: true,
-      });
-      if (!ok) return;
-    }
+  const confirmDiscardDirty = async (): Promise<boolean> => {
+    if (!dirty) return true;
+    return confirmAction({
+      title: t("classSchedule.confirm.discardTitle", {
+        defaultValue: "Discard unsaved changes?",
+      }),
+      text: t("classSchedule.confirm.discardText", {
+        defaultValue:
+          "Switching classes will discard your unsaved timetable edits.",
+      }),
+      confirmText: t("common:discard", { defaultValue: "Discard" }),
+      danger: true,
+    });
+  };
+
+  const onClassChange = async (id: string) => {
+    if (id === classGroupId) return;
+    const ok = await confirmDiscardDirty();
+    if (!ok) return;
+    setClassGroupId(id);
     setClassroomId(id);
-    if (bell) await loadClassroomTimetable(bell.id, id);
+    if (bell) await loadClassGrid(bell.id, id);
   };
 
   const openCell = (day: number, periodId: string) => {
@@ -308,14 +353,18 @@ export function ClassSchedulePage() {
     const existing = draft[key];
     const defaultTeacher =
       existing?.teacherId ||
-      selectedClassroom?.ownerTeacherId ||
-      selectedClassroom?.ownerTeacher?.id ||
+      selectedClassGroup?.ownerTeacherId ||
+      selectedClassGroup?.ownerTeacher?.id ||
       "";
     const defaultSubject =
       existing?.subjectId ||
-      selectedClassroom?.subjectId ||
-      selectedClassroom?.subject?.id ||
+      classRooms.find((room) => room.subjectId)?.subjectId ||
+      selectedClassGroup?.subjectId ||
       "";
+    const focusRoomId =
+      classRooms.find((room) => room.subjectId === defaultSubject)?.id ||
+      classGroupId ||
+      classroomId;
     setCellForm({ teacherId: defaultTeacher, subjectId: defaultSubject || "" });
     setCellModal({ day, periodId });
     setSlotInfo(null);
@@ -328,7 +377,7 @@ export function ClassSchedulePage() {
           bellScheduleId: bell.id,
           dayOfWeek: day,
           schedulePeriodId: periodId,
-          classroomId: classroomId || undefined,
+          classroomId: focusRoomId || undefined,
           subjectId: defaultSubject || undefined,
         });
         if (slotReqRef.current === reqId) setSlotInfo(info);
@@ -358,7 +407,7 @@ export function ClassSchedulePage() {
   };
 
   const applyCell = () => {
-    if (!cellModal || !classroomId) return;
+    if (!cellModal || !classGroupId) return;
     const teacherId = cellForm.teacherId;
     const staffMatch = teachers.find((t) => t.id === teacherId);
     const slotMatch = slotInfo?.teachers.find((a) => a.teacherId === teacherId);
@@ -368,14 +417,31 @@ export function ClassSchedulePage() {
     }
     const teacherName = staffMatch?.name || slotMatch?.teacherName || "";
     const subject = subjects.find((s) => s.id === cellForm.subjectId);
+    const subjectId = subject?.id || null;
+    const hasSubjectRooms = classRooms.some((room) => room.subjectId);
+    let targetRoom = subjectId
+      ? classRooms.find((room) => room.subjectId === subjectId)
+      : classRooms.find((room) => room.id === classGroupId);
+    if (!targetRoom && subjectId && hasSubjectRooms) {
+      showToast(
+        t("classSchedule.toast.noSubjectRoom", {
+          defaultValue:
+            "This subject has no room in this class yet. Assign it to the class first.",
+        }),
+        "error"
+      );
+      return;
+    }
+    targetRoom = targetRoom || classRooms.find((room) => room.id === classGroupId) || classRooms[0];
+    if (!targetRoom) return;
     const key = cellKey(cellModal.day, cellModal.periodId);
     setDraft((prev) => ({
       ...prev,
       [key]: {
-        classroomId,
+        classroomId: targetRoom.id,
         teacherId,
         teacherName,
-        subjectId: subject?.id || null,
+        subjectId,
         subjectName: subject?.name || null,
         dayOfWeek: cellModal.day,
         schedulePeriodId: cellModal.periodId,
@@ -426,7 +492,7 @@ export function ClassSchedulePage() {
   };
 
   const publishGrid = async () => {
-    if (!bell || !schoolId || !classroomId) return;
+    if (!bell || !schoolId || !classGroupId) return;
     const ok = await confirmAction({
       title: "Publish this timetable?",
       text: "Draft entries become visible to teachers, students and parents.",
@@ -434,12 +500,17 @@ export function ClassSchedulePage() {
     });
     if (!ok) return;
     try {
-      const result = await classScheduleApi.publishTimetable(schoolId, {
-        bellScheduleId: bell.id,
-        classroomId,
-      });
-      showToast(`${result.updated} entries published`, "success");
-      await loadClassroomTimetable(bell.id, classroomId);
+      const roomIds = classRooms.length ? classRooms.map((room) => room.id) : [classroomId];
+      let updated = 0;
+      for (const roomId of roomIds) {
+        const result = await classScheduleApi.publishTimetable(schoolId, {
+          bellScheduleId: bell.id,
+          classroomId: roomId,
+        });
+        updated += result.updated;
+      }
+      showToast(`${updated} entries published`, "success");
+      await loadClassGrid(bell.id, classGroupId);
     } catch (err: any) {
       showToast(err?.message || "Failed to publish timetable", "error");
     }
@@ -448,7 +519,7 @@ export function ClassSchedulePage() {
   const saveGrid = async (
     overrides?: Array<{ code: string; findingKey: string; reason: string }>
   ) => {
-    if (!canEdit || !bell || !classroomId || !schoolId) return;
+    if (!canEdit || !bell || !classGroupId || !schoolId) return;
     if (effectiveFrom && effectiveTo && effectiveFrom > effectiveTo) {
       showToast(
         t("classSchedule.toast.effectiveRangeInvalid", {
@@ -480,7 +551,7 @@ export function ClassSchedulePage() {
       }));
       const saved = await classScheduleApi.putTimetable(schoolId, {
         bellScheduleId: bell.id,
-        classroomId,
+        classGroupId,
         effectiveFrom: effectiveFrom || undefined,
         effectiveTo: effectiveTo || undefined,
         entries: payloadEntries,
@@ -496,7 +567,7 @@ export function ClassSchedulePage() {
     } catch (err: any) {
       if (err?.code === "STALE_SCHEDULE") {
         showToast(err?.message || "This timetable changed elsewhere. Reloading…", "error");
-        if (bell) await loadClassroomTimetable(bell.id, classroomId);
+        if (bell) await loadClassGrid(bell.id, classGroupId);
       } else {
         const data = err?.response?.data;
         const conflicts = data?.findings ?? data?.conflicts ?? err?.conflicts;
@@ -518,7 +589,7 @@ export function ClassSchedulePage() {
   };
 
   const runAutoFill = async () => {
-    if (!canEdit || !bell || !classroomId || !schoolId) return;
+    if (!canEdit || !bell || !classGroupId || !schoolId) return;
     setAutoMode("fill");
     setAutoModalOpen(true);
     setAutoLoading(true);
@@ -529,7 +600,7 @@ export function ClassSchedulePage() {
     try {
       const proposal = await classScheduleApi.autoSchedule(schoolId, {
         bellScheduleId: bell.id,
-        classroomIds: [classroomId],
+        classroomIds: classRooms.length ? classRooms.map((room) => room.id) : [classroomId],
         effectiveFrom: effectiveFrom || undefined,
         effectiveTo: effectiveTo || undefined,
         lockedEntries: Object.values(draft).map((cell) => ({
@@ -551,7 +622,7 @@ export function ClassSchedulePage() {
   };
 
   const runRepair = async () => {
-    if (!canEdit || !bell || !classroomId || !schoolId) return;
+    if (!canEdit || !bell || !classGroupId || !schoolId) return;
     setAutoMode("repair");
     setAutoModalOpen(true);
     setAutoLoading(true);
@@ -559,15 +630,68 @@ export function ClassSchedulePage() {
     setAutoProposal(null);
     setAutoSelected(new Set());
     try {
-      const proposal = await classScheduleApi.repairSchedule(schoolId, {
-        bellScheduleId: bell.id,
-        classroomId,
-        effectiveFrom: effectiveFrom || undefined,
-        effectiveTo: effectiveTo || undefined,
-        seed: 1,
-      });
-      setAutoProposal(proposal);
-      setAutoSelected(new Set(proposal.assignments.map((_, index) => index)));
+      const roomIds = classRooms.length ? classRooms.map((room) => room.id) : [classroomId];
+      const proposals: AutoScheduleProposalDto[] = [];
+      for (const roomId of roomIds) {
+        proposals.push(
+          await classScheduleApi.repairSchedule(schoolId, {
+            bellScheduleId: bell.id,
+            classroomId: roomId,
+            effectiveFrom: effectiveFrom || undefined,
+            effectiveTo: effectiveTo || undefined,
+            seed: 1,
+          })
+        );
+      }
+      if (!proposals.length) throw new Error("Failed to repair the schedule");
+      // Merge per-room proposals. Repair ids are `repair-N`, so shift them by
+      // the number of damaged entries already collected to keep the mapping.
+      const merged: AutoScheduleProposalDto = {
+        ...proposals[0],
+        solved: proposals.every((proposal) => proposal.solved),
+        assignments: [],
+        unplaced: [],
+        damagedEntryIds: [],
+        metrics: {
+          placed: 0,
+          demanded: 0,
+          teacherLoad: {},
+          maxStreak: 0,
+          minRestMinutes: null,
+        },
+      };
+      for (const proposal of proposals) {
+        const offset = (merged.damagedEntryIds || []).length;
+        for (const assignment of proposal.assignments) {
+          const match = /^repair-(\d+)$/.exec(assignment.requirementId);
+          merged.assignments.push(
+            match
+              ? { ...assignment, requirementId: `repair-${Number(match[1]) + offset}` }
+              : assignment
+          );
+        }
+        merged.damagedEntryIds!.push(...(proposal.damagedEntryIds || []));
+        merged.unplaced.push(...proposal.unplaced);
+        merged.metrics.placed += proposal.metrics.placed;
+        merged.metrics.demanded += proposal.metrics.demanded;
+        merged.metrics.maxStreak = Math.max(
+          merged.metrics.maxStreak,
+          proposal.metrics.maxStreak
+        );
+        const rest = proposal.metrics.minRestMinutes;
+        merged.metrics.minRestMinutes =
+          rest == null
+            ? merged.metrics.minRestMinutes
+            : merged.metrics.minRestMinutes == null
+              ? rest
+              : Math.min(merged.metrics.minRestMinutes, rest);
+        for (const [teacherId, load] of Object.entries(proposal.metrics.teacherLoad || {})) {
+          merged.metrics.teacherLoad[teacherId] =
+            (merged.metrics.teacherLoad[teacherId] || 0) + load;
+        }
+      }
+      setAutoProposal(merged);
+      setAutoSelected(new Set(merged.assignments.map((_, index) => index)));
     } catch (err: any) {
       setAutoError(err?.message || "Failed to repair the schedule");
     } finally {
@@ -586,11 +710,13 @@ export function ClassSchedulePage() {
 
   const applyAutoFill = () => {
     if (!autoProposal) return;
-    // The draft is one classroom's grid; ignore proposals for other classes if
-    // a whole-school run is ever previewed here.
+    // The draft is the whole class's grid; keep proposals for its rooms only.
+    const allowedRoomIds = new Set(
+      classRooms.length ? classRooms.map((room) => room.id) : [classroomId]
+    );
     const chosen = autoProposal.assignments.filter(
       (suggestion, index) =>
-        autoSelected.has(index) && suggestion.classroomId === classroomId
+        autoSelected.has(index) && allowedRoomIds.has(suggestion.classroomId)
     );
     if (!chosen.length) return;
     setDraft((prev) => {
@@ -639,7 +765,7 @@ export function ClassSchedulePage() {
   };
 
   const downloadPdf = () => {
-    if (!bell || !selectedClassroom) return;
+    if (!bell) return;
     const academicYear = yearBounds
       ? (() => {
           const startYear = new Date(`${yearBounds.start}T12:00:00`).getFullYear();
@@ -647,16 +773,33 @@ export function ClassSchedulePage() {
           return startYear === endYear ? String(startYear) : `${startYear}-${endYear}`;
         })()
       : undefined;
-    void downloadScheduleWeekPdf({
-      classroomName: selectedClassroom.name,
+    const common = {
       bellName: bell.name,
       periods: bell.periods || [],
       daysOfWeek: bell.daysOfWeek,
-      cells: draft,
       schoolName,
       address: school?.address,
       academicYear,
       logoUrl: school?.logoUrl,
+    };
+    if (viewMode === "TEACHER") {
+      if (!lensTeacherId) return;
+      void downloadTeacherSchedulePdf({
+        ...common,
+        title:
+          teachers.find((teacher) => teacher.id === lensTeacherId)?.name ||
+          t("common:teacher"),
+        cells: entriesToTeacherPdfCells(lensEntries),
+      });
+      return;
+    }
+    if (!classGroupId) return;
+    void downloadClassSchedulePdf({
+      ...common,
+      title: selectedClassGroup?.name || selectedClassroom?.name || t("classSchedule.classroom"),
+      cells: entriesToClassPdfCells(
+        entries.filter((entry) => entry.bellScheduleId === bell.id)
+      ),
       effectiveFrom,
       effectiveTo,
     });
@@ -737,7 +880,7 @@ export function ClassSchedulePage() {
       setDirty(false);
       setBellModal(false);
       showToast(t("classSchedule.toast.bellUpdated"), "success");
-      if (classroomId) await loadClassroomTimetable(updated.id, classroomId);
+      if (classGroupId) await loadClassGrid(updated.id, classGroupId);
       void loadHealth(updated.id);
     } catch (err: any) {
       showToast(err?.message || t("classSchedule.toast.bellFailed"), "error");
@@ -747,16 +890,38 @@ export function ClassSchedulePage() {
   };
 
   const copyFromCurrent = async () => {
-    if (!canEdit || !bell || !classroomId || !copyTargetId || !schoolId) return;
+    if (!canEdit || !bell || !copyTargetId || !schoolId || !classGroupId) return;
     setSaving(true);
     try {
-      await classScheduleApi.copyClassroom(schoolId, {
-        bellScheduleId: bell.id,
-        fromClassroomId: classroomId,
-        toClassroomId: copyTargetId,
-      });
+      const targetRooms = classrooms.filter(
+        (room) => room.id === copyTargetId || room.parentClassroomId === copyTargetId
+      );
+      let copied = 0;
+      let skipped = 0;
+      for (const source of classRooms) {
+        const target = source.subjectId
+          ? targetRooms.find((room) => room.subjectId === source.subjectId)
+          : targetRooms.find((room) => !room.subjectId) || targetRooms[0];
+        if (!target || target.id === source.id) {
+          skipped += 1;
+          continue;
+        }
+        await classScheduleApi.copyClassroom(schoolId, {
+          bellScheduleId: bell.id,
+          fromClassroomId: source.id,
+          toClassroomId: target.id,
+        });
+        copied += 1;
+      }
       setCopyModal(false);
-      showToast(t("classSchedule.toast.copiedClassroom"), "success");
+      if (skipped) {
+        showToast(
+          `${copied} room(s) copied · ${skipped} skipped (no matching subject room).`,
+          copied ? "success" : "info"
+        );
+      } else {
+        showToast(t("classSchedule.toast.copiedClassroom"), "success");
+      }
     } catch (err: any) {
       showToast(err?.message || t("classSchedule.toast.copyFailed"), "error");
     } finally {
@@ -803,7 +968,7 @@ export function ClassSchedulePage() {
           subtitle={canEdit ? t("classSchedule.subtitle") : t("classSchedule.subtitleViewOnly")}
           actions={
             <>
-              {canEdit ? (
+              {canEdit && viewMode === "CLASS" ? (
                 <>
                   <Button type="button" variant="secondary" size="compact" onClick={openBellEditor}>
                     <Settings2 className="w-4 h-4" />
@@ -835,7 +1000,7 @@ export function ClassSchedulePage() {
                     variant="secondary"
                     size="compact"
                     onClick={() => void runAutoFill()}
-                    disabled={!classroomId || autoFilling}
+                    disabled={!classGroupId || autoFilling}
                   >
                     {autoFilling ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
                     Auto-fill
@@ -845,7 +1010,7 @@ export function ClassSchedulePage() {
                     variant="secondary"
                     size="compact"
                     onClick={() => void runRepair()}
-                    disabled={!classroomId || autoFilling}
+                    disabled={!classGroupId || autoFilling}
                   >
                     <Wrench className="w-4 h-4" />
                     Repair
@@ -857,19 +1022,23 @@ export function ClassSchedulePage() {
                 variant="secondary"
                 size="compact"
                 onClick={downloadPdf}
-                disabled={!classroomId || (bell?.periods || []).length === 0}
+                disabled={
+                  viewMode === "TEACHER"
+                    ? !lensTeacherId || lensLoading || (bell?.periods || []).length === 0
+                    : !classGroupId || classLoading || (bell?.periods || []).length === 0
+                }
               >
                 <FileDown className="w-4 h-4" />
                 PDF
               </Button>
-              {canEdit ? (
+              {canEdit && viewMode === "CLASS" ? (
                 <>
                   <Button
                     type="button"
                     variant="secondary"
                     size="compact"
                     onClick={() => void publishGrid()}
-                    disabled={!classroomId || dirty}
+                    disabled={!classGroupId || dirty}
                     title={dirty ? "Save or discard your changes before publishing" : undefined}
                   >
                     <UploadCloud className="w-4 h-4" />
@@ -880,7 +1049,7 @@ export function ClassSchedulePage() {
                     variant="primary"
                     size="compact"
                     onClick={() => void saveGrid()}
-                    disabled={(!dirty && !effectiveRangeDirty(entries, effectiveFrom, effectiveTo)) || saving || !classroomId}
+                    disabled={(!dirty && !effectiveRangeDirty(entries, effectiveFrom, effectiveTo)) || saving || !classGroupId}
                   >
                     {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                     Save
@@ -899,70 +1068,106 @@ export function ClassSchedulePage() {
       ) : null}
 
       <Surface as="div" className="p-6 sm:p-8 space-y-6">
+        <SegmentedTabs
+          size="lg"
+          ariaLabel={t("classSchedule.title")}
+          value={viewMode}
+          onChange={(mode) => {
+            setViewMode(mode);
+            if (mode === "TEACHER" && !lensTeacherId && teachers[0]) {
+              void loadTeacherLens(teachers[0].id);
+            }
+          }}
+          options={[
+            { value: "CLASS", label: t("classSchedule.byClass", { defaultValue: "By class" }) },
+            { value: "TEACHER", label: t("classSchedule.byTeacher", { defaultValue: "By teacher" }) },
+          ]}
+        />
         <div className="flex flex-col sm:flex-row gap-4 sm:items-end print:hidden">
-          <SelectField
-            label={t("classSchedule.classroom")}
-            density="compact"
-            containerClassName="flex-1 min-w-0"
-            value={classroomId}
-            onChange={(e) => void onClassroomChange(e.target.value)}
-          >
-            {classrooms.length === 0 && <option value="">No classrooms yet</option>}
-            {classrooms.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </SelectField>
-          <SelectField
-            label={t("classSchedule.teacherView", { defaultValue: "Teacher view" })}
-            density="compact"
-            containerClassName="flex-1 min-w-0"
-            value={lensTeacherId}
-            onChange={(e) => void loadTeacherLens(e.target.value)}
-          >
-            <option value="">
-              {t("classSchedule.allTeachers", { defaultValue: "All teachers" })}
-            </option>
-            {teachers.map((teacher) => (
-              <option key={teacher.id} value={teacher.id}>
-                {teacher.name}
-              </option>
-            ))}
-          </SelectField>
-          <TextField
-            label={t("classSchedule.effectiveFrom")}
-            type="date"
-            density="compact"
-            className="font-mono"
-            value={effectiveFrom}
-            disabled={!canEdit}
-            onChange={(e) => {
-              if (!canEdit) return;
-              setEffectiveFrom(e.target.value);
-              setDirty(true);
-            }}
-          />
-          <TextField
-            label={t("classSchedule.effectiveTo")}
-            type="date"
-            density="compact"
-            className="font-mono"
-            value={effectiveTo}
-            disabled={!canEdit}
-            onChange={(e) => {
-              if (!canEdit) return;
-              setEffectiveTo(e.target.value);
-              setDirty(true);
-            }}
-          />
+          {viewMode === "CLASS" ? (
+            <>
+              <SelectField
+                label={t("classSchedule.classGroup", { defaultValue: "Class" })}
+                density="compact"
+                containerClassName="flex-1 min-w-0"
+                value={classGroupId}
+                onChange={(e) => void onClassChange(e.target.value)}
+              >
+                {classPickerOptions.length === 0 && <option value="">No classes yet</option>}
+                {classPickerOptions.map((classGroup) => (
+                  <option key={classGroup.id} value={classGroup.id}>
+                    {classGroup.name}
+                  </option>
+                ))}
+              </SelectField>
+              <TextField
+                label={t("classSchedule.effectiveFrom")}
+                type="date"
+                density="compact"
+                className="font-mono"
+                value={effectiveFrom}
+                disabled={!canEdit}
+                onChange={(e) => {
+                  if (!canEdit) return;
+                  setEffectiveFrom(e.target.value);
+                  setDirty(true);
+                }}
+              />
+              <TextField
+                label={t("classSchedule.effectiveTo")}
+                type="date"
+                density="compact"
+                className="font-mono"
+                value={effectiveTo}
+                disabled={!canEdit}
+                onChange={(e) => {
+                  if (!canEdit) return;
+                  setEffectiveTo(e.target.value);
+                  setDirty(true);
+                }}
+              />
+            </>
+          ) : (
+            <SelectField
+              label={t("classSchedule.teacherView", { defaultValue: "Teacher" })}
+              density="compact"
+              containerClassName="flex-1 min-w-0"
+              value={lensTeacherId}
+              onChange={(e) => void loadTeacherLens(e.target.value)}
+            >
+              <option value="">{t("classSchedule.selectTeacher")}</option>
+              {teachers.map((teacher) => (
+                <option key={teacher.id} value={teacher.id}>
+                  {teacher.name}
+                </option>
+              ))}
+            </SelectField>
+          )}
           <div className="text-sm text-slate-500 font-medium flex items-center gap-2 pb-1">
             <CalendarClock className="w-4 h-4 text-indigo-600" />
             {bell?.name || t("classSchedule.modals.bellSchedule")}
             {dirty && <span className="text-amber-600 font-bold">· {t("classSchedule.modals.unsaved")}</span>}
           </div>
         </div>
-        {yearBounds && (
+        {viewMode === "CLASS" && classGroupId && (
+          <p className="flex items-center gap-2 text-xs font-bold text-slate-500 print:hidden">
+            {classLoading ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {t("classSchedule.loadingClassTimetable", {
+                  defaultValue: "Loading class timetable…",
+                })}
+              </>
+            ) : (
+              t("classSchedule.classTimetableSummary", {
+                defaultValue: "Class timetable · {{lessons}} lessons across {{rooms}} rooms",
+                lessons: entries.length,
+                rooms: Math.max(classRooms.length, 1),
+              })
+            )}
+          </p>
+        )}
+        {viewMode === "CLASS" && yearBounds && (
           <p className="text-xs text-slate-500 font-medium print:hidden">
             Academic year window:{" "}
             <span className="font-mono">
@@ -972,26 +1177,34 @@ export function ClassSchedulePage() {
           </p>
         )}
 
-        {canEdit && selectedClassroom && health && (() => {
-          const occ = health.classroomOccupancy.find((o) => o.classroomId === selectedClassroom.id);
-          if (!occ) return null;
+        {viewMode === "CLASS" && canEdit && classRooms.length > 0 && health && (() => {
+          const occs = classRooms.flatMap((room) => {
+            const occ = health.classroomOccupancy.find((o) => o.classroomId === room.id);
+            return occ ? [occ] : [];
+          });
+          if (!occs.length) return null;
+          const lessons = occs.reduce((sum, occ) => sum + occ.lessons, 0);
+          const totalSlots = occs.reduce((sum, occ) => sum + occ.totalSlots, 0);
+          const fillRate = totalSlots ? Math.round((lessons / totalSlots) * 100) : 0;
           return (
             <p className="text-xs text-slate-500 font-medium print:hidden">
               Class occupancy this week:{" "}
               <span className="font-mono">
-                {occ.lessons}/{occ.totalSlots}
+                {lessons}/{totalSlots}
               </span>{" "}
-              slots ({occ.fillRate}%).{" "}
-              {occ.fillRate < 100
+              slots ({fillRate}%).{" "}
+              {fillRate < 100
                 ? "Use Auto-fill to suggest lessons for the open periods."
                 : "Every period is occupied."}
             </p>
           );
         })()}
 
+        {viewMode === "CLASS" && (
+          <>
         <div className="hidden print:block mb-4">
           <h2 className="text-xl font-extrabold tracking-tight">
-            {selectedClassroom?.name || t("classSchedule.classroom")} — {t("classSchedule.modals.weeklyTimetable")}
+            {selectedClassGroup?.name || selectedClassroom?.name || t("classSchedule.classroom")} — {t("classSchedule.modals.weeklyTimetable")}
           </h2>
           <p className="text-sm text-slate-600">{bell?.name}</p>
         </div>
@@ -1105,7 +1318,7 @@ export function ClassSchedulePage() {
         {entries.length === 0 && !dirty && classrooms.length > 0 && periods.length > 0 && (
           <p className="text-sm text-slate-500 font-medium">
             {canEdit
-              ? "No timetable cells yet for this classroom. Click a cell to assign a teacher."
+              ? "No timetable cells yet for this class. Click a cell to assign a teacher."
               : t("classSchedule.emptyNoEntries")}
           </p>
         )}
@@ -1178,9 +1391,11 @@ export function ClassSchedulePage() {
               Schedule check · no conflicts, back-to-back or overload warnings.
             </div>
           )}
+          </>
+        )}
       </Surface>
 
-      {lensTeacherId && (
+      {viewMode === "TEACHER" && lensTeacherId && (
         <Surface as="div" className="p-6 sm:p-8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1191,9 +1406,21 @@ export function ClassSchedulePage() {
                 {teachers.find((teacher) => teacher.id === lensTeacherId)?.name}
               </h2>
             </div>
-            <p className="text-sm font-medium text-slate-500">
-              {lensEntries.length} {t("classSchedule.lessonsThisWeek", { defaultValue: "lessons this week" })}
-            </p>
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-medium text-slate-500">
+                {lensEntries.length} {t("classSchedule.lessonsThisWeek", { defaultValue: "lessons this week" })}
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="compact"
+                onClick={downloadPdf}
+                disabled={lensLoading || (bell?.periods || []).length === 0}
+              >
+                <FileDown className="w-4 h-4" />
+                PDF
+              </Button>
+            </div>
           </div>
           {lensLoading ? (
             <div className="flex items-center gap-2 py-8 text-sm text-slate-500">
@@ -1977,9 +2204,9 @@ export function ClassSchedulePage() {
             onChange={(e) => setCopyTargetId(e.target.value)}
             className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm"
           >
-            <option value="">Select target classroom</option>
-            {classrooms
-              .filter((c) => c.id !== classroomId)
+            <option value="">Select target class</option>
+            {classPickerOptions
+              .filter((c) => c.id !== classGroupId)
               .map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
