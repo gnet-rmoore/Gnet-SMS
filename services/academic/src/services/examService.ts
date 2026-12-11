@@ -58,6 +58,19 @@ function deriveExamDisplayStatus(exam: {
   return "SCHEDULED";
 }
 
+/** Case-insensitive A→Z order shared by every gradebook roster. */
+function byStudentName<T extends { student?: { name?: string | null } | null }>(
+  rows: T[]
+): T[] {
+  return rows.sort((a, b) =>
+    String(a.student?.name || "").localeCompare(
+      String(b.student?.name || ""),
+      undefined,
+      { sensitivity: "base" }
+    )
+  );
+}
+
 type ReviewEnrichContext = {
   /** Loaded once per request so each row can resolve its own stream structure. */
   streamSettings?: Awaited<ReturnType<typeof getSchoolStreamSettings>>;
@@ -1466,7 +1479,7 @@ export const examService = {
       if (!gradesMap.has(grade.studentId)) gradesMap.set(grade.studentId, grade);
     }
 
-    return members.map((m) => {
+    return byStudentName(members.map((m) => {
       const g = gradesMap.get(m.userId);
       const user = users.get(m.userId);
       const history = (g?.history || []).map((h: any) => {
@@ -1501,7 +1514,7 @@ export const examService = {
         updatedAt: g?.updatedAt?.toISOString?.() || g?.updatedAt || null,
         history,
       };
-    });
+    }));
   },
 
   async upsertGradeEntry(
@@ -2191,6 +2204,9 @@ export const examService = {
       };
     }).filter((row): row is NonNullable<typeof row> => row !== null);
 
+    // Alphabetical roster order on every gradebook surface.
+    byStudentName(rows);
+
     const presentStreams = streamScoped
       ? ([...new Set(rows.map((r) => r.stream).filter(Boolean))] as string[])
       : [];
@@ -2281,7 +2297,7 @@ export const examService = {
       if (!gradesMap.has(grade.studentId)) gradesMap.set(grade.studentId, grade);
     }
 
-    return members.map((m) => {
+    return byStudentName(members.map((m) => {
       const g = gradesMap.get(m.userId);
       const user = users.get(m.userId);
       return {
@@ -2304,7 +2320,7 @@ export const examService = {
         examComponentId,
         history: g?.history || [],
       };
-    });
+    }));
   },
 
   async upsertComponentGradeEntry(
