@@ -241,11 +241,16 @@ export const Students = () => {
           title: t("pages:students.streamChangeTitle", {
             defaultValue: "Change stream?",
           }),
-          text: t("pages:students.streamChangeKeepGrades", {
-            count: gradeEntryCount,
-            defaultValue:
-              "This student has {{count}} grade entries. They will be kept, but grades recorded under the old stream structure may no longer appear on the new stream's gradebook. Change the stream anyway?",
-          }),
+          text: gradeEntryCount
+            ? t("pages:students.streamChangeKeepGrades", {
+                entries: gradeEntryCount,
+                defaultValue:
+                  "This student has {{entries}} grade entries. They will be kept, but grades recorded under the old stream structure may no longer appear on the new stream's gradebook. Change the stream anyway?",
+              })
+            : t("pages:students.streamChangeKeepGradesUnknown", {
+                defaultValue:
+                  "This student already has grade entries. They will be kept, but grades recorded under the old stream structure may no longer appear on the new stream's gradebook. Change the stream anyway?",
+              }),
           confirmText: t("pages:students.streamChangeConfirm", {
             defaultValue: "Change stream",
           }),
