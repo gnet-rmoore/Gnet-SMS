@@ -1,3 +1,5 @@
+import { cleanGradeValue } from "./gradeValue";
+
 export const GRADE_IMPORT_MAX_ROWS = 2000;
 export const GRADE_IMPORT_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"] as const;
 
@@ -108,14 +110,6 @@ function truthyFlag(value: unknown): boolean {
   return ["true", "yes", "y", "1", "x", "✓"].includes(text(value).toLowerCase());
 }
 
-function parseGradeNumber(value: number | string): number {
-  if (typeof value === "number") return value;
-  const raw = value.trim();
-  if (/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw)) return Number(raw.replace(/,/g, ""));
-  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw)) return NaN;
-  return Number(raw);
-}
-
 export function isGradeImportRole(role?: string | null): boolean {
   return Boolean(role && (GRADE_IMPORT_ROLES as readonly string[]).includes(role));
 }
@@ -177,18 +171,14 @@ export function normalizeGradeImportRows(
 ): NormalizedGradeImportRow[] {
   return rows.map((raw, offset) => {
     const gradeRaw = raw?.grade;
-    const gradeText = text(gradeRaw);
-    const blankScore = gradeRaw === null || gradeRaw === undefined || gradeText === "";
+    const cleaned = cleanGradeValue(gradeRaw);
+    const blankScore = cleaned.blank;
     const errors: string[] = [];
     let grade: number | null = null;
 
     if (!blankScore) {
-      const parsed = parseGradeNumber(gradeRaw as number | string);
-      if (!Number.isFinite(parsed)) {
-        errors.push("Score must be a number");
-      } else {
-        grade = parsed;
-      }
+      if (cleaned.error) errors.push(cleaned.error);
+      else grade = cleaned.value;
     }
 
     const sourceRow =

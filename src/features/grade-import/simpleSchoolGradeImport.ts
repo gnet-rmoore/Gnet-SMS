@@ -1,4 +1,5 @@
 import { downloadBinary, finalizeWorkbook } from "../import-templates";
+import { cleanGradeValue } from "../../lib/gradeValue";
 import { parseCsvRecords } from "./parseGradeTemplate";
 import type {
   GradeImportRow,
@@ -80,13 +81,10 @@ function text(value: unknown): string {
 
 /** Mirror the academic service's numeric grammar for inline score validation. */
 export function gradeInputErrors(value: unknown, maxScore: number): string[] {
-  const raw = text(value);
-  if (!raw) return [];
-  if (!/^[+-]?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d*)?|\.\d+)$/.test(raw)) {
-    return ["Score must be a number"];
-  }
-  const parsed = Number(raw.replace(/,/g, ""));
-  if (!Number.isFinite(parsed)) return ["Score must be a number"];
+  const cleaned = cleanGradeValue(value);
+  if (cleaned.blank) return [];
+  if (cleaned.error) return [cleaned.error];
+  const parsed = cleaned.value as number;
   if (maxScore > 0 && (parsed < 0 || parsed > maxScore)) {
     return [`Score must be between 0 and ${maxScore}`];
   }
@@ -629,6 +627,14 @@ export function resolveSimpleGradeRows(
       if (!uploadHeader) continue;
       const value = row.scores[uploadHeader];
       if (isBlank(value)) continue;
+      const cleaned = cleanGradeValue(value);
+      if (cleaned.blank) continue;
+      if (cleaned.error) {
+        errors.push(
+          `Row ${sourceRow ?? "?"}: ${cleaned.error} ("${text(value)}")`
+        );
+        continue;
+      }
 
       rows.push({
         studentId: student.studentId,
@@ -642,7 +648,7 @@ export function resolveSimpleGradeRows(
         structureColumnId: column.structureColumnId,
         columnCode: column.code,
         columnLabel: column.label,
-        grade: value as GradeImportRow["grade"],
+        grade: cleaned.value as GradeImportRow["grade"],
         ...(row.stream ? { stream: row.stream.toUpperCase() } : {}),
         __sourceRow: sourceRow,
       });

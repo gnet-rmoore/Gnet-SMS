@@ -38,6 +38,9 @@ import {
   SIMPLE_SCHOOL_GRADE_HEADERS,
 } from "../src/features/grade-import/simpleSchoolGradeImport.ts";
 import type { GradeImportTemplatePayload } from "../src/features/grade-import/types.ts";
+import { cleanGradeValue as cleanSpaGrade } from "../src/lib/gradeValue.ts";
+import { cleanGradeValue as cleanApiGrade } from "../services/academic/src/domain/gradeValue.ts";
+import { planGradeValueFix } from "../services/academic/src/lib/gradeValueSanitize.ts";
 
 let failed = 0;
 function assert(cond: boolean, msg: string) {
@@ -140,7 +143,7 @@ assert(isGradeImportRole("TEACHER"), "teacher allowed for assigned subjects");
     { studentId: "s4", grade: 10, __sourceRow: 5 },
   ]);
   assert(rows[0].grade === 1000, "grouped thousands are parsed correctly");
-  assert(rows[1].errors.some((error) => error.includes("number")), "decimal comma is rejected");
+  assert(rows[1].grade === 12.5, "decimal comma is read as a decimal");
   assert(rows[2].notes === "hello" && rows[2].notesProvided, "uploaded notes are tracked");
   assert(!rows[3].notesProvided, "missing notes column is tracked");
 
@@ -490,7 +493,7 @@ const template: GradeImportTemplatePayload = {
   assert(gradeInputErrors("", 20).length === 0, "blank edited score is allowed");
   assert(gradeInputErrors("0", 20).length === 0, "zero is a valid edited score");
   assert(gradeInputErrors("1,000", 2000).length === 0, "grouped thousands match the server grammar");
-  assert(gradeInputErrors("12,5", 20).length > 0, "comma decimal is rejected in the editor");
+  assert(gradeInputErrors("12,5", 20).length === 0, "comma decimal is accepted in the editor");
   assert(gradeInputErrors("1e3", 2000).length > 0, "exponent is rejected in the editor");
   assert(gradeInputErrors("25", 20).length > 0, "out-of-range edited score is rejected");
   assert(gradeInputErrors("-1", 20).length > 0, "negative edited score is rejected");
@@ -593,6 +596,55 @@ const template: GradeImportTemplatePayload = {
       !mixedScope.issues.some((issue) => issue.code === "MIXED_SCOPE_IN_FILE"),
     "a template with both streams resolves to one subject group"
   );
+
+  // Grade value cleaning (SPA and API must agree).
+  const cleanerInputs: unknown[] = [
+    "'1,234.5'",
+    " 85 ",
+    "7,5",
+    "1.234,56",
+    "1,234",
+    "1.234",
+    "12,345.67",
+    "''",
+    "   ",
+    "10/20",
+    "8 (80%)",
+    "85%",
+    "abc",
+    0,
+    87.5,
+    null,
+    undefined,
+  ];
+  for (const input of cleanerInputs) {
+    assert(
+      JSON.stringify(cleanSpaGrade(input)) === JSON.stringify(cleanApiGrade(input)),
+      `grade cleaners agree for ${JSON.stringify(input)}`
+    );
+  }
+  assert(cleanSpaGrade("'1,234.5'").value === 1234.5, "quotes + grouping + decimal are cleaned");
+  assert(cleanSpaGrade("7,5").value === 7.5, "a decimal comma is read as a decimal");
+  assert(cleanSpaGrade("1,234").value === 1234, "a thousands comma is removed");
+  assert(cleanSpaGrade("10/20").error !== null, "a fraction is rejected instead of mangled");
+  assert(cleanSpaGrade("''").blank, "quotes alone are blank");
+
+  // Stored-value migration planner.
+  const nanFix = planGradeValueFix({ score: Number.NaN, maxScore: 20, scorePercent: 50 });
+  assert(nanFix.changed && nanFix.score === null && nanFix.scorePercent === null, "NaN is cleared");
+  const negative = planGradeValueFix({ score: -5, maxScore: 20, scorePercent: null });
+  assert(negative.score === 0, "a negative score is clamped to zero");
+  const overMax = planGradeValueFix({ score: 25, maxScore: 20, scorePercent: 80 });
+  assert(
+    overMax.score === 20 && overMax.scorePercent === 100,
+    "an over-max score is clamped and the percent recomputed"
+  );
+  const missingPercent = planGradeValueFix({ score: 18, maxScore: 20, scorePercent: null });
+  assert(missingPercent.scorePercent === 90, "a missing percent is recomputed");
+  const clean = planGradeValueFix({ score: 18, maxScore: 20, scorePercent: 90 });
+  assert(!clean.changed, "a valid value is untouched");
+  const badPercent = planGradeValueFix({ score: null, maxScore: null, scorePercent: 150 });
+  assert(badPercent.scorePercent === null, "an impossible percent without a score is cleared");
 }
 
 console.log("\n=========================================");
