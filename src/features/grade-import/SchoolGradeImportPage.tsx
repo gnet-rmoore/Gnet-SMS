@@ -973,6 +973,7 @@ export function SchoolGradeImportPage() {
   const activeStepIndex = steps.findIndex((item) => item.value === step);
   const ready = Boolean(academicYearId && scopedPayload && activeAssessment && !busy);
   const canSingleUpload = Boolean(ready && roomId);
+  const canChooseGradeFiles = Boolean(academicYearId && roomOptions.length);
   const canBulkDownload = Boolean(
     academicYearId && periodId && assessmentId && selectedAssessment && roomOptions.length && !busy,
   );
@@ -1387,7 +1388,15 @@ export function SchoolGradeImportPage() {
                   onClick={() => {
                     if (canSingleUpload) inputRef.current?.click();
                   }}
-                  className={`flex flex-col rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${!canSingleUpload ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60" : "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300 hover:bg-indigo-50/60"}`}
+                  className={`flex flex-col rounded-2xl border-2 border-dashed p-5 text-center transition sm:p-6 ${
+                    canSingleUpload
+                      ? "cursor-pointer border-indigo-200 bg-indigo-50/30 hover:border-indigo-300 hover:bg-indigo-50/60"
+                      : canChooseGradeFiles
+                        // The bundle pickers are usable even when the single
+                        // subject flow is not; do not style the card disabled.
+                        ? "border-indigo-200 bg-indigo-50/30"
+                        : "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"
+                  }`}
                 >
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-indigo-600 shadow-xs ring-1 ring-slate-200">
                     <FileSpreadsheet size={24} />
@@ -1440,21 +1449,21 @@ export function SchoolGradeImportPage() {
                     multiple
                     accept=".csv,.xlsx,.xls,.zip"
                     className="hidden"
-                    disabled={!academicYearId || !roomOptions.length}
+                    disabled={!canChooseGradeFiles}
                     onChange={(event) => void handleBundleFiles(event.target.files)}
                   />
                   <input
                     ref={folderInputRef}
                     type="file"
                     className="hidden"
-                    disabled={!academicYearId || !roomOptions.length}
+                    disabled={!canChooseGradeFiles}
                     {...({ webkitdirectory: "" } as Record<string, string>)}
                     onChange={(event) => void handleBundleFiles(event.target.files)}
                   />
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     <Button
                       variant="secondary"
-                      disabled={!academicYearId || !roomOptions.length}
+                      disabled={!canChooseGradeFiles}
                       onClick={(event) => {
                         event.stopPropagation();
                         filesInputRef.current?.click();
@@ -1464,7 +1473,7 @@ export function SchoolGradeImportPage() {
                     </Button>
                     <Button
                       variant="secondary"
-                      disabled={!academicYearId || !roomOptions.length}
+                      disabled={!canChooseGradeFiles}
                       onClick={(event) => {
                         event.stopPropagation();
                         folderInputRef.current?.click();
