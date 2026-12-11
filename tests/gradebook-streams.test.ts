@@ -1,5 +1,6 @@
 import {
   parseGradebookDocument as parseSpaDocument,
+  independentColumnsForTrack,
   resolveGradebookCategories as resolveSpaCategories,
   serializeGradebookDocument,
 } from "../src/lib/gradebookConfig.ts";
@@ -21,7 +22,10 @@ import {
   studentStreamLabel,
 } from "../src/lib/studentStreams.ts";
 import { isStreamScopedGradebook } from "../src/features/gradebook/lib/streamTabs.ts";
+import { structureStreamForRow } from "../services/academic/src/lib/gradebookStreamScope.ts";
 import { createAssert } from "./helpers/assert.ts";
+import fs from "node:fs";
+import path from "node:path";
 
 const { assert, summary } = createAssert();
 
@@ -112,6 +116,28 @@ assert(
   "identity document round-trips without losing tracks"
 );
 
+const copyDocument = parseSpaDocument(version2);
+const copiedToScience = independentColumnsForTrack({
+  columns: copyDocument.default,
+  document: copyDocument,
+  targetTrack: "SCIENCE",
+});
+assert(
+  copiedToScience[0]?.shortCode === "HW" &&
+    copiedToScience[0]?.id !== "HW" &&
+    copiedToScience[0]?.id !== copyDocument.tracks.SCIENCE?.[0]?.id,
+  "copying a structure gives the target track fresh column ids"
+);
+const copiedAgain = independentColumnsForTrack({
+  columns: copyDocument.default,
+  document: { ...copyDocument, tracks: { ...copyDocument.tracks, SCIENCE: copiedToScience } },
+  targetTrack: "SCIENCE",
+});
+assert(
+  copiedAgain[0]?.id !== copiedToScience[0]?.id,
+  "a second copy never collides with the first"
+);
+
 const merged = mergeStructureColumns([
   [{ id: "HW", shortCode: "HW", weightPct: 20 }],
   [
@@ -146,6 +172,20 @@ assert(
 assert(
   resolveSpaStructure({ schoolGradebookConfigRaw: version2 }).columns[0]?.shortCode === "HW",
   "default track is used when the student has no stream"
+);
+assert(
+  structureStreamForRow({ streamScoped: false, studentStream: "ARTS" }) === null &&
+    structureStreamForRow({ streamScoped: false, studentStream: "SCIENCE" }) === null,
+  "a shared All-students subject uses the Default structure for both streams"
+);
+assert(
+  structureStreamForRow({ streamScoped: true, studentStream: "arts" }) === "ARTS" &&
+    structureStreamForRow({ streamScoped: true, studentStream: "SCIENCE" }) === "SCIENCE",
+  "a stream-scoped subject selects the student's track"
+);
+assert(
+  structureStreamForRow({ streamScoped: true, studentStream: null }) === null,
+  "a stream-scoped row without a stream falls back to Default until assigned"
 );
 assert(
   resolveSpaStructure({ schoolGradebookConfigRaw: null }).source === "default",
@@ -228,6 +268,19 @@ assert(
     subjectStreamScopeApplies: true,
   }),
   "a Science-only subject gets the stream tabs (case-insensitive)"
+);
+
+const gradingSettingsSource = fs.readFileSync(
+  path.join(
+    import.meta.dirname,
+    "..",
+    "src/features/settings/components/GradingSettingsTab.tsx"
+  ),
+  "utf8"
+);
+assert(
+  !/tracks\.(ARTS|SCIENCE)\s*=/.test(gradingSettingsSource),
+  "enabling streams never copies the Default structure into Arts or Science"
 );
 
 summary("gradebook-streams");

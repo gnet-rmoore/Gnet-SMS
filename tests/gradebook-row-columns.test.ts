@@ -102,6 +102,27 @@ const inactive = columnsForStudentRow(
 );
 assert(inactive.map((c) => c.id).join(",") === "hw", "inactive columns are filtered");
 
+// Shared "All students" subject: the sheet passes no stream structures, so an
+// Arts and a Science student in the same class both get exactly the Default list.
+const sharedDefault = [col("hw", 10, 40), col("qz", 10, 60)];
+const sharedArts = columnsForStudentRow(
+  { stream: "ARTS", structureColumnIds: ["hw", "qz"] },
+  sharedDefault,
+  undefined,
+  true
+);
+const sharedScience = columnsForStudentRow(
+  { stream: "SCIENCE", structureColumnIds: ["hw", "qz"] },
+  sharedDefault,
+  undefined,
+  true
+);
+assert(
+  sharedArts.map((c) => c.id).join(",") === "hw,qz" &&
+    sharedScience.map((c) => c.id).join(",") === "hw,qz",
+  "a shared subject shows the same Default columns for both streams"
+);
+
 console.log("\n=========================================");
 if (failed) {
   console.error(` ${failed} assertion(s) failed`);

@@ -212,3 +212,40 @@ export function serializeGradebookDocument(document: GradebookDocument): string 
     tracks,
   });
 }
+
+/**
+ * Clone columns into one stream track with fresh IDs.
+ *
+ * Copying a structure is a convenience, not a request to share column
+ * identity: shared IDs are what force the "fork" workflow later. New IDs keep
+ * Default, Arts and Science independent from the first edit.
+ */
+export function independentColumnsForTrack(input: {
+  columns: GradebookCategory[];
+  document: GradebookDocument;
+  targetTrack: GradebookStream;
+}): GradebookCategory[] {
+  const used = new Set<string>();
+  for (const list of [
+    input.document.default,
+    ...GRADEBOOK_STREAMS.map((stream) => input.document.tracks[stream] || []),
+  ]) {
+    for (const column of list) {
+      const id = String(column.id || column.shortCode || column.code || "").trim();
+      if (id) used.add(id);
+    }
+  }
+
+  const suffix = `-${input.targetTrack.toLowerCase()}`;
+  return input.columns.map((column) => {
+    const base = String(column.id || column.shortCode || column.code || "col").trim();
+    let id = base;
+    if (used.has(id)) {
+      id = `${base}${suffix}`;
+      let n = 2;
+      while (used.has(id)) id = `${base}${suffix}-${n++}`;
+    }
+    used.add(id);
+    return { ...column, id };
+  });
+}

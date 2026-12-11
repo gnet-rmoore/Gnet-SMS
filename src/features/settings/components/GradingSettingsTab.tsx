@@ -27,6 +27,7 @@ import {
 import {
   GRADEBOOK_STREAMS,
   gradebookColumnFingerprint,
+  independentColumnsForTrack,
   serializeGradebookDocument,
   sharedGradebookIdConflicts,
   type GradebookCategory,
@@ -232,7 +233,15 @@ export function GradingSettingsTab({
       showToast(g("copyEmpty", { defaultValue: "That structure has no columns to copy." }), "info");
       return;
     }
-    setTrackColumns(sourceColumns.map((col) => ({ ...col })));
+    if (activeTrack === "DEFAULT") return;
+    // Fresh IDs: a copy must never re-create the shared-id "fork" problem.
+    setTrackColumns(
+      independentColumnsForTrack({
+        columns: sourceColumns,
+        document: gradebookDocument,
+        targetTrack: activeTrack,
+      })
+    );
   };
 
   const resetTrack = () => {
@@ -387,15 +396,11 @@ export function GradingSettingsTab({
       const ok = window.confirm(
         g("enableStreamsConfirm", {
           defaultValue:
-            "Enable Arts/Science streams?\n\n{{count}} student(s) have no stream yet. They stay in the gradebook's “Needs stream” tab until assigned.\n\nYour current structure is copied to Arts and Science so nothing changes until you edit them.",
+            "Enable Arts/Science streams?\n\n{{count}} student(s) have no stream yet. They stay in the gradebook's “Needs stream” tab until assigned.\n\nDefault stays as the fallback. Arts and Science start empty and are configured independently — nothing is copied from Default.",
           count: unassigned,
         })
       );
       if (!ok) return;
-      const tracks = { ...gradebookDocument.tracks };
-      if (!tracks.ARTS?.length) tracks.ARTS = gradebookDocument.default.map((col) => ({ ...col }));
-      if (!tracks.SCIENCE?.length) tracks.SCIENCE = gradebookDocument.default.map((col) => ({ ...col }));
-      setGradebookDocument({ ...gradebookDocument, tracks });
       setActiveTrack("DEFAULT");
     }
     setStreamEnforcement(next);
@@ -696,7 +701,7 @@ export function GradingSettingsTab({
                 <p className="text-xs text-slate-500 mt-1 max-w-xl">
                   {g("streamsHint", {
                     defaultValue:
-                      "Each stream can have its own gradebook structure. Arts students never appear in Science gradebooks or downloads, and a custom assessment structure overrides the stream structure.",
+                      "Default, Arts, and Science each keep their own structure. Arts students never appear in Science gradebooks or downloads, and a custom assessment structure overrides the stream structure.",
                   })}
                 </p>
               </div>
@@ -1063,7 +1068,7 @@ export function GradingSettingsTab({
                   <p className="text-xs font-medium text-amber-800 bg-amber-50 rounded-xl px-3 py-2">
                     {g("streamTrackEmpty", {
                       defaultValue:
-                        "This stream has no structure. Its students will fall back to the Default structure until you add columns.",
+                        "This stream has no structure of its own yet. Until you add columns, its students use the Default structure as a safety net. Add one column and the stream becomes fully independent.",
                     })}
                   </p>
                 ) : null}
