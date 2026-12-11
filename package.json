@@ -81,7 +81,7 @@
     "test:api-envelope": "tsx tests/api-envelope.test.ts",
     "test:academic-catalog-scope": "tsx tests/academic-catalog-scope.test.ts",
     "test:schedule-exam-form": "tsx tests/schedule-exam-form.test.ts && tsx tests/date-time-boundary.test.ts && tsx tests/exam-edit-wiring.test.ts",
-    "test:exam-schedule": "tsx tests/exam-schedule.test.ts && tsx tests/exam-scheduling-rules.test.ts && tsx tests/exam-hardening.test.ts",
+    "test:exam-schedule": "tsx tests/exam-schedule.test.ts && tsx tests/exam-scheduling-rules.test.ts && tsx tests/exam-hardening.test.ts && tsx tests/exam-submissions-summary.test.ts",
     "test:stream-scope": "tsx tests/stream-scope-resolution.test.ts && tsx tests/subject-class-scope-editor.test.ts",
     "test:teacher-teaching-scope": "tsx tests/teacher-teaching-scope.test.ts",
     "test:syllabus-teaching-scope": "tsx tests/syllabus-teaching-scope.test.ts",

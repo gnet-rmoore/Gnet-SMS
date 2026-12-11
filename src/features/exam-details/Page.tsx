@@ -96,15 +96,15 @@ interface Exam {
 interface TeacherClassroom {
   id: string;
   name: string;
-  subject: { id: string; name: string };
-  gradeLevel: { name: string };
+  subject: { id: string; name: string } | null;
+  gradeLevel: { name: string } | null;
   submissionStatus: string;
   _count: { members: number };
 }
 
 interface SubmissionSummary {
   classroom: { id: string; name: string; subject: { name: string }; gradeLevel: { name: string } };
-  teacher: { name: string };
+  teacher?: { name: string | null };
   teacherId: string;
   status: string;
   lastSubmitted: string;
@@ -447,7 +447,7 @@ export const ExamDetails = () => {
                     {cls.submissionStatus === "SUBMITTED" ? t("examDetails.pendingReview") : t(`common:gradeStatus.${cls.submissionStatus}`, { defaultValue: cls.submissionStatus.replace("_", " ") })}
                   </span>
                 </div>
-                <h3 className="text-lg font-extrabold tracking-tight text-slate-900 mb-1">{canonicalSubjectName(cls.subject.name)}</h3>
+                <h3 className="text-lg font-extrabold tracking-tight text-slate-900 mb-1">{canonicalSubjectName(cls.subject?.name)}</h3>
                 <p className="text-sm text-slate-500 font-medium mb-4">{subjectRoomLabel(cls.name, cls.subject?.name)} • {canonicalGradeName(cls.gradeLevel?.name)}</p>
                 <div className="flex items-center justify-between pt-4 border-t border-slate-100">
                   <div className="flex items-center gap-2 text-slate-400">
@@ -497,7 +497,7 @@ export const ExamDetails = () => {
                     {sub.status === "SUBMITTED" ? t("examDetails.pendingReview") : t(`common:gradeStatus.${sub.status}`, { defaultValue: sub.status })}
                   </span>
                 </div>
-                <h3 className="text-lg font-extrabold tracking-tight text-slate-900 mb-1">{sub.teacher.name}</h3>
+                <h3 className="text-lg font-extrabold tracking-tight text-slate-900 mb-1">{sub.teacher?.name || t("examDetails.teacherFallback", { defaultValue: "Teacher" })}</h3>
                 <p className="text-sm text-slate-500 font-medium mb-4">
                   {subjectRoomLabel(sub.classroom.name, sub.classroom.subject?.name)}
                 </p>
@@ -577,8 +577,8 @@ export const ExamDetails = () => {
             <p className="text-slate-500 font-medium">
               {selectedClassroom 
                 ? (isTeacher 
-                    ? canonicalSubjectName(teacherClassrooms.find(c => c.id === selectedClassroom)?.subject.name)
-                    : canonicalSubjectName(submissionsSummary.find(s => s.classroom.id === selectedClassroom)?.classroom.subject.name))
+                    ? canonicalSubjectName(teacherClassrooms.find(c => c.id === selectedClassroom)?.subject?.name)
+                    : canonicalSubjectName(submissionsSummary.find(s => s.classroom.id === selectedClassroom)?.classroom.subject?.name))
                 : `${format(new Date(exam.startDate), "MMM d, yyyy · p")} – ${format(new Date(exam.endDate), "MMM d, yyyy · p")}`}
             </p>
           </div>

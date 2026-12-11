@@ -36,6 +36,7 @@ import {
 } from "../lib/subjectEligibility";
 import { isStreamAllowedByScope } from "../lib/subjectStreamScope";
 import { planForkEntries, type ForkGradeRow } from "../lib/columnFork";
+import { buildSubmissionSummary } from "../lib/submissionSummary";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
 
@@ -1323,42 +1324,35 @@ export const examService = {
       subjectIds.length ? prisma.subject.findMany({ where: { id: { in: subjectIds } } }) : Promise.resolve([]),
       gradeLevelIds.length ? prisma.gradeLevel.findMany({ where: { id: { in: gradeLevelIds } } }) : Promise.resolve([]),
     ]);
-    const subjectMap = new Map(subjects.map((s) => [s.id, s]));
-    const gradeLevelMap = new Map(gradeLevels.map((g) => [g.id, g]));
 
-    // Group by classroom and teacher
-    const groups: Record<string, any> = {};
-
-    gradeEntries.forEach((ge) => {
-      const key = `${ge.classId}-${ge.enteredBy}`;
-      if (!groups[key]) {
-        const cls = classroomMap.get(ge.classId);
-        groups[key] = {
-          classroom: {
-            id: ge.classId,
-            name: cls?.name,
-            subject: { name: cls?.subjectId ? subjectMap.get(cls.subjectId)?.name : undefined },
-            gradeLevel: { name: cls?.gradeLevelId ? gradeLevelMap.get(cls.gradeLevelId)?.name : undefined },
-          },
-          teacherId: ge.enteredBy,
-          status: "DRAFT",
-          lastSubmitted: ge.enteredAt,
-          counts: { DRAFT: 0, SUBMITTED: 0, ACCEPTED: 0, REJECTED: 0 },
-        };
+    // Group by classroom and teacher. The builder owns the status/count rules
+    // so unknown statuses and missing teacher names cannot crash the page.
+    const teacherIds = [
+      ...new Set(
+        gradeEntries.map((entry) => entry.enteredBy).filter(Boolean) as string[]
+      ),
+    ];
+    // The teacher name is presentation-only: an Identity outage must not take
+    // down the whole submissions summary (and with it the Exam Details page).
+    let teachers: Awaited<ReturnType<typeof getIdentityUsersByIds>> = new Map();
+    if (teacherIds.length) {
+      try {
+        teachers = await getIdentityUsersByIds(teacherIds);
+      } catch {
+        teachers = new Map();
       }
+    }
 
-      groups[key].counts[ge.status]++;
-      if (new Date(ge.enteredAt) > new Date(groups[key].lastSubmitted)) {
-        groups[key].lastSubmitted = ge.enteredAt;
-      }
-    });
-
-    return Object.values(groups).map((g: any) => {
-      const counts = g.counts;
-      if (counts.SUBMITTED > 0) g.status = "SUBMITTED";
-      else if (counts.REJECTED > 0) g.status = "REJECTED";
-      else if (counts.ACCEPTED > 0 && Object.values(counts).reduce((a: any, b: any) => a + b, 0) === counts.ACCEPTED) g.status = "ACCEPTED";
-      return g;
+    return buildSubmissionSummary({
+      gradeEntries,
+      classroomById: classroomMap,
+      subjectNameById: new Map(subjects.map((subject) => [subject.id, subject.name])),
+      gradeLevelNameById: new Map(
+        gradeLevels.map((gradeLevel) => [gradeLevel.id, gradeLevel.name])
+      ),
+      teacherNameById: new Map(
+        [...teachers.entries()].map(([id, teacher]) => [id, teacher.name])
+      ),
     });
   },
 

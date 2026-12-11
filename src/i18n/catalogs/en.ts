@@ -4085,6 +4085,7 @@ export const enPages = {
     title: "Exam Details",
     subtitle: "Enter grades, review submissions, and release results.",
     notFound: "Exam not found",
+    teacherFallback: "Teacher",
     pendingReview: "PENDING REVIEW",
     studentsCount: "{{count}} Students",
     noClassrooms: "No classrooms found",
