@@ -10,6 +10,8 @@ import {
   Clock,
   ClipboardList,
   Layers,
+  CheckCheck,
+  Inbox,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Link } from "react-router-dom";
@@ -24,6 +26,7 @@ import { gradeReviewApi } from "../api";
 import {
   displayScore,
   filterByStreamTab,
+  groupBundlesByAssessment,
   groupGradesByColumn,
   groupIntoBundles,
   gradebookHref,
@@ -126,6 +129,10 @@ export function ReviewerQueue({
   }, [grades, filters.committedQ, filters.values.teacherId, filters.values.classId]);
 
   const bundles = React.useMemo(() => groupIntoBundles(filtered), [filtered]);
+  const assessmentGroups = React.useMemo(
+    () => groupBundlesByAssessment(bundles),
+    [bundles]
+  );
 
   const toggleExpand = (key: string) => {
     setExpanded((prev) => {
@@ -224,9 +231,9 @@ export function ReviewerQueue({
     await runReview(ids, "ACCEPTED");
   };
 
-  const avgScore = (bundle: SubmissionBundle) => {
+  const avgOf = (list: ReviewGrade[]) => {
     // Compare percentages, not raw points from columns with different maxes.
-    const scores = bundle.grades.flatMap((g) => {
+    const scores = list.flatMap((g) => {
       if (g.score == null || Number.isNaN(g.score)) return [];
       if (g.structureColumn && g.structureColumn.maxScore > 0) {
         return [(g.score / g.structureColumn.maxScore) * 100];
@@ -236,6 +243,7 @@ export function ReviewerQueue({
     if (!scores.length) return null;
     return scores.reduce((a, b) => a + b, 0) / scores.length;
   };
+  const avgScore = (bundle: SubmissionBundle) => avgOf(bundle.grades);
 
   return (
     <div className="space-y-6">
@@ -255,9 +263,9 @@ export function ReviewerQueue({
           <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center mb-3">
             <Layers className="w-5 h-5" />
           </div>
-          <p className="text-xs text-slate-500 font-medium">Teachers in queue</p>
+          <p className="text-xs text-slate-500 font-medium">Assessments</p>
           <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono mt-1">
-            {teachers.length}
+            {assessmentGroups.length}
           </p>
         </div>
         <div className="bg-white p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
@@ -364,8 +372,76 @@ export function ReviewerQueue({
           )}
         </div>
       ) : (
-        <div className="space-y-4">
-          {bundles.map((bundle, index) => {
+        <div className="space-y-8">
+          {assessmentGroups.map((group) => {
+            const groupIds = group.grades.map((g) => g.id);
+            const groupAllSelected =
+              groupIds.length > 0 && groupIds.every((id) => selected.has(id));
+            const groupAvg = avgOf(group.grades);
+            return (
+              <section key={group.key} className="space-y-3">
+                <div className="flex flex-col gap-3 rounded-[24px] border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-indigo-600">
+                      <ClipboardList className="h-3.5 w-3.5" />
+                      Assessment
+                    </div>
+                    <h2 className="mt-1 truncate text-lg font-extrabold tracking-tight text-slate-900">
+                      {group.title}
+                    </h2>
+                    <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-slate-500">
+                      {group.subjectName ? <span>{group.subjectName}</span> : null}
+                      <span>{group.grades.length} marks</span>
+                      <span>
+                        {group.bundles.length} submission{group.bundles.length === 1 ? "" : "s"}
+                      </span>
+                      {groupAvg != null ? <span>avg {groupAvg.toFixed(0)}%</span> : null}
+                      {group.teacherNames.length ? (
+                        <span>Teachers: {group.teacherNames.join(", ")}</span>
+                      ) : null}
+                      {group.classroomNames.length ? (
+                        <span>
+                          {group.classroomNames.slice(0, 2).join(", ")}
+                          {group.classroomNames.length > 2
+                            ? ` +${group.classroomNames.length - 2}`
+                            : ""}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleSelect(groupIds, !groupAllSelected)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-50"
+                    >
+                      <CheckCheck className="h-4 w-4" />
+                      {groupAllSelected ? "Clear assessment" : "Select assessment"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => approveIds(groupIds, group.title)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      Approve assessment
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setRejectModal({ ids: groupIds, feedback: "", label: group.title })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      <XCircle className="h-4 w-4" />
+                      Return assessment
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-4">
+          {group.bundles.map((bundle, index) => {
             const open = expanded.has(bundle.key);
             const ids = bundle.grades.map((g) => g.id);
             const allSelected = ids.every((id) => selected.has(id));
@@ -616,6 +692,10 @@ export function ReviewerQueue({
               </motion.div>
             );
           })}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
 
@@ -653,16 +733,44 @@ export function ReviewerQueue({
         >
           <div className="p-6 sm:p-8 space-y-2">
             <label className={fieldLabel}>Feedback for teacher</label>
+            <div className="flex flex-wrap gap-1.5 pb-1">
+              {[
+                "Score does not match the rubric",
+                "Wrong column or assessment",
+                "Missing marks",
+                "Recheck the calculation",
+              ].map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() =>
+                    setRejectModal({
+                      ...rejectModal,
+                      feedback: rejectModal.feedback
+                        ? `${rejectModal.feedback}\n${reason}`
+                        : reason,
+                    })
+                  }
+                  className="rounded-lg border border-rose-100 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100"
+                >
+                  {reason}
+                </button>
+              ))}
+            </div>
             <textarea
               value={rejectModal.feedback}
               onChange={(e) =>
                 setRejectModal({ ...rejectModal, feedback: e.target.value })
               }
               rows={5}
+              maxLength={2000}
               autoFocus
               className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-800 outline-none focus:ring-2 focus:ring-rose-500 resize-none"
               placeholder="e.g. Recheck Question 4 scoring against the rubric…"
             />
+            <p className="text-right text-[11px] font-medium text-slate-400">
+              {rejectModal.feedback.length}/2000
+            </p>
           </div>
         </FeatureModalShell>
       )}

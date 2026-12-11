@@ -37,6 +37,16 @@ async function softArrayCount(url: string, predicate?: (row: any) => boolean): P
   }
 }
 
+/** Read one numeric field from a response without failing the whole badge set. */
+async function softNumber(url: string, key: string): Promise<number> {
+  try {
+    const data = await api.get(url);
+    return Number(data?.[key]) || 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Compact inbox for the header bell (no pager). */
 export function useNotificationsInbox(opts?: { enabled?: boolean; limit?: number }) {
   const schoolId = useAuthStore((s) => s.school?.id);
@@ -135,8 +145,16 @@ export function useNavBadges() {
     refetchOnWindowFocus: true,
     queryFn: async () => {
       const today = new Date().toISOString().slice(0, 10);
-      const [inboxRes, leaveCount, woCount, lessonPending, overdueLoans, clinicToday, unassignedRoutes] =
-        await Promise.all([
+      const [
+        inboxRes,
+        leaveCount,
+        woCount,
+        lessonPending,
+        overdueLoans,
+        clinicToday,
+        unassignedRoutes,
+        gradeReviewCount,
+      ] = await Promise.all([
         notificationsApi.navBadges(schoolId).catch(() => ({ badges: {} })),
         ["SCHOOL_ADMIN", "PRINCIPAL", "VPA"].includes(role || "")
           ? softCount(`/api/schools/${schoolId}/leave-requests`)
@@ -159,6 +177,16 @@ export function useNavBadges() {
               (r) => r?.status === "ACTIVE" && !r?.driverStaffId
             )
           : Promise.resolve(0),
+        // Grade Review needs attention: pending submissions for reviewers,
+        // returned/reopened marks for teachers.
+        ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(role || "")
+          ? softNumber(`/api/schools/${schoolId}/grades/pending?page=1&limit=1`, "totalPending")
+          : role === "TEACHER"
+            ? softNumber(
+                `/api/schools/${schoolId}/grades/my-submissions?page=1&limit=1&status=ATTENTION`,
+                "total"
+              )
+            : Promise.resolve(0),
       ]);
       const badges: Record<string, number> = {
         ...((inboxRes as any)?.badges || {}),
@@ -180,6 +208,9 @@ export function useNavBadges() {
       }
       if (unassignedRoutes > 0) {
         badges.drivers = Math.max(badges.drivers || 0, unassignedRoutes);
+      }
+      if (gradeReviewCount > 0) {
+        badges["grade-review"] = Math.max(badges["grade-review"] || 0, gradeReviewCount);
       }
       return badges;
     },

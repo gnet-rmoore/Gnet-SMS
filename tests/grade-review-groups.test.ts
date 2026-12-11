@@ -5,7 +5,9 @@
 import {
   displayScore,
   filterByStreamTab,
+  groupBundlesByAssessment,
   groupGradesByColumn,
+  groupIntoBundles,
   reviewStreamTabs,
   type ReviewGrade,
 } from "../src/features/grade-review/types.ts";
@@ -84,6 +86,57 @@ assert(
   "a structure id without metadata is shown without inventing a max"
 );
 assert(displayScore(grade({ score: null })) === "—", "missing score shows a dash");
+
+const reviewBundles = groupIntoBundles([
+  grade({
+    id: "b1",
+    examComponentId: "comp-1",
+    classId: "c1",
+    enteredBy: "t1",
+    teacher: { id: "t1", name: "Ms A" },
+    classroom: { id: "c1", name: "10A" },
+    assessmentTitle: "Midterm",
+    subject: { id: "sub1", name: "Math" },
+    updatedAt: "2026-01-02T00:00:00.000Z",
+  }),
+  grade({
+    id: "b2",
+    examComponentId: "comp-1",
+    classId: "c2",
+    enteredBy: "t2",
+    teacher: { id: "t2", name: "Mr B" },
+    classroom: { id: "c2", name: "10B" },
+    assessmentTitle: "Midterm",
+    subject: { id: "sub1", name: "Math" },
+    updatedAt: "2026-01-03T00:00:00.000Z",
+  }),
+  grade({
+    id: "b3",
+    examComponentId: "comp-2",
+    classId: "c1",
+    enteredBy: "t1",
+    teacher: { id: "t1", name: "Ms A" },
+    classroom: { id: "c1", name: "10A" },
+    assessmentTitle: "Final",
+    subject: { id: "sub1", name: "Math" },
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  }),
+]);
+const assessmentGroups = groupBundlesByAssessment(reviewBundles);
+assert(assessmentGroups.length === 2, "bundles are grouped by assessment");
+assert(
+  assessmentGroups[0].key === "comp-1" && assessmentGroups[0].bundles.length === 2,
+  "one assessment holds all of its submission bundles"
+);
+assert(assessmentGroups[0].grades.length === 2, "the assessment carries every mark");
+assert(
+  assessmentGroups[0].teacherNames.length === 2,
+  "the assessment lists its teachers"
+);
+assert(
+  assessmentGroups[1].key === "comp-2",
+  "assessments are ordered by most recent activity"
+);
 
 console.log("\n=========================================");
 if (failed) {

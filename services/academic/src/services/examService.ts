@@ -543,16 +543,24 @@ export const examService = {
     const page = Math.max(1, opts?.page || 1);
     const limit = Math.min(100, Math.max(1, opts?.limit || 50));
     const skip = (page - 1) * limit;
-    const statusFilter = opts?.status
-      ? { status: opts.status }
-      : {
-          OR: [
-            { status: { in: ["SUBMITTED", "REJECTED", "ACCEPTED"] } },
-            // A reopened grade is unlocked back to DRAFT with a reviewer set.
-            // It needs teacher action, so it must stay in this list.
-            { status: "DRAFT", reviewedBy: { not: null } },
-          ],
-        };
+    const statusFilter =
+      opts?.status === "ATTENTION"
+        ? {
+            OR: [
+              { status: "REJECTED" },
+              { status: "DRAFT", reviewedBy: { not: null } },
+            ],
+          }
+        : opts?.status
+          ? { status: opts.status }
+          : {
+              OR: [
+                { status: { in: ["SUBMITTED", "REJECTED", "ACCEPTED"] } },
+                // A reopened grade is unlocked back to DRAFT with a reviewer set.
+                // It needs teacher action, so it must stay in this list.
+                { status: "DRAFT", reviewedBy: { not: null } },
+              ],
+            };
 
     const where = {
       schoolId,

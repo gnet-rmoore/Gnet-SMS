@@ -177,6 +177,59 @@ export function groupIntoBundles(grades: ReviewGrade[]): SubmissionBundle[] {
   );
 }
 
+export type AssessmentGroup = {
+  key: string;
+  title: string;
+  periodId: string | null;
+  subjectName: string;
+  bundles: SubmissionBundle[];
+  grades: ReviewGrade[];
+  teacherNames: string[];
+  classroomNames: string[];
+  updatedAt: string;
+};
+
+/**
+ * Arrange submission bundles under their Exam component (assessment).
+ * One assessment can hold several bundles (different classes/teachers).
+ */
+export function groupBundlesByAssessment(bundles: SubmissionBundle[]): AssessmentGroup[] {
+  const map = new Map<string, AssessmentGroup>();
+  for (const bundle of bundles) {
+    const key = bundle.examComponentId || bundle.examId || bundle.assessmentTitle;
+    let group = map.get(key);
+    if (!group) {
+      group = {
+        key,
+        title: bundle.assessmentTitle,
+        periodId: bundle.periodId,
+        subjectName: bundle.subjectName,
+        bundles: [],
+        grades: [],
+        teacherNames: [],
+        classroomNames: [],
+        updatedAt: bundle.updatedAt,
+      };
+      map.set(key, group);
+    }
+    group.bundles.push(bundle);
+    group.grades.push(...bundle.grades);
+    if (bundle.teacherName && !group.teacherNames.includes(bundle.teacherName)) {
+      group.teacherNames.push(bundle.teacherName);
+    }
+    if (bundle.classroomName && !group.classroomNames.includes(bundle.classroomName)) {
+      group.classroomNames.push(bundle.classroomName);
+    }
+    if (!group.subjectName && bundle.subjectName) group.subjectName = bundle.subjectName;
+    if (new Date(bundle.updatedAt) > new Date(group.updatedAt)) {
+      group.updatedAt = bundle.updatedAt;
+    }
+  }
+  return [...map.values()].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+}
+
 export function gradebookHref(slug: string, g: ReviewGrade | SubmissionBundle) {
   const params = new URLSearchParams();
   const examId = g.examId || null;

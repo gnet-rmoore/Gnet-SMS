@@ -15,6 +15,7 @@ import { Link } from "react-router-dom";
 import { UserAvatar } from "../../../components/UserAvatar";
 import {
   displayScore,
+  groupBundlesByAssessment,
   groupIntoBundles,
   gradebookHref,
   type ReviewGrade,
@@ -78,6 +79,10 @@ export function TeacherSubmissions({ slug, grades, loading }: Props) {
   }, [grades, tab, searchQuery]);
 
   const bundles = React.useMemo(() => groupIntoBundles(filtered), [filtered]);
+  const assessmentGroups = React.useMemo(
+    () => groupBundlesByAssessment(bundles),
+    [bundles]
+  );
 
   return (
     <div className="space-y-6">
@@ -192,8 +197,25 @@ export function TeacherSubmissions({ slug, grades, loading }: Props) {
           )}
         </div>
       ) : (
-        <div className="space-y-4">
-          {bundles.map((bundle, index) => {
+        <div className="space-y-7">
+          {assessmentGroups.map((group) => (
+            <section key={group.key} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-extrabold tracking-tight text-slate-900">
+                    {group.title}
+                  </p>
+                  <p className="text-xs font-medium text-slate-500">
+                    {group.subjectName ? `${group.subjectName} · ` : ""}
+                    {group.grades.length} mark{group.grades.length === 1 ? "" : "s"} ·{" "}
+                    {group.bundles.length} submission{group.bundles.length === 1 ? "" : "s"}
+                  </p>
+                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-extrabold text-slate-600">
+                  {format(new Date(group.updatedAt), "MMM d")}
+                </span>
+              </div>
+              {group.bundles.map((bundle, index) => {
             const sampleFeedback = bundle.grades.find((g) => g.feedback)?.feedback;
             const bundleReopened = bundle.grades.some((g) => g.status === "DRAFT");
             return (
@@ -308,7 +330,9 @@ export function TeacherSubmissions({ slug, grades, loading }: Props) {
                 </div>
               </motion.div>
             );
-          })}
+              })}
+            </section>
+          ))}
         </div>
       )}
     </div>
