@@ -5,7 +5,7 @@ alwaysApply: true
 
 # SMS Frontend Guidelines
 
-Authoritative detail: `FRONTEND_GUIDELINES.md`. UI workflow skill: `.cursor/skills/sms-ui-consistency/SKILL.md`.
+Authoritative detail: `docs/FRONTEND_GUIDELINES.md`. UI workflow skill: `.cursor/skills/sms-ui-consistency/SKILL.md`.
 
 ## Architecture
 

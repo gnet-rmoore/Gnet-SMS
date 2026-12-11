@@ -18,7 +18,7 @@ Document when any of these change: flows, rules, statuses, roles, fees, enrollme
 ## What to do (same PR / same session)
 
 1. Prefer **update an existing plan/status doc** over inventing a new file.
-2. If no doc fits, **create** a focused `*_PLAN.md` or `docs/<domain>.md` at repo root (or under `docs/`) and link it from `IMPLEMENTATION_STATUS.md` Honest gaps / companions.
+2. If no doc fits, **create** a focused `*_PLAN.md` or `docs/<domain>.md` at repo root (or under `docs/`) and link it from `docs/IMPLEMENTATION_STATUS.md` Honest gaps / companions.
 3. Record: **what changed**, **who it affects**, **owning service(s)**, **status** (done / partial), and **how to verify**.
 4. Keep tone factual — no fake metrics. Match existing doc style (tables, status banners).
 
@@ -26,9 +26,9 @@ Document when any of these change: flows, rules, statuses, roles, fees, enrollme
 
 | Domain | Primary doc |
 | :--- | :--- |
-| School onboarding, public school register, invites, student admission/enroll | `ONBOARDING_AND_ADMISSION_PLAN.md` |
-| Microservices cutover, gateway, schemas/roles, deploy posture | `IMPLEMENTATION_STATUS.md` (+ `MICROSERVICES_ROADMAP.md` if architecture intent changes) |
-| UI system / page patterns | `FRONTEND_GUIDELINES.md` (not for business rules) |
+| School onboarding, public school register, invites, student admission/enroll | `docs/ONBOARDING_AND_ADMISSION_PLAN.md` |
+| Microservices cutover, gateway, schemas/roles, deploy posture | `docs/IMPLEMENTATION_STATUS.md` (+ `docs/MICROSERVICES_ROADMAP.md` if architecture intent changes) |
+| UI system / page patterns | `docs/FRONTEND_GUIDELINES.md` (not for business rules) |
 
 For a full checklist and changelog template, follow skill `document-business-changes`.
 

@@ -6,7 +6,7 @@ alwaysApply: false
 
 # SMS UI Consistency (pages & dashboards)
 
-Read `FRONTEND_GUIDELINES.md` §5 and run `.cursor/skills/sms-ui-consistency/SKILL.md` for new/updated UI.
+Read `docs/FRONTEND_GUIDELINES.md` §5 and run `.cursor/skills/sms-ui-consistency/SKILL.md` for new/updated UI.
 
 ## Before shipping a page
 
