@@ -361,6 +361,9 @@ export const userController = {
       res.status(err.status || 400).json({
         error: err.message || "Failed to update user",
         ...(err.code ? { code: err.code } : {}),
+        ...(err.gradeEntryCount !== undefined
+          ? { gradeEntryCount: err.gradeEntryCount }
+          : {}),
       });
     }
   },

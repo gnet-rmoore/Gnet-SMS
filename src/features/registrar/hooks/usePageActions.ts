@@ -176,7 +176,7 @@ export function usePageActions(deps: PageActionsDeps) {
     setErrorMessage("");
     setSuccessMessage("");
     try {
-      await registrarApi.updateUser(studentFormData.id, {
+      const payload = {
         name: studentFormData.name,
         email: studentFormData.email,
         phone: studentFormData.phone,
@@ -191,7 +191,32 @@ export function usePageActions(deps: PageActionsDeps) {
           ? { stream: studentFormData.stream || null }
           : {}),
         isActive: studentFormData.isActive,
-      });
+      };
+      try {
+        await registrarApi.updateUser(studentFormData.id, payload);
+      } catch (error: any) {
+        if (error?.code !== "STREAM_CHANGE_HAS_GRADES") throw error;
+        const gradeEntryCount = Number(error?.response?.data?.gradeEntryCount) || 0;
+        const ok = await confirmAction({
+          title: t("admissions.confirm.streamChangeTitle", {
+            defaultValue: "Change stream?",
+          }),
+          text: t("admissions.confirm.streamChangeText", {
+            count: gradeEntryCount,
+            defaultValue:
+              "This student has {{count}} grade entries. They will be kept, but grades recorded under the old stream structure may no longer appear on the new stream's gradebook. Change the stream anyway?",
+          }),
+          confirmText: t("admissions.confirm.streamChangeConfirm", {
+            defaultValue: "Change stream",
+          }),
+          icon: "warning",
+        });
+        if (!ok) return;
+        await registrarApi.updateUser(studentFormData.id, {
+          ...payload,
+          confirmStreamChange: true,
+        });
+      }
       setSuccessMessage(t("admissions.toast.studentUpdated"));
       setShowEditStudentModal(false);
       fetchData();

@@ -214,22 +214,49 @@ export const Students = () => {
     e.preventDefault();
     if (!selectedStudent) return;
     setSubmitting(true);
+    const payload = {
+      name: String(editStudent.name || "").trim(),
+      email: String(editStudent.email || "").trim(),
+      phone: editStudent.phone || "",
+      address: editStudent.address || "",
+      dob: editStudent.dob || null,
+      gender: editStudent.gender || "MALE",
+      parentName: editStudent.parentName || "",
+      parentPhone: editStudent.parentPhone || "",
+      gradeLevelId: editStudent.gradeLevelId || null,
+      feeCohort: editStudent.feeCohort || "NEW",
+      ...(school?.streamEnforcement ? { stream: editStudent.stream || null } : {}),
+      isActive: Boolean(editStudent.isActive),
+      photoUrl: editStudent.photoUrl || null,
+    };
     try {
-      await studentsApi.updateUser(selectedStudent.id, {
-        name: String(editStudent.name || "").trim(),
-        email: String(editStudent.email || "").trim(),
-        phone: editStudent.phone || "",
-        address: editStudent.address || "",
-        dob: editStudent.dob || null,
-        gender: editStudent.gender || "MALE",
-        parentName: editStudent.parentName || "",
-        parentPhone: editStudent.parentPhone || "",
-        gradeLevelId: editStudent.gradeLevelId || null,
-        feeCohort: editStudent.feeCohort || "NEW",
-        ...(school?.streamEnforcement ? { stream: editStudent.stream || null } : {}),
-        isActive: Boolean(editStudent.isActive),
-        photoUrl: editStudent.photoUrl || null,
-      });
+      try {
+        await studentsApi.updateUser(selectedStudent.id, payload);
+      } catch (err: any) {
+        if (err?.code !== "STREAM_CHANGE_HAS_GRADES") throw err;
+        // The server keeps the existing grade entries but wants an explicit
+        // confirmation before moving the student to another stream.
+        const gradeEntryCount = Number(err?.response?.data?.gradeEntryCount) || 0;
+        const ok = await confirmAction({
+          title: t("pages:students.streamChangeTitle", {
+            defaultValue: "Change stream?",
+          }),
+          text: t("pages:students.streamChangeKeepGrades", {
+            count: gradeEntryCount,
+            defaultValue:
+              "This student has {{count}} grade entries. They will be kept, but grades recorded under the old stream structure may no longer appear on the new stream's gradebook. Change the stream anyway?",
+          }),
+          confirmText: t("pages:students.streamChangeConfirm", {
+            defaultValue: "Change stream",
+          }),
+          icon: "warning",
+        });
+        if (!ok) return;
+        await studentsApi.updateUser(selectedStudent.id, {
+          ...payload,
+          confirmStreamChange: true,
+        });
+      }
       await refetchStudents();
       setShowEditModal(false);
       setSelectedStudent(null);
