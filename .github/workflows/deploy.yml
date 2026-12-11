@@ -97,6 +97,7 @@ jobs:
                 set -e
                 cd '${DIR}'
                 dc() { docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.hub.yml --profile edge \"\$@\"; }
+                export COMPOSE_PARALLEL_LIMIT=2
                 echo '--- disk before deploy ---'
                 df -h / || true
                 # Free non-image space first: Docker GC can fail on a 100% full disk.
@@ -120,8 +121,23 @@ jobs:
                 if ! bash scripts/cleanup-production.sh; then
                   echo '::warning::Production disk is still low after cleanup - check the host'
                 fi
-                dc pull
-                if ! dc up -d; then
+                pulled=0
+                for attempt in \$(seq 1 5); do
+                  if dc pull; then pulled=1; break; fi
+                  echo \"::warning::docker pull failed (attempt \$attempt/5); retrying in \$((attempt * 10))s\"
+                  sleep \$((attempt * 10))
+                done
+                if [ \"\$pulled\" -ne 1 ]; then
+                  echo '::error::docker pull failed after 5 attempts'
+                  exit 1
+                fi
+                started=0
+                for attempt in \$(seq 1 3); do
+                  if dc up -d; then started=1; break; fi
+                  echo \"::warning::compose up failed (attempt \$attempt/3); retrying in \$((attempt * 15))s\"
+                  sleep \$((attempt * 15))
+                done
+                if [ \"\$started\" -ne 1 ]; then
                   echo '=== compose ps ==='
                   dc ps -a || true
                   echo '=== compose logs (tail 300) ==='
