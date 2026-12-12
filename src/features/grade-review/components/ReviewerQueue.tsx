@@ -772,8 +772,10 @@ export function ReviewerQueue({
                                       key={column.key}
                                       className="min-w-[7rem] px-3 py-3 text-center font-extrabold"
                                     >
-                                      <span className="block text-slate-700">
-                                        {column.column?.shortCode || column.columnId}
+                                      <span className="block text-slate-700" title={column.columnId}>
+                                        {column.column?.shortCode ||
+                                          column.column?.label ||
+                                          "Legacy"}
                                       </span>
                                       {column.column?.label ? (
                                         <span className="mx-auto block max-w-[8rem] truncate text-[10px] font-semibold normal-case tracking-normal text-slate-400">

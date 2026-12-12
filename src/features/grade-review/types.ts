@@ -25,6 +25,10 @@ export type StructureColumnInfo = {
 export type ReviewGrade = {
   id: string;
   score?: number | null;
+  /** Column max stored on the entry (fallback when the structure moved). */
+  maxScore?: number | null;
+  /** Percentage stored on the entry (fallback when the structure moved). */
+  scorePercent?: number | null;
   status: string;
   feedback?: string | null;
   enteredAt: string;
@@ -74,14 +78,13 @@ export type SubmissionBundle = {
 
 export function displayScore(g: ReviewGrade) {
   if (g.score == null) return "—";
-  if (g.structureColumn) {
-    const max = g.structureColumn.maxScore;
-    const pct = max > 0 ? Math.round((g.score / max) * 1000) / 10 : null;
-    return `${g.score}/${max}${pct != null ? ` (${pct}%)` : ""}`;
+  const max = g.structureColumn?.maxScore ?? g.maxScore ?? null;
+  if (max != null && max > 0) {
+    const pct = Math.round((g.score / max) * 1000) / 10;
+    return `${g.score}/${max} (${pct}%)`;
   }
-  // Legacy entries without a structure column are already percentages.
-  const suffix = g.structureColumnId ? ` · ${g.structureColumnId}` : "";
-  return `${g.score}%${suffix}`;
+  // No max anywhere: never present raw points as a percentage.
+  return g.structureColumnId ? `${g.score} pts` : `${g.score}%`;
 }
 
 export type ReviewStreamTab = {

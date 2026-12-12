@@ -318,6 +318,27 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
     }
     return resolved;
   };
+  // A grade can point at a column that is no longer in this student's track
+  // (structure replaced, or entered before the stream track existed). Look it
+  // up across the default and every track before giving up.
+  const columnLookupCache = new Map<
+    string,
+    Map<string, { column: AssessmentStructureColumn; order: number }>
+  >();
+  const columnLookupFor = (component: any) => {
+    const key = component?.id || "none";
+    let lookup = columnLookupCache.get(key);
+    if (!lookup) {
+      lookup = new Map();
+      for (const candidate of [null, "ARTS", "SCIENCE"] as const) {
+        structureFor(component, candidate).columns.forEach((column, index) => {
+          if (!lookup!.has(column.id)) lookup!.set(column.id, { column, order: index });
+        });
+      }
+      columnLookupCache.set(key, lookup);
+    }
+    return lookup;
+  };
 
   return rows.map((row) => {
     const student = users.get(row.studentId);
@@ -340,7 +361,13 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
     const structureIndex = row.structureColumnId
       ? structureColumns.findIndex((column) => column.id === row.structureColumnId)
       : -1;
-    const structureColumn = structureIndex >= 0 ? structureColumns[structureIndex] : null;
+    const fallbackColumn =
+      structureIndex < 0 && row.structureColumnId
+        ? columnLookupFor(component).get(row.structureColumnId)
+        : undefined;
+    const structureColumn =
+      structureIndex >= 0 ? structureColumns[structureIndex] : fallbackColumn?.column ?? null;
+    const structureOrder = structureIndex >= 0 ? structureIndex : fallbackColumn?.order;
     return {
       ...row,
       subjectStreamScope: subjectScopeInfo?.scope ?? "ALL",
@@ -357,7 +384,7 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
             label: structureColumn.label || structureColumn.name || "",
             maxScore: defaultMaxScoreForColumn(structureColumn),
             weightPct: Number(structureColumn.weightPct) || 0,
-            order: structureIndex,
+            order: structureOrder,
             isActive: structureColumn.isActive !== false,
           }
         : null,

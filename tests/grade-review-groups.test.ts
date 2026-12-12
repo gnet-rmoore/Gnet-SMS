@@ -83,8 +83,13 @@ assert(sharedGroups[0].key !== sharedGroups[1].key, "split groups have distinct 
 assert(displayScore(grades[0]) === "5/10 (50%)", "points display with column max");
 assert(displayScore(grades[3]) === "88%", "legacy score stays a percentage");
 assert(
-  displayScore(grade({ score: 7, structureColumnId: "hw" })) === "7% · hw",
-  "a structure id without metadata is shown without inventing a max"
+  displayScore(grade({ score: 7, structureColumnId: "hw" })) === "7 pts",
+  "a structure id without metadata is shown as points, not a fake percentage"
+);
+assert(
+  displayScore(grade({ score: 6, maxScore: 6, structureColumnId: "col_legacy" })) ===
+    "6/6 (100%)",
+  "the entry's stored max is used when the structure no longer resolves"
 );
 assert(displayScore(grade({ score: null })) === "—", "missing score shows a dash");
 
