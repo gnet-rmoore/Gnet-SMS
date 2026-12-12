@@ -166,6 +166,23 @@ assert(
   "matrix cells map each student to each column"
 );
 assert(matrix.rows[1].cells.qz === undefined, "a missing mark leaves its cell empty");
+assert(
+  matrix.rows[0].total.earned === 12 && matrix.rows[0].total.possible === 20,
+  "row total sums earned and possible points"
+);
+assert(
+  Math.round(matrix.rows[0].total.weighted || 0) === 62,
+  "row total is weighted over the entered columns"
+);
+
+const orderedMatrix = buildReviewMatrix([
+  grade({ id: "o2", studentId: "s1", structureColumnId: "qz", structureColumn: { ...hw, id: "qz", shortCode: "QZ", order: 1 } }),
+  grade({ id: "o1", studentId: "s1", structureColumnId: "hw", structureColumn: { ...hw, order: 0 } }),
+]);
+assert(
+  orderedMatrix.columns.map((column) => column.columnId).join(",") === "hw,qz",
+  "matrix headers follow the gradebook structure order"
+);
 
 console.log("\n=========================================");
 if (failed) {

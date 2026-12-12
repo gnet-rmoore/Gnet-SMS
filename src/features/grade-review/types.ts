@@ -13,6 +13,8 @@ export type StructureColumnInfo = {
   label: string;
   maxScore: number;
   weightPct: number;
+  /** Position in the Gradebook structure (for ordering the review matrix). */
+  order?: number;
 };
 
 export type ReviewGrade = {
@@ -190,13 +192,59 @@ export type ReviewMatrixColumn = {
   column: StructureColumnInfo | null;
 };
 
+export type ReviewMatrixTotal = {
+  earned: number;
+  possible: number;
+  /** Weighted percentage, renormalized over entered columns. */
+  weighted: number | null;
+  entered: number;
+  columns: number;
+};
+
 export type ReviewMatrixRow = {
   studentId: string;
   student?: GradePerson;
   stream: string | null;
   /** structureColumnId -> the mark for this student in that column. */
   cells: Record<string, ReviewGrade>;
+  total: ReviewMatrixTotal;
 };
+
+function totalForRow(
+  cells: Record<string, ReviewGrade>,
+  columns: ReviewMatrixColumn[]
+): ReviewMatrixTotal {
+  let earned = 0;
+  let possible = 0;
+  let weightedSum = 0;
+  let weightTotal = 0;
+  let entered = 0;
+  for (const column of columns) {
+    const grade = cells[column.columnId];
+    const score = Number(grade?.score);
+    if (grade?.score == null || !Number.isFinite(score)) continue;
+    entered++;
+    const max = Number(column.column?.maxScore) || 0;
+    const weight = Number(column.column?.weightPct) || 0;
+    if (max > 0) {
+      earned += score;
+      possible += max;
+      weightedSum += (score / max) * weight;
+      weightTotal += weight;
+    } else {
+      // Legacy entries without a structure column are already percentages.
+      weightedSum += (score / 100) * (weight || 100);
+      weightTotal += weight || 100;
+    }
+  }
+  return {
+    earned,
+    possible,
+    weighted: weightTotal > 0 ? (weightedSum / weightTotal) * 100 : null,
+    entered,
+    columns: columns.length,
+  };
+}
 
 /**
  * Pivot a submission's marks into a gradebook matrix: one column per
@@ -232,6 +280,7 @@ export function buildReviewMatrix(grades: ReviewGrade[]): {
         student: grade.student,
         stream: grade.student?.stream || null,
         cells: {},
+        total: { earned: 0, possible: 0, weighted: null, entered: 0, columns: 0 },
       });
     }
     const row = rows[rowIdx];
@@ -240,10 +289,20 @@ export function buildReviewMatrix(grades: ReviewGrade[]): {
     if (!row.stream && grade.student?.stream) row.stream = grade.student.stream;
   }
 
-  columns.sort((a, b) =>
-    (a.column?.shortCode || a.columnId).localeCompare(b.column?.shortCode || b.columnId)
-  );
+  // Keep the school's Gradebook structure order when known; legacy columns
+  // without a structure fall back to their code.
+  columns.sort((a, b) => {
+    const aOrder = a.column?.order;
+    const bOrder = b.column?.order;
+    if (aOrder != null && bOrder != null && aOrder !== bOrder) return aOrder - bOrder;
+    if (aOrder != null && bOrder == null) return -1;
+    if (aOrder == null && bOrder != null) return 1;
+    return (a.column?.shortCode || a.columnId).localeCompare(
+      b.column?.shortCode || b.columnId
+    );
+  });
   rows.sort((a, b) => (a.student?.name || "").localeCompare(b.student?.name || ""));
+  for (const row of rows) row.total = totalForRow(row.cells, columns);
   return { columns, rows };
 }
 

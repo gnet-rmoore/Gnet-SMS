@@ -336,11 +336,11 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
     const assessmentTitle =
       exam?.title || component?.label || subject?.name || "Assessment";
     const stream = normalizeReviewStream(student?.stream);
-    const structureColumn = streamSettings
-      ? structureFor(component, stream).columns.find(
-          (column) => column.id === row.structureColumnId
-        ) || null
-      : null;
+    const structureColumns = streamSettings ? structureFor(component, stream).columns : [];
+    const structureIndex = row.structureColumnId
+      ? structureColumns.findIndex((column) => column.id === row.structureColumnId)
+      : -1;
+    const structureColumn = structureIndex >= 0 ? structureColumns[structureIndex] : null;
     return {
       ...row,
       subjectStreamScope: subjectScopeInfo?.scope ?? "ALL",
@@ -357,6 +357,7 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
             label: structureColumn.label || structureColumn.name || "",
             maxScore: defaultMaxScoreForColumn(structureColumn),
             weightPct: Number(structureColumn.weightPct) || 0,
+            order: structureIndex,
           }
         : null,
       classroom: cls

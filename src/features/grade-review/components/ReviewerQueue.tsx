@@ -787,7 +787,12 @@ export function ReviewerQueue({
                                       ) : null}
                                     </th>
                                   ))}
-                                  <th className="px-4 py-3 text-right font-extrabold">Row</th>
+                                  <th className="min-w-[6rem] px-3 py-3 text-center font-extrabold">
+                                    Total
+                                  </th>
+                                  <th className="px-4 py-3 text-right font-extrabold">
+                                    Decision
+                                  </th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-50">
@@ -843,66 +848,51 @@ export function ReviewerQueue({
                                           );
                                         }
                                         return (
-                                          <td key={column.key} className="px-3 py-3">
-                                            <div className="flex flex-col items-center gap-1">
-                                              <span className="rounded-lg bg-indigo-50 px-2 py-0.5 font-mono text-xs font-extrabold text-indigo-700">
-                                                {displayScore(grade)}
-                                              </span>
-                                              <div className="flex items-center gap-0.5">
-                                                <button
-                                                  type="button"
-                                                  disabled={busy}
-                                                  title="Approve this mark"
-                                                  onClick={() =>
-                                                    approveIds(
-                                                      [grade.id],
-                                                      `${name} — ${displayScore(grade)}`
-                                                    )
-                                                  }
-                                                  className="rounded-md p-1 text-emerald-600 transition-colors hover:bg-emerald-50 disabled:opacity-50"
-                                                >
-                                                  <CheckCircle2 className="h-3.5 w-3.5" />
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  disabled={busy}
-                                                  title="Return this mark"
-                                                  onClick={() =>
-                                                    setRejectModal({
-                                                      ids: [grade.id],
-                                                      feedback: "",
-                                                      label: `${name} — ${displayScore(grade)}`,
-                                                    })
-                                                  }
-                                                  className="rounded-md p-1 text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50"
-                                                >
-                                                  <XCircle className="h-3.5 w-3.5" />
-                                                </button>
-                                              </div>
-                                            </div>
+                                          <td
+                                            key={column.key}
+                                            className="px-3 py-3 text-center"
+                                          >
+                                            <span className="rounded-lg bg-indigo-50 px-2 py-0.5 font-mono text-xs font-extrabold text-indigo-700">
+                                              {displayScore(grade)}
+                                            </span>
                                           </td>
                                         );
                                       })}
+                                      <td className="px-3 py-3 text-center">
+                                        <p className="font-mono text-sm font-extrabold text-slate-900">
+                                          {row.total.weighted != null
+                                            ? `${row.total.weighted.toFixed(1)}%`
+                                            : "—"}
+                                        </p>
+                                        <p className="font-mono text-[10px] font-bold text-slate-400">
+                                          {row.total.possible > 0
+                                            ? `${row.total.earned}/${row.total.possible}`
+                                            : `${row.total.entered}/${row.total.columns}`}
+                                        </p>
+                                      </td>
                                       <td className="px-4 py-3">
-                                        <div className="flex items-center justify-end gap-1">
+                                        <div className="flex items-center justify-end gap-1.5">
                                           <button
                                             type="button"
                                             disabled={busy}
                                             title="Approve this student's marks"
+                                            aria-label="Approve this student's marks"
                                             onClick={() =>
                                               approveIds(
                                                 rowGrades.map((g) => g.id),
                                                 name
                                               )
                                             }
-                                            className="rounded-lg p-1.5 text-emerald-600 transition-colors hover:bg-emerald-50 disabled:opacity-50"
+                                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1.5 text-[11px] font-bold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
                                           >
-                                            <CheckCircle2 className="h-4 w-4" />
+                                            <CheckCircle2 className="h-3.5 w-3.5" />
+                                            Approve
                                           </button>
                                           <button
                                             type="button"
                                             disabled={busy}
                                             title="Return this student's marks"
+                                            aria-label="Return this student's marks"
                                             onClick={() =>
                                               setRejectModal({
                                                 ids: rowGrades.map((g) => g.id),
@@ -910,9 +900,10 @@ export function ReviewerQueue({
                                                 label: `${name} (${rowGrades.length} marks)`,
                                               })
                                             }
-                                            className="rounded-lg p-1.5 text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50"
+                                            className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-1.5 text-[11px] font-bold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50"
                                           >
-                                            <XCircle className="h-4 w-4" />
+                                            <XCircle className="h-3.5 w-3.5" />
+                                            Return
                                           </button>
                                         </div>
                                       </td>
