@@ -35,7 +35,7 @@ import {
   assertStudentEligibleForSubject,
   resolveClassroomSubjectScope,
 } from "../lib/subjectEligibility";
-import { isStreamAllowedByScope } from "../lib/subjectStreamScope";
+import { isStreamAllowedByScope, resolveAssignedSubjectScope } from "../lib/subjectStreamScope";
 import { planForkEntries, type ForkGradeRow } from "../lib/columnFork";
 import { buildSubmissionSummary } from "../lib/submissionSummary";
 import { structureStreamForRow } from "../lib/gradebookStreamScope";
@@ -223,6 +223,82 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
   const subjectMap = new Map(subjects.map((subject) => [subject.id, subject]));
   const streamSettings = context.streamSettings;
 
+  // Effective class-subject scope per (subject, classroom). The review UI
+  // shows Stream only for subjects that are actually scoped to a stream.
+  const subjectScopeByPair = new Map<
+    string,
+    { scope: string; applies: boolean; scoped: boolean }
+  >();
+  if (streamSettings) {
+    const pairs = new Map<
+      string,
+      { subjectId: string; classroomId: string; classGroupId: string | null }
+    >();
+    for (const row of rows) {
+      if (!row.subjectId || !row.classId) continue;
+      const classroom = classroomMap.get(row.classId);
+      pairs.set(`${row.subjectId}|${row.classId}`, {
+        subjectId: row.subjectId,
+        classroomId: row.classId,
+        classGroupId: classroom?.parentClassroomId ?? null,
+      });
+    }
+    if (pairs.size) {
+      const subjectIds = [...new Set([...pairs.values()].map((p) => p.subjectId))];
+      const classroomIds = [...new Set([...pairs.values()].map((p) => p.classroomId))];
+      const classGroupIds = [
+        ...new Set(
+          [...pairs.values()].map((p) => p.classGroupId).filter(Boolean) as string[]
+        ),
+      ];
+      const assignments = await prisma.subjectClassStreamScope.findMany({
+        where: {
+          schoolId: { in: schoolIds },
+          subjectId: { in: subjectIds },
+          OR: [
+            { classroomId: { in: [...new Set([...classroomIds, ...classGroupIds])] } },
+            ...(classGroupIds.length ? [{ classGroupId: { in: classGroupIds } }] : []),
+          ],
+        },
+        select: {
+          subjectId: true,
+          classroomId: true,
+          classGroupId: true,
+          streamScope: true,
+        },
+      });
+      for (const [key, pair] of pairs) {
+        const exact = assignments.find(
+          (item) => item.subjectId === pair.subjectId && item.classroomId === pair.classroomId
+        );
+        const parentRoom = pair.classGroupId
+          ? assignments.find(
+              (item) => item.subjectId === pair.subjectId && item.classroomId === pair.classGroupId
+            )
+          : undefined;
+        const parentGroup = pair.classGroupId
+          ? assignments.find(
+              (item) => item.subjectId === pair.subjectId && item.classGroupId === pair.classGroupId
+            )
+          : undefined;
+        const assignmentScope =
+          exact?.streamScope ?? parentRoom?.streamScope ?? parentGroup?.streamScope ?? null;
+        const classroom = classroomMap.get(pair.classroomId);
+        const resolved = resolveAssignedSubjectScope({
+          assignmentScope,
+          classroomStream: classroom?.stream ?? null,
+          classroomPolicy: classroom?.streamPolicy ?? null,
+          schoolEnforcement: Boolean(streamSettings.enforcement),
+        });
+        subjectScopeByPair.set(key, {
+          scope: resolved.scope,
+          applies: resolved.applies,
+          scoped: resolved.applies && resolved.allowedStreams !== "BOTH",
+        });
+      }
+    }
+  }
+
   // One structure per (assessment, stream); a review batch can mix both.
   const structureCache = new Map<
     string,
@@ -253,6 +329,10 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
       ? componentMap.get(row.examComponentId) || null
       : null;
     const subject = row.subjectId ? subjectMap.get(row.subjectId) || null : null;
+    const subjectScopeInfo =
+      row.subjectId && row.classId
+        ? subjectScopeByPair.get(`${row.subjectId}|${row.classId}`)
+        : undefined;
     const assessmentTitle =
       exam?.title || component?.label || subject?.name || "Assessment";
     const stream = normalizeReviewStream(student?.stream);
@@ -263,6 +343,9 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
       : null;
     return {
       ...row,
+      subjectStreamScope: subjectScopeInfo?.scope ?? "ALL",
+      subjectStreamScopeApplies: subjectScopeInfo?.applies ?? false,
+      subjectStreamScoped: subjectScopeInfo?.scoped ?? false,
       exam,
       examComponent: component,
       subject,

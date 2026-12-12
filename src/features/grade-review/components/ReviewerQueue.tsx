@@ -200,6 +200,7 @@ export function ReviewerQueue({
       string,
       {
         tabs: ReturnType<typeof reviewStreamTabs>;
+        streamScoped: boolean;
         columnGroups: ReturnType<typeof groupGradesByColumn>;
       }
     >();
@@ -208,12 +209,15 @@ export function ReviewerQueue({
         // Only expanded cards render tabs/column groups; skip the rest so a
         // large queue stays responsive.
         if (!expanded.has(bundle.key)) continue;
-        const tabs = reviewStreamTabs(bundle.grades);
-        const activeTab = streamTab[bundle.key] || "ALL";
+        // Stream tabs only make sense for an Arts/Science-scoped subject.
+        const streamScoped = bundle.grades.some((g) => g.subjectStreamScoped);
+        const tabs = streamScoped ? reviewStreamTabs(bundle.grades) : [];
+        const activeTab = streamScoped ? streamTab[bundle.key] || "ALL" : "ALL";
         map.set(bundle.key, {
           tabs,
+          streamScoped,
           columnGroups: groupGradesByColumn(
-            filterByStreamTab(bundle.grades, activeTab)
+            streamScoped ? filterByStreamTab(bundle.grades, activeTab) : bundle.grades
           ),
         });
       }
@@ -331,6 +335,12 @@ export function ReviewerQueue({
     return scores.reduce((a, b) => a + b, 0) / scores.length;
   };
   const avgScore = (bundle: SubmissionBundle) => avgOf(bundle.grades);
+  const uniqueStudentCount = (list: ReviewGrade[]) =>
+    new Set(list.map((g) => g.studentId)).size;
+  const uniqueSubjectCount = (list: ReviewGrade[]) =>
+    new Set(list.map((g) => g.subjectId || g.subject?.id || "unknown")).size;
+  const uniqueColumnCount = (list: ReviewGrade[]) =>
+    new Set(list.map((g) => g.structureColumnId || "none")).size;
 
   return (
     <div className="space-y-6">
@@ -344,7 +354,8 @@ export function ReviewerQueue({
           </p>
           <p className="text-xs text-slate-500 mt-1">
             {pendingSubmissionTotal === 1 ? "submission" : "submissions"} in queue ·{" "}
-            {grades.length} mark{grades.length === 1 ? "" : "s"} on this page ·{" "}
+            {uniqueStudentCount(grades)} student
+            {uniqueStudentCount(grades) === 1 ? "" : "s"} on this page ·{" "}
             {assessmentGroups.length} assessment{assessmentGroups.length === 1 ? "" : "s"}
           </p>
         </div>
@@ -504,7 +515,8 @@ export function ReviewerQueue({
                     </h2>
                     <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-slate-500">
                       {group.subjectName ? <span>{group.subjectName}</span> : null}
-                      <span>{group.grades.length} marks</span>
+                      <span>{uniqueStudentCount(group.grades)} students</span>
+                      <span>{uniqueSubjectCount(group.grades)} subjects</span>
                       <span>
                         {groupSubmissionTotal} submission
                         {groupSubmissionTotal === 1 ? "" : "s"}
@@ -622,16 +634,15 @@ export function ReviewerQueue({
                     </div>
                     <div className="hidden shrink-0 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-right sm:block">
                       <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                        Marks
+                        Students
                       </p>
                       <p className="font-mono text-xl font-extrabold leading-tight text-slate-900">
-                        {bundle.grades.length}
+                        {uniqueStudentCount(bundle.grades)}
                       </p>
-                      {avg != null ? (
-                        <p className="text-[11px] font-bold text-slate-500">
-                          avg {avg.toFixed(0)}%
-                        </p>
-                      ) : null}
+                      <p className="text-[11px] font-bold text-slate-500">
+                        {uniqueColumnCount(bundle.grades)} columns
+                        {avg != null ? ` · avg ${avg.toFixed(0)}%` : ""}
+                      </p>
                     </div>
                   </div>
 
@@ -646,7 +657,7 @@ export function ReviewerQueue({
                       ) : (
                         <ChevronRight className="h-4 w-4" />
                       )}
-                      {open ? "Hide marks" : `Review ${bundle.grades.length} marks`}
+                      {open ? "Hide grades" : "Review grades"}
                     </button>
                     <Link
                       to={gradebookHref(slug, bundle)}
@@ -768,77 +779,115 @@ export function ReviewerQueue({
                                 {group.grades.length === 1 ? "student" : "students"}
                               </span>
                             </div>
-                            <div className="divide-y divide-slate-50">
-                              {group.grades.map((grade) => {
-                                const name = grade.student?.name || "Student";
-                                return (
-                                  <div
-                                    key={grade.id}
-                                    className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-slate-50/80 sm:flex-row sm:items-center sm:justify-between sm:px-5"
-                                  >
-                                    <div className="flex min-w-0 items-center gap-3">
+                            <div className="overflow-x-auto">
+                              <table className="w-full min-w-[560px] text-left text-sm">
+                                <thead>
+                                  <tr className="border-b border-slate-100 text-[10px] uppercase tracking-[0.14em] text-slate-400">
+                                    <th className="w-10 px-4 py-2.5">
                                       <input
                                         type="checkbox"
-                                        checked={selected.has(grade.id)}
-                                        onChange={() => toggleSelect([grade.id])}
+                                        checked={group.grades.every((g) => selected.has(g.id))}
+                                        onChange={() =>
+                                          toggleSelect(group.grades.map((g) => g.id))
+                                        }
                                         className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                        aria-label="Select column marks"
                                       />
-                                      <UserAvatar
-                                        name={name}
-                                        userId={grade.student?.id}
-                                        size="sm"
-                                      />
-                                      <div className="min-w-0">
-                                        <div className="flex items-center gap-2">
-                                          <p className="truncate text-sm font-extrabold tracking-tight text-slate-900">
-                                            {name}
-                                          </p>
-                                          <StudentStreamBadge
-                                            stream={grade.student?.stream}
+                                    </th>
+                                    <th className="px-2 py-2.5 font-extrabold">Student</th>
+                                    {view?.streamScoped ? (
+                                      <th className="px-2 py-2.5 font-extrabold">Stream</th>
+                                    ) : null}
+                                    <th className="px-2 py-2.5 font-extrabold">Score</th>
+                                    <th className="px-4 py-2.5 text-right font-extrabold">
+                                      Decision
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-50">
+                                  {group.grades.map((grade) => {
+                                    const name = grade.student?.name || "Student";
+                                    return (
+                                      <tr
+                                        key={grade.id}
+                                        className="transition-colors hover:bg-slate-50/80"
+                                      >
+                                        <td className="px-4 py-3">
+                                          <input
+                                            type="checkbox"
+                                            checked={selected.has(grade.id)}
+                                            onChange={() => toggleSelect([grade.id])}
+                                            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                            aria-label={`Select ${name}`}
                                           />
-                                        </div>
-                                        <p className="truncate text-xs font-medium text-slate-500">
-                                          {grade.student?.email || "—"}
-                                        </p>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center gap-2 pl-8 sm:pl-0">
-                                      <span className="rounded-lg bg-indigo-50 px-2.5 py-1 font-mono text-sm font-extrabold text-indigo-700">
-                                        {displayScore(grade)}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() =>
-                                          approveIds(
-                                            [grade.id],
-                                            `${name} — ${displayScore(grade)}`
-                                          )
-                                        }
-                                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
-                                      >
-                                        <CheckCircle2 className="h-3.5 w-3.5" />
-                                        Approve
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() =>
-                                          setRejectModal({
-                                            ids: [grade.id],
-                                            feedback: "",
-                                            label: `${name} — ${displayScore(grade)}`,
-                                          })
-                                        }
-                                        className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50"
-                                      >
-                                        <XCircle className="h-3.5 w-3.5" />
-                                        Return
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
+                                        </td>
+                                        <td className="px-2 py-3">
+                                          <div className="flex min-w-0 items-center gap-2.5">
+                                            <UserAvatar
+                                              name={name}
+                                              userId={grade.student?.id}
+                                              size="sm"
+                                            />
+                                            <div className="min-w-0">
+                                              <p className="truncate text-sm font-extrabold tracking-tight text-slate-900">
+                                                {name}
+                                              </p>
+                                              <p className="truncate text-xs font-medium text-slate-500">
+                                                {grade.student?.email || "—"}
+                                              </p>
+                                            </div>
+                                          </div>
+                                        </td>
+                                        {view?.streamScoped ? (
+                                          <td className="px-2 py-3">
+                                            <StudentStreamBadge
+                                              stream={grade.student?.stream}
+                                            />
+                                          </td>
+                                        ) : null}
+                                        <td className="px-2 py-3">
+                                          <span className="rounded-lg bg-indigo-50 px-2.5 py-1 font-mono text-sm font-extrabold text-indigo-700">
+                                            {displayScore(grade)}
+                                          </span>
+                                        </td>
+                                        <td className="px-4 py-3">
+                                          <div className="flex items-center justify-end gap-2">
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() =>
+                                                approveIds(
+                                                  [grade.id],
+                                                  `${name} — ${displayScore(grade)}`
+                                                )
+                                              }
+                                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
+                                            >
+                                              <CheckCircle2 className="h-3.5 w-3.5" />
+                                              Approve
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() =>
+                                                setRejectModal({
+                                                  ids: [grade.id],
+                                                  feedback: "",
+                                                  label: `${name} — ${displayScore(grade)}`,
+                                                })
+                                              }
+                                              className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50"
+                                            >
+                                              <XCircle className="h-3.5 w-3.5" />
+                                              Return
+                                            </button>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
                             </div>
                           </div>
                         ))}

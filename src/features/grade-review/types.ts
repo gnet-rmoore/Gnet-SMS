@@ -43,6 +43,11 @@ export type ReviewGrade = {
     periodId?: string;
   } | null;
   subject?: { id?: string; name?: string; code?: string } | null;
+  /** Effective class-subject scope for this mark (ALL | ARTS | SCIENCE). */
+  subjectStreamScope?: string;
+  subjectStreamScopeApplies?: boolean;
+  /** True only when the subject is actually scoped to Arts or Science. */
+  subjectStreamScoped?: boolean;
 };
 
 export type SubmissionBundle = {
