@@ -1,9 +1,11 @@
 import express from "express";
 import { authenticate, requireTenant, requireRoles, requireResourceTenant, requireSchoolMembership } from "../middleware/auth";
-import { validateBody } from "../middleware/validate";
+import { validateBody, validateQuery } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { examController } from "../controllers/examController";
 import { gradeReviewReportController } from "../controllers/gradeReviewReportController";
+import { documentRosterController } from "../controllers/documentRosterController";
+import { documentBundleAuditController } from "../controllers/documentBundleAuditController";
 import { requireExamCapability } from "../middleware/examAccess";
 import { SCHOOL_EXAM_CREATE_ROLES } from "../lib/examAuthorScope";
 import { GRADE_IMPORT_ROLES as DOMAIN_GRADE_IMPORT_ROLES } from "../domain/gradeImport";
@@ -11,6 +13,7 @@ import {
   gradeEntryUpsertSchema,
   gradeEntryBulkSchema,
   componentGradeBulkSchema,
+  gradebookScopeQuerySchema,
   gradeImportRowsSchema,
   examScheduleCreateSchema,
   examScheduleUpdateSchema,
@@ -88,6 +91,30 @@ router.get(
   requireTenant,
   requireRoles(EXAM_ADMIN_ROLES),
   gradeReviewReportController.getReport
+);
+
+router.get(
+  "/api/exams/:examId/classes/:classId/document-roster",
+  authenticate,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "REGISTRAR", "TEACHER"]),
+  requireResourceTenant(resourceLoaders.exam),
+  documentRosterController.getRoster
+);
+
+router.post(
+  "/api/schools/:schoolId/document-bundles",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "REGISTRAR", "TEACHER"]),
+  documentBundleAuditController.log
+);
+
+router.get(
+  "/api/schools/:schoolId/document-bundles",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "REGISTRAR"]),
+  documentBundleAuditController.list
 );
 
 router.get(
@@ -351,6 +378,7 @@ router.get(
   authenticate,
   requireTenant,
   requireRoles(EXAM_WRITE_ROLES),
+  validateQuery(gradebookScopeQuerySchema),
   examController.getComponentGrades
 );
 
@@ -359,6 +387,7 @@ router.get(
   authenticate,
   requireTenant,
   requireRoles(EXAM_WRITE_ROLES),
+  validateQuery(gradebookScopeQuerySchema),
   examController.getAssessmentGrades
 );
 

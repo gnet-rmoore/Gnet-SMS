@@ -22,6 +22,8 @@ export type IdentityUserRef = {
   schoolId: string | null;
   /** ARTS | SCIENCE | null - students only. */
   stream?: string | null;
+  gender?: string | null;
+  gradeLevelId?: string | null;
   photoUrl?: string | null;
 };
 

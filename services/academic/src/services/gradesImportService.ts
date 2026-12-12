@@ -592,11 +592,17 @@ async function buildTemplate(
     await loadComponents(schoolId, periodIds, requestedIds)
   );
   const schoolGradebookConfig = await getSchoolGradebookConfig(schoolId);
-  const resolved = await resolveAssessmentColumns(
-    components,
-    schoolGradebookConfig,
-    effectiveStream
-  );
+  const resolved = descriptorOnly
+    ? {
+        columns: [] as ImportColumn[],
+        byAssessment: new Map<string, ImportColumn[]>(),
+        sources: new Map<string, ImportAssessment["structureSource"]>(),
+      }
+    : await resolveAssessmentColumns(
+        components,
+        schoolGradebookConfig,
+        effectiveStream
+      );
 
   const assessments: ImportAssessment[] = components.map((component, index) => ({
     id: component.id,

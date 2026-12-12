@@ -22,6 +22,7 @@ const tab = read("src/features/grade-review/reports/ReportsTab.tsx");
 const route = read("services/academic/src/routes/examRoutes.ts");
 const service = read("services/academic/src/services/gradeReviewReportService.ts");
 const controller = read("services/academic/src/controllers/gradeReviewReportController.ts");
+const apiErrorHelper = read("services/shared/src/lib/apiError.ts");
 const reportsHook = read(
   "src/features/grade-review/reports/useGradeReviewReportsQuery.ts"
 );
@@ -56,8 +57,8 @@ check(
   "expected-cell matrix is stream-scoped and the size guard is configurable"
 );
 check(
-  controller.includes("details: err.details"),
-  "report errors carry scope details"
+  controller.includes("sendApiError") && apiErrorHelper.includes("err?.details"),
+  "report errors use the shared envelope and carry scope details"
 );
 
 console.log("");

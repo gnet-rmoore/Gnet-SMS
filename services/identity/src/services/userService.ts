@@ -872,6 +872,7 @@ export const userService = {
         name: true,
         email: true,
         role: true,
+        schoolId: true,
         photoUrl: true,
         studentIdNumber: true,
         stream: true,

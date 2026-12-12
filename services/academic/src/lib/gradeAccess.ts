@@ -33,6 +33,24 @@ export async function assertTeacherClassAccess(
   }
 }
 
+/**
+ * Class-group access for document bundles: a subject teacher may not be a
+ * member of the homeroom itself, but they do teach a room under it.
+ */
+export async function assertTeacherCanAccessClassGroup(
+  teacherId: string,
+  classId: string,
+  role: string
+) {
+  if (["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(role)) return;
+  const rooms = await getClassroomsByMember(teacherId, ["TEACHER", "CO_TEACHER"]);
+  if (rooms.some((r) => r.id === classId || r.parentClassroomId === classId)) return;
+  throw Object.assign(
+    new Error("You are not assigned to this class"),
+    { status: 403, code: "NOT_CLASS_MEMBER" }
+  );
+}
+
 export async function assertStudentInClass(classId: string, studentId: string) {
   const members = await getClassroomMembers(classId, "STUDENT");
   if (!members.some((m) => m.userId === studentId)) {
@@ -154,9 +172,11 @@ export async function assertWithinSubmissionWindow(opts: {
   allowBeforeStart?: boolean;
 }) {
   // Keep the release error exactly as before (it carries the release scope).
-  await assertScopeNotReleased(opts);
-
   const { inputs, exists, graded, context } = await loadWindowInputs(opts);
+  await assertScopeNotReleased({
+    ...opts,
+    examId: opts.examId || context.examId,
+  });
   const window = resolveGradeSubmissionWindow(inputs, {
     exists,
     graded,
@@ -342,6 +362,7 @@ async function loadWindowInputs(opts: {
             new Date(b.endDate || 0).getTime() - new Date(a.endDate || 0).getTime()
         )[0];
         if (current) {
+          context.examId = context.examId || current.id;
           let opensAt: Date | null = current.endDate ?? null;
           if (opts.classId && current.classId === opts.classId) {
             const sitting = await opts.prisma.examSchedule.findFirst({
@@ -389,7 +410,7 @@ export async function resolveSubmissionWindow(opts: {
 }): Promise<ResolvedSubmissionWindow> {
   const { inputs, exists, graded, context } = await loadWindowInputs(opts);
   const release = await activeReleaseForScope({
-    examId: opts.examId || undefined,
+    examId: opts.examId || context.examId || undefined,
     examComponentId: context.examComponentId || opts.examComponentId || undefined,
     schoolId: opts.schoolId || undefined,
     prisma: opts.prisma,

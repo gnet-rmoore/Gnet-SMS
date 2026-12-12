@@ -42,6 +42,7 @@ export const ROUTE_ENTITLEMENTS: Record<string, string> = {
   grades: "report_cards",
   gradesheet: "report_cards",
   "report-card": "report_cards",
+  "student-documents": "report_cards",
   certificates: "transcripts",
   // People
   students: "core",

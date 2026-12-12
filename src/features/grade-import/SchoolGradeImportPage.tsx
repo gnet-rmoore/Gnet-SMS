@@ -326,6 +326,8 @@ export function SchoolGradeImportPage() {
       };
     }
     setBusy(true);
+    setScopeTemplate(null);
+    setScopedPayload(null);
     gradeImportApi
       .fetchTemplate(schoolId, {
         classId: representative.id,

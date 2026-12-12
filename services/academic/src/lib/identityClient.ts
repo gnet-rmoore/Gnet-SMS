@@ -1,6 +1,8 @@
 /**
  * Thin HTTP client to the Identity service for user name/email enrichment.
  */
+import { createTtlCache } from "./ttlCache";
+
 const IDENTITY_URL = process.env.IDENTITY_URL || process.env.MONOLITH_URL || "http://localhost:3011";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
 // Bulk lookup is the default (one request per 500 users). Set to "false" only
@@ -166,25 +168,33 @@ export type SchoolStreamSettings = {
   gradebookConfig: string | null;
 };
 
+const streamSettingsCache = createTtlCache<string, SchoolStreamSettings>({
+  // Short TTL: there is no cross-service invalidation when Settings changes.
+  ttlMs: 5_000,
+  maxEntries: 200,
+});
+
 /** Gradebook structure document + Arts/Science enforcement flag. */
 export async function getSchoolStreamSettings(
   schoolId: string
 ): Promise<SchoolStreamSettings> {
-  try {
-    const res = await fetch(
-      `${IDENTITY_URL}/api/internal/schools/${encodeURIComponent(schoolId)}`,
-      { headers: internalHeaders() }
-    );
-    if (!res.ok) return { enforcement: false, gradebookConfig: null };
-    const school = await res.json();
-    return {
-      enforcement: Boolean(school?.streamEnforcement),
-      gradebookConfig:
-        typeof school?.gradebookConfig === "string" ? school.gradebookConfig : null,
-    };
-  } catch {
-    return { enforcement: false, gradebookConfig: null };
-  }
+  return streamSettingsCache.getOrLoad(schoolId, async () => {
+    try {
+      const res = await fetch(
+        `${IDENTITY_URL}/api/internal/schools/${encodeURIComponent(schoolId)}`,
+        { headers: internalHeaders() }
+      );
+      if (!res.ok) return { enforcement: false, gradebookConfig: null };
+      const school = await res.json();
+      return {
+        enforcement: Boolean(school?.streamEnforcement),
+        gradebookConfig:
+          typeof school?.gradebookConfig === "string" ? school.gradebookConfig : null,
+      };
+    } catch {
+      return { enforcement: false, gradebookConfig: null };
+    }
+  });
 }
 
 export type SchoolLocality = {

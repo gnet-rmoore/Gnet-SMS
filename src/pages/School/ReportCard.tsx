@@ -1,13 +1,12 @@
 import React from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
+import { ChildSwitcher } from "../../components/ChildSwitcher";
 import { ReportCardTemplate } from "../../components/ReportCardTemplates";
 import { downloadPdf } from "../../lib/pdf-download";
 import { alertError } from "../../lib/swal";
 import { Download, ArrowLeft, Printer, AlertCircle } from "lucide-react";
 import { motion } from "motion/react";
-import { api } from "../../services/api";
-import type { GradeLegendLike } from "../../lib/gradeLegend";
 import {
   getReportCardTemplateDef,
   isIprepReportCardTemplate,
@@ -18,39 +17,26 @@ import {
 } from "../../features/report-cards";
 import { useAcademicCalendarQuery } from "../../features/academic-calendar/hooks/useAcademicCalendarQuery";
 import { academicYearLabel as academicYearLabelFor } from "../../features/academics-shared/calendar/selectors";
-import { useParentChild } from "../../context/ParentChildContext";
 import { useDocumentOfficialSignatures } from "../../hooks/useDocumentOfficialSignatures";
-
-interface GradeEntry {
-  id: string;
-  score: number;
-  status: string;
-  subjectId?: string;
-  examId?: string;
-  exam?: { title?: string; startDate?: string } | null;
-  subject: { id?: string; name: string; code: string };
-  classroom?: { name: string };
-  examComponent?: { id?: string; label?: string; shortCode?: string | null } | null;
-}
+import { useStudentDocumentData } from "../../features/student-documents/hooks/useStudentDocumentData";
 
 export const ReportCard = () => {
   const { examId, studentId: paramStudentId } = useParams();
   const navigate = useNavigate();
-  const { user, accessToken, school } = useAuthStore();
-  const [grades, setGrades] = React.useState<GradeEntry[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [studentName, setStudentName] = React.useState("");
-  const [studentStream, setStudentStream] = React.useState<string | null>(null);
+  const { accessToken, school } = useAuthStore();
+  const {
+    studentId,
+    studentName,
+    studentStream,
+    grades,
+    legends: gradeLegends,
+    loading,
+    isParent,
+    children,
+    selectChild,
+  } = useStudentDocumentData({ examId, paramStudentId });
   const [downloading, setDownloading] = React.useState(false);
-  const [gradeLegends, setGradeLegends] = React.useState<GradeLegendLike[]>([]);
 
-  const { children, studentId: parentStudentId } = useParentChild();
-  const isParent = user?.role === "PARENT";
-  const studentId = isParent
-    ? paramStudentId && children.some((child) => child.id === paramStudentId)
-      ? paramStudentId
-      : parentStudentId
-    : paramStudentId || user?.id;
   const rawTemplateId = school?.reportCardTemplate || "TEMPLATE_1";
   const templateId = resolveReportCardTemplateKey(rawTemplateId);
   const templateDef = getReportCardTemplateDef(templateId);
@@ -59,6 +45,11 @@ export const ReportCard = () => {
   const semesterBiFold = isIprepSemesterBifoldTemplate(templateId);
   const liberianBifold = liberian && !iprepBooklet;
   const useAllGrades = liberian || isIprepReportCardTemplate(templateId);
+  const documentGrades = useAllGrades
+    ? grades
+    : examId
+      ? grades.filter((grade: any) => grade.examId === examId)
+      : grades;
   const { calendar } = useAcademicCalendarQuery();
   const calendarPeriods = calendar?.periods ?? null;
   const academicYearLabel = academicYearLabelFor(calendar) || undefined;
@@ -67,71 +58,6 @@ export const ReportCard = () => {
     school?.documentSignatories,
     accessToken
   );
-
-  const fetchData = React.useCallback(async () => {
-    if (!studentId) return;
-    setLoading(true);
-    try {
-      const response = await fetch(`/api/students/${studentId}/grades`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      if (response.ok) {
-        const allGrades = await response.json();
-        // Liberian booklets and IPREP reports need all released grades; other cards filter by exam
-        const next = useAllGrades
-          ? allGrades
-          : examId
-            ? allGrades.filter((g: GradeEntry) => g.examId === examId)
-            : allGrades;
-        setGrades(Array.isArray(next) ? next : []);
-      }
-
-      if (isParent) {
-        const child = children.find((c) => c.id === studentId);
-        setStudentName(child?.name || "");
-        setStudentStream(child?.stream || null);
-      } else if (studentId && studentId !== user?.id) {
-        const userRes = await fetch(`/api/users/${studentId}`, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        });
-        if (userRes.ok) {
-          const userData = await userRes.json();
-          setStudentName(userData.name);
-          setStudentStream(userData.stream || null);
-        }
-      } else {
-        setStudentName(user?.name || "");
-        setStudentStream(user?.stream || null);
-      }
-
-      if (school?.id) {
-        try {
-          const legends = await api.get(`/api/schools/${school.id}/grade-legends`);
-          setGradeLegends(Array.isArray(legends) ? legends : []);
-        } catch {
-          setGradeLegends([]);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to fetch data:", error);
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    studentId,
-    examId,
-    accessToken,
-    user?.id,
-    user?.name,
-    children,
-    isParent,
-    school?.id,
-    useAllGrades,
-  ]);
-
-  React.useEffect(() => {
-    fetchData();
-  }, [fetchData]);
 
   const handleDownloadPDF = async () => {
     setDownloading(true);
@@ -153,7 +79,7 @@ export const ReportCard = () => {
 
       const orientation = semesterBiFold ? "landscape" : "portrait";
       const examLabel =
-        grades[0]?.exam?.title?.replace(/\s+/g, "_") ||
+        documentGrades[0]?.exam?.title?.replace(/\s+/g, "_") ||
         templateDef.key ||
         "Report";
       await downloadPdf({
@@ -181,7 +107,7 @@ export const ReportCard = () => {
   }
 
   // International exam-scoped cards still require grades; Liberian booklets can print blank matrices
-  if (!liberian && grades.length === 0) {
+  if (!liberian && documentGrades.length === 0) {
     return (
       <div className="max-w-md mx-auto text-center py-20">
         <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-6 text-slate-300">
@@ -205,8 +131,8 @@ export const ReportCard = () => {
   }
 
   const subtitle = liberian
-    ? `${templateDef.label} · ${grades.length} grade${grades.length === 1 ? "" : "s"} loaded`
-    : `Status: Released · ${grades[0]?.exam?.title || "Report"}`;
+    ? `${templateDef.label} · ${documentGrades.length} grade${documentGrades.length === 1 ? "" : "s"} loaded`
+    : `Status: Released · ${documentGrades[0]?.exam?.title || "Report"}`;
 
   return (
     <div
@@ -229,6 +155,18 @@ export const ReportCard = () => {
           </div>
         </div>
         <div className="flex items-center gap-3">
+          {isParent ? (
+            <ChildSwitcher
+              children={children}
+              studentId={studentId || ""}
+              onChange={(childId) => {
+                selectChild(childId);
+                if (school?.slug && examId) {
+                  navigate(`/${school.slug}/report-card/${examId}/${childId}`);
+                }
+              }}
+            />
+          ) : null}
           <button
             type="button"
             onClick={() => window.print()}
@@ -258,9 +196,9 @@ export const ReportCard = () => {
         <div className={liberian ? "p-4 flex justify-center overflow-x-auto" : "min-w-[900px]"}>
           <ReportCardTemplate
             studentName={studentName}
-            examTitle={grades[0]?.exam?.title || templateDef.label}
-            examDate={grades[0]?.exam?.startDate || new Date().toISOString()}
-            grades={grades}
+            examTitle={documentGrades[0]?.exam?.title || templateDef.label}
+            examDate={documentGrades[0]?.exam?.startDate || new Date().toISOString()}
+            grades={documentGrades}
             school={school}
             templateId={templateId}
             gradeLegends={gradeLegends}

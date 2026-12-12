@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
@@ -92,6 +93,27 @@ function Field({
       </span>
       {children}
     </label>
+  );
+}
+
+function LazyDetails({
+  summary,
+  children,
+}: {
+  summary: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <details
+      className="rounded-xl border border-slate-200 p-3"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="cursor-pointer text-xs font-extrabold uppercase tracking-wide text-slate-600">
+        {summary}
+      </summary>
+      {open ? <div className="mt-2">{children}</div> : null}
+    </details>
   );
 }
 
@@ -246,11 +268,18 @@ function HonorRollBlock({ rows }: { rows: HonorRollStudent[] }) {
               {list.length === 0 ? (
                 <span className="text-xs text-slate-500">No students.</span>
               ) : (
-                list.map((row) => (
-                  <span key={row.studentId} className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">
-                    {row.name} · {row.overallAverage.toFixed(1)}% · {row.className}
-                  </span>
-                ))
+                <>
+                  {list.slice(0, 50).map((row) => (
+                    <span key={row.studentId} className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">
+                      {row.name} · {row.overallAverage.toFixed(1)}% · {row.className}
+                    </span>
+                  ))}
+                  {list.length > 50 ? (
+                    <span className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500">
+                      +{list.length - 50} more
+                    </span>
+                  ) : null}
+                </>
               )}
             </div>
           </div>
@@ -327,9 +356,9 @@ function RecommendationCard({ item }: { item: SchoolRecommendation }) {
               </span>
             ))}
           </div>
-          <a href={item.action.href} className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-indigo-700 hover:underline">
+          <Link to={item.action.href} className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-indigo-700 hover:underline">
             {item.action.label} <ArrowRight className="h-3 w-3" />
-          </a>
+          </Link>
         </div>
       </div>
     </div>
@@ -365,12 +394,20 @@ export function ReportsTab() {
 
   React.useEffect(() => {
     if (!school?.id) return;
+    let cancelled = false;
     void gradeReviewApi.fetchReportClassrooms(school.id).then((rows) => {
-      setClassrooms((Array.isArray(rows) ? rows : []).filter((row) => !row.subjectId));
-    }).catch(() => setClassrooms([]));
+      if (!cancelled) setClassrooms((Array.isArray(rows) ? rows : []).filter((row) => !row.subjectId));
+    }).catch(() => {
+      if (!cancelled) setClassrooms([]);
+    });
     void gradeReviewApi.fetchReportDivisions(school.id).then((rows) => {
-      setDivisions(Array.isArray(rows) ? rows : []);
-    }).catch(() => setDivisions([]));
+      if (!cancelled) setDivisions(Array.isArray(rows) ? rows : []);
+    }).catch(() => {
+      if (!cancelled) setDivisions([]);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [school?.id]);
 
   const progressive = useGradeReviewReportsQuery(filters);
@@ -387,14 +424,21 @@ export function ReportsTab() {
 
   const downloadCsv = async () => {
     if (!school?.id) return;
-    const text = await gradeReviewApi.exportReportsCsv(school.id, filters);
-    const blob = new Blob([String(text || "")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `GNET_GradeReview_${scope?.schoolYearKey || "report"}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    try {
+      const text = await gradeReviewApi.exportReportsCsv(school.id, filters);
+      const blob = new Blob([String(text || "")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `GNET_GradeReview_${scope?.schoolYearKey || "report"}.csv`;
+      anchor.style.display = "none";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (err) {
+      console.error("CSV export failed", err);
+    }
   };
 
   return (
@@ -419,7 +463,7 @@ export function ReportsTab() {
             <button
               type="button"
               onClick={() => progressive.refresh()}
-              disabled={progressive.isFetching}
+              disabled={progressive.isFetching || progressive.preparingPdf}
               className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
             >
               <RefreshCw className={`h-4 w-4 ${progressive.isFetching ? "animate-spin" : ""}`} />
@@ -428,6 +472,7 @@ export function ReportsTab() {
             <button
               type="button"
               onClick={() => void downloadCsv()}
+              disabled={progressive.preparingPdf}
               className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-600 hover:bg-slate-50"
             >
               <Download className="h-4 w-4" />
@@ -445,7 +490,10 @@ export function ReportsTab() {
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6">
+        <fieldset
+          className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-6"
+          disabled={progressive.preparingPdf}
+        >
           <Field label={r("reportType", "Report type")}>
             <select
               className={inputClass}
@@ -533,7 +581,7 @@ export function ReportsTab() {
               </option>
             </select>
           </Field>
-        </div>
+        </fieldset>
         {scope ? (
           <p className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
             <CalendarDays className="h-3.5 w-3.5 text-indigo-500" />
@@ -726,11 +774,14 @@ export function ReportsTab() {
               <p className="mb-3 mt-1 text-xs text-slate-500">Minimum {sections.performers?.qualifications?.minSubjects ?? 3} graded subjects. Ties share a rank.</p>
               <PerformerTable rows={sections.performers?.schoolWide || []} title="Student" />
               <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                <details className="rounded-xl border border-slate-200 p-3">
-                  <summary className="cursor-pointer text-xs font-extrabold uppercase tracking-wide text-slate-600">
-                    By division · {Object.keys(sections.performers?.byDivision || {}).length}
-                  </summary>
-                  <div className="mt-2 space-y-3">
+                <LazyDetails
+                  summary={
+                    <>
+                      By division · {Object.keys(sections.performers?.byDivision || {}).length}
+                    </>
+                  }
+                >
+                  <div className="space-y-3">
                     {Object.entries(sections.performers?.byDivision || {}).map(([key, rows]) => (
                       <div key={key}>
                         <p className="mb-1 text-[11px] font-bold text-indigo-700">{rows[0]?.divisionName || key}</p>
@@ -738,12 +789,15 @@ export function ReportsTab() {
                       </div>
                     ))}
                   </div>
-                </details>
-                <details className="rounded-xl border border-slate-200 p-3">
-                  <summary className="cursor-pointer text-xs font-extrabold uppercase tracking-wide text-slate-600">
-                    By class · {Object.keys(sections.performers?.byClass || {}).length}
-                  </summary>
-                  <div className="mt-2 space-y-3">
+                </LazyDetails>
+                <LazyDetails
+                  summary={
+                    <>
+                      By class · {Object.keys(sections.performers?.byClass || {}).length}
+                    </>
+                  }
+                >
+                  <div className="space-y-3">
                     {Object.entries(sections.performers?.byClass || {}).map(([key, rows]) => (
                       <div key={key}>
                         <p className="mb-1 text-[11px] font-bold text-indigo-700">{rows[0]?.className || key}</p>
@@ -751,7 +805,7 @@ export function ReportsTab() {
                       </div>
                     ))}
                   </div>
-                </details>
+                </LazyDetails>
               </div>
             </div>
             </SectionGate>

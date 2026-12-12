@@ -367,7 +367,9 @@ async function loadContext(
 
   const schoolInfo = (await getIdentitySchool(schoolId)) || ({} as Any);
   const streamSettings = await getSchoolStreamSettings(schoolId);
-  const yearIds = year ? [year.id, "CURRENT_YEAR"] : ["CURRENT_YEAR"];
+  const yearIds = year
+    ? [year.id, ...(year.status === "ACTIVE" ? ["CURRENT_YEAR"] : [])]
+    : ["CURRENT_YEAR"];
 
   const [allClassroomsRaw, gradeLevels, divisions, subjects] = await Promise.all([
     listClassroomsBySchool(schoolId),
@@ -572,6 +574,7 @@ async function loadContext(
     Awaited<ReturnType<typeof resolveClassroomSubjectScope>>
   >();
   for (const room of subjectRooms) {
+    if (!components.length) break;
     subjectScopeByRoom.set(
       room.id,
       await resolveClassroomSubjectScope({
@@ -1574,15 +1577,11 @@ function buildDoublePromotion(context: ReportContext) {
     row.rankInDivision =
       byDivision.get(row.divisionName)?.find((item) => item.studentId === row.studentId)?.rank ?? null;
   }
-  // Only the highest marks in each proposed grade level (ties at the cutoff
-  // are kept), mirroring the honor-roll limit.
+  // Top ten double-promotion candidates for the whole school, nothing more.
   const candidates = rows.filter((row) => row.proposedGradeLevelId);
-  const limited = [
-    ...rankGroups(candidates, (row) => row.proposedGradeLevelId || "none", {
-      topN: Math.max(1, context.scope.topN || 10),
-    }).values(),
-  ].flat();
-  return limited.sort((a, b) => b.overallAverage - a.overallAverage);
+  return candidates
+    .sort((a, b) => b.overallAverage - a.overallAverage)
+    .slice(0, 10);
 }
 
 function buildAudit(context: ReportContext, input: ReportScopeInput) {
@@ -1709,15 +1708,6 @@ function buildAudit(context: ReportContext, input: ReportScopeInput) {
     });
   }
 
-  const filtered = input.auditFilter
-    ? rows.filter(
-        (row) =>
-          row.classification === input.auditFilter ||
-          row.flags.includes(input.auditFilter) ||
-          row.completeness === input.auditFilter ||
-          row.zeroProfile === input.auditFilter
-      )
-    : rows;
   const priority: Record<string, number> = {
     INVALID: 0,
     NO_GRADES: 1,
@@ -1726,11 +1716,20 @@ function buildAudit(context: ReportContext, input: ReportScopeInput) {
     PARTIAL: 4,
     COMPLETE: 5,
   };
-  const sorted = [...filtered].sort(
+  const allSorted = [...rows].sort(
     (a, b) =>
       (priority[a.classification] ?? 9) - (priority[b.classification] ?? 9) ||
       a.name.localeCompare(b.name)
   );
+  const filtered = input.auditFilter
+    ? allSorted.filter(
+        (row) =>
+          row.classification === input.auditFilter ||
+          row.flags.includes(input.auditFilter) ||
+          row.completeness === input.auditFilter ||
+          row.zeroProfile === input.auditFilter
+      )
+    : allSorted;
   const start = (input.page - 1) * input.pageSize;
   const noGrades = rows.filter((row) => row.classification === "NO_GRADES").length;
   const zeroOnly = rows.filter((row) => row.classification === "ZERO_ONLY").length;
@@ -1767,9 +1766,9 @@ function buildAudit(context: ReportContext, input: ReportScopeInput) {
         complete: remaining.filter((row) => row.completeness === "COMPLETE").length,
       },
     },
-    rows: sorted.slice(start, start + input.pageSize),
-    allRows: sorted,
-    total: sorted.length,
+    rows: filtered.slice(start, start + input.pageSize),
+    allRows: allSorted,
+    total: filtered.length,
     page: input.page,
     pageSize: input.pageSize,
   };
@@ -1777,13 +1776,14 @@ function buildAudit(context: ReportContext, input: ReportScopeInput) {
 
 function buildRecommendations(context: ReportContext, sections: Any): SchoolRecommendation[] {
   const list: SchoolRecommendation[] = [];
+  const reportBase = `${context.scope.schoolSlug ? `/${context.scope.schoolSlug}` : ""}/grade-review?tab=reports`;
   const push = (
     code: string,
     severity: SchoolRecommendation["severity"],
     title: string,
     detail: string,
     evidence: Record<string, number | string>,
-    href = "/grade-review?tab=reports"
+    href = reportBase
   ) => {
     list.push({
       id: code.toLowerCase(),
@@ -1886,7 +1886,7 @@ function buildRecommendations(context: ReportContext, sections: Any): SchoolReco
       "Students with all-zero gradebooks",
       `${sections.audit.summary.zeroOnlyStudents} student(s) have only zero scores. Verify these are real zeros, not missing entries.`,
       { students: sections.audit.summary.zeroOnlyStudents },
-      "/grade-review?tab=reports&section=audit&auditFilter=ZERO_ONLY"
+      `${reportBase}&section=audit&auditFilter=ZERO_ONLY`
     );
   }
   if (sections.audit.summary.invalidScoreEntries > 0) {
@@ -1896,7 +1896,7 @@ function buildRecommendations(context: ReportContext, sections: Any): SchoolReco
       "Invalid scores found",
       `${sections.audit.summary.invalidScoreEntries} student record(s) contain negative or over-maximum scores.`,
       { students: sections.audit.summary.invalidScoreEntries },
-      "/grade-review?tab=reports&section=audit&auditFilter=INVALID"
+      `${reportBase}&section=audit&auditFilter=INVALID`
     );
   }
   if (sections.audit.summary.orphanColumnEntries > 0) {
@@ -1906,7 +1906,7 @@ function buildRecommendations(context: ReportContext, sections: Any): SchoolReco
       "Grades reference removed columns",
       `${sections.audit.summary.orphanColumnEntries} student record(s) reference a column that no longer exists in the structure.`,
       { students: sections.audit.summary.orphanColumnEntries },
-      "/grade-review?tab=reports&section=audit&auditFilter=ORPHAN_COLUMN"
+      `${reportBase}&section=audit&auditFilter=ORPHAN_COLUMN`
     );
   }
   if (sections.audit.summary.duplicateSlotEntries > 0) {
@@ -1928,7 +1928,7 @@ function buildRecommendations(context: ReportContext, sections: Any): SchoolReco
       "Double-promotion candidates",
       `${promotionCandidates.length} student(s) meet the default double-promotion checks and need Principal review.`,
       { students: promotionCandidates.length },
-      "/grade-review?tab=reports&section=promotion"
+      `${reportBase}&section=promotion`
     );
   }
   return sortRecommendations(list);

@@ -144,15 +144,17 @@ export function GradeReviewPage() {
             {t("gradeReview.subtitle")}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={refreshing || loading}
-          className="inline-flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 shadow-[0_1px_2px_rgb(15,23,42,0.04)] transition-colors hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
+        {tab !== "reports" ? (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing || loading}
+            className="inline-flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 shadow-[0_1px_2px_rgb(15,23,42,0.04)] transition-colors hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        ) : null}
       </div>
 
       {isReviewer ? (

@@ -4680,11 +4680,211 @@ const hi: any = {
   public: hiPublic,
 };
 
+const lateCriticalFixes: Record<string, any> = {
+  fr: {
+    nav: { items: { studentDocuments: "Documents scolaires" } },
+    pages: {
+      settings: {
+        gradeSheetAssessments: "Évaluations sur la feuille de notes",
+        gradeSheetAssessmentsHint:
+          "Choisissez si la feuille de notes affiche une seule évaluation (celle consultée) ou les totaux de plusieurs évaluations sélectionnées.",
+        gradeSheetAssessmentsSingle: "Évaluation unique",
+        gradeSheetAssessmentsMultiple: "Plusieurs évaluations",
+        gradeSheetAssessmentsNoCalendar:
+          "Configurez d'abord votre calendrier académique pour sélectionner des évaluations.",
+        gradeSheetAssessmentsSelected: "{{count}} sur {{max}} évaluations sélectionnées",
+        certificateWatermarkTitle: "Filigrane du certificat",
+        certificateWatermarkHint:
+          "Importez une image à imprimer derrière le texte du certificat. Elle remplace le filigrane par défaut du modèle.",
+        certificateWatermarkChoose: "Choisir une image",
+        certificateWatermarkRemove: "Supprimer le filigrane",
+        certificateWatermarkNone: "Aucune image de filigrane",
+        certificateWatermarkTooLarge: "Le filigrane doit faire 1 Mo ou moins",
+        certificateWatermarkNotImage: "Choisissez un fichier image",
+        grading: { gradeColorsTitle: "Couleurs de réussite et d'échec" },
+        gradeLegendModal: {
+          gradeColors: "Couleurs de réussite et d'échec",
+          gradeColorsHint:
+            "Utilisées pour marquer les notes de réussite et d'échec sur les feuilles de notes et les bulletins.",
+          passColor: "Note de réussite",
+          failColor: "Note d'échec",
+          passBadge: "Réussi",
+          failBadge: "Échec",
+        },
+      },
+    },
+  },
+  es: {
+    nav: { items: { studentDocuments: "Documentos del estudiante" } },
+    pages: {
+      settings: {
+        gradeSheetAssessments: "Evaluaciones en la hoja de calificaciones",
+        gradeSheetAssessmentsHint:
+          "Elige si la hoja de calificaciones muestra una evaluación (la que se está viendo) o los totales de varias evaluaciones seleccionadas.",
+        gradeSheetAssessmentsSingle: "Evaluación única",
+        gradeSheetAssessmentsMultiple: "Varias evaluaciones",
+        gradeSheetAssessmentsNoCalendar:
+          "Configura primero tu calendario académico para seleccionar evaluaciones.",
+        gradeSheetAssessmentsSelected: "{{count}} de {{max}} evaluaciones seleccionadas",
+        certificateWatermarkTitle: "Marca de agua del certificado",
+        certificateWatermarkHint:
+          "Sube una imagen para imprimirla detrás del texto del certificado. Reemplaza la marca de agua predeterminada de la plantilla.",
+        certificateWatermarkChoose: "Elegir imagen",
+        certificateWatermarkRemove: "Quitar marca de agua",
+        certificateWatermarkNone: "Sin imagen de marca de agua",
+        certificateWatermarkTooLarge: "La marca de agua debe ser de 1 MB o menos",
+        certificateWatermarkNotImage: "Elige un archivo de imagen",
+        grading: { gradeColorsTitle: "Colores de aprobado y reprobado" },
+        gradeLegendModal: {
+          gradeColors: "Colores de aprobado y reprobado",
+          gradeColorsHint:
+            "Se usan para marcar calificaciones aprobadas y reprobadas en hojas de calificaciones y boletines.",
+          passColor: "Calificación aprobatoria",
+          failColor: "Calificación reprobatoria",
+          passBadge: "Aprobado",
+          failBadge: "Reprobado",
+        },
+      },
+    },
+  },
+  de: {
+    nav: { items: { studentDocuments: "Schülerdokumente" } },
+    pages: {
+      students: { stream: "Zweig" },
+      settings: {
+        gradeSheetAssessments: "Bewertungen auf dem Notenblatt",
+        gradeSheetAssessmentsHint:
+          "Wählen Sie, ob das Notenblatt eine Bewertung (die gerade angezeigte) oder die Summen mehrerer ausgewählter Bewertungen zeigt.",
+        gradeSheetAssessmentsSingle: "Einzelne Bewertung",
+        gradeSheetAssessmentsMultiple: "Mehrere Bewertungen",
+        gradeSheetAssessmentsNoCalendar:
+          "Richten Sie zuerst den akademischen Kalender ein, um Bewertungen auszuwählen.",
+        gradeSheetAssessmentsSelected: "{{count}} von {{max}} Bewertungen ausgewählt",
+        certificateWatermarkTitle: "Zertifikatswasserzeichen",
+        certificateWatermarkHint:
+          "Laden Sie ein Bild hoch, das hinter dem Zertifikatstext gedruckt wird. Es ersetzt das Standardwasserzeichen der Vorlage.",
+        certificateWatermarkChoose: "Bild auswählen",
+        certificateWatermarkRemove: "Wasserzeichen entfernen",
+        certificateWatermarkNone: "Kein Wasserzeichenbild",
+        certificateWatermarkTooLarge: "Das Wasserzeichen darf höchstens 1 MB groß sein",
+        certificateWatermarkNotImage: "Wählen Sie eine Bilddatei",
+        grading: { gradeColorsTitle: "Farben für bestanden und nicht bestanden" },
+        gradeLegendModal: {
+          gradeColors: "Farben für bestanden und nicht bestanden",
+          gradeColorsHint:
+            "Wird verwendet, um bestandene und nicht bestandene Noten auf Notenblättern und Zeugnissen zu markieren.",
+          passColor: "Bestandene Note",
+          failColor: "Nicht bestandene Note",
+          passBadge: "Bestanden",
+          failBadge: "Nicht bestanden",
+        },
+      },
+    },
+  },
+  ar: {
+    nav: { items: { studentDocuments: "مستندات الطالب" } },
+    pages: {
+      settings: {
+        gradeSheetAssessments: "التقييمات على كشف الدرجات",
+        gradeSheetAssessmentsHint:
+          "اختر ما إذا كان كشف الدرجات يعرض تقييمًا واحدًا (الذي يتم عرضه) أو إجماليات عدة تقييمات محددة.",
+        gradeSheetAssessmentsSingle: "تقييم واحد",
+        gradeSheetAssessmentsMultiple: "تقييمات متعددة",
+        gradeSheetAssessmentsNoCalendar:
+          "قم بإعداد التقويم الأكاديمي أولاً لتحديد التقييمات.",
+        gradeSheetAssessmentsSelected: "تم تحديد {{count}} من {{max}} تقييمات",
+        certificateWatermarkTitle: "علامة مائية للشهادة",
+        certificateWatermarkHint:
+          "ارفع صورة لتُطبع خلف نص الشهادة. ستحل محل العلامة المائية الافتراضية للقالب.",
+        certificateWatermarkChoose: "اختيار صورة",
+        certificateWatermarkRemove: "إزالة العلامة المائية",
+        certificateWatermarkNone: "لا توجد صورة علامة مائية",
+        certificateWatermarkTooLarge: "يجب أن تكون العلامة المائية بحجم 1 ميغابايت أو أقل",
+        certificateWatermarkNotImage: "اختر ملف صورة",
+        grading: { gradeColorsTitle: "ألوان النجاح والرسوب" },
+        gradeLegendModal: {
+          gradeColors: "ألوان النجاح والرسوب",
+          gradeColorsHint:
+            "تُستخدم لتمييز الدرجات الناجحة والراسبة في كشوف الدرجات وبطاقات التقارير.",
+          passColor: "درجة ناجحة",
+          failColor: "درجة راسبة",
+          passBadge: "ناجح",
+          failBadge: "راسب",
+        },
+      },
+    },
+  },
+  "zh-Hans": {
+    nav: { items: { studentDocuments: "学生文件" } },
+    pages: {
+      settings: {
+        gradeSheetAssessments: "成绩单上的评估",
+        gradeSheetAssessmentsHint:
+          "选择成绩单显示一项评估（当前查看的）还是多项已选评估的合计。",
+        gradeSheetAssessmentsSingle: "单项评估",
+        gradeSheetAssessmentsMultiple: "多项评估",
+        gradeSheetAssessmentsNoCalendar: "请先设置学年日历，再选择评估。",
+        gradeSheetAssessmentsSelected: "已选择 {{count}}/{{max}} 项评估",
+        certificateWatermarkTitle: "证书水印",
+        certificateWatermarkHint:
+          "上传图片以打印在证书文字后方，将替换模板的默认水印。",
+        certificateWatermarkChoose: "选择图片",
+        certificateWatermarkRemove: "移除水印",
+        certificateWatermarkNone: "没有水印图片",
+        certificateWatermarkTooLarge: "水印图片不得超过 1MB",
+        certificateWatermarkNotImage: "请选择图片文件",
+        grading: { gradeColorsTitle: "及格与不及格颜色" },
+        gradeLegendModal: {
+          gradeColors: "及格与不及格颜色",
+          gradeColorsHint: "用于在成绩单和成绩报告上标记及格与不及格成绩。",
+          passColor: "及格成绩",
+          failColor: "不及格成绩",
+          passBadge: "及格",
+          failBadge: "不及格",
+        },
+      },
+    },
+  },
+  hi: {
+    nav: { items: { studentDocuments: "छात्र दस्तावेज़" } },
+    pages: {
+      settings: {
+        gradeSheetAssessments: "ग्रेड शीट पर मूल्यांकन",
+        gradeSheetAssessmentsHint:
+          "चुनें कि ग्रेड शीट एक मूल्यांकन (जो देखा जा रहा है) दिखाए या कई चयनित मूल्यांकनों का योग।",
+        gradeSheetAssessmentsSingle: "एकल मूल्यांकन",
+        gradeSheetAssessmentsMultiple: "कई मूल्यांकन",
+        gradeSheetAssessmentsNoCalendar:
+          "मूल्यांकन चुनने के लिए पहले अपना शैक्षणिक कैलेंडर सेट करें।",
+        gradeSheetAssessmentsSelected: "{{max}} में से {{count}} मूल्यांकन चयनित",
+        certificateWatermarkTitle: "प्रमाणपत्र वॉटरमार्क",
+        certificateWatermarkHint:
+          "प्रमाणपत्र टेक्स्ट के पीछे छापने के लिए छवि अपलोड करें। यह टेम्पलेट के डिफ़ॉल्ट वॉटरमार्क को बदल देती है।",
+        certificateWatermarkChoose: "छवि चुनें",
+        certificateWatermarkRemove: "वॉटरमार्क हटाएँ",
+        certificateWatermarkNone: "कोई वॉटरमार्क छवि नहीं",
+        certificateWatermarkTooLarge: "वॉटरमार्क 1MB या कम होना चाहिए",
+        certificateWatermarkNotImage: "छवि फ़ाइल चुनें",
+        grading: { gradeColorsTitle: "उत्तीर्ण और अनुत्तीर्ण रंग" },
+        gradeLegendModal: {
+          gradeColors: "उत्तीर्ण और अनुत्तीर्ण रंग",
+          gradeColorsHint:
+            "ग्रेड शीट और रिपोर्ट कार्ड पर उत्तीर्ण और अनुत्तीर्ण अंकों को चिह्नित करने के लिए उपयोग किया जाता है।",
+          passColor: "उत्तीर्ण अंक",
+          failColor: "अनुत्तीर्ण अंक",
+          passBadge: "उत्तीर्ण",
+          failBadge: "अनुत्तीर्ण",
+        },
+      },
+    },
+  },
+};
+
 export const localeResources = {
-  fr: deepMergeLocale(frResources, fr),
-  ar: deepMergeLocale(arResources, ar),
-  es: deepMergeLocale(esResources, es),
-  de: deepMergeLocale(deResources, de),
-  "zh-Hans": deepMergeLocale(zhHansResources, zhHans),
-  hi: deepMergeLocale(hiResources, hi),
+  fr: deepMergeLocale(deepMergeLocale(frResources, fr), lateCriticalFixes["fr"]),
+  ar: deepMergeLocale(deepMergeLocale(arResources, ar), lateCriticalFixes["ar"]),
+  es: deepMergeLocale(deepMergeLocale(esResources, es), lateCriticalFixes["es"]),
+  de: deepMergeLocale(deepMergeLocale(deResources, de), lateCriticalFixes["de"]),
+  "zh-Hans": deepMergeLocale(deepMergeLocale(zhHansResources, zhHans), lateCriticalFixes["zh-Hans"]),
+  hi: deepMergeLocale(deepMergeLocale(hiResources, hi), lateCriticalFixes["hi"]),
 } as Record<"fr" | "ar" | "es" | "de" | "zh-Hans" | "hi", typeof enResources>;

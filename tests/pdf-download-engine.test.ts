@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { downloadPdf, normalizePdfFilename } from "../src/lib/pdf-download";
+import { downloadPdf, normalizePdfFilename, normalizePdfPageElements } from "../src/lib/pdf-download";
 
 const originalDocumentDescriptor = Object.getOwnPropertyDescriptor(globalThis, "document");
 const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -54,6 +54,26 @@ async function main() {
   assert.equal(normalizePdfFilename("Student Report.PDF"), "Student Report.pdf");
   assert.equal(normalizePdfFilename("../unsafe:name"), ".._unsafe_name.pdf");
   assert.throws(() => normalizePdfFilename("  "), /filename is required/);
+
+  const inner: any = {
+    isConnected: true,
+    offsetWidth: 10,
+    offsetHeight: 10,
+    contains: () => false,
+  };
+  const outer: any = {
+    isConnected: true,
+    offsetWidth: 20,
+    offsetHeight: 20,
+    contains: (node: any) => node === inner,
+  };
+  const hidden: any = {
+    isConnected: true,
+    offsetWidth: 0,
+    offsetHeight: 0,
+    contains: () => false,
+  };
+  assert.deepEqual(normalizePdfPageElements([outer, inner, inner, hidden]), [inner]);
 
   const validPdf = new Blob(["%PDF-1.7\nvalid test file"], {
     type: "application/pdf",

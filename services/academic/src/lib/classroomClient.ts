@@ -6,8 +6,15 @@
  * findMany`, `prisma.classroomMember.findMany`). Academic doesn't own those
  * models anymore, so these now call Classroom's internal API.
  */
+import { createTtlCache } from "./ttlCache";
+
 const CLASSROOM_URL = process.env.CLASSROOM_URL || process.env.MONOLITH_URL || "http://localhost:3014";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
+
+const classroomCache = createTtlCache<string, ClassroomRef | null>({
+  ttlMs: 30_000,
+  maxEntries: 500,
+});
 
 function internalHeaders() {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -44,10 +51,12 @@ export async function getClassroomsByMember(
 }
 
 export async function getClassroomById(id: string): Promise<ClassroomRef | null> {
-  const res = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${id}`, { headers: internalHeaders() });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Classroom getClassroomById failed: ${res.status} ${await res.text()}`);
-  return res.json();
+  return classroomCache.getOrLoad(id, async () => {
+    const res = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${id}`, { headers: internalHeaders() });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Classroom getClassroomById failed: ${res.status} ${await res.text()}`);
+    return res.json();
+  });
 }
 
 export async function getClassroomMembers(classroomId: string, role?: string): Promise<{ userId: string; role: string }[]> {

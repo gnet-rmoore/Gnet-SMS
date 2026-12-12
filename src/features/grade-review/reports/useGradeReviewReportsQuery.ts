@@ -140,7 +140,18 @@ export function useGradeReviewReportsQuery(filters: ReportFilters) {
   const allSectionsLoaded =
     enabledCount >= REPORT_SECTION_QUEUE.length && queries.every((query) => query.isFetched);
 
-  const hasQueryError = queries.some((query) => query.isError);
+  useEffect(() => {
+    if (!pendingPdf) return;
+    const timer = window.setTimeout(() => {
+      setPendingPdf(false);
+      setPdfError("PDF preparation timed out. Retry after the remaining sections load.");
+    }, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [pendingPdf]);
+
+  const hasQueryError = queries.some(
+    (query, index) => index < enabledCount && query.isError
+  );
   useEffect(() => {
     if (!pendingPdf || !allSectionsLoaded || !scope) return;
     if (hasQueryError) {
@@ -154,15 +165,19 @@ export function useGradeReviewReportsQuery(filters: ReportFilters) {
     });
   }, [pendingPdf, allSectionsLoaded, scope, exportPdf, hasQueryError]);
 
-  const requestPdf = () => setPendingPdf(true);
+  const requestPdf = () => {
+    setPdfError(null);
+    setPendingPdf(true);
+  };
   const retrySection = (section: ReportSectionId) => {
+    setPdfError(null);
     const index = REPORT_SECTION_QUEUE.indexOf(section);
     if (index >= 0) void queries[index]?.refetch();
   };
   const refresh = () => {
-    for (const query of queries) {
-      if (query.data) void query.refetch();
-    }
+    queries.forEach((query, index) => {
+      if (index < enabledCount && query.data) void query.refetch();
+    });
   };
 
   return {

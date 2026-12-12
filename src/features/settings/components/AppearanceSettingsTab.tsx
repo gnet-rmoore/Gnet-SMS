@@ -36,6 +36,7 @@ import {
   type CertificateDefaults,
 } from "../../certificates";
 import { TextField } from "../../../components/ui";
+import { confirmAction } from "../../../lib/swal";
 import {
   DOCUMENT_SIGNATORY_SLOTS,
   DOCUMENT_SIGNATORY_SLOT_LABELS,
@@ -168,6 +169,9 @@ function GradeSheetPick({
             <p className="text-xs text-slate-500 mt-1 leading-relaxed">
               {template.description}
             </p>
+            <span className="mt-2 inline-flex rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+              {template.pageSize === "legal" ? "Legal · 8.5 × 14 in" : "A4 · 210 × 297 mm"}
+            </span>
             {active && (
               <p className="mt-3 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-indigo-600">
                 <Check className="w-3.5 h-3.5" /> {t("selected")}
@@ -355,11 +359,13 @@ function ReportCardPick({
   selected,
   onSelect,
   onPreview,
+  patternType,
 }: {
   groups: ReturnType<typeof reportCardPickerGroups>;
   selected: string;
   onSelect: (id: string) => void;
   onPreview: (id: string) => void;
+  patternType: string;
 }) {
   const { t } = useTranslation("common");
   const isActive = (def: ReportCardTemplateDef) => {
@@ -376,16 +382,16 @@ function ReportCardPick({
           </h4>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {group.items.map((def) => {
-              const key = persistableReportCardKey(def);
+              const selectionKey = def.key;
               const active = isActive(def);
               return (
                 <div
                   key={def.key}
                   role="button"
                   tabIndex={0}
-                  onClick={() => onSelect(key)}
+                  onClick={() => onSelect(selectionKey)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") onSelect(key);
+                    if (e.key === "Enter" || e.key === " ") onSelect(selectionKey);
                   }}
                   className={`p-4 rounded-2xl border-2 text-start cursor-pointer transition-colors ${
                     active
@@ -405,7 +411,7 @@ function ReportCardPick({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onPreview(key);
+                        onPreview(selectionKey);
                       }}
                       className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-indigo-600 hover:border-indigo-200 bg-white"
                       title={t("preview")}
@@ -417,6 +423,28 @@ function ReportCardPick({
                     {def.label}
                   </h4>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">{def.description}</p>
+                  {(() => {
+                    const affinity = patternType as (typeof def.calendarAffinity)[number];
+                    const fits =
+                      !def.calendarAffinity?.length ||
+                      def.calendarAffinity.includes("ANY") ||
+                      def.calendarAffinity.includes(affinity);
+                    return (
+                      <span
+                        className={`mt-2 inline-flex rounded-lg px-2 py-0.5 text-[11px] font-bold ${
+                          fits
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {fits
+                          ? t("templateFitsCalendar", { defaultValue: "Fits your calendar" })
+                          : t("templateCalendarMismatch", {
+                              defaultValue: `Designed for ${def.calendarAffinity.join(" / ")}`,
+                            })}
+                      </span>
+                    );
+                  })()}
                   <p className="mt-2 text-[11px] font-bold uppercase tracking-wider text-indigo-600">
                     {def.basisLabel}
                   </p>
@@ -676,6 +704,42 @@ export function AppearanceSettingsTab({
 }: AppearanceSettingsTabProps) {
   const { t } = useTranslation(["pages", "common"]);
   const reportGroups = reportCardPickerGroups();
+  const calendarPatternType =
+    calendar?.periods?.length === 2
+      ? "SEMESTER"
+      : calendar?.periods?.length === 3
+        ? "THREE_TERM"
+        : "ANY";
+
+  const confirmGradeSheetTemplate = async (id: string) => {
+    if (id === gradeSheetTemplate) return;
+    const ok = await confirmAction({
+      title: t("settings.confirmGradeSheetTitle", {
+        defaultValue: "Use this Grade Sheet template?",
+      }),
+      text: t("settings.confirmTemplateText", {
+        defaultValue:
+          "This template will be used for every student in the school. Already downloaded PDFs are unchanged.",
+      }),
+      confirmText: t("common:continue", { defaultValue: "Use template" }),
+    });
+    if (ok) setGradeSheetTemplate(id);
+  };
+
+  const confirmReportCardTemplate = async (id: string) => {
+    if (id === reportCardTemplate) return;
+    const ok = await confirmAction({
+      title: t("settings.confirmReportCardTitle", {
+        defaultValue: "Use this Report Card template?",
+      }),
+      text: t("settings.confirmTemplateText", {
+        defaultValue:
+          "This template will be used for every student in the school. Already downloaded PDFs are unchanged.",
+      }),
+      confirmText: t("common:continue", { defaultValue: "Use template" }),
+    });
+    if (ok) setReportCardTemplate(id);
+  };
 
   const setSlotUser = (slot: DocumentSignatorySlot, userId: string) => {
     const next = { ...documentSignatories };
@@ -841,7 +905,7 @@ export function AppearanceSettingsTab({
         </h3>
         <GradeSheetPick
           selected={gradeSheetTemplate}
-          onSelect={setGradeSheetTemplate}
+          onSelect={(id) => void confirmGradeSheetTemplate(id)}
           onPreview={(id) => {
             setPreviewType("GRADE");
             setPreviewTemplate(id);
@@ -873,7 +937,8 @@ export function AppearanceSettingsTab({
         <ReportCardPick
           groups={reportGroups}
           selected={reportCardTemplate}
-          onSelect={setReportCardTemplate}
+          onSelect={(id) => void confirmReportCardTemplate(id)}
+          patternType={calendarPatternType}
           onPreview={(id) => {
             setPreviewType("REPORT");
             setPreviewTemplate(id);

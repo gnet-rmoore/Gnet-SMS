@@ -44,28 +44,135 @@ export const gradesheetVerificationService = {
       assessmentIds,
     });
 
-    const existing = await prisma.gradeSheetVerification.findFirst({
+    const lockKey = `gradesheet-verification:${opts.schoolId}:${opts.studentId}:${examId || ""}:${assessmentKey}`;
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+      const existing = await tx.gradeSheetVerification.findFirst({
+        where: {
+          schoolId: opts.schoolId,
+          studentId: opts.studentId,
+          examId,
+          assessmentIds: assessmentKey,
+          revokedAt: null,
+        },
+        orderBy: { issuedAt: "desc" },
+      });
+      if (existing) return existing;
+
+      return tx.gradeSheetVerification.create({
+        data: {
+          code: newCode(),
+          schoolId: opts.schoolId,
+          studentId: opts.studentId,
+          examId,
+          assessmentIds: assessmentKey,
+          payloadHash,
+          issuedBy: opts.issuedBy || null,
+        },
+      });
+    });
+  },
+
+  /**
+   * Batch issue for a class bundle.
+   *
+   * One lookup for every existing stable code, then bounded transactions for
+   * the missing rows. The HTTP layer turns codes into verification URLs.
+   */
+  async issueManyFor(opts: {
+    schoolId: string;
+    studentIds: string[];
+    examId?: string | null;
+    assessmentIds?: unknown;
+    issuedBy?: string | null;
+    limit?: number;
+  }) {
+    const studentIds = [
+      ...new Set(
+        (opts.studentIds || [])
+          .filter((x): x is string => typeof x === "string" && Boolean(x.trim()))
+          .map((x) => x.trim())
+      ),
+    ].slice(0, Math.min(200, Math.max(1, opts.limit || 200)));
+    const assessmentIds = canonicalAssessmentIds(opts.assessmentIds);
+    const assessmentKey = JSON.stringify(assessmentIds);
+    const examId = opts.examId ? String(opts.examId) : null;
+    if (!studentIds.length) return { codes: [], created: 0, reused: 0 };
+
+    const existing = await prisma.gradeSheetVerification.findMany({
       where: {
         schoolId: opts.schoolId,
-        studentId: opts.studentId,
+        studentId: { in: studentIds },
         examId,
         assessmentIds: assessmentKey,
+        revokedAt: null,
       },
       orderBy: { issuedAt: "desc" },
     });
-    if (existing) return existing;
+    const byStudent = new Map<string, (typeof existing)[number]>();
+    for (const row of existing) {
+      if (!byStudent.has(row.studentId)) byStudent.set(row.studentId, row);
+    }
 
-    return prisma.gradeSheetVerification.create({
-      data: {
-        code: newCode(),
-        schoolId: opts.schoolId,
-        studentId: opts.studentId,
-        examId,
-        assessmentIds: assessmentKey,
-        payloadHash,
-        issuedBy: opts.issuedBy || null,
-      },
-    });
+    const missing = studentIds.filter((id) => !byStudent.has(id));
+    let createdCount = 0;
+    for (let i = 0; i < missing.length; i += 50) {
+      const chunk = missing.slice(i, i + 50);
+      const rows = await prisma.$transaction(async (tx) => {
+        const output: Array<(typeof existing)[number]> = [];
+        for (const studentId of chunk) {
+          // Two concurrent bulk requests must not create two codes for the
+          // same stable snapshot.
+          const lockKey = `gradesheet-verification:${opts.schoolId}:${studentId}:${examId || ""}:${assessmentKey}`;
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+          const current = await tx.gradeSheetVerification.findFirst({
+            where: {
+              schoolId: opts.schoolId,
+              studentId,
+              examId,
+              assessmentIds: assessmentKey,
+              revokedAt: null,
+            },
+            orderBy: { issuedAt: "desc" },
+          });
+          if (current) {
+            output.push(current);
+            continue;
+          }
+          const row = await tx.gradeSheetVerification.create({
+            data: {
+              code: newCode(),
+              schoolId: opts.schoolId,
+              studentId,
+              examId,
+              assessmentIds: assessmentKey,
+              payloadHash: hashSnapshot({
+                schoolId: opts.schoolId,
+                studentId,
+                examId,
+                assessmentIds,
+              }),
+              issuedBy: opts.issuedBy || null,
+            },
+          });
+          createdCount++;
+          output.push(row);
+        }
+        return output;
+      });
+      for (const row of rows) byStudent.set(row.studentId, row);
+    }
+
+    return {
+      codes: studentIds
+        .map((studentId) => {
+          const row = byStudent.get(studentId);
+          return row ? { studentId, code: row.code } : null;
+        })
+        .filter(Boolean) as Array<{ studentId: string; code: string }>,
+      created: createdCount,
+      reused: studentIds.length - createdCount,
+    };
   },
 
   /** Public lookup for the QR page. Returns display data only (no marks). */

@@ -421,13 +421,26 @@ async function notifyFamilies(
 }
 
 export const gradeReleaseService = {
-  /** Active releases that may apply to one student (for the visibility resolver). */
+  /** Active releases for one student (for the visibility resolver). */
   async releasesForStudent(studentId: string, schoolId?: string) {
     return (prisma as any).gradeScopeRelease.findMany({
       where: {
         ...(schoolId ? { schoolId } : {}),
         status: "RELEASED",
         OR: [{ studentId: null }, { studentId }],
+      },
+    });
+  },
+
+  /** One query for a roster page: global + per-student releases. */
+  async releasesForStudents(studentIds: string[], schoolId?: string) {
+    const ids = [...new Set(studentIds.filter(Boolean))].slice(0, 500);
+    if (!ids.length) return [];
+    return (prisma as any).gradeScopeRelease.findMany({
+      where: {
+        ...(schoolId ? { schoolId } : {}),
+        status: "RELEASED",
+        OR: [{ studentId: null }, { studentId: { in: ids } }],
       },
     });
   },

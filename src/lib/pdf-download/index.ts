@@ -11,6 +11,32 @@ const DEFAULT_MAX_CANVAS_PIXELS = 60_000_000;
 const DEFAULT_MAX_PDF_BYTES = 100 * 1024 * 1024;
 const DEFAULT_SCALE = 3;
 
+/**
+ * Page selectors often combine several classes (`#report-card > div,
+ * .intl-a4-page`), which can match a wrapper and a page inside it. Keep the
+ * innermost visible, connected elements so a page is never captured twice.
+ */
+export function normalizePdfPageElements(
+  elements: readonly HTMLElement[]
+): HTMLElement[] {
+  const list = [...new Set(elements)].filter(
+    (element): element is HTMLElement => Boolean(element)
+  );
+  // Keep disconnected nodes so renderPages can raise its specific
+  // "no longer available" error instead of a generic empty-document error.
+  const disconnected = list.filter((element) => element.isConnected === false);
+  const usable = list.filter(
+    (element) =>
+      element.isConnected !== false &&
+      element.offsetWidth > 0 &&
+      element.offsetHeight > 0
+  );
+  const innermost = usable.filter(
+    (element) => !usable.some((other) => other !== element && element.contains(other))
+  );
+  return [...disconnected, ...innermost];
+}
+
 export class PdfDownloadError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -108,14 +134,15 @@ async function renderPages(
   elements: readonly HTMLElement[],
   page: PdfPageOptions = {}
 ): Promise<Blob> {
-  if (!elements.length) throw new PdfDownloadError("No document pages were provided");
+  const pages = normalizePdfPageElements(elements);
+  if (!pages.length) throw new PdfDownloadError("No document pages were provided");
   assertPageOptions(page);
   const maxCanvasPixels = page.maxCanvasPixels ?? DEFAULT_MAX_CANVAS_PIXELS;
   const scale = page.scale ?? DEFAULT_SCALE;
   let pdf: jsPDF | undefined;
   let outputPageCount = 0;
 
-  for (const [index, element] of elements.entries()) {
+  for (const [index, element] of pages.entries()) {
     if (!element.isConnected) {
       throw new PdfDownloadError("The document page is no longer available");
     }
@@ -362,11 +389,19 @@ function saveBlob(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+export async function createPdfBlob(source: PdfDocumentSource): Promise<Blob> {
+  return resolveSource(source);
+}
+
+export function downloadBlob(blob: Blob, filename: string): void {
+  saveBlob(blob, normalizePdfFilename(filename));
+}
+
 export async function downloadPdf(options: PdfDownloadOptions): Promise<void> {
   const filename = normalizePdfFilename(options.filename);
-  const blob = await resolveSource(options.source);
+  const blob = await createPdfBlob(options.source);
   await assertPdfBlob(blob);
-  saveBlob(blob, filename);
+  downloadBlob(blob, filename);
 }
 
 export type {

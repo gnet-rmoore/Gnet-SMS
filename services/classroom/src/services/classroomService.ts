@@ -1134,6 +1134,9 @@ export const classroomService = {
                 name: user.name,
                 email: user.email,
                 role: user.role,
+                stream: user.stream ?? null,
+                gender: user.gender ?? null,
+                gradeLevelId: user.gradeLevelId ?? null,
                 photoUrl: user.photoUrl ?? null,
               }
             : { id: m.userId, name: "Unknown", email: "", role: m.role, photoUrl: null },

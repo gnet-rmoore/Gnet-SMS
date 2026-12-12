@@ -1,7 +1,9 @@
 import React from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
+import { ChildSwitcher } from "../../components/ChildSwitcher";
 import { GradeSheetTemplate } from "../../components/GradeSheetTemplates";
+import { useStudentDocumentData } from "../../features/student-documents/hooks/useStudentDocumentData";
 import {
   getGradeSheetTemplateDef,
   gradeAssessmentKey,
@@ -18,36 +20,24 @@ import QRCode from "qrcode";
 import { Download, ArrowLeft, Printer, AlertCircle } from "lucide-react";
 import { motion } from "motion/react";
 
-interface GradeEntry {
-  id: string;
-  score: number | null;
-  status: string;
-  examId?: string;
-  examComponentId?: string | null;
-  structureColumnId?: string | null;
-  exam?: { id?: string; title: string; startDate: string };
-  examComponent?: {
-    id?: string;
-    shortCode?: string | null;
-    componentType?: string | null;
-    label?: string | null;
-    gradebookStructure?: string | null;
-    gradebookStructureCustom?: boolean | null;
-  } | null;
-  subject: { name: string; code: string };
-  classroom?: { name: string } | null;
-}
-
 export const GradeSheet = () => {
   const { examId, studentId: paramStudentId } = useParams();
   const navigate = useNavigate();
-  const { user, accessToken, school } = useAuthStore();
-  const [grades, setGrades] = React.useState<GradeEntry[]>([]);
-  const [examData, setExamData] = React.useState<any>(null);
-  const [legends, setLegends] = React.useState<any[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [studentName, setStudentName] = React.useState("");
-  const [studentProfile, setStudentProfile] = React.useState<any>(null);
+  const { accessToken, school } = useAuthStore();
+  const {
+    studentId,
+    studentName,
+    studentStream,
+    studentProfile,
+    grades,
+    exam: examData,
+    legends,
+    loading,
+    error: documentError,
+    isParent,
+    children,
+    selectChild,
+  } = useStudentDocumentData({ examId, paramStudentId });
   const [downloading, setDownloading] = React.useState(false);
   const [verification, setVerification] = React.useState<{
     code: string;
@@ -56,7 +46,6 @@ export const GradeSheet = () => {
   } | null>(null);
   const [verificationPending, setVerificationPending] = React.useState(true);
 
-  const studentId = paramStudentId || user?.id;
   const templateKey = resolveGradeSheetTemplateKey(school?.gradeSheetTemplate);
   const templateDef = getGradeSheetTemplateDef(templateKey);
   const { calendar } = useAcademicCalendarQuery();
@@ -66,77 +55,6 @@ export const GradeSheet = () => {
     school?.documentSignatories,
     accessToken
   );
-
-  const fetchData = React.useCallback(async () => {
-    if (!studentId || !examId) return;
-    setLoading(true);
-    try {
-      const [gradesRes, legendsRes, profileRes, examRes] = await Promise.all([
-        fetch(`/api/students/${studentId}/grades`, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        }),
-        school?.id
-          ? fetch(`/api/schools/${school.id}/grade-legends`, {
-              headers: { Authorization: `Bearer ${accessToken}` },
-            })
-          : Promise.resolve(null),
-        paramStudentId && paramStudentId !== user?.id
-          ? fetch(`/api/users/${paramStudentId}`, {
-              headers: { Authorization: `Bearer ${accessToken}` },
-            })
-          : Promise.resolve(null),
-        examId
-          ? fetch(`/api/exams/${examId}`, {
-              headers: { Authorization: `Bearer ${accessToken}` },
-            })
-          : Promise.resolve(null),
-      ]);
-
-      let examGrades: GradeEntry[] = [];
-      if (gradesRes.ok) {
-        const allGrades = await gradesRes.json();
-        // Keep every released grade; the sheet decides which assessments to
-        // show (single = this exam, multiple = configured assessments).
-        examGrades = Array.isArray(allGrades) ? allGrades : [];
-      }
-      setGrades(examGrades);
-
-      if (examRes?.ok) {
-        setExamData(await examRes.json());
-      } else {
-        setExamData(null);
-      }
-
-      if (legendsRes?.ok) {
-        setLegends(await legendsRes.json());
-      } else {
-        setLegends([]);
-      }
-
-      let profile: any = null;
-      if (profileRes?.ok) {
-        profile = await profileRes.json();
-      } else if (!paramStudentId || paramStudentId === user?.id) {
-        profile = user || null;
-      }
-      setStudentProfile(profile);
-      setStudentName(
-        profile?.name ||
-          profile?.fullName ||
-          (examGrades as any[])[0]?.student?.name ||
-          user?.name ||
-          ""
-      );
-    } catch (error) {
-      console.error("Failed to fetch data:", error);
-    } finally {
-      setLoading(false);
-    }
-  }, [studentId, examId, accessToken, user, paramStudentId, school?.id]);
-
-  React.useEffect(() => {
-    fetchData();
-  }, [fetchData]);
 
   const periodSettings = React.useMemo(
     () => parseGradeSheetPeriodSettings(school?.gradeSheetPeriodSettings),
@@ -264,6 +182,11 @@ export const GradeSheet = () => {
         <p className="text-slate-500 mt-2 mb-8">
           We couldn&apos;t find any released grades for this examination.
         </p>
+        {documentError ? (
+          <p className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-medium text-rose-700">
+            {documentError}
+          </p>
+        ) : null}
         <button
           type="button"
           onClick={() => navigate(-1)}
@@ -301,6 +224,18 @@ export const GradeSheet = () => {
           </div>
         </div>
         <div className="flex items-center gap-3">
+          {isParent ? (
+            <ChildSwitcher
+              children={children}
+              studentId={studentId || ""}
+              onChange={(childId) => {
+                selectChild(childId);
+                if (school?.slug && examId) {
+                  navigate(`/${school.slug}/gradesheet/${examId}/${childId}`);
+                }
+              }}
+            />
+          ) : null}
           <button
             type="button"
             onClick={() => window.print()}
@@ -339,7 +274,7 @@ export const GradeSheet = () => {
             school={school}
             templateId={templateKey}
             gradeLegends={legends}
-            studentStream={studentProfile?.stream || null}
+            studentStream={studentStream}
             academicYearLabel={yearLabel || undefined}
             admissionNo={
               studentProfile?.admissionNo ||

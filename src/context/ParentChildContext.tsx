@@ -72,6 +72,7 @@ export function ParentChildProvider({ children: childrenNodes }: { children: Rea
                 name: String(row?.name || "Student"),
                 email: row?.email ? String(row.email) : undefined,
                 photoUrl: row?.photoUrl ?? null,
+                stream: row?.stream ? String(row.stream).toUpperCase() : null,
               }))
               .filter((row: ParentChild) => Boolean(row.id))
           : [];

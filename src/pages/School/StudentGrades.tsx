@@ -47,7 +47,8 @@ export const StudentGrades = () => {
   const [loading, setLoading] = React.useState(true);
   const [studentName, setStudentName] = React.useState("");
   const [studentStream, setStudentStream] = React.useState<string | null>(null);
-  const { children, studentId: parentStudentId, selectChild } = useParentChild();
+  const requestRef = React.useRef(0);
+  const { children, studentId: parentStudentId, selectChild, loading: childrenLoading } = useParentChild();
 
   const isParent = user?.role === "PARENT";
   // The release notification links to a specific child; honour it when it is
@@ -60,29 +61,39 @@ export const StudentGrades = () => {
 
   const fetchGrades = React.useCallback(async () => {
     if (!studentId) return;
+    const requestId = ++requestRef.current;
     setLoading(true);
+    setGrades([]);
+    setStudentName("");
+    setStudentStream(null);
     try {
       const response = await fetch(`/api/students/${studentId}/grades`, {
         headers: {
           'Authorization': `Bearer ${accessToken}`
         }
       });
+      if (requestId !== requestRef.current) return;
       if (response.ok) {
         const data = await response.json();
-        setGrades(data);
+        if (requestId === requestRef.current) setGrades(data);
       }
 
       // Parent-safe child name comes from the linked-children response.
       if (isParent) {
         const child = children.find((c) => c.id === studentId);
-        setStudentName(child?.name || "");
-        setStudentStream(child?.stream || null);
+        if (requestId === requestRef.current) {
+          setStudentName(child?.name || "");
+          setStudentStream(child?.stream || null);
+        }
       } else if (paramStudentId && paramStudentId !== user?.id) {
         const userRes = await fetch(`/api/users/${paramStudentId}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+        if (requestId !== requestRef.current) return;
         if (userRes.ok) {
           const viewed = await userRes.json();
-          setStudentName(viewed.name);
-          setStudentStream(viewed.stream || null);
+          if (requestId === requestRef.current) {
+            setStudentName(viewed.name);
+            setStudentStream(viewed.stream || null);
+          }
         }
       } else {
         setStudentName(user?.name || "");
@@ -91,7 +102,7 @@ export const StudentGrades = () => {
     } catch (error) {
       console.error("Failed to fetch grades:", error);
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
   }, [studentId, accessToken, user?.id, user?.name, paramStudentId, children, isParent]);
 
@@ -213,7 +224,7 @@ export const StudentGrades = () => {
       : (examGrades.length > 0 ? (examGrades.reduce((sum, g) => sum + (g.score || 0), 0) / examGrades.length).toFixed(1) : "0.0");
   };
 
-  if (loading) {
+  if (loading || (isParent && childrenLoading)) {
     return (
       <div className="flex items-center justify-center h-96">
         <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
@@ -228,7 +239,16 @@ export const StudentGrades = () => {
         subtitle="Academic performance and examination results"
         actions={
           <>
-            {isParent && <ChildSwitcher children={children} studentId={studentId || ""} onChange={selectChild} />}
+            {isParent && (
+              <ChildSwitcher
+                children={children}
+                studentId={studentId || ""}
+                onChange={(childId) => {
+                  selectChild(childId);
+                  navigate(`${slugPrefix}/grades/${childId}`);
+                }}
+              />
+            )}
             <div className="flex items-center gap-3 px-4 py-2 bg-white border border-slate-200 rounded-2xl shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
               <Award className="w-5 h-5 text-indigo-600" />
               <div>
@@ -273,17 +293,15 @@ export const StudentGrades = () => {
                   </div>
                   {exam.examId ? (
                     <div className="flex flex-col sm:flex-row gap-2">
-                      {!isParent && user?.role !== "STUDENT" && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="compact"
-                          onClick={() => navigate(`${slugPrefix}/gradesheet/${exam.examId}${studentId ? `/${studentId}` : ""}`)}
-                        >
-                          <FileText className="w-4 h-4" />
-                          Grade Sheet
-                        </Button>
-                      )}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="compact"
+                        onClick={() => navigate(`${slugPrefix}/gradesheet/${exam.examId}${studentId ? `/${studentId}` : ""}`)}
+                      >
+                        <FileText className="w-4 h-4" />
+                        Grade Sheet
+                      </Button>
                       <Button
                         type="button"
                         variant="primary"

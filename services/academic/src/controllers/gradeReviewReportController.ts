@@ -3,6 +3,7 @@ import {
   parseReportScopeQuery,
 } from "../lib/gradeReviewReportScope";
 import { gradeReviewReportService } from "../services/gradeReviewReportService";
+import { sendApiError } from "../../../shared/src/lib/apiError";
 
 const REPORT_SECTIONS = new Set([
   "overview",
@@ -73,11 +74,7 @@ export const gradeReviewReportController = {
       );
       res.json(payload);
     } catch (err: any) {
-      res.status(err?.status || 500).json({
-        error: err?.message || "Failed to build the report",
-        ...(err?.code ? { code: err.code } : {}),
-        ...(err?.details ? { details: err.details } : {}),
-      });
+      sendApiError(res, err, "Failed to build the report");
     }
   },
 
@@ -115,17 +112,18 @@ export const gradeReviewReportController = {
         "",
       ];
       const body = csvBlocks(payload.data, section);
+      const safeYear = String(payload.scope.schoolYearKey || "year").replace(
+        /[^A-Za-z0-9._-]+/g,
+        "_"
+      );
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="GNET_GradeReview_${section}_${payload.scope.schoolYearKey || "year"}.csv"`
+        `attachment; filename="GNET_GradeReview_${section}_${safeYear}.csv"`
       );
       res.send([...meta, ...body].join("\r\n"));
     } catch (err: any) {
-      res.status(err?.status || 500).json({
-        error: err?.message || "Failed to export the report",
-        ...(err?.code ? { code: err.code } : {}),
-      });
+      sendApiError(res, err, "Failed to export the report");
     }
   },
 };

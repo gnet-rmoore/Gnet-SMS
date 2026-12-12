@@ -153,6 +153,11 @@ const PromotionStatement = lazy(() =>
 const StudentGrades = lazy(() => import("./pages/School/StudentGrades").then((m) => ({ default: m.StudentGrades })));
 const GradeSheet = lazy(() => import("./pages/School/GradeSheet").then((m) => ({ default: m.GradeSheet })));
 const ReportCard = lazy(() => import("./pages/School/ReportCard").then((m) => ({ default: m.ReportCard })));
+const DocumentCenter = lazy(() =>
+  import("./features/student-documents/DocumentCenter").then((m) => ({
+    default: m.DocumentCenter,
+  }))
+);
 const Certificates = lazy(() => import("./pages/School/Certificates"));
 const Curriculum = lazy(() => import("./pages/School/Curriculum").then((m) => ({ default: m.Curriculum })));
 const BusRoutes = lazy(() => import("./pages/School/BusRoutes").then((m) => ({ default: m.BusRoutes })));
@@ -426,10 +431,18 @@ export default function App() {
                       </ProtectedRoute>
                     } 
                   />
+                  <Route
+                    path="student-documents"
+                    element={
+                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "REGISTRAR", "TEACHER"]}>
+                        <DocumentCenter />
+                      </ProtectedRoute>
+                    }
+                  />
                   <Route 
                     path="gradesheet/:examId" 
                     element={
-                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"]}>
+                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT"]}>
                         <GradeSheet />
                       </ProtectedRoute>
                     } 
@@ -437,7 +450,7 @@ export default function App() {
                   <Route 
                     path="gradesheet/:examId/:studentId" 
                     element={
-                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"]}>
+                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT"]}>
                         <GradeSheet />
                       </ProtectedRoute>
                     } 
