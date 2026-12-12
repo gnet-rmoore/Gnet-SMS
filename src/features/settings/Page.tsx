@@ -560,9 +560,7 @@ export const Settings = () => {
             )
           : allTabs.filter(
               (tab) =>
-                tab.id !== "CERTIFICATES" &&
-                tab.id !== "IDENTITY_NUMBERS" &&
-                tab.id !== "SCHOOL_YEAR"
+                tab.id !== "CERTIFICATES" && tab.id !== "IDENTITY_NUMBERS" && tab.id !== "SCHOOL_YEAR"
             );
 
   React.useEffect(() => {
