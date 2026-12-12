@@ -205,6 +205,9 @@ export function ReviewerQueue({
     >();
     for (const group of visibleGroups) {
       for (const bundle of group.bundles) {
+        // Only expanded cards render tabs/column groups; skip the rest so a
+        // large queue stays responsive.
+        if (!expanded.has(bundle.key)) continue;
         const tabs = reviewStreamTabs(bundle.grades);
         const activeTab = streamTab[bundle.key] || "ALL";
         map.set(bundle.key, {
@@ -216,7 +219,7 @@ export function ReviewerQueue({
       }
     }
     return map;
-  }, [visibleGroups, streamTab]);
+  }, [visibleGroups, streamTab, expanded]);
 
   const toggleExpand = (key: string) => {
     setExpanded((prev) => {

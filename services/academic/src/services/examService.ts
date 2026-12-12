@@ -439,6 +439,31 @@ async function resolveSchoolYearId(schoolId: string): Promise<string> {
   return year?.id ?? "CURRENT_YEAR";
 }
 
+/** Columns the review queue actually renders; skip the large JSON/text fields. */
+const reviewEntrySelect = {
+  id: true,
+  studentId: true,
+  subjectId: true,
+  classId: true,
+  examId: true,
+  examComponentId: true,
+  structureColumnId: true,
+  schoolId: true,
+  score: true,
+  maxScore: true,
+  scorePercent: true,
+  status: true,
+  feedback: true,
+  isLocked: true,
+  isIncomplete: true,
+  incompleteNote: true,
+  enteredBy: true,
+  reviewedBy: true,
+  enteredAt: true,
+  updatedAt: true,
+  submissionBatchId: true,
+} as const;
+
 export const examService = {
   async getPendingGrades(
     schoolId: string,
@@ -479,6 +504,7 @@ export const examService = {
           entries: {
             where: { status: "SUBMITTED" },
             orderBy: { updatedAt: "desc" },
+            select: reviewEntrySelect,
           },
         },
       }),
@@ -497,6 +523,7 @@ export const examService = {
             orderBy: { updatedAt: "desc" },
             skip: orphanSkip,
             take: orphanTake,
+            select: reviewEntrySelect,
           })
         : [];
 
