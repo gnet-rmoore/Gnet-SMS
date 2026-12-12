@@ -7,7 +7,7 @@ import {
 import {
   isKnownGradeSheetTemplateId,
   normalizeReportingTemplateId,
-} from "../../../shared/src/lib/reportingTemplates";
+} from "../lib/reportingTemplateIds";
 import {
   parseGradebookDocument,
   validateGradebookConfigTotals,
