@@ -58,8 +58,10 @@ assert(indexCss.includes("@supports not (overflow: clip)"), "overflow: clip has 
 // --- Entry HTML -----------------------------------------------------------
 const indexHtml = read("index.html");
 assert(indexHtml.includes("unsupported-browser"), "index.html has an unsupported-browser notice");
+const legacyBrowserCheck = read("public/legacy-browser-check.js");
 assert(
-  indexHtml.includes("selector(:where(a))"),
+  indexHtml.includes("/legacy-browser-check.js") &&
+    legacyBrowserCheck.includes("selector(:where(a))"),
   "the notice is driven by feature detection, not user-agent sniffing",
 );
 assert(

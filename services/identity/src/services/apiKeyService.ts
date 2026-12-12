@@ -66,7 +66,7 @@ export const apiKeyService = {
 
     const rawKey = generateRawKey(keyType);
     const keyPrefix = rawKey.slice(0, keyType === "sandbox" ? SANDBOX_KEY_PREFIX.length + 4 : LIVE_KEY_PREFIX.length + 4);
-    const keyHash = bcrypt.hashSync(rawKey, 10);
+    const keyHash = bcrypt.hashSync(rawKey, 12);
 
     const row = await prisma.schoolApiKey.create({
       data: {

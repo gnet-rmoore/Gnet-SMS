@@ -13,12 +13,14 @@ export type SecurityPolicy = {
 };
 
 export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
-  passwordMinLength: 6,
+  passwordMinLength: 10,
   requireStrongPassword: false,
   sessionIdleMinutes: 0,
   forcePasswordChangeDays: 0,
-  mfaMode: "OFF",
-  mfaRequiredRoles: [],
+  // Enrolled admins must complete the MFA challenge; enrollment itself stays
+  // opt-in so a broken authenticator can never lock a school out.
+  mfaMode: "OPTIONAL",
+  mfaRequiredRoles: ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "SUPER_ADMIN"],
   allowSmsMfa: false,
 };
 

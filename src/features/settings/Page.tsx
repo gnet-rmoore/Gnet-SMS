@@ -120,7 +120,7 @@ import { hasEntitlement } from "../../lib/entitlements";
 const DEFAULT_BRAND = APP_BRAND_DEFAULT;
 
 const DEFAULT_SECURITY: SecurityPolicyForm = {
-  passwordMinLength: 6,
+  passwordMinLength: 10,
   requireStrongPassword: false,
   sessionIdleMinutes: 0,
   forcePasswordChangeDays: 0,
@@ -343,7 +343,7 @@ export const Settings = () => {
     const sp = s.securityPolicy;
     if (sp && typeof sp === "object") {
       setSecurityPolicy({
-        passwordMinLength: Math.min(32, Math.max(6, Number(sp.passwordMinLength) || 6)),
+        passwordMinLength: Math.min(32, Math.max(6, Number(sp.passwordMinLength) || 10)),
         requireStrongPassword: Boolean(sp.requireStrongPassword),
         sessionIdleMinutes: Math.max(0, Number(sp.sessionIdleMinutes) || 0),
         forcePasswordChangeDays: Math.max(0, Number(sp.forcePasswordChangeDays) || 0),

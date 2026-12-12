@@ -290,7 +290,7 @@ export const userService = {
         ? password.trim()
         : generateTemporaryPassword("St");
 
-    const passwordHash = bcrypt.hashSync(temporaryPassword, 10);
+    const passwordHash = bcrypt.hashSync(temporaryPassword, 12);
     const cohort =
       feeCohort && ["NEW", "RETURNING"].includes(String(feeCohort).toUpperCase())
         ? String(feeCohort).toUpperCase()
@@ -792,7 +792,7 @@ export const userService = {
         : generateTemporaryPassword("St");
     await assertPasswordForSchool(schoolId, temporaryPassword);
 
-    const passwordHash = bcrypt.hashSync(temporaryPassword, 10);
+    const passwordHash = bcrypt.hashSync(temporaryPassword, 12);
     const tempMustChange = mustChangePassword !== undefined ? Boolean(mustChangePassword) : true;
     const assignedEmployeeId =
       suppliedEmployeeId || (await allocateIdentityNumber(schoolId, "STAFF"));
@@ -1031,7 +1031,7 @@ export const userService = {
       }
 
       await assertPasswordForSchool(existing.schoolId, password);
-      updateData.passwordHash = bcrypt.hashSync(password, 10);
+      updateData.passwordHash = bcrypt.hashSync(password, 12);
       if (mustChangePassword === undefined) {
         updateData.mustChangePassword = isSelfChange ? false : true;
       }
@@ -1255,7 +1255,7 @@ export const userService = {
     }
 
     const tempPassword = data.password || "changeme123";
-    const passwordHash = bcrypt.hashSync(tempPassword, 10);
+    const passwordHash = bcrypt.hashSync(tempPassword, 12);
     const mustChange =
       data.mustChangePassword !== undefined ? Boolean(data.mustChangePassword) : true;
 

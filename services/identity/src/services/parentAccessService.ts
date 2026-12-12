@@ -1005,7 +1005,7 @@ export const parentAccessService = {
     await prisma.user.update({
       where: { id: userId },
       data: {
-        passwordHash: bcrypt.hashSync(password, 10),
+        passwordHash: bcrypt.hashSync(password, 12),
         mustChangePassword,
         ...(mustChangePassword
           ? temporaryPasswordFields(password)

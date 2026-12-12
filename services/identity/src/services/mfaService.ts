@@ -62,7 +62,7 @@ export async function createScopedSmsChallenge(
   scopeKey: string
 ) {
   const code = generateSmsCode();
-  const codeHash = bcrypt.hashSync(code, 10);
+  const codeHash = bcrypt.hashSync(code, 12);
   const expiresAt = new Date(Date.now() + parentPhoneOtpTtlMinutes() * 60_000);
   await prisma.mfaSmsChallenge.deleteMany({
     where: { userId, purpose, phoneE164, scopeKey },
@@ -144,7 +144,7 @@ export async function deleteScopedSmsChallenges(
 
 async function createSmsChallenge(userId: string, phoneE164: string, purpose: string) {
   const code = generateSmsCode();
-  const codeHash = bcrypt.hashSync(code, 10);
+  const codeHash = bcrypt.hashSync(code, 12);
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
   await prisma.mfaSmsChallenge.deleteMany({ where: { userId, purpose } });
   await prisma.mfaSmsChallenge.create({
@@ -180,7 +180,7 @@ function generateBackupCodes(count = 8): { plain: string[]; hashed: string[] } {
   for (let i = 0; i < count; i++) {
     const code = `${Math.random().toString(36).slice(2, 6)}-${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
     plain.push(code);
-    hashed.push(bcrypt.hashSync(code, 10));
+    hashed.push(bcrypt.hashSync(code, 12));
   }
   return { plain, hashed };
 }

@@ -46,6 +46,7 @@ import {
   waitForGuideAnchor,
 } from "../features/platform-guide/anchorBridge";
 import { GradebookBackgroundSyncRunner } from "../features/gradebook/components/GradebookBackgroundSyncRunner";
+import { useIdleLogout } from "../hooks/useIdleLogout";
 
 /** Lets the shell react to the guide opening (e.g. expand the icon rail). */
 function GuideTourStateBridge({ onChange }: { onChange: (open: boolean) => void }) {
@@ -60,6 +61,7 @@ export function Layout({ children }: { children?: React.ReactNode }) {
   const { t, i18n } = useTranslation(["nav", "common"]);
   const { user, school, logout, accessToken, capabilities, entitlements, setAuth, setCapabilities, impersonation, endImpersonation } =
     useAuthStore();
+  useIdleLogout();
 
   React.useEffect(() => {
     const next = resolveEffectiveLocale({

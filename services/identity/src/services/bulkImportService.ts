@@ -759,7 +759,7 @@ export const bulkImportService = {
             continue;
           }
         }
-        const passwordHash = bcrypt.hashSync(row.temporaryPassword, 10);
+        const passwordHash = bcrypt.hashSync(row.temporaryPassword, 12);
         user = (await withStudentIdRetry(
           row.studentIdNumber || null,
           () => allocateAvoidingUsed(schoolId, "STUDENT", usedStudentIds),
@@ -1235,7 +1235,7 @@ export const bulkImportService = {
               });
             }
           }
-          const passwordHash = bcrypt.hashSync(row.temporaryPassword, 10);
+          const passwordHash = bcrypt.hashSync(row.temporaryPassword, 12);
           const user = await tx.user.create({
             data: {
               name: row.name,
@@ -1420,7 +1420,7 @@ export const bulkImportService = {
       validated.prepared.map(async (row, index) => ({
         row,
         employeeId: teacherIds[index],
-        passwordHash: await bcrypt.hash(row.temporaryPassword, 10),
+        passwordHash: await bcrypt.hash(row.temporaryPassword, 12),
       }))
     );
     let created: Array<{

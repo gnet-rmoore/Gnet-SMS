@@ -52,28 +52,11 @@
     <!--
       Keep this check in plain, old-school JS/CSS: it runs on browsers that are
       too old to parse the application bundle. It only checks features the app
-      cannot emulate; everything else has a fallback.
+      cannot emulate; everything else has a fallback. It lives in a separate
+      file (public/legacy-browser-check.js) so the app can enforce a strict
+      Content-Security-Policy without inline scripts.
     -->
-    <script>
-      (function () {
-        var supported = true;
-        try {
-          supported =
-            !!window.CSS &&
-            !!CSS.supports &&
-            CSS.supports('selector(:where(a))') &&
-            CSS.supports('selector(:is(a))') &&
-            'fetch' in window &&
-            'Promise' in window &&
-            'Symbol' in window;
-        } catch (error) {
-          supported = false;
-        }
-        if (!supported) {
-          document.documentElement.className += ' unsupported-browser';
-        }
-      })();
-    </script>
+    <script src="/legacy-browser-check.js"></script>
     <style>
       .browser-support {
         display: none;
@@ -187,24 +170,7 @@
         </p>
       </div>
     </div>
-    <script>
-      // Clear any leftover service worker from another app on this origin
-      // (localhost:8080) so it cannot serve stale HTML for JS/API requests.
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.getRegistrations().then(function (regs) {
-          regs.forEach(function (r) {
-            r.unregister();
-          });
-        });
-        if (window.caches && caches.keys) {
-          caches.keys().then(function (keys) {
-            keys.forEach(function (k) {
-              caches.delete(k);
-            });
-          });
-        }
-      }
-    </script>
+    <script src="/legacy-sw-cleanup.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -297,7 +297,7 @@ export const superAdminService = {
     await prisma.user.update({
       where: { id: userId },
       data: {
-        passwordHash: bcrypt.hashSync(password, 10),
+        passwordHash: bcrypt.hashSync(password, 12),
         mustChangePassword: mustChange,
         ...(mustChange ? temporaryPasswordFields(password) : clearTemporaryPasswordFields()),
       },

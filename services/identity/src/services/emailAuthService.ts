@@ -139,7 +139,7 @@ export const emailAuthService = {
     await prisma.user.update({
       where: { id: user.id },
       data: {
-        passwordHash: bcrypt.hashSync(newPassword, 10),
+        passwordHash: bcrypt.hashSync(newPassword, 12),
         mustChangePassword: false,
         ...clearTemporaryPasswordFields(),
         passwordResetTokenHash: null,

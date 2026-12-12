@@ -93,7 +93,7 @@ export async function provisionSchool(data: ProvisionSchoolInput, req?: any) {
   });
 
   const tempPassword = generateTempPassword();
-  const passwordHash = bcrypt.hashSync(tempPassword, 10);
+  const passwordHash = bcrypt.hashSync(tempPassword, 12);
 
   const admin = await prisma.user.create({
     data: {
@@ -170,7 +170,7 @@ export async function acceptInvite(rawToken: string, newPassword: string) {
     throw Object.assign(new Error("Invite expired"), { status: 410 });
   }
 
-  const passwordHash = bcrypt.hashSync(newPassword, 10);
+  const passwordHash = bcrypt.hashSync(newPassword, 12);
   const user = await prisma.user.update({
     where: { id: invite.userId },
     data: { passwordHash, mustChangePassword: false, isActive: true },
@@ -201,7 +201,7 @@ export async function resendInvite(schoolId: string) {
   const tempPassword = generateTempPassword();
   await prisma.user.update({
     where: { id: admin.id },
-    data: { passwordHash: bcrypt.hashSync(tempPassword, 10), mustChangePassword: true },
+    data: { passwordHash: bcrypt.hashSync(tempPassword, 12), mustChangePassword: true },
   });
 
   const rawInvite = generateRawToken();

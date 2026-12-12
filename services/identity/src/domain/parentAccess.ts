@@ -91,7 +91,7 @@ export function makeParentAccessGlobalLookupHash(
 }
 
 export function hashParentAccessCode(code: string): string {
-  return bcrypt.hashSync(code, 10);
+  return bcrypt.hashSync(code, 12);
 }
 
 export function verifyParentAccessCode(code: string, hash: string): boolean {

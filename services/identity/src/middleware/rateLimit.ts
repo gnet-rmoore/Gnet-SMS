@@ -4,6 +4,15 @@ import type { Request, Response, NextFunction } from "express";
 type Bucket = { count: number; resetAt: number };
 
 /**
+ * In-memory buckets are only safe with one replica. Outside production we
+ * keep the convenient fallback; in production the limiter fails closed when
+ * Redis is unavailable unless explicitly opted out.
+ */
+const ALLOW_MEMORY_FALLBACK =
+  process.env.RATE_LIMIT_ALLOW_MEMORY_FALLBACK === "true" ||
+  process.env.NODE_ENV !== "production";
+
+/**
  * Rate limiter with Redis backing for multi-replica deployments.
  * Falls back to in-memory when Redis is unavailable (dev only).
  */
@@ -55,6 +64,16 @@ export function createRateLimiter(options: {
     const now = Date.now();
 
     const redis = await getRedis();
+    if (!redis && !ALLOW_MEMORY_FALLBACK) {
+      // Failing closed beats silently enforcing limits per replica.
+      console.error(
+        "[rateLimit] Redis unavailable in production - refusing request (fail closed). Set RATE_LIMIT_ALLOW_MEMORY_FALLBACK=true only for single-replica setups."
+      );
+      res.status(503).json({
+        error: "Service temporarily unavailable. Please try again shortly.",
+      });
+      return;
+    }
     if (redis) {
       try {
         const multi = redis.multi();

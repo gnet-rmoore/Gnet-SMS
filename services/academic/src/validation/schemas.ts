@@ -62,6 +62,14 @@ export const componentGradeBulkSchema = z.object({
     .max(2000),
 });
 
+/** Query for the structure-driven gradebook reads (class + assessment). */
+export const gradebookScopeQuerySchema = z.object({
+  classId: z.string().min(1),
+  examComponentId: z.string().min(1),
+  subjectId: z.string().min(1).optional(),
+  periodId: z.string().min(1).optional(),
+});
+
 /** Release is an explicit boolean toggle; never trust a truthy string. */
 export const releaseGradesSchema = z.object({
   isGradesReleased: z.boolean(),

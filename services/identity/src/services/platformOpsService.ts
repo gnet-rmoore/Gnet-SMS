@@ -1670,7 +1670,7 @@ export const platformOpsService = {
       typeof body.password === "string" && body.password.trim().length >= 8
         ? body.password.trim()
         : generateTempPassword();
-    const passwordHash = bcrypt.hashSync(tempPassword, 10);
+    const passwordHash = bcrypt.hashSync(tempPassword, 12);
 
     const created = await prisma.user.create({
       data: {
@@ -1798,7 +1798,7 @@ export const platformOpsService = {
     await prisma.user.update({
       where: { id: userId },
       data: {
-        passwordHash: bcrypt.hashSync(tempPassword, 10),
+        passwordHash: bcrypt.hashSync(tempPassword, 12),
         mustChangePassword: true,
       },
     });
@@ -1945,7 +1945,7 @@ export const platformOpsService = {
 
   async seedDemoSchool(actor: Actor, req?: any) {
     await requireCap(actor, "schools.write");
-    const demoPasswordHash = bcrypt.hashSync("demo123", 10);
+    const demoPasswordHash = bcrypt.hashSync("demo123", 12);
 
     const existing = await prisma.school.findFirst({
       where: { OR: [{ slug: "demo-school" }, { name: "Demo International School" }] },

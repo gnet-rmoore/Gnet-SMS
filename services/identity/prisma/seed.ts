@@ -81,7 +81,7 @@ async function seedSuperAdmin() {
     );
   }
 
-  const passwordHash = await bcrypt.hash(password, 10);
+  const passwordHash = await bcrypt.hash(password, 12);
 
   try {
     await prisma.user.create({
@@ -114,7 +114,7 @@ async function seedDemo() {
   if (process.env.SEED_DEMO !== "true") return;
 
   console.log("[identity-seed] SEED_DEMO=true — seeding demo school + persona users.");
-  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
+  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
 
   const school = await prisma.school.upsert({
     where: { slug: DEMO_SCHOOL_SLUG },

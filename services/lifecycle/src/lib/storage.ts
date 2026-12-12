@@ -119,14 +119,30 @@ export async function createAdmissionUploadUrl(opts: {
   return { uploadUrl, fileUrl, storageKey, expiresIn, scanStatus: "PENDING_SCAN" };
 }
 
-/** Async virus scan — ClamAV when CLAMAV_URL set; dev fallback CLEAN unless fail-closed. */
+/**
+ * Async virus scan - ClamAV when CLAMAV_URL is set. Without a scanner the
+ * upload is refused in production (fail closed unless explicitly allowed).
+ */
 export async function runVirusScan(storageKey: string): Promise<"CLEAN" | "INFECTED"> {
   if (process.env.VIRUS_SCAN_FORCE_INFECTED === "true") return "INFECTED";
 
-  const clamUrl = process.env.CLAMAV_URL?.trim();
-  if (!clamUrl) return "CLEAN";
+  // Explicit setting wins; otherwise fail open only outside production.
+  const failOpenEnv = process.env.VIRUS_SCAN_FAIL_OPEN;
+  const failOpen =
+    failOpenEnv !== undefined
+      ? failOpenEnv === "true"
+      : process.env.NODE_ENV !== "production";
 
-  const failOpen = process.env.VIRUS_SCAN_FAIL_OPEN !== "false";
+  const clamUrl = process.env.CLAMAV_URL?.trim();
+  if (!clamUrl) {
+    if (!failOpen) {
+      const err: any = new Error("Virus scanning is not configured - upload blocked");
+      err.status = 503;
+      err.code = "SCAN_UNAVAILABLE";
+      throw err;
+    }
+    return "CLEAN";
+  }
 
   try {
     const res = await fetch(`${clamUrl.replace(/\/$/, "")}/scan`, {
