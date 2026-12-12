@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { downloadPdf } from "../../../../lib/pdf-download";
 import type { ResolvedReportScope } from "../reportTypes";
 
@@ -10,7 +10,7 @@ import type { ResolvedReportScope } from "../reportTypes";
 export function useReportPdfExport() {
   const [exporting, setExporting] = useState(false);
 
-  const exportPdf = async (scope?: ResolvedReportScope) => {
+  const exportPdf = useCallback(async (scope?: ResolvedReportScope) => {
     setExporting(true);
     try {
       // Two frames let Recharts finish its synchronous layout without animation.
@@ -22,14 +22,22 @@ export function useReportPdfExport() {
       );
       await new Promise<void>((resolve) => window.setTimeout(resolve, 80));
       if (document.fonts) await document.fonts.ready;
-      // Recharts measures its container asynchronously. Wait for the print
-      // charts to produce SVG surfaces, but never block the export forever.
-      for (let attempt = 0; attempt < 20; attempt++) {
+      // Recharts measures its container asynchronously. Wait until the number
+      // of rendered chart surfaces is stable, but never block the export forever.
+      let lastSurfaces = -1;
+      let stableChecks = 0;
+      for (let attempt = 0; attempt < 24; attempt++) {
         const pages = document.querySelectorAll(".report-print-page").length;
         const surfaces = document.querySelectorAll(
           ".report-print-page .recharts-surface"
         ).length;
-        if (pages > 0 && surfaces >= 5) break;
+        if (pages > 0 && surfaces > 0 && surfaces === lastSurfaces) {
+          stableChecks++;
+          if (stableChecks >= 2) break;
+        } else {
+          lastSurfaces = surfaces;
+          stableChecks = 0;
+        }
         await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
       }
 
@@ -59,7 +67,7 @@ export function useReportPdfExport() {
     } finally {
       setExporting(false);
     }
-  };
+  }, []);
 
   return { exporting, exportPdf };
 }

@@ -226,7 +226,7 @@ export function ReportPrintDocument({
 }: {
   filters: unknown;
   scope: ResolvedReportScope | undefined;
-  sections: GradeReviewReportSections;
+  sections: Partial<GradeReviewReportSections>;
   recommendations: SchoolRecommendation[];
 }) {
   const submission = sections.submission;

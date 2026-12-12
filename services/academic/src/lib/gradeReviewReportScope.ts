@@ -38,6 +38,32 @@ function upper(value: unknown): string | null {
 }
 
 export function parseReportScopeQuery(query: Record<string, unknown>): ReportScopeInput {
+  const allowed = new Set([
+    "schoolYearId",
+    "scopeType",
+    "periodId",
+    "examComponentId",
+    "classId",
+    "gradeLevelId",
+    "divisionId",
+    "stream",
+    "gender",
+    "statusMode",
+    "includeInactive",
+    "auditFilter",
+    "topN",
+    "page",
+    "pageSize",
+    "section",
+    "format",
+  ]);
+  const unknown = Object.keys(query).filter((key) => !allowed.has(key));
+  if (unknown.length) {
+    throw Object.assign(new Error(`Unknown report filter(s): ${unknown.join(", ")}`), {
+      status: 400,
+      code: "INVALID_SCOPE",
+    });
+  }
   const scopeTypeRaw = upper(query.scopeType) || "PERIOD";
   if (!["YEAR", "PERIOD", "COMPONENT"].includes(scopeTypeRaw)) {
     throw Object.assign(new Error("scopeType must be YEAR, PERIOD or COMPONENT"), {
@@ -103,6 +129,6 @@ export function reportScopeKey(scope: ReportScopeInput): string {
     gender: scope.gender,
     statusMode: scope.statusMode,
     includeInactive: scope.includeInactive,
-    auditFilter: scope.auditFilter,
+    topN: scope.topN,
   });
 }

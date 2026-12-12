@@ -51,7 +51,10 @@ import {
   type StudentDimension,
   type StudentOutcome,
 } from "../lib/gradeReviewReportMath";
-import type { ReportScopeInput } from "../lib/gradeReviewReportScope";
+import {
+  reportScopeKey,
+  type ReportScopeInput,
+} from "../lib/gradeReviewReportScope";
 
 const SUBMITTED = new Set(["SUBMITTED", "ACCEPTED", "RELEASED"]);
 const OFFICIAL = new Set(["ACCEPTED", "RELEASED"]);
@@ -226,6 +229,12 @@ async function resolveScope(
         where: { schoolId, status: "ACTIVE" },
         orderBy: { activatedAt: "desc" },
       });
+  if (input.schoolYearId && !year) {
+    throw Object.assign(new Error("Academic year not found for this school"), {
+      status: 404,
+      code: "REPORT_SCOPE_NOT_FOUND",
+    });
+  }
   if (!year) warnings.push({ code: "NO_ACADEMIC_YEAR", message: "No academic year is active." });
 
   const patternWhere: Any = { schoolId };
@@ -1921,238 +1930,369 @@ export type GradeReviewReportPayload = {
   warnings: Array<{ code: string; message: string; count?: number }>;
 };
 
+type CachedReportEntry = {
+  context: ReportContext;
+  sections: Record<string, Any>;
+  auditAllRows: Any[];
+  auditKey: string | null;
+  expiresAt: number;
+};
+
+/** Short-lived per-scope cache: progressive section requests reuse one load. */
+const REPORT_CACHE_TTL_MS = Number(process.env.GRADE_REPORT_CACHE_TTL_MS) || 60_000;
+const REPORT_CACHE_MAX = 2;
+const reportCache = new Map<string, CachedReportEntry>();
+
+function buildTrend(context: ReportContext) {
+  return context.periods.map((period: Any) => {
+    const periodId = String(period.id);
+    const componentIds = new Set(
+      context.components
+        .filter((component) => String(component.periodId) === periodId)
+        .map((component) => String(component.id))
+    );
+    const expected = context.expectedCells.filter(
+      (cell) => String(cell.periodId) === periodId
+    );
+    const roster = new Set(expected.map((cell) => cell.studentId));
+    let submittedCells = 0;
+    for (const cell of expected) {
+      const key = slotKey({
+        studentId: cell.studentId,
+        subjectId: cell.subjectId,
+        classId: cell.classId,
+        examComponentId: cell.examComponentId,
+        structureColumnId: cell.structureColumnId,
+      });
+      const entry = context.latestEntries.get(key);
+      if (entry && SUBMITTED.has(String(entry.status))) submittedCells++;
+    }
+    const periodRows = context.outcomeRows.filter((row) =>
+      componentIds.has(String(row.componentId))
+    );
+    const periodOutcomes = applyPassPolicy(
+      summarizeStudentOutcomes(periodRows),
+      context.scope.threshold,
+      "OVERALL"
+    );
+    const graded = [...periodOutcomes.values()];
+    const passed = graded.filter((outcome) => outcome.passed).length;
+    return {
+      periodId,
+      label: period.label,
+      shortCode: period.shortCode,
+      roster: roster.size,
+      graded: graded.length,
+      passed,
+      failed: graded.length - passed,
+      ungraded: Math.max(0, roster.size - graded.length),
+      passPct: pct(passed, graded.length),
+      averageScore: graded.length
+        ? round2(
+            graded.reduce((sum, outcome) => sum + outcome.overallAverage, 0) /
+              graded.length
+          )
+        : null,
+      expectedCells: expected.length,
+      submittedCells,
+      submittedPct: pct(submittedCells, expected.length),
+    };
+  });
+}
+
+function buildTeacherPerformance(
+  context: ReportContext,
+  teacherRows: Any[],
+  auditAllRows: Any[]
+) {
+  return teacherRows.map((row) => {
+    const accepted = context.entries.filter(
+      (entry) => entry.enteredBy === row.teacherId && entry.status === "ACCEPTED"
+    ).length;
+    const rejected = context.entries.filter(
+      (entry) => entry.enteredBy === row.teacherId && entry.status === "REJECTED"
+    ).length;
+    const submitted = context.entries.filter(
+      (entry) => entry.enteredBy === row.teacherId && SUBMITTED.has(String(entry.status))
+    ).length;
+    const reviewed = accepted + rejected;
+    const acceptanceRate = reviewed ? pct(accepted, reviewed) : null;
+    const completeness = row.expectedAssignments
+      ? row.completeAssignments / row.expectedAssignments
+      : null;
+    const timeliness = row.submittedAssignments
+      ? (row.submittedAssignments - row.lateAssignments) / row.submittedAssignments
+      : null;
+    const acceptance = acceptanceRate != null ? acceptanceRate / 100 : null;
+    const reviewHours = context.batches
+      .filter((batch) => batch.teacherId === row.teacherId && batch.reviewedAt)
+      .map(
+        (batch) =>
+          (new Date(batch.reviewedAt).getTime() - new Date(batch.submittedAt).getTime()) /
+          3600000
+      )
+      .filter((value) => Number.isFinite(value) && value >= 0)
+      .sort((a, b) => a - b);
+    const medianReviewHours = reviewHours.length
+      ? round2(reviewHours[Math.floor(reviewHours.length / 2)])
+      : null;
+    const teacherStudentIds = new Set<string>(
+      (row.classes as string[]).flatMap(
+        (classId: string) => context.roomStudentIds.get(classId) || []
+      )
+    );
+    const teacherOutcomes = [...teacherStudentIds]
+      .map((studentId: string) => context.outcomes.get(studentId))
+      .filter(Boolean) as StudentOutcome[];
+    const studentPassRate = teacherOutcomes.length
+      ? pct(teacherOutcomes.filter((outcome) => outcome.passed).length, teacherOutcomes.length)
+      : null;
+    const invalidScores = context.entries.filter(
+      (entry) =>
+        entry.enteredBy === row.teacherId &&
+        entry.score != null &&
+        Number(entry.score) < 0
+    ).length;
+    const zeroOnlyStudents = auditAllRows.filter(
+      (student: Any) =>
+        student.classification === "ZERO_ONLY" && row.classes.includes(student.classId)
+    ).length;
+    const dataQuality =
+      1 - Math.min(1, (invalidScores + zeroOnlyStudents) / Math.max(1, row.expectedAssignments));
+    const weighted = [
+      { value: completeness, weight: 0.4 },
+      { value: timeliness, weight: 0.25 },
+      { value: acceptance, weight: 0.2 },
+      { value: dataQuality, weight: 0.15 },
+    ].filter((item) => item.value != null) as Array<{ value: number; weight: number }>;
+    const weightSum = weighted.reduce((sum, item) => sum + item.weight, 0);
+    const indexScore = weightSum
+      ? round2(
+          (weighted.reduce((sum, item) => sum + item.value * item.weight, 0) /
+            weightSum) *
+            100
+        )
+      : null;
+    const indexBand =
+      indexScore == null
+        ? null
+        : indexScore >= 85
+          ? "STRONG"
+          : indexScore >= 70
+            ? "ON_TRACK"
+            : indexScore >= 50
+              ? "NEEDS_FOLLOW_UP"
+              : "AT_RISK";
+    const flags: string[] = [];
+    if (row.pendingAssignments > 0) flags.push("PENDING");
+    if (row.lateAssignments > 0) flags.push("LATE");
+    if (acceptanceRate != null && acceptanceRate < 50) flags.push("HIGH_REJECTION");
+    if (zeroOnlyStudents > 0) flags.push("ZERO_ONLY");
+    if (invalidScores > 0) flags.push("INVALID_SCORES");
+    return {
+      ...row,
+      entriesSubmitted: submitted,
+      entriesAccepted: accepted,
+      entriesRejected: rejected,
+      entriesReopened: context.entries.filter(
+        (entry) =>
+          entry.enteredBy === row.teacherId &&
+          entry.status === "DRAFT" &&
+          entry.reviewedBy
+      ).length,
+      acceptanceRate,
+      rejectionRate: reviewed ? pct(rejected, reviewed) : null,
+      medianReviewHours,
+      missingCells: row.missingCells,
+      zeroOnlyStudents,
+      invalidScores,
+      studentPassRate,
+      flags,
+      indexScore,
+      indexBand,
+    };
+  });
+}
+
+const SECTION_KEYS: Record<string, string[]> = {
+  overview: ["submission", "passFail", "trend"],
+  all: [
+    "submission",
+    "teachers",
+    "passFail",
+    "breakdowns",
+    "demographics",
+    "performers",
+    "honorRoll",
+    "doublePromotion",
+    "audit",
+    "teacherPerformance",
+    "trend",
+    "recommendations",
+  ],
+  submissions: ["submission"],
+  teachers: ["teachers"],
+  students: ["passFail", "breakdowns"],
+  demographics: ["demographics"],
+  performers: ["performers"],
+  audit: ["audit"],
+  recommendations: ["recommendations"],
+  honorroll: ["honorRoll"],
+  promotion: ["doublePromotion"],
+  teacherperformance: ["teacherPerformance"],
+};
+
+async function ensureSection(
+  entry: CachedReportEntry,
+  key: string,
+  schoolId: string,
+  input: ReportScopeInput
+): Promise<void> {
+  if (key !== "audit" && entry.sections[key] !== undefined) return;
+
+  if (key === "teacherPerformance") {
+    await ensureSection(entry, "teachers", schoolId, input);
+    await ensureSection(entry, "audit", schoolId, input);
+  }
+  if (key === "recommendations") {
+    for (const dependency of [
+      "submission",
+      "teachers",
+      "passFail",
+      "breakdowns",
+      "doublePromotion",
+      "audit",
+    ]) {
+      await ensureSection(entry, dependency, schoolId, input);
+    }
+  }
+
+  switch (key) {
+    case "submission":
+      entry.sections.submission = buildSubmissionCompliance(entry.context);
+      break;
+    case "teachers":
+      entry.sections.teachers = buildTeacherRows(entry.context);
+      break;
+    case "passFail":
+      entry.sections.passFail = buildPassFail(entry.context);
+      break;
+    case "breakdowns":
+      entry.sections.breakdowns = buildBreakdowns(entry.context);
+      break;
+    case "demographics": {
+      const data = await buildDemographics(
+        schoolId,
+        entry.context.allClassrooms.filter((room) => !room.subjectId)
+      );
+      data.school = {
+        ...entry.context.schoolInfo,
+        id: schoolId,
+        name: entry.context.scope.schoolName,
+        slug: entry.context.scope.schoolSlug,
+      };
+      data.totals.classes = entry.context.allClassrooms.filter((room) => !room.subjectId).length;
+      data.totals.subjectRooms = entry.context.allClassrooms.filter((room) => room.subjectId).length;
+      entry.sections.demographics = data;
+      break;
+    }
+    case "performers":
+      entry.sections.performers = buildPerformers(entry.context);
+      break;
+    case "honorRoll":
+      entry.sections.honorRoll = buildHonorRoll(entry.context);
+      break;
+    case "doublePromotion":
+      entry.sections.doublePromotion = buildDoublePromotion(entry.context);
+      break;
+    case "audit": {
+      const auditKey = `${input.auditFilter || ""}:${input.page}:${input.pageSize}`;
+      if (entry.sections.audit && entry.auditKey === auditKey) break;
+      const result = buildAudit(entry.context, input);
+      entry.auditAllRows = result.allRows;
+      entry.auditKey = auditKey;
+      entry.sections.audit = {
+        summary: result.summary,
+        rows: result.rows,
+        total: result.total,
+        page: result.page,
+        pageSize: result.pageSize,
+      };
+      break;
+    }
+    case "teacherPerformance":
+      entry.sections.teacherPerformance = buildTeacherPerformance(
+        entry.context,
+        entry.sections.teachers || [],
+        entry.auditAllRows
+      );
+      break;
+    case "trend":
+      entry.sections.trend = buildTrend(entry.context);
+      break;
+    case "recommendations":
+      entry.sections.recommendations = buildRecommendations(entry.context, {
+        ...entry.sections,
+      });
+      break;
+    default:
+      entry.sections[key] = null;
+  }
+}
+
+async function reportEntry(
+  schoolId: string,
+  input: ReportScopeInput
+): Promise<CachedReportEntry> {
+  const key = `${schoolId}:${reportScopeKey(input)}`;
+  const now = Date.now();
+  const hit = reportCache.get(key);
+  if (hit && hit.expiresAt > now) {
+    hit.expiresAt = now + REPORT_CACHE_TTL_MS;
+    reportCache.delete(key);
+    reportCache.set(key, hit);
+    return hit;
+  }
+
+  const context = await loadContext(schoolId, input);
+  const entry: CachedReportEntry = {
+    context,
+    sections: {},
+    auditAllRows: [],
+    auditKey: null,
+    expiresAt: now + REPORT_CACHE_TTL_MS,
+  };
+  for (const [cacheKey, value] of reportCache) {
+    if (value.expiresAt <= now) reportCache.delete(cacheKey);
+  }
+  while (reportCache.size >= REPORT_CACHE_MAX) {
+    const oldest = reportCache.keys().next().value;
+    if (oldest === undefined) break;
+    reportCache.delete(oldest);
+  }
+  reportCache.set(key, entry);
+  return entry;
+}
+
 export const gradeReviewReportService = {
   async getReport(
     schoolId: string,
     input: ReportScopeInput,
     section = "overview"
   ): Promise<GradeReviewReportPayload> {
-    const context = await loadContext(schoolId, input);
-    const submission = buildSubmissionCompliance(context);
-    const teachers = buildTeacherRows(context);
-    const passFail = buildPassFail(context);
-    const breakdowns = buildBreakdowns(context);
-    const demographics = await buildDemographics(
-      schoolId,
-      context.allClassrooms.filter((room) => !room.subjectId)
-    );
-    demographics.school = {
-      ...context.schoolInfo,
-      id: schoolId,
-      name: context.scope.schoolName,
-      slug: context.scope.schoolSlug,
-    };
-    demographics.totals.classes = context.allClassrooms.filter((room) => !room.subjectId).length;
-    demographics.totals.subjectRooms = context.allClassrooms.filter((room) => room.subjectId).length;
-    const performers = buildPerformers(context);
-    const honorRoll = buildHonorRoll(context);
-    const doublePromotion = buildDoublePromotion(context);
-    const auditResult = buildAudit(context, input);
-    const audit = {
-      summary: auditResult.summary,
-      rows: auditResult.rows,
-      total: auditResult.total,
-      page: auditResult.page,
-      pageSize: auditResult.pageSize,
-    };
-
-    const trend = context.periods.map((period: Any) => {
-      const periodId = String(period.id);
-      const componentIds = new Set(
-        context.components
-          .filter((component) => String(component.periodId) === periodId)
-          .map((component) => String(component.id))
-      );
-      const expected = context.expectedCells.filter(
-        (cell) => String(cell.periodId) === periodId
-      );
-      const roster = new Set(expected.map((cell) => cell.studentId));
-      let submittedCells = 0;
-      for (const cell of expected) {
-        const key = slotKey({
-          studentId: cell.studentId,
-          subjectId: cell.subjectId,
-          classId: cell.classId,
-          examComponentId: cell.examComponentId,
-          structureColumnId: cell.structureColumnId,
-        });
-        const entry = context.latestEntries.get(key);
-        if (entry && SUBMITTED.has(String(entry.status))) submittedCells++;
-      }
-      const periodRows = context.outcomeRows.filter((row) =>
-        componentIds.has(String(row.componentId))
-      );
-      const periodOutcomes = applyPassPolicy(
-        summarizeStudentOutcomes(periodRows),
-        context.scope.threshold,
-        "OVERALL"
-      );
-      const graded = [...periodOutcomes.values()];
-      const passed = graded.filter((outcome) => outcome.passed).length;
-      return {
-        periodId,
-        label: period.label,
-        shortCode: period.shortCode,
-        roster: roster.size,
-        graded: graded.length,
-        passed,
-        failed: graded.length - passed,
-        ungraded: Math.max(0, roster.size - graded.length),
-        passPct: pct(passed, graded.length),
-        averageScore: graded.length
-          ? round2(
-              graded.reduce((sum, outcome) => sum + outcome.overallAverage, 0) /
-                graded.length
-            )
-          : null,
-        expectedCells: expected.length,
-        submittedCells,
-        submittedPct: pct(submittedCells, expected.length),
-      };
-    });
-
-    const teacherPerformance = teachers.map((row) => {
-      const accepted = context.entries.filter(
-        (entry) => entry.enteredBy === row.teacherId && entry.status === "ACCEPTED"
-      ).length;
-      const rejected = context.entries.filter(
-        (entry) => entry.enteredBy === row.teacherId && entry.status === "REJECTED"
-      ).length;
-      const submitted = context.entries.filter(
-        (entry) => entry.enteredBy === row.teacherId && SUBMITTED.has(String(entry.status))
-      ).length;
-      const reviewed = accepted + rejected;
-      const acceptanceRate = reviewed ? pct(accepted, reviewed) : null;
-      const completeness = row.expectedAssignments
-        ? row.completeAssignments / row.expectedAssignments
-        : null;
-      const timeliness = row.submittedAssignments
-        ? (row.submittedAssignments - row.lateAssignments) / row.submittedAssignments
-        : null;
-      const acceptance = acceptanceRate != null ? acceptanceRate / 100 : null;
-      const reviewHours = context.batches
-        .filter((batch) => batch.teacherId === row.teacherId && batch.reviewedAt)
-        .map(
-          (batch) =>
-            (new Date(batch.reviewedAt).getTime() - new Date(batch.submittedAt).getTime()) /
-            3600000
-        )
-        .filter((value) => Number.isFinite(value) && value >= 0)
-        .sort((a, b) => a - b);
-      const medianReviewHours = reviewHours.length
-        ? round2(reviewHours[Math.floor(reviewHours.length / 2)])
-        : null;
-      const teacherStudentIds = new Set(
-        row.classes.flatMap((classId) => context.roomStudentIds.get(classId) || [])
-      );
-      const teacherOutcomes = [...teacherStudentIds]
-        .map((studentId) => context.outcomes.get(studentId))
-        .filter(Boolean) as StudentOutcome[];
-      const studentPassRate = teacherOutcomes.length
-        ? pct(teacherOutcomes.filter((outcome) => outcome.passed).length, teacherOutcomes.length)
-        : null;
-      const invalidScores = context.entries.filter(
-        (entry) =>
-          entry.enteredBy === row.teacherId &&
-          entry.score != null &&
-          Number(entry.score) < 0
-      ).length;
-      const zeroOnlyStudents = auditResult.allRows.filter(
-        (student: Any) =>
-          student.classification === "ZERO_ONLY" && row.classes.includes(student.classId)
-      ).length;
-      const dataQuality = 1 - Math.min(1, (invalidScores + zeroOnlyStudents) / Math.max(1, row.expectedAssignments));
-      const weighted = [
-        { value: completeness, weight: 0.4 },
-        { value: timeliness, weight: 0.25 },
-        { value: acceptance, weight: 0.2 },
-        { value: dataQuality, weight: 0.15 },
-      ].filter((item) => item.value != null) as Array<{ value: number; weight: number }>;
-      const weightSum = weighted.reduce((sum, item) => sum + item.weight, 0);
-      const indexScore = weightSum
-        ? round2((weighted.reduce((sum, item) => sum + item.value * item.weight, 0) / weightSum) * 100)
-        : null;
-      const indexBand =
-        indexScore == null
-          ? null
-          : indexScore >= 85
-            ? "STRONG"
-            : indexScore >= 70
-              ? "ON_TRACK"
-              : indexScore >= 50
-                ? "NEEDS_FOLLOW_UP"
-                : "AT_RISK";
-      const flags: string[] = [];
-      if (row.pendingAssignments > 0) flags.push("PENDING");
-      if (row.lateAssignments > 0) flags.push("LATE");
-      if (acceptanceRate != null && acceptanceRate < 50) flags.push("HIGH_REJECTION");
-      if (zeroOnlyStudents > 0) flags.push("ZERO_ONLY");
-      if (invalidScores > 0) flags.push("INVALID_SCORES");
-      return {
-        ...row,
-        entriesSubmitted: submitted,
-        entriesAccepted: accepted,
-        entriesRejected: rejected,
-        entriesReopened: context.entries.filter(
-          (entry) => entry.enteredBy === row.teacherId && entry.status === "DRAFT" && entry.reviewedBy
-        ).length,
-        acceptanceRate,
-        rejectionRate: reviewed ? pct(rejected, reviewed) : null,
-        medianReviewHours,
-        missingCells: row.missingCells,
-        zeroOnlyStudents,
-        invalidScores,
-        studentPassRate,
-        flags,
-        indexScore,
-        indexBand,
-      };
-    });
-
-    const sections: Record<string, Any> = {
-      submission,
-      teachers,
-      passFail,
-      breakdowns,
-      demographics,
-      performers,
-      honorRoll,
-      doublePromotion,
-      teacherPerformance,
-      audit,
-      trend,
-    };
-    sections.recommendations = buildRecommendations(context, sections);
-
-    const sectionKeys: Record<string, string[]> = {
-      submissions: ["submission"],
-      teachers: ["teachers"],
-      students: ["passFail", "breakdowns"],
-      demographics: ["demographics"],
-      performers: ["performers"],
-      audit: ["audit"],
-      recommendations: ["recommendations"],
-      honorroll: ["honorRoll"],
-      promotion: ["doublePromotion"],
-      teacherperformance: ["teacherPerformance"],
-    };
-    let data: Record<string, Any>;
-    if (section === "all" || section === "overview") {
-      data = sections;
-    } else {
-      const keys = sectionKeys[section] || [section];
-      data = {};
-      for (const key of keys) {
-        if (sections[key] !== undefined) data[key] = sections[key];
-      }
+    const entry = await reportEntry(schoolId, input);
+    const keys = SECTION_KEYS[section] || SECTION_KEYS.overview;
+    for (const key of keys) {
+      await ensureSection(entry, key, schoolId, input);
     }
-
+    const data: Record<string, Any> = {};
+    for (const key of keys) data[key] = entry.sections[key];
     return {
-      scope: context.scope,
+      scope: entry.context.scope,
       generatedAt: new Date().toISOString(),
-      threshold: context.scope.threshold,
+      threshold: entry.context.scope.threshold,
       data,
-      warnings: context.warnings,
+      warnings: entry.context.warnings,
     };
   },
 };

@@ -62,6 +62,17 @@ export const gradeReviewApi = {
   reopenEntry: (id: string, data?: { reason?: string }) =>
     api.post(`/api/grade-entries/${id}/reopen`, data || {}),
 
+  fetchReportSection: (
+    schoolId: string,
+    filters: ReportFilters,
+    section: string
+  ) =>
+    api.get(
+      `/api/schools/${schoolId}/grade-review/reports/${encodeURIComponent(
+        section
+      )}?${reportQuery(filters)}`
+    ) as Promise<ReportEnvelope>,
+
   fetchReports: (schoolId: string, filters: ReportFilters) =>
     api.get(
       `/api/schools/${schoolId}/grade-review/reports/all?${reportQuery(filters)}`

@@ -21,7 +21,7 @@ import {
 import { useAuthStore } from "../../../store/authStore";
 import { useAcademicCalendarQuery } from "../../academics-shared/calendar/useAcademicCalendar";
 import { gradeReviewApi } from "../api";
-import { useGradeReviewReportsQuery } from "./useGradeReviewReportsQuery";
+import { useGradeReviewReportsQuery, type ReportSectionId } from "./useGradeReviewReportsQuery";
 import type {
   BreakdownRow,
   DoublePromotionCandidate,
@@ -45,7 +45,6 @@ import {
   TeacherStatusBars,
 } from "./components/ReportCharts";
 import { ReportPrintDocument } from "./pdf/ReportPrintDocument";
-import { useReportPdfExport } from "./pdf/useReportPdfExport";
 
 function StatTile({
   icon,
@@ -94,6 +93,52 @@ function Field({
       {children}
     </label>
   );
+}
+
+function SectionLoading({ title }: { title: string }) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        Loading {title}…
+      </div>
+      <div className="mt-4 h-40 animate-pulse rounded-xl bg-slate-100" />
+    </div>
+  );
+}
+
+function SectionGate({
+  loaded,
+  title,
+  error,
+  onRetry,
+  children,
+}: {
+  loaded: boolean;
+  title: string;
+  error?: Error;
+  onRetry?: () => void;
+  children: React.ReactNode;
+}) {
+  if (error) {
+    return (
+      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 sm:p-5">
+        <p className="text-sm font-extrabold text-rose-800">Could not load {title}</p>
+        <p className="mt-1 text-xs font-medium text-rose-700">{error.message}</p>
+        {onRetry ? (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-3 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white"
+          >
+            Retry
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+  if (!loaded) return <SectionLoading title={title} />;
+  return <>{children}</>;
 }
 
 const inputClass =
@@ -306,7 +351,6 @@ export function ReportsTab() {
   });
   const [classrooms, setClassrooms] = React.useState<Array<{ id: string; name: string; subjectId?: string | null }>>([]);
   const [divisions, setDivisions] = React.useState<Array<{ id: string; name: string }>>([]);
-  const { exporting, exportPdf } = useReportPdfExport();
 
   React.useEffect(() => {
     if (!filters.periodId && (activePeriod?.id || periods[0]?.id)) {
@@ -327,10 +371,11 @@ export function ReportsTab() {
     }).catch(() => setDivisions([]));
   }, [school?.id]);
 
-  const query = useGradeReviewReportsQuery(filters);
-  const report = query.data;
-  const sections = (report?.data || {}) as unknown as GradeReviewReportSections;
-  const scope = report?.scope;
+  const progressive = useGradeReviewReportsQuery(filters);
+  const { sections, scope, loadedSections, firstQuery } = progressive;
+  const hasSection = (section: ReportSectionId) => loadedSections.has(section);
+  const errorFor = (section: ReportSectionId) =>
+    progressive.errors.find((item) => item.section === section)?.error;
 
   const selectedPeriod = periods.find((period: any) => String(period.id) === String(filters.periodId));
   const components: any[] = selectedPeriod?.examComponents || [];
@@ -371,11 +416,11 @@ export function ReportsTab() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => void query.refetch()}
-              disabled={query.isFetching}
+              onClick={() => progressive.refresh()}
+              disabled={progressive.isFetching}
               className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
             >
-              <RefreshCw className={`h-4 w-4 ${query.isFetching ? "animate-spin" : ""}`} />
+              <RefreshCw className={`h-4 w-4 ${progressive.isFetching ? "animate-spin" : ""}`} />
               {r("refresh", "Refresh")}
             </button>
             <button
@@ -388,12 +433,12 @@ export function ReportsTab() {
             </button>
             <button
               type="button"
-              onClick={() => void exportPdf(scope)}
-              disabled={exporting || !report}
+              onClick={() => progressive.requestPdf()}
+              disabled={progressive.preparingPdf || !scope}
               className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-              {exporting ? r("preparingPdf", "Preparing PDF…") : r("pdf", "Download PDF")}
+              {progressive.preparingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+              {progressive.preparingPdf ? r("preparingPdf", "Preparing PDF…") : r("pdf", "Download PDF")}
             </button>
           </div>
         </div>
@@ -494,28 +539,37 @@ export function ReportsTab() {
             </span>
           </p>
         ) : null}
+        {!progressive.allSectionsLoaded ? (
+          <p className="mt-2 flex items-center gap-2 text-xs font-bold text-slate-400">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            {r("loadingSections", "Loading report sections top to bottom")} · {loadedSections.size}/{progressive.totalSections}
+          </p>
+        ) : null}
+        {progressive.pdfError ? (
+          <p className="mt-2 text-xs font-bold text-rose-600">{progressive.pdfError}</p>
+        ) : null}
       </div>
 
-      {query.isLoading ? (
+      {firstQuery?.isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((index) => (
             <div key={index} className="h-40 animate-pulse rounded-2xl bg-slate-100" />
           ))}
         </div>
-      ) : query.isError ? (
+      ) : firstQuery?.isError ? (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center">
           <AlertTriangle className="mx-auto h-8 w-8 text-rose-500" />
           <p className="mt-2 font-extrabold text-rose-800">{r("couldNotBuild", "Could not build the report")}</p>
-          <p className="mt-1 text-sm text-rose-700">{(query.error as Error)?.message}</p>
-          <button type="button" onClick={() => void query.refetch()} className="mt-3 rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white">
+          <p className="mt-1 text-sm text-rose-700">{(firstQuery.error as Error)?.message}</p>
+          <button type="button" onClick={() => void firstQuery.refetch()} className="mt-3 rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white">
             {r("retry", "Retry")}
           </button>
         </div>
-      ) : !report ? null : (
+      ) : (
         <>
-          {report.warnings?.length ? (
+          {firstQuery.data?.warnings?.length ? (
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-800">
-              {report.warnings.map((warning) => (
+              {firstQuery.data.warnings.map((warning) => (
                 <p key={warning.code}>{warning.message}</p>
               ))}
             </div>
@@ -524,10 +578,10 @@ export function ReportsTab() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-6">
             <StatTile icon={<BarChart3 className="h-4 w-4" />} label="Submitted cells" value={`${sections.submission?.submittedPct ?? 0}%`} hint={`${sections.submission?.submittedCells ?? 0}/${sections.submission?.expectedCells ?? 0}`} />
             <StatTile icon={<GraduationCap className="h-4 w-4" />} label="Pass rate" value={`${sections.passFail?.passPctOfGraded ?? 0}%`} hint={`${sections.passFail?.passed ?? 0} of ${sections.passFail?.graded ?? 0} graded`} tone="emerald" />
-            <StatTile icon={<Users className="h-4 w-4" />} label="Teachers complete" value={(sections.teachers || []).filter((row: TeacherSubmissionRow) => row.status === "COMPLETE").length} hint={`${(sections.teachers || []).length} with assignments`} tone="indigo" />
-            <StatTile icon={<AlertTriangle className="h-4 w-4" />} label="Audit flags" value={(sections.audit?.summary?.noGradeStudents ?? 0) + (sections.audit?.summary?.zeroOnlyStudents ?? 0)} hint="No grades or all-zero" tone="amber" />
-            <StatTile icon={<ListChecks className="h-4 w-4" />} label="Recommendations" value={(sections.recommendations || []).length} hint="For school review" tone="slate" />
-            <StatTile icon={<Award className="h-4 w-4" />} label="Honor candidates" value={(sections.honorRoll || []).filter((row: HonorRollStudent) => row.band !== "NEAR_MISS").length} hint="Principal's List · Honor · Merit" tone="emerald" />
+            <StatTile icon={<Users className="h-4 w-4" />} label="Teachers complete" value={hasSection("teachers") ? (sections.teachers || []).filter((row: TeacherSubmissionRow) => row.status === "COMPLETE").length : "…"} hint={hasSection("teachers") ? `${(sections.teachers || []).length} with assignments` : "Loading…"} tone="indigo" />
+            <StatTile icon={<AlertTriangle className="h-4 w-4" />} label="Audit flags" value={hasSection("audit") ? (sections.audit?.summary?.noGradeStudents ?? 0) + (sections.audit?.summary?.zeroOnlyStudents ?? 0) : "…"} hint={hasSection("audit") ? "No grades or all-zero" : "Loading…"} tone="amber" />
+            <StatTile icon={<ListChecks className="h-4 w-4" />} label="Recommendations" value={hasSection("recommendations") ? (sections.recommendations || []).length : "…"} hint={hasSection("recommendations") ? "For school review" : "Loading…"} tone="slate" />
+            <StatTile icon={<Award className="h-4 w-4" />} label="Honor candidates" value={hasSection("honorroll") ? (sections.honorRoll || []).filter((row: HonorRollStudent) => row.band !== "NEAR_MISS").length : "…"} hint={hasSection("honorroll") ? "Principal's List · Honor · Merit" : "Loading…"} tone="emerald" />
           </div>
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -594,16 +648,18 @@ export function ReportsTab() {
             />
           ) : null}
 
-          <ReportChartFrame
-            title="Teacher submission status"
-            takeaway={`${(sections.teachers || []).filter((row: TeacherSubmissionRow) => row.status === "NOT_SUBMITTED").length} teacher(s) have not submitted; ${(sections.teachers || []).filter((row: TeacherSubmissionRow) => row.status === "LATE").length} submitted late.`}
-            caption="One row per teacher with an expected subject room. Assistants are listed but never counted as submitters."
-            state={(sections.teachers || []).length ? "ready" : "empty"}
-            chart={<TeacherStatusBars rows={sections.teachers || []} />}
-            table={<TeacherTable rows={sections.teachers || []} />}
-            csvRows={sections.teachers as unknown as Array<Record<string, unknown>>}
-            csvName="grade-review-teachers"
-          />
+          <SectionGate loaded={hasSection("teachers")} title="teacher submissions" error={errorFor("teachers")} onRetry={() => progressive.retrySection("teachers")}>
+            <ReportChartFrame
+              title="Teacher submission status"
+              takeaway={`${(sections.teachers || []).filter((row: TeacherSubmissionRow) => row.status === "NOT_SUBMITTED").length} teacher(s) have not submitted; ${(sections.teachers || []).filter((row: TeacherSubmissionRow) => row.status === "LATE").length} submitted late.`}
+              caption="One row per teacher with an expected subject room. Assistants are listed but never counted as submitters."
+              state={(sections.teachers || []).length ? "ready" : "empty"}
+              chart={<TeacherStatusBars rows={sections.teachers || []} />}
+              table={<TeacherTable rows={sections.teachers || []} />}
+              csvRows={sections.teachers as unknown as Array<Record<string, unknown>>}
+              csvName="grade-review-teachers"
+            />
+          </SectionGate>
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             <ReportChartFrame
@@ -618,56 +674,44 @@ export function ReportsTab() {
                 />
               }
             />
-            <ReportChartFrame
-              title="Gradebook audit composition"
-              takeaway={`${sections.audit?.summary?.noGradeStudents ?? 0} student(s) have no grades; ${sections.audit?.summary?.zeroOnlyStudents ?? 0} have only zero scores.`}
-              caption="A score of 0 is a real grade. An empty cell is not. Students can be partial and have a zero at the same time."
-              chart={<AuditCompositionChart data={sections.audit?.summary} />}
-              table={
-                <ReportMiniTable
-                  headers={["Class", "Students", "%"]}
-                  rows={[
-                    ["No grades", sections.audit?.summary?.noGradeStudents ?? 0, `${sections.audit?.summary?.noGradePct ?? 0}%`],
-                    ["All-zero", sections.audit?.summary?.zeroOnlyStudents ?? 0, `${sections.audit?.summary?.zeroOnlyPct ?? 0}%`],
-                    ["Complete", sections.audit?.summary?.completeStudents ?? 0, `${sections.audit?.summary?.completePct ?? 0}%`],
-                    ["Partial", sections.audit?.summary?.partialStudents ?? 0, "—"],
-                  ]}
-                />
-              }
-            />
           </div>
 
-          <BreakdownTables rows={sections.breakdowns || {}} />
+          <SectionGate loaded={hasSection("students")} title="outcome breakdowns" error={errorFor("students")} onRetry={() => progressive.retrySection("students")}>
+            <BreakdownTables rows={sections.breakdowns || {}} />
+          </SectionGate>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-            <h3 className="text-sm font-extrabold tracking-tight text-slate-900">School profile & demographics</h3>
-            <p className="mt-1 text-sm text-slate-600">
-              {sections.demographics?.totals?.activeStudents ?? 0} active students · {sections.demographics?.totals?.teachers ?? 0} teachers · {sections.demographics?.totals?.classes ?? 0} classes · {sections.demographics?.totals?.subjectRooms ?? 0} subject rooms
-            </p>
-            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              {([
-                ["Gender", sections.demographics?.studentsByGender],
-                ["Stream", sections.demographics?.studentsByStream],
-                ["Division", sections.demographics?.studentsByDivision],
-                ["Grade level", sections.demographics?.studentsByGradeLevel],
-                ["Class", sections.demographics?.studentsByClass],
-              ] as Array<[string, Array<{ label: string; count: number; pct: number }>]>).map(([label, rows]) => (
-                <div key={label}>
-                  <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</p>
-                  <div className="space-y-1.5">
-                    {(rows || []).slice(0, 8).map((row) => (
-                      <div key={row.label} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate font-medium text-slate-600">{row.label}</span>
-                        <span className="font-mono font-bold text-slate-900">{row.count} · {row.pct}%</span>
-                      </div>
-                    ))}
+          <SectionGate loaded={hasSection("demographics")} title="school demographics" error={errorFor("demographics")} onRetry={() => progressive.retrySection("demographics")}>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+              <h3 className="text-sm font-extrabold tracking-tight text-slate-900">School profile & demographics</h3>
+              <p className="mt-1 text-sm text-slate-600">
+                {sections.demographics?.totals?.activeStudents ?? 0} active students · {sections.demographics?.totals?.teachers ?? 0} teachers · {sections.demographics?.totals?.classes ?? 0} classes · {sections.demographics?.totals?.subjectRooms ?? 0} subject rooms
+              </p>
+              <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                {([
+                  ["Gender", sections.demographics?.studentsByGender],
+                  ["Stream", sections.demographics?.studentsByStream],
+                  ["Division", sections.demographics?.studentsByDivision],
+                  ["Grade level", sections.demographics?.studentsByGradeLevel],
+                  ["Class", sections.demographics?.studentsByClass],
+                ] as Array<[string, Array<{ label: string; count: number; pct: number }>]>).map(([label, rows]) => (
+                  <div key={label}>
+                    <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</p>
+                    <div className="space-y-1.5">
+                      {(rows || []).slice(0, 8).map((row) => (
+                        <div key={row.label} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-medium text-slate-600">{row.label}</span>
+                          <span className="font-mono font-bold text-slate-900">{row.count} · {row.pct}%</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          </SectionGate>
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <SectionGate loaded={hasSection("performers")} title="top performers" error={errorFor("performers")} onRetry={() => progressive.retrySection("performers")}>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
               <h3 className="text-sm font-extrabold tracking-tight text-slate-900">Top performers · school-wide</h3>
               <p className="mb-3 mt-1 text-xs text-slate-500">Minimum {sections.performers?.qualifications?.minSubjects ?? 3} graded subjects. Ties share a rank.</p>
@@ -701,13 +745,17 @@ export function ReportsTab() {
                 </details>
               </div>
             </div>
+            </SectionGate>
+            <SectionGate loaded={hasSection("honorroll")} title="honor roll" error={errorFor("honorroll")} onRetry={() => progressive.retrySection("honorroll")}>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
               <h3 className="text-sm font-extrabold tracking-tight text-slate-900">Honor roll</h3>
               <p className="mb-3 mt-1 text-xs text-slate-500">Eligibility uses the school average and lowest subject. Near-miss is not an award.</p>
               <HonorRollBlock rows={sections.honorRoll || []} />
             </div>
+            </SectionGate>
           </div>
 
+          <SectionGate loaded={hasSection("promotion")} title="double-promotion candidates" error={errorFor("promotion")} onRetry={() => progressive.retrySection("promotion")}>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
             <h3 className="text-sm font-extrabold tracking-tight text-slate-900">Double-promotion candidates</h3>
             <p className="mb-3 mt-1 text-xs text-slate-500">Advisory only. The Principal must approve; nothing is written to promotion records.</p>
@@ -723,7 +771,9 @@ export function ReportsTab() {
               </p>
             )}
           </div>
+          </SectionGate>
 
+          <SectionGate loaded={hasSection("teacherperformance")} title="teacher performance" error={errorFor("teacherperformance")} onRetry={() => progressive.retrySection("teacherperformance")}>
           <ReportChartFrame
             title="Teacher performance"
             takeaway="Completeness is the share of expected assignments fully submitted; the index also weighs timeliness, acceptance and data quality."
@@ -747,7 +797,9 @@ export function ReportsTab() {
             csvRows={sections.teacherPerformance as unknown as Array<Record<string, unknown>>}
             csvName="grade-review-teacher-performance"
           />
+          </SectionGate>
 
+          <SectionGate loaded={hasSection("audit")} title="gradebook audit" error={errorFor("audit")} onRetry={() => progressive.retrySection("audit")}>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -766,6 +818,26 @@ export function ReportsTab() {
                   <option key={filter} value={filter}>{filter.replaceAll("_", " ")}</option>
                 ))}
               </select>
+            </div>
+            <div className="mt-4">
+              <ReportChartFrame
+                title="Audit composition"
+                takeaway={`${sections.audit?.summary?.noGradeStudents ?? 0} student(s) have no grades; ${sections.audit?.summary?.zeroOnlyStudents ?? 0} have only zero scores.`}
+                caption="A score of 0 is a real grade. An empty cell is not. Students can be partial and have a zero at the same time."
+                chart={<AuditCompositionChart data={sections.audit?.summary} />}
+                table={
+                  <ReportMiniTable
+                    headers={["Class", "Students"]}
+                    rows={[
+                      ["No grades", sections.audit?.summary?.composition?.noGrades ?? sections.audit?.summary?.noGradeStudents ?? 0],
+                      ["All-zero", sections.audit?.summary?.composition?.zeroOnly ?? sections.audit?.summary?.zeroOnlyStudents ?? 0],
+                      ["Invalid", sections.audit?.summary?.composition?.invalid ?? 0],
+                      ["Partial", sections.audit?.summary?.composition?.partial ?? 0],
+                      ["Complete", sections.audit?.summary?.composition?.complete ?? 0],
+                    ]}
+                  />
+                }
+              />
             </div>
             <div className="mt-3">
               <ReportMiniTable
@@ -807,7 +879,9 @@ export function ReportsTab() {
               </div>
             </div>
           </div>
+          </SectionGate>
 
+          <SectionGate loaded={hasSection("recommendations")} title="school review recommendations" error={errorFor("recommendations")} onRetry={() => progressive.retrySection("recommendations")}>
           <div className="space-y-3">
             <h3 className="text-sm font-extrabold tracking-tight text-slate-900">Recommendations for school review</h3>
             {(sections.recommendations || []).length ? (
@@ -822,6 +896,7 @@ export function ReportsTab() {
               </p>
             )}
           </div>
+          </SectionGate>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-500">
             <p className="font-bold uppercase tracking-wider text-slate-400">How to read this</p>
@@ -833,7 +908,7 @@ export function ReportsTab() {
           </div>
 
           {/* Hidden A4 pages captured by the client-side PDF engine. */}
-          {exporting ? (
+          {progressive.exporting ? (
             <ReportPrintDocument
               filters={filters}
               scope={scope}

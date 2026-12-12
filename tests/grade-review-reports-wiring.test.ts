@@ -22,6 +22,9 @@ const tab = read("src/features/grade-review/reports/ReportsTab.tsx");
 const route = read("services/academic/src/routes/examRoutes.ts");
 const service = read("services/academic/src/services/gradeReviewReportService.ts");
 const controller = read("services/academic/src/controllers/gradeReviewReportController.ts");
+const reportsHook = read(
+  "src/features/grade-review/reports/useGradeReviewReportsQuery.ts"
+);
 
 check(page.includes("ReportsTab") && page.includes('"reports"'), "Grade Review exposes the Reports tab");
 check(
@@ -32,8 +35,15 @@ check(
   "Reports tab renders the chart system"
 );
 check(
-  tab.includes("ReportPrintDocument") && tab.includes("exportPdf"),
+  tab.includes("ReportPrintDocument") &&
+    tab.includes("requestPdf") &&
+    reportsHook.includes("exportPdf"),
   "Reports tab wires the PDF print document"
+);
+check(
+  reportsHook.includes("REPORT_SECTION_QUEUE") &&
+    reportsHook.includes("index < enabledCount"),
+  "Reports load one section at a time from top to bottom"
 );
 check(
   route.includes("/grade-review/reports/:section") &&
