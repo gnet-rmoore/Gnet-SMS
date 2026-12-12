@@ -1452,7 +1452,13 @@ function buildHonorRoll(context: ReportContext) {
     row.rankInDivision =
       divisionRanks.get(row.divisionName)?.find((item) => item.studentId === row.studentId)?.rank ?? null;
   }
-  return rows.sort((a, b) => b.overallAverage - a.overallAverage);
+  // Only the highest marks in each honor band (ties at the cutoff are kept).
+  const limited = [
+    ...rankGroups(rows, (row) => row.band || "NONE", {
+      topN: Math.max(1, context.scope.topN || 10),
+    }).values(),
+  ].flat();
+  return limited.sort((a, b) => b.overallAverage - a.overallAverage);
 }
 
 function buildDoublePromotion(context: ReportContext) {
@@ -1568,9 +1574,15 @@ function buildDoublePromotion(context: ReportContext) {
     row.rankInDivision =
       byDivision.get(row.divisionName)?.find((item) => item.studentId === row.studentId)?.rank ?? null;
   }
-  return rows
-    .filter((row) => row.proposedGradeLevelId)
-    .sort((a, b) => b.overallAverage - a.overallAverage);
+  // Only the highest marks in each proposed grade level (ties at the cutoff
+  // are kept), mirroring the honor-roll limit.
+  const candidates = rows.filter((row) => row.proposedGradeLevelId);
+  const limited = [
+    ...rankGroups(candidates, (row) => row.proposedGradeLevelId || "none", {
+      topN: Math.max(1, context.scope.topN || 10),
+    }).values(),
+  ].flat();
+  return limited.sort((a, b) => b.overallAverage - a.overallAverage);
 }
 
 function buildAudit(context: ReportContext, input: ReportScopeInput) {
