@@ -1,3 +1,6 @@
+import type { AssessmentStructureColumn } from "../../lib/assessmentStructure";
+import { computeRowRollup } from "../gradebook/lib/rowRollup";
+
 export type GradePerson = {
   id: string;
   name: string;
@@ -15,6 +18,8 @@ export type StructureColumnInfo = {
   weightPct: number;
   /** Position in the Gradebook structure (for ordering the review matrix). */
   order?: number;
+  /** Mirrors the Gradebook structure flag; inactive columns are not totalled. */
+  isActive?: boolean;
 };
 
 export type ReviewGrade = {
@@ -214,35 +219,54 @@ function totalForRow(
   cells: Record<string, ReviewGrade>,
   columns: ReviewMatrixColumn[]
 ): ReviewMatrixTotal {
-  let earned = 0;
-  let possible = 0;
-  let weightedSum = 0;
-  let weightTotal = 0;
-  let entered = 0;
+  // Reuse the Gradebook's own rollup so the review Total can never drift from
+  // the Total a teacher sees in the gradebook.
+  const scores: Record<
+    string,
+    {
+      grade: number | null;
+      status: string;
+      isLocked: boolean;
+      isIncomplete: boolean;
+      incompleteNote: string | null;
+      entryId: string | null;
+    }
+  > = {};
+  const rowColumns: AssessmentStructureColumn[] = [];
+  const seen = new Set<string>();
   for (const column of columns) {
     const grade = cells[column.columnId];
-    const score = Number(grade?.score);
-    if (grade?.score == null || !Number.isFinite(score)) continue;
-    entered++;
-    const max = Number(column.column?.maxScore) || 0;
-    const weight = Number(column.column?.weightPct) || 0;
-    if (max > 0) {
-      earned += score;
-      possible += max;
-      weightedSum += (score / max) * weight;
-      weightTotal += weight;
-    } else {
-      // Legacy entries without a structure column are already percentages.
-      weightedSum += (score / 100) * (weight || 100);
-      weightTotal += weight || 100;
+    if (!grade) continue;
+    const meta = grade.structureColumn || column.column;
+    if (meta?.isActive === false) continue;
+    scores[column.columnId] = {
+      grade: grade.score ?? null,
+      status: grade.status,
+      isLocked: false,
+      isIncomplete: false,
+      incompleteNote: null,
+      entryId: null,
+    };
+    if (!seen.has(column.columnId)) {
+      seen.add(column.columnId);
+      rowColumns.push({
+        id: column.columnId,
+        shortCode: meta?.shortCode,
+        label: meta?.label,
+        // Legacy rows without structure metadata are already percentages.
+        maxScore: meta ? meta.maxScore : 100,
+        weightPct: meta?.weightPct ?? 0,
+        isActive: true,
+      });
     }
   }
+  const rollup = computeRowRollup(scores, rowColumns);
   return {
-    earned,
-    possible,
-    weighted: weightTotal > 0 ? (weightedSum / weightTotal) * 100 : null,
-    entered,
-    columns: columns.length,
+    earned: rollup.earned,
+    possible: rollup.possible,
+    weighted: rollup.total,
+    entered: rollup.entered,
+    columns: rowColumns.length,
   };
 }
 

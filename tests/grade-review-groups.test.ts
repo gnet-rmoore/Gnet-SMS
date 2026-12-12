@@ -184,6 +184,22 @@ assert(
   "matrix headers follow the gradebook structure order"
 );
 
+// Same column id, different stream track semantics: each student's total must
+// use their own max/weight, not the header's first-seen values.
+const perStudentMeta = buildReviewMatrix([
+  grade({ id: "p1", studentId: "s1", student: { id: "s1", name: "A", stream: "ARTS" }, structureColumnId: "hw", structureColumn: { ...hw, maxScore: 10, weightPct: 20 }, score: 5 }),
+  grade({ id: "p2", studentId: "s2", student: { id: "s2", name: "B", stream: "SCIENCE" }, structureColumnId: "hw", structureColumn: { ...hw, maxScore: 20, weightPct: 50 }, score: 10 }),
+]);
+assert(
+  Math.round(perStudentMeta.rows.find((row) => row.studentId === "s2")!.total.weighted || 0) === 50,
+  "row total uses the student's own column max and weight"
+);
+
+const clamped = buildReviewMatrix([
+  grade({ id: "over", studentId: "s1", structureColumnId: "hw", structureColumn: hw, score: 15 }),
+]);
+assert(clamped.rows[0].total.earned === 10, "row total clamps points to the column max");
+
 console.log("\n=========================================");
 if (failed) {
   console.error(` ${failed} assertion(s) failed`);

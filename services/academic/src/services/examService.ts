@@ -358,6 +358,7 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
             maxScore: defaultMaxScoreForColumn(structureColumn),
             weightPct: Number(structureColumn.weightPct) || 0,
             order: structureIndex,
+            isActive: structureColumn.isActive !== false,
           }
         : null,
       classroom: cls
@@ -1808,6 +1809,12 @@ export const examService = {
     // SUBMITTED so it does not vanish from the review queue; accepted marks
     // still have to be reopened first.
     const adminEditSubmitted = isAdmin && existing?.status === "SUBMITTED";
+    // A reviewer may also correct a returned/reopened mark after the deadline.
+    const adminCorrectingReview =
+      isAdmin &&
+      existing != null &&
+      (["SUBMITTED", "REJECTED"].includes(existing.status) ||
+        (existing.status === "DRAFT" && Boolean(existing.reviewedBy)));
 
     if (status === "SUBMITTED" || status === "DRAFT") {
       // Grants/reopens may extend the deadline, but never bypass a release.
@@ -1820,7 +1827,7 @@ export const examService = {
         prisma,
         studentId,
         classId,
-        allowAfterDeadline: Boolean(matchedGrant) || wasReopened || adminEditSubmitted,
+        allowAfterDeadline: Boolean(matchedGrant) || wasReopened || adminCorrectingReview,
         allowBeforeStart: status === "DRAFT",
       });
     }
@@ -2684,6 +2691,12 @@ export const examService = {
     // SUBMITTED so it does not vanish from the review queue; accepted marks
     // still have to be reopened first.
     const adminEditSubmitted = isAdmin && existing?.status === "SUBMITTED";
+    // A reviewer may also correct a returned/reopened mark after the deadline.
+    const adminCorrectingReview =
+      isAdmin &&
+      existing != null &&
+      (["SUBMITTED", "REJECTED"].includes(existing.status) ||
+        (existing.status === "DRAFT" && Boolean(existing.reviewedBy)));
 
     if (status === "SUBMITTED" || status === "DRAFT") {
       // Grants/reopens may extend the deadline, but never bypass a release.
@@ -2696,7 +2709,7 @@ export const examService = {
         prisma,
         studentId,
         classId,
-        allowAfterDeadline: Boolean(matchedGrant) || wasReopened || adminEditSubmitted,
+        allowAfterDeadline: Boolean(matchedGrant) || wasReopened || adminCorrectingReview,
         allowBeforeStart: status === "DRAFT",
       });
     }

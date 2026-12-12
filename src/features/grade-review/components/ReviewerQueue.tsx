@@ -867,7 +867,7 @@ export function ReviewerQueue({
                                         <p className="font-mono text-[10px] font-bold text-slate-400">
                                           {row.total.possible > 0
                                             ? `${row.total.earned}/${row.total.possible}`
-                                            : `${row.total.entered}/${row.total.columns}`}
+                                            : `${row.total.entered} entered`}
                                         </p>
                                       </td>
                                       <td className="px-4 py-3">
