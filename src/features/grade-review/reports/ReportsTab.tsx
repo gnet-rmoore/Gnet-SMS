@@ -344,7 +344,9 @@ export function ReportsTab() {
   const { periods, activePeriod, loading: calendarLoading } = useAcademicCalendarQuery();
   const [filters, setFilters] = React.useState<ReportFilters>({
     scopeType: "PERIOD",
-    statusMode: "OFFICIAL",
+    // Review-time reporting: include marks that are submitted and still
+    // awaiting a decision so the numbers move as grades come in.
+    statusMode: "PROVISIONAL",
     topN: 10,
     page: 1,
     pageSize: 25,
@@ -525,8 +527,10 @@ export function ReportsTab() {
           </Field>
           <Field label={r("gradeMode", "Grade mode")}>
             <select className={inputClass} value={filters.statusMode} onChange={(event) => update({ statusMode: event.target.value as ReportFilters["statusMode"] })}>
-              <option value="OFFICIAL">{r("official", "Official (reviewed)")}</option>
-              <option value="PROVISIONAL">{r("provisional", "Provisional (incl. submitted)")}</option>
+              <option value="OFFICIAL">{r("official", "Official (approved only)")}</option>
+              <option value="PROVISIONAL">
+                {r("provisional", "Provisional (includes submitted for review)")}
+              </option>
             </select>
           </Field>
         </div>
@@ -535,8 +539,13 @@ export function ReportsTab() {
             <CalendarDays className="h-3.5 w-3.5 text-indigo-500" />
             {scope.schoolYearLabel || scope.schoolYearKey} · {scope.scopeType === "YEAR" ? "Full year" : scope.componentLabel || scope.periodLabel} · Pass mark {scope.threshold}% ·{" "}
             <span className={scope.statusMode === "OFFICIAL" ? "text-emerald-700" : "text-amber-700"}>
-              {scope.statusMode}
+              {scope.statusMode === "OFFICIAL" ? "Official" : "Provisional"}
             </span>
+            {scope.statusMode === "PROVISIONAL" ? (
+              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700 ring-1 ring-amber-100">
+                Includes submitted marks (may change until approved)
+              </span>
+            ) : null}
           </p>
         ) : null}
         {!progressive.allSectionsLoaded ? (
