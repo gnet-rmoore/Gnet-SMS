@@ -184,6 +184,69 @@ export function groupIntoBundles(grades: ReviewGrade[]): SubmissionBundle[] {
   );
 }
 
+export type ReviewMatrixColumn = {
+  key: string;
+  columnId: string;
+  column: StructureColumnInfo | null;
+};
+
+export type ReviewMatrixRow = {
+  studentId: string;
+  student?: GradePerson;
+  stream: string | null;
+  /** structureColumnId -> the mark for this student in that column. */
+  cells: Record<string, ReviewGrade>;
+};
+
+/**
+ * Pivot a submission's marks into a gradebook matrix: one column per
+ * Gradebook structure column, one row per student.
+ */
+export function buildReviewMatrix(grades: ReviewGrade[]): {
+  columns: ReviewMatrixColumn[];
+  rows: ReviewMatrixRow[];
+} {
+  const columns: ReviewMatrixColumn[] = [];
+  const columnIndex = new Map<string, number>();
+  const rows: ReviewMatrixRow[] = [];
+  const rowIndex = new Map<string, number>();
+
+  for (const grade of grades) {
+    const columnId = grade.structureColumnId || "none";
+    let colIndex = columnIndex.get(columnId);
+    if (colIndex === undefined) {
+      colIndex = columns.length;
+      columnIndex.set(columnId, colIndex);
+      columns.push({ key: columnId, columnId, column: grade.structureColumn || null });
+    } else if (!columns[colIndex].column && grade.structureColumn) {
+      columns[colIndex].column = grade.structureColumn;
+    }
+
+    const studentId = grade.studentId || grade.student?.id || grade.id;
+    let rowIdx = rowIndex.get(studentId);
+    if (rowIdx === undefined) {
+      rowIdx = rows.length;
+      rowIndex.set(studentId, rowIdx);
+      rows.push({
+        studentId,
+        student: grade.student,
+        stream: grade.student?.stream || null,
+        cells: {},
+      });
+    }
+    const row = rows[rowIdx];
+    row.cells[columnId] = grade;
+    if (!row.student && grade.student) row.student = grade.student;
+    if (!row.stream && grade.student?.stream) row.stream = grade.student.stream;
+  }
+
+  columns.sort((a, b) =>
+    (a.column?.shortCode || a.columnId).localeCompare(b.column?.shortCode || b.columnId)
+  );
+  rows.sort((a, b) => (a.student?.name || "").localeCompare(b.student?.name || ""));
+  return { columns, rows };
+}
+
 export type AssessmentGroup = {
   key: string;
   title: string;

@@ -3,6 +3,7 @@
  * Run: npx tsx tests/grade-review-groups.test.ts
  */
 import {
+  buildReviewMatrix,
   displayScore,
   filterByStreamTab,
   groupBundlesByAssessment,
@@ -146,6 +147,25 @@ assert(
   sameClassTwoSubjects.length === 2,
   "different subjects are separate submission bundles"
 );
+
+const matrix = buildReviewMatrix([
+  grade({ id: "m1", studentId: "s1", student: { id: "s1", name: "Ada", stream: "ARTS" }, structureColumnId: "hw", structureColumn: hw, score: 5 }),
+  grade({ id: "m2", studentId: "s1", student: { id: "s1", name: "Ada", stream: "ARTS" }, structureColumnId: "qz", structureColumn: { ...hw, id: "qz", shortCode: "QZ", label: "Quiz", maxScore: 10, weightPct: 30 }, score: 7 }),
+  grade({ id: "m3", studentId: "s2", student: { id: "s2", name: "Bob", stream: "SCIENCE" }, structureColumnId: "hw", structureColumn: hw, score: 9 }),
+]);
+assert(
+  matrix.columns.map((column) => column.columnId).join(",") === "hw,qz",
+  "matrix columns are the assessment's structure columns"
+);
+assert(
+  matrix.rows.map((row) => row.student?.name).join(",") === "Ada,Bob",
+  "matrix rows are students sorted by name"
+);
+assert(
+  matrix.rows[0].cells.hw?.id === "m1" && matrix.rows[0].cells.qz?.id === "m2",
+  "matrix cells map each student to each column"
+);
+assert(matrix.rows[1].cells.qz === undefined, "a missing mark leaves its cell empty");
 
 console.log("\n=========================================");
 if (failed) {

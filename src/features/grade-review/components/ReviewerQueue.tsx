@@ -26,10 +26,10 @@ import { UserAvatar } from "../../../components/UserAvatar";
 import { StudentStreamBadge } from "../../../components/StudentStreamBadge";
 import { gradeReviewApi } from "../api";
 import {
+  buildReviewMatrix,
   displayScore,
   filterByStreamTab,
   groupBundlesByAssessment,
-  groupGradesByColumn,
   groupIntoBundles,
   gradebookHref,
   reviewStreamTabs,
@@ -201,7 +201,7 @@ export function ReviewerQueue({
       {
         tabs: ReturnType<typeof reviewStreamTabs>;
         streamScoped: boolean;
-        columnGroups: ReturnType<typeof groupGradesByColumn>;
+        matrix: ReturnType<typeof buildReviewMatrix>;
       }
     >();
     for (const group of visibleGroups) {
@@ -216,7 +216,7 @@ export function ReviewerQueue({
         map.set(bundle.key, {
           tabs,
           streamScoped,
-          columnGroups: groupGradesByColumn(
+          matrix: buildReviewMatrix(
             streamScoped ? filterByStreamTab(bundle.grades, activeTab) : bundle.grades
           ),
         });
@@ -575,7 +575,7 @@ export function ReviewerQueue({
             const view = bundleViews.get(bundle.key);
             const tabs = view?.tabs || [];
             const activeTab = streamTab[bundle.key] || "ALL";
-            const columnGroups = view?.columnGroups || [];
+            const matrix = view?.matrix || { columns: [], rows: [] };
             return (
               <motion.div
                 key={bundle.key}
@@ -746,7 +746,7 @@ export function ReviewerQueue({
                             ))}
                           </div>
                         )}
-                        {columnGroups.length === 0 ? (
+                        {matrix.rows.length === 0 ? (
                           <div className="px-5 py-10 text-center">
                             <Inbox className="mx-auto h-6 w-6 text-slate-300" />
                             <p className="mt-2 text-sm font-bold text-slate-600">
@@ -756,141 +756,173 @@ export function ReviewerQueue({
                               Pick another stream tab to see its marks.
                             </p>
                           </div>
-                        ) : null}
-                        {columnGroups.map((group) => (
-                          <div key={group.key}>
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-slate-100 bg-slate-50/80 px-4 py-2.5 sm:px-5">
-                              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
-                                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
-                                {group.column?.shortCode || group.columnId}
-                              </span>
-                              {group.column?.label && (
-                                <span className="text-xs font-medium text-slate-500">
-                                  {group.column.label}
-                                </span>
-                              )}
-                              {group.column && (
-                                <span className="rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-500 ring-1 ring-slate-200">
-                                  /{group.column.maxScore} · {group.column.weightPct}%
-                                </span>
-                              )}
-                              <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-slate-500 ring-1 ring-slate-200">
-                                {group.grades.length}{" "}
-                                {group.grades.length === 1 ? "student" : "students"}
-                              </span>
-                            </div>
-                            <div className="overflow-x-auto">
-                              <table className="w-full min-w-[560px] text-left text-sm">
-                                <thead>
-                                  <tr className="border-b border-slate-100 text-[10px] uppercase tracking-[0.14em] text-slate-400">
-                                    <th className="w-10 px-4 py-2.5">
-                                      <input
-                                        type="checkbox"
-                                        checked={group.grades.every((g) => selected.has(g.id))}
-                                        onChange={() =>
-                                          toggleSelect(group.grades.map((g) => g.id))
-                                        }
-                                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                                        aria-label="Select column marks"
-                                      />
+                        ) : (
+                          <div className="overflow-x-auto">
+                            <table className="w-full min-w-[640px] text-left text-sm">
+                              <thead>
+                                <tr className="border-y border-slate-100 bg-slate-50/80 text-[10px] uppercase tracking-[0.12em] text-slate-500">
+                                  <th className="sticky left-0 z-20 min-w-[15rem] bg-slate-50/95 px-4 py-3 font-extrabold">
+                                    Student
+                                  </th>
+                                  {view?.streamScoped ? (
+                                    <th className="px-3 py-3 font-extrabold">Stream</th>
+                                  ) : null}
+                                  {matrix.columns.map((column) => (
+                                    <th
+                                      key={column.key}
+                                      className="min-w-[7rem] px-3 py-3 text-center font-extrabold"
+                                    >
+                                      <span className="block text-slate-700">
+                                        {column.column?.shortCode || column.columnId}
+                                      </span>
+                                      {column.column?.label ? (
+                                        <span className="mx-auto block max-w-[8rem] truncate text-[10px] font-semibold normal-case tracking-normal text-slate-400">
+                                          {column.column.label}
+                                        </span>
+                                      ) : null}
+                                      {column.column ? (
+                                        <span className="block font-mono text-[10px] font-bold normal-case tracking-normal text-slate-400">
+                                          /{column.column.maxScore} · {column.column.weightPct}%
+                                        </span>
+                                      ) : null}
                                     </th>
-                                    <th className="px-2 py-2.5 font-extrabold">Student</th>
-                                    {view?.streamScoped ? (
-                                      <th className="px-2 py-2.5 font-extrabold">Stream</th>
-                                    ) : null}
-                                    <th className="px-2 py-2.5 font-extrabold">Score</th>
-                                    <th className="px-4 py-2.5 text-right font-extrabold">
-                                      Decision
-                                    </th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-50">
-                                  {group.grades.map((grade) => {
-                                    const name = grade.student?.name || "Student";
-                                    return (
-                                      <tr
-                                        key={grade.id}
-                                        className="transition-colors hover:bg-slate-50/80"
-                                      >
-                                        <td className="px-4 py-3">
+                                  ))}
+                                  <th className="px-4 py-3 text-right font-extrabold">Row</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-50">
+                                {matrix.rows.map((row) => {
+                                  const name = row.student?.name || "Student";
+                                  const rowGrades = Object.values(row.cells);
+                                  return (
+                                    <tr
+                                      key={row.studentId}
+                                      className="group transition-colors hover:bg-slate-50/80"
+                                    >
+                                      <td className="sticky left-0 z-10 bg-white px-4 py-3 group-hover:bg-slate-50">
+                                        <div className="flex min-w-0 items-center gap-2.5">
                                           <input
                                             type="checkbox"
-                                            checked={selected.has(grade.id)}
-                                            onChange={() => toggleSelect([grade.id])}
+                                            checked={rowGrades.every((g) => selected.has(g.id))}
+                                            onChange={() =>
+                                              toggleSelect(rowGrades.map((g) => g.id))
+                                            }
                                             className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                                             aria-label={`Select ${name}`}
                                           />
+                                          <UserAvatar
+                                            name={name}
+                                            userId={row.student?.id}
+                                            size="sm"
+                                          />
+                                          <div className="min-w-0">
+                                            <p className="truncate text-sm font-extrabold tracking-tight text-slate-900">
+                                              {name}
+                                            </p>
+                                            <p className="truncate text-xs font-medium text-slate-500">
+                                              {row.student?.email || "—"}
+                                            </p>
+                                          </div>
+                                        </div>
+                                      </td>
+                                      {view?.streamScoped ? (
+                                        <td className="px-3 py-3">
+                                          <StudentStreamBadge stream={row.stream} />
                                         </td>
-                                        <td className="px-2 py-3">
-                                          <div className="flex min-w-0 items-center gap-2.5">
-                                            <UserAvatar
-                                              name={name}
-                                              userId={grade.student?.id}
-                                              size="sm"
-                                            />
-                                            <div className="min-w-0">
-                                              <p className="truncate text-sm font-extrabold tracking-tight text-slate-900">
-                                                {name}
-                                              </p>
-                                              <p className="truncate text-xs font-medium text-slate-500">
-                                                {grade.student?.email || "—"}
-                                              </p>
+                                      ) : null}
+                                      {matrix.columns.map((column) => {
+                                        const grade = row.cells[column.columnId];
+                                        if (!grade) {
+                                          return (
+                                            <td
+                                              key={column.key}
+                                              className="px-3 py-3 text-center text-slate-300"
+                                            >
+                                              –
+                                            </td>
+                                          );
+                                        }
+                                        return (
+                                          <td key={column.key} className="px-3 py-3">
+                                            <div className="flex flex-col items-center gap-1">
+                                              <span className="rounded-lg bg-indigo-50 px-2 py-0.5 font-mono text-xs font-extrabold text-indigo-700">
+                                                {displayScore(grade)}
+                                              </span>
+                                              <div className="flex items-center gap-0.5">
+                                                <button
+                                                  type="button"
+                                                  disabled={busy}
+                                                  title="Approve this mark"
+                                                  onClick={() =>
+                                                    approveIds(
+                                                      [grade.id],
+                                                      `${name} — ${displayScore(grade)}`
+                                                    )
+                                                  }
+                                                  className="rounded-md p-1 text-emerald-600 transition-colors hover:bg-emerald-50 disabled:opacity-50"
+                                                >
+                                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  disabled={busy}
+                                                  title="Return this mark"
+                                                  onClick={() =>
+                                                    setRejectModal({
+                                                      ids: [grade.id],
+                                                      feedback: "",
+                                                      label: `${name} — ${displayScore(grade)}`,
+                                                    })
+                                                  }
+                                                  className="rounded-md p-1 text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50"
+                                                >
+                                                  <XCircle className="h-3.5 w-3.5" />
+                                                </button>
+                                              </div>
                                             </div>
-                                          </div>
-                                        </td>
-                                        {view?.streamScoped ? (
-                                          <td className="px-2 py-3">
-                                            <StudentStreamBadge
-                                              stream={grade.student?.stream}
-                                            />
                                           </td>
-                                        ) : null}
-                                        <td className="px-2 py-3">
-                                          <span className="rounded-lg bg-indigo-50 px-2.5 py-1 font-mono text-sm font-extrabold text-indigo-700">
-                                            {displayScore(grade)}
-                                          </span>
-                                        </td>
-                                        <td className="px-4 py-3">
-                                          <div className="flex items-center justify-end gap-2">
-                                            <button
-                                              type="button"
-                                              disabled={busy}
-                                              onClick={() =>
-                                                approveIds(
-                                                  [grade.id],
-                                                  `${name} — ${displayScore(grade)}`
-                                                )
-                                              }
-                                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
-                                            >
-                                              <CheckCircle2 className="h-3.5 w-3.5" />
-                                              Approve
-                                            </button>
-                                            <button
-                                              type="button"
-                                              disabled={busy}
-                                              onClick={() =>
-                                                setRejectModal({
-                                                  ids: [grade.id],
-                                                  feedback: "",
-                                                  label: `${name} — ${displayScore(grade)}`,
-                                                })
-                                              }
-                                              className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50"
-                                            >
-                                              <XCircle className="h-3.5 w-3.5" />
-                                              Return
-                                            </button>
-                                          </div>
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                              </table>
-                            </div>
+                                        );
+                                      })}
+                                      <td className="px-4 py-3">
+                                        <div className="flex items-center justify-end gap-1">
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            title="Approve this student's marks"
+                                            onClick={() =>
+                                              approveIds(
+                                                rowGrades.map((g) => g.id),
+                                                name
+                                              )
+                                            }
+                                            className="rounded-lg p-1.5 text-emerald-600 transition-colors hover:bg-emerald-50 disabled:opacity-50"
+                                          >
+                                            <CheckCircle2 className="h-4 w-4" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={busy}
+                                            title="Return this student's marks"
+                                            onClick={() =>
+                                              setRejectModal({
+                                                ids: rowGrades.map((g) => g.id),
+                                                feedback: "",
+                                                label: `${name} (${rowGrades.length} marks)`,
+                                              })
+                                            }
+                                            className="rounded-lg p-1.5 text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50"
+                                          >
+                                            <XCircle className="h-4 w-4" />
+                                          </button>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
                           </div>
-                        ))}
+                        )}
                       </div>
                     </motion.div>
                   )}
