@@ -13,7 +13,7 @@ import {
   CheckCheck,
   Inbox,
   School,
-  ExternalLink,
+  ArrowRight,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Link } from "react-router-dom";
@@ -70,8 +70,11 @@ function BundleMeta({
         {label}
       </span>
       <span
+        title={value}
         className={`truncate ${
-          muted ? "text-xs font-semibold text-slate-400" : "text-sm font-extrabold text-slate-900"
+          muted
+            ? "text-xs font-semibold text-slate-400"
+            : "text-base font-extrabold text-slate-900"
         }`}
       >
         {value}
@@ -483,6 +486,8 @@ export function ReviewerQueue({
             const groupAllSelected =
               groupIds.length > 0 && groupIds.every((id) => selected.has(id));
             const groupAvg = avgOf(group.grades);
+            const groupSubmissionTotal =
+              assessmentTotals[group.key] ?? group.bundles.length;
             return (
               <section key={group.key} className="space-y-3">
                 <div className="flex flex-col gap-3 rounded-[24px] border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] sm:p-6 lg:flex-row lg:items-center lg:justify-between">
@@ -498,7 +503,8 @@ export function ReviewerQueue({
                       {group.subjectName ? <span>{group.subjectName}</span> : null}
                       <span>{group.grades.length} marks</span>
                       <span>
-                        {group.bundles.length} submission{group.bundles.length === 1 ? "" : "s"}
+                        {groupSubmissionTotal} submission
+                        {groupSubmissionTotal === 1 ? "" : "s"}
                       </span>
                       {groupAvg != null ? <span>avg {groupAvg.toFixed(0)}%</span> : null}
                       {group.teacherNames.length ? (
@@ -599,7 +605,7 @@ export function ReviewerQueue({
                         <BundleMeta
                           icon={BookOpen}
                           label="Subject"
-                          value={bundle.subjectName || "Subject"}
+                          value={bundle.subjectName || "Not specified"}
                         />
                         <BundleMeta icon={School} label="Class" value={bundle.classroomName} />
                         <BundleMeta icon={User} label="Teacher" value={bundle.teacherName} />
@@ -643,7 +649,7 @@ export function ReviewerQueue({
                       to={gradebookHref(slug, bundle)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-indigo-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50/50"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" />
+                      <ArrowRight className="h-3.5 w-3.5" />
                       Open gradebook
                     </Link>
                     <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -699,6 +705,7 @@ export function ReviewerQueue({
                               <button
                                 key={tab.key}
                                 type="button"
+                                aria-pressed={activeTab === tab.key}
                                 onClick={() =>
                                   setStreamTab((prev) => ({
                                     ...prev,

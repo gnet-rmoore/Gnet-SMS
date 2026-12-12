@@ -141,6 +141,8 @@ export function bundleKey(g: ReviewGrade) {
   return [
     g.examId || g.examComponentId || "none",
     g.classId,
+    // One card per subject submission, not one per class.
+    g.subjectId || g.subject?.id || "unknown-subject",
     g.enteredBy || g.teacher?.id || "unknown",
   ].join("|");
 }

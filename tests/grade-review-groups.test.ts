@@ -138,6 +138,15 @@ assert(
   "assessments are ordered by most recent activity"
 );
 
+const sameClassTwoSubjects = groupIntoBundles([
+  grade({ id: "z1", examComponentId: "comp-1", classId: "c1", subjectId: "sub1", enteredBy: "t1" }),
+  grade({ id: "z2", examComponentId: "comp-1", classId: "c1", subjectId: "sub2", enteredBy: "t1" }),
+]);
+assert(
+  sameClassTwoSubjects.length === 2,
+  "different subjects are separate submission bundles"
+);
+
 console.log("\n=========================================");
 if (failed) {
   console.error(` ${failed} assertion(s) failed`);
