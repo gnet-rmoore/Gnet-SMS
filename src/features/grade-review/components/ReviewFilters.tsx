@@ -35,6 +35,7 @@ const countClass = (active: boolean, tone: "primary" | "secondary") =>
 export function ReviewFilters({
   groups,
   periods,
+  assessmentTotals,
   term,
   assessment,
   onTermChange,
@@ -42,6 +43,8 @@ export function ReviewFilters({
 }: {
   groups: AssessmentGroup[];
   periods: ReviewPeriodRef[];
+  /** True school-wide totals per assessment; falls back to the loaded page. */
+  assessmentTotals?: Record<string, number>;
   /** "ALL" or a period id ("" groups legacy rows with no term). */
   term: string;
   /** "ALL" or an AssessmentGroup key. */
@@ -58,22 +61,28 @@ export function ReviewFilters({
     [periods]
   );
 
+  const countFor = React.useCallback(
+    (group: AssessmentGroup) =>
+      assessmentTotals?.[group.key] ?? group.bundles.length,
+    [assessmentTotals]
+  );
+
   const termCounts = React.useMemo(() => {
     const map = new Map<string, number>();
     for (const group of groups) {
       const key = termKeyOf(group);
       // Count submissions, not marks: one student can hold several marks.
-      map.set(key, (map.get(key) || 0) + group.bundles.length);
+      map.set(key, (map.get(key) || 0) + countFor(group));
     }
     return [...map.entries()];
-  }, [groups]);
+  }, [groups, countFor]);
 
   const inTerm = React.useMemo(
     () => (term === "ALL" ? groups : groups.filter((group) => termKeyOf(group) === term)),
     [groups, term]
   );
 
-  const totalSubmissions = groups.reduce((sum, group) => sum + group.bundles.length, 0);
+  const totalSubmissions = groups.reduce((sum, group) => sum + countFor(group), 0);
 
   // Nothing meaningful to navigate when everything sits in one term with one
   // assessment.
@@ -136,7 +145,7 @@ export function ReviewFilters({
               >
                 {group.title}
                 <span className={countClass(assessment === group.key, "secondary")}>
-                  {group.bundles.length}
+                  {countFor(group)}
                 </span>
               </button>
             ))}

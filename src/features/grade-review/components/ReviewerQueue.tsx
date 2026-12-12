@@ -12,6 +12,8 @@ import {
   Layers,
   CheckCheck,
   Inbox,
+  School,
+  ExternalLink,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Link } from "react-router-dom";
@@ -44,9 +46,39 @@ type Props = {
   grades: ReviewGrade[];
   loading: boolean;
   periods: ReviewPeriodRef[];
+  /** School-wide submission totals per assessment key. */
+  assessmentTotals: Record<string, number>;
   onRefresh: () => Promise<void>;
   showToast: (msg: string, type?: "success" | "error" | "info") => void;
 };
+
+function BundleMeta({
+  icon: Icon,
+  label,
+  value,
+  muted,
+}: {
+  icon: React.ElementType;
+  label: string;
+  value: string;
+  muted?: boolean;
+}) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+        {label}
+      </span>
+      <span
+        className={`truncate ${
+          muted ? "text-xs font-semibold text-slate-400" : "text-sm font-extrabold text-slate-900"
+        }`}
+      >
+        {value}
+      </span>
+    </span>
+  );
+}
 
 export function ReviewerQueue({
   schoolId,
@@ -54,6 +86,7 @@ export function ReviewerQueue({
   grades,
   loading,
   periods,
+  assessmentTotals,
   onRefresh,
   showToast,
 }: Props) {
@@ -149,6 +182,13 @@ export function ReviewerQueue({
     [assessmentGroups, term, assessment]
   );
   const reviewFilterActive = term !== "ALL" || assessment !== "ALL";
+  // True pending total from the API; falls back to the loaded page.
+  const pendingSubmissionTotal = React.useMemo(
+    () =>
+      Object.values(assessmentTotals).reduce((sum, value) => sum + value, 0) ||
+      bundles.length,
+    [assessmentTotals, bundles.length]
+  );
 
   // Derived per-bundle tab/column data is expensive on large review queues and
   // must not be recomputed for every checkbox or expand toggle.
@@ -294,12 +334,12 @@ export function ReviewerQueue({
             Awaiting review
           </p>
           <p className="text-3xl font-extrabold tracking-tight font-mono mt-2">
-            {bundles.length}
+            {pendingSubmissionTotal}
           </p>
           <p className="text-xs text-slate-500 mt-1">
-            {bundles.length === 1 ? "submission" : "submissions"} · {grades.length} mark
-            {grades.length === 1 ? "" : "s"} · {assessmentGroups.length} assessment
-            {assessmentGroups.length === 1 ? "" : "s"}
+            {pendingSubmissionTotal === 1 ? "submission" : "submissions"} in queue ·{" "}
+            {grades.length} mark{grades.length === 1 ? "" : "s"} on this page ·{" "}
+            {assessmentGroups.length} assessment{assessmentGroups.length === 1 ? "" : "s"}
           </p>
         </div>
         <div className="bg-white p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
@@ -349,6 +389,7 @@ export function ReviewerQueue({
       <ReviewFilters
         groups={assessmentGroups}
         periods={periods}
+        assessmentTotals={assessmentTotals}
         term={term}
         assessment={assessment}
         onTermChange={setTerm}
@@ -520,104 +561,122 @@ export function ReviewerQueue({
                 initial={{ opacity: 0, y: 15 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.15) }}
-                className="bg-white rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden"
+                className={`overflow-hidden rounded-[24px] border bg-white transition-shadow ${
+                  open
+                    ? "border-indigo-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.08)]"
+                    : "border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04)]"
+                }`}
               >
-                <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center gap-4 justify-between">
-                  <div className="flex items-start gap-3 min-w-0">
+                <div className="p-4 sm:p-5">
+                  <div className="flex items-start gap-3">
                     <input
                       type="checkbox"
                       checked={allSelected}
                       onChange={() => toggleSelect(ids)}
-                      className="mt-1.5 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                       aria-label="Select submission"
                     />
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(bundle.key)}
+                        aria-expanded={open}
+                        className="group flex max-w-full items-center gap-2 text-left"
+                      >
+                        <h3 className="truncate text-base font-extrabold tracking-tight text-slate-900 transition-colors group-hover:text-indigo-700 sm:text-lg">
+                          {bundle.assessmentTitle}
+                        </h3>
+                        <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-700 ring-1 ring-amber-100">
+                          Awaiting review
+                        </span>
+                        {open ? (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                        )}
+                      </button>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2">
+                        <BundleMeta
+                          icon={BookOpen}
+                          label="Subject"
+                          value={bundle.subjectName || "Subject"}
+                        />
+                        <BundleMeta icon={School} label="Class" value={bundle.classroomName} />
+                        <BundleMeta icon={User} label="Teacher" value={bundle.teacherName} />
+                        <BundleMeta
+                          icon={Clock}
+                          label="Updated"
+                          value={format(new Date(bundle.updatedAt), "MMM d, h:mm a")}
+                          muted
+                        />
+                      </div>
+                    </div>
+                    <div className="hidden shrink-0 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-right sm:block">
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                        Marks
+                      </p>
+                      <p className="font-mono text-xl font-extrabold leading-tight text-slate-900">
+                        {bundle.grades.length}
+                      </p>
+                      {avg != null ? (
+                        <p className="text-[11px] font-bold text-slate-500">
+                          avg {avg.toFixed(0)}%
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => toggleExpand(bundle.key)}
-                      className="text-left min-w-0 flex-1"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
                     >
-                      <div className="flex items-center gap-2 text-slate-400 mb-1">
-                        {open ? (
-                          <ChevronDown className="w-4 h-4" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4" />
-                        )}
-                        <span className="text-xs font-bold uppercase tracking-wider">
-                          Submission
-                        </span>
-                      </div>
-                      <h3 className="text-lg font-extrabold tracking-tight text-slate-900 truncate">
-                        {bundle.assessmentTitle}
-                      </h3>
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 font-medium">
-                        <span className="inline-flex items-center gap-1">
-                          <BookOpen className="w-3.5 h-3.5" />
-                          {bundle.classroomName}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <User className="w-3.5 h-3.5" />
-                          {bundle.teacherName}
-                        </span>
-                        {bundle.subjectName && (
-                          <span>{bundle.subjectName}</span>
-                        )}
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" />
-                          {format(new Date(bundle.updatedAt), "MMM d, h:mm a")}
-                        </span>
-                      </div>
+                      {open ? (
+                        <ChevronDown className="h-4 w-4" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4" />
+                      )}
+                      {open ? "Hide marks" : `Review ${bundle.grades.length} marks`}
                     </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 lg:pl-0 pl-8">
-                    <div className="text-right mr-2">
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        Marks
-                      </p>
-                      <p className="font-mono font-extrabold text-slate-900">
-                        {bundle.grades.length}
-                        {avg != null && (
-                          <span className="text-slate-400 font-bold text-xs ml-2">
-                            avg {avg.toFixed(0)}%
-                          </span>
-                        )}
-                      </p>
-                    </div>
                     <Link
                       to={gradebookHref(slug, bundle)}
-                      className="px-3 py-2 text-xs font-bold text-indigo-600 hover:text-indigo-800"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-indigo-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50/50"
                     >
+                      <ExternalLink className="h-3.5 w-3.5" />
                       Open gradebook
                     </Link>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        approveIds(
-                          ids,
-                          `${bundle.assessmentTitle} · ${bundle.classroomName}`
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-50 text-emerald-700 font-bold text-sm rounded-xl hover:bg-emerald-100 disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      Approve all
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        setRejectModal({
-                          ids,
-                          feedback: "",
-                          label: `${bundle.assessmentTitle} · ${bundle.classroomName}`,
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-50 text-rose-700 font-bold text-sm rounded-xl hover:bg-rose-100 disabled:opacity-50"
-                    >
-                      <XCircle className="w-4 h-4" />
-                      Return all
-                    </button>
+                    <div className="ml-auto flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          approveIds(
+                            ids,
+                            `${bundle.assessmentTitle} · ${bundle.classroomName}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        Approve all
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          setRejectModal({
+                            ids,
+                            feedback: "",
+                            label: `${bundle.assessmentTitle} · ${bundle.classroomName}`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        Return all
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -632,7 +691,10 @@ export function ReviewerQueue({
                     >
                       <div>
                         {tabs.length > 1 && (
-                          <div className="flex flex-wrap gap-1.5 px-5 sm:px-6 pt-4">
+                          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+                            <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400">
+                              Stream
+                            </span>
                             {tabs.map((tab) => (
                               <button
                                 key={tab.key}
@@ -643,22 +705,42 @@ export function ReviewerQueue({
                                     [bundle.key]: tab.key,
                                   }))
                                 }
-                                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold transition-colors ${
+                                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
                                   activeTab === tab.key
-                                    ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                                    ? "border-indigo-600 bg-indigo-600 text-white"
                                     : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
                                 }`}
                               >
                                 {tab.label}
-                                <span className="font-mono opacity-70">{tab.count}</span>
+                                <span
+                                  className={`font-mono ${
+                                    activeTab === tab.key
+                                      ? "text-white/80"
+                                      : "text-slate-400"
+                                  }`}
+                                >
+                                  {tab.count}
+                                </span>
                               </button>
                             ))}
                           </div>
                         )}
+                        {columnGroups.length === 0 ? (
+                          <div className="px-5 py-10 text-center">
+                            <Inbox className="mx-auto h-6 w-6 text-slate-300" />
+                            <p className="mt-2 text-sm font-bold text-slate-600">
+                              No marks in this stream
+                            </p>
+                            <p className="text-xs text-slate-400">
+                              Pick another stream tab to see its marks.
+                            </p>
+                          </div>
+                        ) : null}
                         {columnGroups.map((group) => (
                           <div key={group.key}>
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-slate-100 bg-slate-50/80 px-5 py-2 sm:px-6">
-                              <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-slate-100 bg-slate-50/80 px-4 py-2.5 sm:px-5">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
+                                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
                                 {group.column?.shortCode || group.columnId}
                               </span>
                               {group.column?.label && (
@@ -667,11 +749,11 @@ export function ReviewerQueue({
                                 </span>
                               )}
                               {group.column && (
-                                <span className="font-mono text-xs text-slate-400">
+                                <span className="rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-500 ring-1 ring-slate-200">
                                   /{group.column.maxScore} · {group.column.weightPct}%
                                 </span>
                               )}
-                              <span className="text-xs text-slate-400">
+                              <span className="ml-auto rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-slate-500 ring-1 ring-slate-200">
                                 {group.grades.length}{" "}
                                 {group.grades.length === 1 ? "student" : "students"}
                               </span>
@@ -682,14 +764,14 @@ export function ReviewerQueue({
                                 return (
                                   <div
                                     key={grade.id}
-                                    className="px-5 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80"
+                                    className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-slate-50/80 sm:flex-row sm:items-center sm:justify-between sm:px-5"
                                   >
-                                    <div className="flex items-center gap-3 min-w-0">
+                                    <div className="flex min-w-0 items-center gap-3">
                                       <input
                                         type="checkbox"
                                         checked={selected.has(grade.id)}
                                         onChange={() => toggleSelect([grade.id])}
-                                        className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                                       />
                                       <UserAvatar
                                         name={name}
@@ -698,20 +780,20 @@ export function ReviewerQueue({
                                       />
                                       <div className="min-w-0">
                                         <div className="flex items-center gap-2">
-                                          <p className="font-extrabold tracking-tight text-slate-900 text-sm truncate">
+                                          <p className="truncate text-sm font-extrabold tracking-tight text-slate-900">
                                             {name}
                                           </p>
                                           <StudentStreamBadge
                                             stream={grade.student?.stream}
                                           />
                                         </div>
-                                        <p className="text-xs text-slate-500 truncate">
+                                        <p className="truncate text-xs font-medium text-slate-500">
                                           {grade.student?.email || "—"}
                                         </p>
                                       </div>
                                     </div>
-                                    <div className="flex items-center gap-3 sm:pl-0 pl-8">
-                                      <span className="font-mono text-lg font-extrabold tracking-tight text-indigo-600">
+                                    <div className="flex items-center gap-2 pl-8 sm:pl-0">
+                                      <span className="rounded-lg bg-indigo-50 px-2.5 py-1 font-mono text-sm font-extrabold text-indigo-700">
                                         {displayScore(grade)}
                                       </span>
                                       <button
@@ -723,8 +805,9 @@ export function ReviewerQueue({
                                             `${name} — ${displayScore(grade)}`
                                           )
                                         }
-                                        className="px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-xl hover:bg-emerald-100 disabled:opacity-50"
+                                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-50"
                                       >
+                                        <CheckCircle2 className="h-3.5 w-3.5" />
                                         Approve
                                       </button>
                                       <button
@@ -737,8 +820,9 @@ export function ReviewerQueue({
                                             label: `${name} — ${displayScore(grade)}`,
                                           })
                                         }
-                                        className="px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 rounded-xl hover:bg-rose-100 disabled:opacity-50"
+                                        className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50"
                                       >
+                                        <XCircle className="h-3.5 w-3.5" />
                                         Return
                                       </button>
                                     </div>

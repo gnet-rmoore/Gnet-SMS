@@ -442,7 +442,13 @@ async function resolveSchoolYearId(schoolId: string): Promise<string> {
 export const examService = {
   async getPendingGrades(
     schoolId: string,
-    opts?: { page?: number; limit?: number; compact?: boolean }
+    opts?: {
+      page?: number;
+      limit?: number;
+      compact?: boolean;
+      /** Also return school-wide submission totals per assessment. */
+      includeAssessmentTotals?: boolean;
+    }
   ) {
     const page = Math.max(1, opts?.page || 1);
     const limit = Math.min(50, Math.max(1, opts?.limit || 20));
@@ -570,6 +576,33 @@ export const examService = {
       }
     }
 
+    // True school-wide totals per assessment (not just this page). The
+    // sidebar badge does not request them, so its poll stays cheap.
+    let assessmentTotals: Record<string, number> | undefined;
+    if (opts?.includeAssessmentTotals) {
+      const [batchGroups, orphanGroups] = await Promise.all([
+        prisma.gradeSubmissionBatch.groupBy({
+          by: ["examComponentId", "examId"],
+          where: pendingBatchWhere,
+          _count: { _all: true },
+        }),
+        prisma.gradeEntry.groupBy({
+          by: ["classId", "examComponentId", "examId", "enteredBy"],
+          where: orphanWhere,
+        }),
+      ]);
+      const totals: Record<string, number> = {};
+      for (const row of batchGroups) {
+        const key = row.examComponentId || row.examId;
+        if (key) totals[key] = (totals[key] || 0) + row._count._all;
+      }
+      for (const row of orphanGroups) {
+        const key = row.examComponentId || row.examId;
+        if (key) totals[key] = (totals[key] || 0) + 1;
+      }
+      assessmentTotals = totals;
+    }
+
     const totalGrades = enrichedBatches.reduce(
       (sum, batch) => sum + batch.grades.length,
       0
@@ -584,6 +617,7 @@ export const examService = {
       // Pagination total: batches + legacy orphan rows, in listing order.
       totalPending: batchCount + orphanCount,
       totalGrades,
+      ...(assessmentTotals ? { assessmentTotals } : {}),
       batches: enrichedBatches,
       /** @deprecated flat list for older clients; omit with ?compact=1 */
       grades: flatGrades,

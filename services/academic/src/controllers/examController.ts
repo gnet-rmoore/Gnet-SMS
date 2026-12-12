@@ -45,6 +45,7 @@ export const examController = {
         page,
         limit,
         compact: String(req.query.compact ?? "") === "1",
+        includeAssessmentTotals: String(req.query.withTotals ?? "") === "1",
       });
       res.json(pendingGrades);
     } catch (err: any) {

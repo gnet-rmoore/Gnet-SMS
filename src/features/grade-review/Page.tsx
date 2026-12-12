@@ -21,6 +21,7 @@ export function GradeReviewPage() {
   const { toast, showToast } = usePageToast();
   const [grades, setGrades] = React.useState<ReviewGrade[]>([]);
   const [total, setTotal] = React.useState(0);
+  const [assessmentTotals, setAssessmentTotals] = React.useState<Record<string, number>>({});
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
   const [periods, setPeriods] = React.useState<
@@ -75,6 +76,7 @@ export function GradeReviewPage() {
           page: filters.page,
           limit: filters.pageSize,
           compact: true,
+          withTotals: true,
         });
         const list = Array.isArray(data?.grades) && data.grades.length
           ? data.grades
@@ -84,6 +86,7 @@ export function GradeReviewPage() {
               ? data
               : [];
         setGrades(list);
+        setAssessmentTotals(data?.assessmentTotals || {});
         setTotal(
           Number(data?.totalPending) || Number(data?.totalBatches) || list.length
         );
@@ -98,6 +101,7 @@ export function GradeReviewPage() {
             ? data
             : [];
         setGrades(list);
+        setAssessmentTotals({});
         setTotal(Number(data?.total) || list.length);
       }
     } catch (err: any) {
@@ -184,6 +188,7 @@ export function GradeReviewPage() {
           grades={grades}
           loading={loading}
           periods={periods}
+          assessmentTotals={assessmentTotals}
           onRefresh={onRefresh}
           showToast={showToast}
         />
