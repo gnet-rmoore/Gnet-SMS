@@ -29,6 +29,15 @@ export const REPORT_SECTION_QUEUE = [
 
 export type ReportSectionId = (typeof REPORT_SECTION_QUEUE)[number];
 
+/**
+ * Reports are expensive server-side aggregates over a whole school year. Keep
+ * a built report warm long enough to be useful when moving between the
+ * Grade Review queue and the Reports tab (or between filters), but still
+ * refresh it during a long working session.
+ */
+const REPORT_STALE_MS = 5 * 60_000;
+const REPORT_GC_MS = 30 * 60_000;
+
 const SECTION_ALIASES: Record<ReportSectionId, string[]> = {
   overview: ["submission", "passFail", "trend"],
   teachers: ["teachers"],
@@ -83,7 +92,11 @@ export function useGradeReviewReportsQuery(filters: ReportFilters) {
         if (!schoolId) throw new Error("Missing school");
         return gradeReviewApi.fetchReportSection(schoolId, filters, section);
       },
-      staleTime: 60_000,
+      staleTime: REPORT_STALE_MS,
+      gcTime: REPORT_GC_MS,
+      // A report is a snapshot: do not rebuild it just because the window
+      // regained focus. The Refresh action refetches explicitly.
+      refetchOnWindowFocus: false,
       retry: 1,
     })),
   });
