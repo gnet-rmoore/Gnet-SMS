@@ -377,8 +377,8 @@ export const GradeSheet = () => {
           body { background: white !important; padding: 0 !important; }
           .max-w-6xl { max-width: none !important; margin: 0 !important; padding: 0 !important; }
           #grade-sheet { box-shadow: none !important; }
-          .gs-ledger .stage, .gs-mastery .stage { padding: 0 !important; }
-          .gs-ledger .sheet, .gs-mastery .sheet {
+          .gs-ledger .stage, .gs-mastery .stage, .gs-heritage .stage, .gs-transcript .stage, .gs-register .stage { padding: 0 !important; }
+          .gs-ledger .sheet, .gs-mastery .sheet, .gs-heritage .sheet, .gs-transcript .sheet, .gs-register .sheet {
             box-shadow: none !important;
             margin: 0 !important;
           }

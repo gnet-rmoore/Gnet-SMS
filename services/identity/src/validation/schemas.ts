@@ -5,6 +5,10 @@ import {
   normalizeReportCardTemplateId,
 } from "../lib/reportCardTemplateIds";
 import {
+  isKnownGradeSheetTemplateId,
+  normalizeReportingTemplateId,
+} from "../../../shared/src/lib/reportingTemplates";
+import {
   parseGradebookDocument,
   validateGradebookConfigTotals,
 } from "../lib/gradebookConfig";
@@ -240,7 +244,12 @@ export const schoolUpdateSchema = z
       .array(z.enum(["national", "regional", "international"]))
       .nullable()
       .optional(),
-    gradeSheetTemplate: z.string(),
+    gradeSheetTemplate: z
+      .string()
+      .transform(normalizeReportingTemplateId)
+      .refine(isKnownGradeSheetTemplateId, {
+        message: "Invalid grade sheet template id",
+      }),
     gradeSheetPeriodSettings: z
       .string()
       .nullable()

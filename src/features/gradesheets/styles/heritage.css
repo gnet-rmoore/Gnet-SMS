@@ -1,0 +1,192 @@
+/* Grade sheet: Heritage Honours. Every selector is scoped under .gs-heritage. */
+.gs-heritage {
+  --ink: #1c2430;
+  --mute: #5f6875;
+  --rule: #d6d0c4;
+  --paper: #fffdf7;
+  --tint: #f6f1e6;
+  --accent: #7a2e2e;
+  --gold: #b89b5e;
+  --serif: Georgia, "Palatino Linotype", "Times New Roman", serif;
+  --sans: Inter, "Segoe UI", system-ui, sans-serif;
+  box-sizing: border-box;
+}
+.gs-heritage *, .gs-heritage *::before, .gs-heritage *::after { box-sizing: border-box; }
+
+.gs-heritage .stage { display: flex; justify-content: center; padding: 8mm 0; background: #e7e3da; }
+.gs-heritage .sheet {
+  width: 210mm; min-height: 297mm; margin: 0 auto; padding: 11mm 12mm 10mm;
+  background: var(--paper); color: var(--ink);
+  display: flex; flex-direction: column;
+  font-family: var(--sans); font-size: 9pt; line-height: 1.35;
+  box-shadow: 0 2px 18px rgba(20, 30, 60, .18);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.gs-heritage .eyebrow {
+  font-size: 7pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent);
+}
+
+/* Masthead */
+.gs-heritage .masthead { display: grid; grid-template-columns: auto 1fr auto; gap: 5mm; align-items: center; }
+.gs-heritage .mark {
+  width: 20mm; height: 20mm; border: .3mm solid var(--ink); display: flex; align-items: center;
+  justify-content: center; font-family: var(--serif); font-size: 15pt; font-weight: 700; color: var(--accent);
+  background: #fff; overflow: hidden;
+}
+.gs-heritage .mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.gs-heritage .school-name { margin: 0; font-family: var(--serif); font-size: 18pt; font-weight: 700; line-height: 1.12; color: var(--ink); }
+.gs-heritage .school-line { margin-top: 1mm; font-size: 7.5pt; color: var(--mute); }
+.gs-heritage .motto { margin-top: 1mm; font-family: var(--serif); font-style: italic; font-size: 9pt; color: var(--accent); }
+.gs-heritage .doc-title { text-align: right; max-width: 58mm; }
+.gs-heritage .doc-title .title { font-family: var(--serif); font-size: 14pt; font-weight: 700; margin-top: .5mm; }
+.gs-heritage .doc-title .period { font-size: 8.5pt; font-weight: 600; margin-top: 1mm; }
+.gs-heritage .doc-title .year { font-size: 7.5pt; color: var(--mute); }
+
+.gs-heritage .rule-double { height: 1.3mm; border-top: .45mm solid var(--ink); border-bottom: .15mm solid var(--ink); margin: 4mm 0 4mm; }
+
+/* Learner */
+.gs-heritage .learner { padding-bottom: 3.5mm; margin-bottom: 4mm; border-bottom: .2mm solid var(--gold); }
+.gs-heritage .learner-name { margin: .5mm 0 2.5mm; font-family: var(--serif); font-size: 22pt; font-weight: 700; line-height: 1.1; }
+.gs-heritage .meta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 0; }
+.gs-heritage .meta dt { font-size: 6.8pt; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
+.gs-heritage .meta dd { margin: .4mm 0 0; font-size: 9pt; font-weight: 500; }
+
+/* Marks table */
+.gs-heritage .marks { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.gs-heritage .marks th {
+  padding: 1.8mm 1.2mm; font-size: 7.5pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--accent); background: var(--tint); border-top: .35mm solid var(--ink); border-bottom: .35mm solid var(--ink); text-align: center;
+}
+.gs-heritage .marks th.c-subj, .gs-heritage .marks th.c-rem { text-align: left; }
+.gs-heritage .marks td { padding: 1.7mm 1.2mm; font-size: 9pt; line-height: 1.25; border-bottom: .15mm solid var(--rule); text-align: center; vertical-align: middle; }
+.gs-heritage .marks .c-subj { width: 38mm; text-align: left; }
+.gs-heritage .marks .c-as { width: var(--aw); white-space: nowrap; }
+.gs-heritage .marks .c-tot { width: 15mm; }
+.gs-heritage .marks .c-gr { width: 13mm; }
+.gs-heritage .marks .c-pos { width: 11mm; }
+.gs-heritage .marks td.c-rem { text-align: left; color: var(--mute); font-size: 8pt; }
+.gs-heritage .marks .subj-name { display: block; font-weight: 700; }
+.gs-heritage .marks .subj-code { display: block; font-size: 6.5pt; color: var(--mute); letter-spacing: .06em; }
+.gs-heritage .marks td.c-tot, .gs-heritage .marks td.c-gr { background: var(--tint); font-weight: 700; }
+.gs-heritage .marks .letter { font-weight: 800; }
+.gs-heritage .marks .fail { text-decoration: underline; }
+.gs-heritage .marks .na { color: var(--mute); }
+.gs-heritage .marks tr.empty td { padding: 9mm 2mm; color: var(--mute); font-style: italic; text-align: center; }
+.gs-heritage .marks tfoot th { text-align: right; background: transparent; color: var(--ink); border-top: .35mm solid var(--ink); border-bottom: .35mm solid var(--ink); }
+.gs-heritage .marks tfoot td { border-top: .35mm solid var(--ink); border-bottom: .35mm solid var(--ink); font-weight: 700; }
+.gs-heritage .table-note { margin: 1.5mm 0 0; font-size: 6.8pt; color: var(--mute); }
+
+/* Summary strip */
+.gs-heritage .summary { margin-top: 4mm; border-top: .2mm solid var(--gold); border-bottom: .2mm solid var(--gold); }
+.gs-heritage .kpis { display: flex; flex-wrap: wrap; }
+.gs-heritage .kpi { flex: 1 1 22mm; padding: 2.5mm 3mm; border-left: .15mm solid var(--rule); text-align: center; }
+.gs-heritage .kpi:first-child { border-left: 0; }
+.gs-heritage .kpi-label { font-size: 6.8pt; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
+.gs-heritage .kpi-value { margin-top: .8mm; font-family: var(--serif); font-size: 15pt; font-weight: 700; line-height: 1.1; }
+.gs-heritage .kpi-sub { margin-top: .5mm; font-size: 6.8pt; color: var(--mute); }
+
+/* Legend */
+.gs-heritage .legend-wrap { margin-top: 3.5mm; }
+.gs-heritage .legend { list-style: none; margin: 1mm 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 1mm 4mm; font-size: 7.5pt; }
+.gs-heritage .legend .band { display: inline-flex; gap: 1.2mm; align-items: baseline; }
+.gs-heritage .legend b { font-weight: 800; }
+.gs-heritage .legend .rng { color: var(--mute); }
+.gs-heritage .legend .rm { color: var(--ink); }
+
+/* Notes */
+.gs-heritage .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin-top: 4mm; }
+.gs-heritage .note { border: .2mm solid var(--rule); border-left: .9mm solid var(--accent); padding: 2.5mm 3mm; min-height: 22mm; background: #fff; }
+.gs-heritage .note-label { font-size: 7pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.gs-heritage .note-text { margin-top: 1mm; font-size: 8.5pt; line-height: 1.5; }
+
+/* Footer */
+.gs-heritage .foot { margin-top: auto; padding-top: 5mm; }
+.gs-heritage .foot-meta { display: flex; justify-content: space-between; font-size: 7.5pt; color: var(--mute); border-top: .2mm solid var(--gold); padding-top: 1.8mm; }
+.gs-heritage .foot-row { display: flex; gap: 6mm; align-items: flex-end; margin-top: 3mm; }
+.gs-heritage .sig { flex: 1; }
+.gs-heritage .sig-box { height: 12mm; display: flex; align-items: flex-end; }
+.gs-heritage .sig-box img { max-height: 12mm; max-width: 45mm; display: block; }
+.gs-heritage .sig-line { border-top: .25mm solid var(--ink); }
+.gs-heritage .sig-role { margin-top: .8mm; font-size: 7pt; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
+.gs-heritage .sig-name { font-size: 8pt; }
+.gs-heritage .stamp { width: 24mm; height: 24mm; border: .3mm dashed var(--mute); border-radius: 50%; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 6pt; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+.gs-heritage .verify { flex: none; }
+
+/* Dense mode (10+ subjects) */
+.gs-heritage.gs-dense .sheet { padding: 8mm 11mm 8mm; }
+.gs-heritage.gs-dense .mark { width: 16mm; height: 16mm; font-size: 12pt; }
+.gs-heritage.gs-dense .school-name { font-size: 15pt; }
+.gs-heritage.gs-dense .rule-double { margin: 2.8mm 0; }
+.gs-heritage.gs-dense .learner { padding-bottom: 2.2mm; margin-bottom: 2.8mm; }
+.gs-heritage.gs-dense .learner-name { font-size: 18pt; margin-bottom: 1.6mm; }
+.gs-heritage.gs-dense .marks th { padding: 1.2mm 1mm; font-size: 7pt; }
+.gs-heritage.gs-dense .marks td { padding: .9mm 1mm; font-size: 8pt; }
+.gs-heritage.gs-dense .marks td.c-rem { font-size: 7.2pt; }
+.gs-heritage.gs-dense .marks .subj-code { display: none; }
+.gs-heritage.gs-dense .summary { margin-top: 2.8mm; }
+.gs-heritage.gs-dense .kpi { padding: 1.6mm 2mm; }
+.gs-heritage.gs-dense .kpi-value { font-size: 12.5pt; }
+.gs-heritage.gs-dense .legend-wrap, .gs-heritage.gs-dense .notes { margin-top: 2.6mm; }
+.gs-heritage.gs-dense .note { min-height: 14mm; padding: 1.8mm 2.5mm; }
+.gs-heritage.gs-dense .note-text { font-size: 8pt; line-height: 1.4; }
+.gs-heritage.gs-dense .foot { padding-top: 3mm; }
+.gs-heritage.gs-dense .sig-box { height: 8mm; }
+.gs-heritage.gs-dense .stamp { width: 18mm; height: 18mm; font-size: 5.5pt; }
+
+/* Wide tables: 5-6 assessment columns */
+.gs-heritage .marks th.c-as { overflow: hidden; text-overflow: ellipsis; }
+.gs-heritage .verify { flex: 0 1 auto; min-width: 0; }
+.gs-heritage .verify > div, .gs-heritage .verify > div > div { min-width: 0; }
+.gs-heritage.gs-wide .marks th { padding: 1mm .7mm; font-size: 6.8pt; letter-spacing: .04em; }
+.gs-heritage.gs-wide .marks td { padding: .55mm .7mm; font-size: 7.4pt; }
+.gs-heritage.gs-wide .marks td.c-rem { font-size: 6.8pt; }
+.gs-heritage.gs-wide .marks tfoot th, .gs-heritage.gs-wide .marks tfoot td { padding: 1mm .7mm; }
+
+/* Ultra-long subject lists: 20+ rows */
+.gs-heritage.gs-ultra .sheet { padding: 7mm 9mm 6mm; }
+.gs-heritage.gs-ultra .mark { width: 13mm; height: 13mm; font-size: 10pt; }
+.gs-heritage.gs-ultra .masthead { gap: 3mm; }
+.gs-heritage.gs-ultra .school-name { font-size: 13pt; }
+.gs-heritage.gs-ultra .school-line { font-size: 6.4pt; }
+.gs-heritage.gs-ultra .motto { font-size: 7pt; }
+.gs-heritage.gs-ultra .doc-title { max-width: 50mm; }
+.gs-heritage.gs-ultra .doc-title .title { font-size: 11pt; }
+.gs-heritage.gs-ultra .doc-title .period { font-size: 7pt; }
+.gs-heritage.gs-ultra .doc-title .year { font-size: 6.4pt; }
+.gs-heritage.gs-ultra .eyebrow { font-size: 6pt; }
+.gs-heritage.gs-ultra .rule-double { margin: 2mm 0; }
+.gs-heritage.gs-ultra .learner { padding-bottom: 1.5mm; margin-bottom: 2mm; }
+.gs-heritage.gs-ultra .learner-name { font-size: 15pt; margin: .3mm 0 1.2mm; }
+.gs-heritage.gs-ultra .meta { gap: 2mm; }
+.gs-heritage.gs-ultra .meta dt { font-size: 5.8pt; }
+.gs-heritage.gs-ultra .meta dd { font-size: 7.2pt; }
+.gs-heritage.gs-ultra .marks th { padding: .8mm .6mm; font-size: 6.2pt; }
+.gs-heritage.gs-ultra .marks td { padding: .35mm .6mm; font-size: 6.8pt; }
+.gs-heritage.gs-ultra .marks td.c-rem { font-size: 6.2pt; }
+.gs-heritage.gs-ultra .marks .subj-name { font-weight: 600; }
+.gs-heritage.gs-ultra .marks tfoot th, .gs-heritage.gs-ultra .marks tfoot td { padding: .7mm .6mm; }
+.gs-heritage.gs-ultra .table-note { font-size: 5.8pt; line-height: 1.3; margin-top: .8mm; }
+.gs-heritage.gs-ultra .summary { margin-top: 1.8mm; }
+.gs-heritage.gs-ultra .kpi { padding: .8mm 1.2mm; }
+.gs-heritage.gs-ultra .kpi-label { font-size: 5.6pt; }
+.gs-heritage.gs-ultra .kpi-value { font-size: 9.5pt; }
+.gs-heritage.gs-ultra .kpi-sub { display: none; }
+.gs-heritage.gs-ultra .legend-wrap { margin-top: 1.5mm; }
+.gs-heritage.gs-ultra .legend { font-size: 6.2pt; gap: .6mm 2.6mm; }
+.gs-heritage.gs-ultra .notes { margin-top: 1.5mm; gap: 3mm; }
+.gs-heritage.gs-ultra .note { min-height: 8mm; padding: 1.2mm 2mm; border-left-width: .6mm; }
+.gs-heritage.gs-ultra .note-label { font-size: 5.8pt; }
+.gs-heritage.gs-ultra .note-text { font-size: 6.6pt; line-height: 1.3; }
+.gs-heritage.gs-ultra .foot { padding-top: 1.8mm; }
+.gs-heritage.gs-ultra .foot-meta { font-size: 6.2pt; padding-top: 1mm; }
+.gs-heritage.gs-ultra .foot-row { margin-top: 1.2mm; gap: 3mm; }
+.gs-heritage.gs-ultra .sig-box { height: 6mm; }
+.gs-heritage.gs-ultra .sig-box img { max-height: 6mm; }
+.gs-heritage.gs-ultra .sig-role { font-size: 5.8pt; }
+.gs-heritage.gs-ultra .sig-name { font-size: 6.4pt; }
+.gs-heritage.gs-ultra .stamp { width: 14mm; height: 14mm; font-size: 4.8pt; }
+
+@media print {
+  .gs-heritage .stage { padding: 0; background: #fff; }
+  .gs-heritage .sheet { margin: 0; box-shadow: none; min-height: 0; }
+}

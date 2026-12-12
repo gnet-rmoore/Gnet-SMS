@@ -16,6 +16,11 @@ import {
   isDenseGradeSheet,
 } from "../src/features/gradesheets/density.ts";
 import { sampleGradeSheetData } from "../src/features/gradesheets/sampleData.ts";
+import {
+  has,
+  isNum,
+  sheetDensityClass,
+} from "../src/features/gradesheets/templateHelpers.ts";
 import { DEFAULT_GRADE_COLORS } from "../src/lib/gradeLegend.ts";
 import {
   parseGradeSheetPeriodSettings,
@@ -37,16 +42,22 @@ console.log("=========================================");
 console.log(" GRADESHEET TEMPLATES TESTS");
 console.log("=========================================\n");
 
-assert(GRADE_SHEET_TEMPLATES.length === 4, "exactly 4 templates");
+assert(GRADE_SHEET_TEMPLATES.length === 7, "exactly 7 templates");
 assert(getGradeSheetTemplateDef("TEMPLATE_1").pageSize === "a4", "classic is A4");
 assert(getGradeSheetTemplateDef("TEMPLATE_2").pageSize === "a4", "modern is A4");
 assert(getGradeSheetTemplateDef("INTL_STANDARD_TERM").name === "Liberian Term Grade Sheet", "Liberian Term Grade Sheet is in grade sheets");
 assert(getGradeSheetTemplateDef("INTL_EXECUTIVE").pageSize === "a4", "Liberian Executive Grade Sheet is A4");
+assert(getGradeSheetTemplateDef("HERITAGE_HONOURS").pageSize === "a4", "Heritage Honours is A4");
+assert(getGradeSheetTemplateDef("MODERN_TRANSCRIPT").pageSize === "a4", "Modern Transcript is A4");
+assert(getGradeSheetTemplateDef("EXAMINATION_REGISTER").pageSize === "a4", "Examination Register is A4");
 
 assert(resolveGradeSheetTemplateKey("TEMPLATE_1") === "TEMPLATE_1", "keep TEMPLATE_1");
 assert(resolveGradeSheetTemplateKey("INTL_STANDARD_TERM") === "INTL_STANDARD_TERM", "keep Liberian Term Grade Sheet");
 assert(resolveGradeSheetTemplateKey("INTL_EXECUTIVE") === "INTL_EXECUTIVE", "keep Liberian Executive Grade Sheet");
 assert(resolveGradeSheetTemplateKey("TEMPLATE_2") === "TEMPLATE_2", "keep TEMPLATE_2");
+assert(resolveGradeSheetTemplateKey("HERITAGE_HONOURS") === "HERITAGE_HONOURS", "keep Heritage Honours");
+assert(resolveGradeSheetTemplateKey("MODERN_TRANSCRIPT") === "MODERN_TRANSCRIPT", "keep Modern Transcript");
+assert(resolveGradeSheetTemplateKey("EXAMINATION_REGISTER") === "EXAMINATION_REGISTER", "keep Examination Register");
 assert(resolveGradeSheetTemplateKey("TEMPLATE_3") === "TEMPLATE_1", "removed TEMPLATE_3 → classic");
 assert(resolveGradeSheetTemplateKey("TEMPLATE_5") === "TEMPLATE_1", "legacy TEMPLATE_5 → classic");
 assert(resolveGradeSheetTemplateKey("TEMPLATE_10") === "TEMPLATE_1", "legacy TEMPLATE_10 → classic");
@@ -150,6 +161,21 @@ assert(isDenseGradeSheet(17), "17 subjects dense");
 assert(DENSE_SUBJECT_THRESHOLD === 10, "dense threshold is 10");
 assert(gradeSheetDensityClass(17) === "gs-dense", "density class for 17");
 assert(gradeSheetDensityClass(5) === "", "no density class for 5");
+
+assert(sheetDensityClass(9, 2) === "", "small sheet: no density class");
+assert(sheetDensityClass(10, 2) === "gs-dense", "10 subjects: dense");
+assert(sheetDensityClass(10, 5) === "gs-dense gs-wide", "wide table adds gs-wide");
+assert(sheetDensityClass(5, 6) === "", "a short list with many columns stays comfortable");
+assert(sheetDensityClass(14, 5) === "gs-dense gs-wide gs-ultra", "long wide table adds gs-ultra");
+assert(sheetDensityClass(20, 2) === "gs-dense gs-ultra", "20 subjects adds gs-ultra");
+assert(
+  isNum(0) && !isNum(NaN) && !isNum(Infinity) && !isNum(null) && !isNum("88"),
+  "isNum accepts only finite numbers"
+);
+assert(
+  has("Pass") && !has("  ") && !has("—") && !has("NaN") && !has("undefined") && !has(null),
+  "has rejects empty and placeholder strings"
+);
 
 const sample = sampleGradeSheetData();
 assert(sample.subjects.length === 17, `sample preview has 17 subjects (${sample.subjects.length})`);

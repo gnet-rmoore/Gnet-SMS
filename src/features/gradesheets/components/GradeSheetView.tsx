@@ -4,8 +4,11 @@ import { assembleGradeSheetData, type AssembleGradeEntry } from "../assembleGrad
 import type { GradeSheetAssessment } from "../types";
 import { resolveGradeSheetTemplateKey } from "../registry";
 import { AcademicSummaryGradeSheet } from "./AcademicSummaryGradeSheet";
+import { ExaminationRegisterReport } from "./ExaminationRegisterReport";
+import { HeritageHonoursReport } from "./HeritageHonoursReport";
 import { LedgerReport } from "./LedgerReport";
 import { MasteryBarsReport } from "./MasteryBarsReport";
+import { ModernTranscriptReport } from "./ModernTranscriptReport";
 
 export type GradeSheetViewProps = {
   studentName: string;
@@ -85,6 +88,15 @@ export function GradeSheetView(props: GradeSheetViewProps) {
   }
   if (key === "TEMPLATE_2") {
     return <MasteryBarsReport data={data} compact={props.compact} />;
+  }
+  if (key === "HERITAGE_HONOURS") {
+    return <HeritageHonoursReport data={data} compact={props.compact} />;
+  }
+  if (key === "MODERN_TRANSCRIPT") {
+    return <ModernTranscriptReport data={data} compact={props.compact} />;
+  }
+  if (key === "EXAMINATION_REGISTER") {
+    return <ExaminationRegisterReport data={data} compact={props.compact} />;
   }
   return <LedgerReport data={data} compact={props.compact} />;
 }

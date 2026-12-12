@@ -38,6 +38,9 @@ export {
   isDenseGradeSheet,
 } from "./density";
 export { AcademicSummaryGradeSheet } from "./components/AcademicSummaryGradeSheet";
+export { ExaminationRegisterReport } from "./components/ExaminationRegisterReport";
+export { HeritageHonoursReport } from "./components/HeritageHonoursReport";
 export { LedgerReport } from "./components/LedgerReport";
 export { MasteryBarsReport } from "./components/MasteryBarsReport";
+export { ModernTranscriptReport } from "./components/ModernTranscriptReport";
 export { GradeSheetView } from "./components/GradeSheetView";
