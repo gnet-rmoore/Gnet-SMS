@@ -426,8 +426,8 @@ export function Layout({ children }: { children?: React.ReactNode }) {
         onLogout={handleLogout}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 sm:h-20 sm:px-6 lg:px-8">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 sm:h-20 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-2 sm:gap-4">
             <button
               type="button"
@@ -616,7 +616,7 @@ export function Layout({ children }: { children?: React.ReactNode }) {
           </div>
         ) : null}
 
-        <main id="app-main" className="min-h-0 min-w-0 flex-1 overflow-auto p-4 sm:p-6 lg:p-8 print:overflow-visible">
+        <main id="app-main" className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-4 sm:p-6 lg:p-8 print:overflow-visible">
           <AnimatePresence mode="wait">
             {isPageLoading ? (
               <motion.div
