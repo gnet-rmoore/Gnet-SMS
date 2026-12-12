@@ -27,10 +27,14 @@ export function pct(numerator: number, denominator: number): number {
 }
 
 export function normalizeGender(value: unknown): "MALE" | "FEMALE" | "OTHER" | "UNKNOWN" {
-  const key = String(value ?? "").trim().toUpperCase();
+  const key = String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, "")
+    .replace(/\s+/g, " ");
   if (!key) return "UNKNOWN";
-  if (["M", "MALE", "BOY", "MAN"].includes(key)) return "MALE";
-  if (["F", "FEMALE", "GIRL", "WOMAN"].includes(key)) return "FEMALE";
+  if (["M", "MALE", "BOY", "MAN", "MASCULINE"].includes(key)) return "MALE";
+  if (["F", "FEMALE", "GIRL", "WOMAN", "FEMININE"].includes(key)) return "FEMALE";
   if (["OTHER", "NON-BINARY", "NONBINARY", "X"].includes(key)) return "OTHER";
   return "UNKNOWN";
 }

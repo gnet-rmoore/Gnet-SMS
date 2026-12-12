@@ -66,6 +66,26 @@ const classGroups = [
 }
 
 {
+  const gendered = validateStudentRows({
+    rows: [
+      { name: "Ada", email: "ada@school.test", gradeLevel: "Grade 7", gender: " Male " },
+      { name: "Bob", email: "bob@school.test", gradeLevel: "Grade 7", gender: "F" },
+      { name: "Cleo", email: "cleo@school.test", gradeLevel: "Grade 7", gender: "N/A" },
+    ],
+    gradeLevels: grades,
+    existingEmails: new Set(),
+  });
+  assert(gendered.validCount === 3, "gender variants do not block rows");
+  assert(gendered.prepared[0].gender === "MALE", "gender is trimmed and canonicalized");
+  assert(gendered.prepared[1].gender === "FEMALE", "single-letter gender is expanded");
+  assert(gendered.prepared[2].gender === null, "unrecognized gender is left blank");
+  assert(
+    gendered.warnings.some((warning) => warning.includes("unrecognized gender")),
+    "unrecognized gender is reported"
+  );
+}
+
+{
   const { row } = normalizeRowKeys(
     { "Class Group": "Grade 7-A", Email: "ada@example.com" },
     "student"

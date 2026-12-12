@@ -25,6 +25,13 @@ check(pct(1, 4) === 25, "pct rounds to one decimal");
 check(pct(0, 0) === 0, "empty denominator is 0, not NaN");
 check(normalizeGender("M") === "MALE" && normalizeGender("f") === "FEMALE", "gender aliases normalize");
 check(normalizeGender("") === "UNKNOWN", "missing gender is unknown");
+check(
+  normalizeGender("  mAlE  ") === "MALE" &&
+    normalizeGender("F\u200b") === "FEMALE" &&
+    normalizeGender("girl") === "FEMALE",
+  "gender tolerates whitespace, zero-width characters and word aliases"
+);
+check(normalizeGender("N/A") === "UNKNOWN", "unrecognized gender stays unknown");
 
 const outcomes = summarizeStudentOutcomes([
   { studentId: "s1", subjectId: "math", componentId: "exam", weightPct: 50, percent: 80 },

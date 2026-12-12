@@ -6,6 +6,7 @@
 import { isSchoolAssignableRole, SCHOOL_ASSIGNABLE_ROLES } from "../lib/roleChange";
 import { normalizeSuppliedIdentityNumber } from "../lib/identityNumberGeneration";
 import { normalizeStudentStream } from "../lib/studentStreams";
+import { normalizeGenderValue } from "../lib/gender";
 import { generateTemporaryPassword } from "../lib/tempPassword";
 import {
   DEFAULT_SECURITY_POLICY,
@@ -650,13 +651,21 @@ export function validateStudentRows(opts: {
       continue;
     }
 
+    const rawGender = cellStr(row.gender);
+    const gender = normalizeGenderValue(rawGender);
+    if (rawGender && !gender) {
+      warnings.push(
+        `Row ${rowNumber}: unrecognized gender "${rawGender}" was left blank (use MALE, FEMALE or OTHER)`
+      );
+    }
+
     const normalized: PreparedStudentRow = {
       name,
       email,
       studentIdNumber,
       gradeLevelId: gradeLevelId!,
       dob,
-      gender: cellStr(row.gender) || null,
+      gender,
       phone: cellStr(row.phone) || null,
       address: cellStr(row.address) || null,
       parentName: cellStr(row.parentName) || null,
@@ -827,6 +836,14 @@ export function validateStaffRows(opts: {
       continue;
     }
 
+    const rawStaffGender = cellStr(row.gender);
+    const staffGender = normalizeGenderValue(rawStaffGender);
+    if (rawStaffGender && !staffGender) {
+      warnings.push(
+        `Row ${rowNumber}: unrecognized gender "${rawStaffGender}" was left blank (use MALE, FEMALE or OTHER)`
+      );
+    }
+
     const normalized: PreparedStaffRow = {
       name,
       email,
@@ -837,7 +854,7 @@ export function validateStaffRows(opts: {
       phone: cellStr(row.phone) || null,
       address: cellStr(row.address) || null,
       dob,
-      gender: cellStr(row.gender) || null,
+      gender: staffGender,
       joiningDate,
       documents,
       customFields,
