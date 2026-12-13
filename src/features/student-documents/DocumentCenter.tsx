@@ -71,6 +71,13 @@ export function DocumentCenter({
   const [classrooms, setClassrooms] = React.useState<any[]>([]);
   const [examId, setExamId] = React.useState("");
   const [classId, setClassId] = React.useState("");
+  const [scopeMode, setScopeMode] = React.useState<"ASSESSMENT" | "TERM" | "YEAR">(
+    "ASSESSMENT"
+  );
+  const [periodId, setPeriodId] = React.useState("");
+  const [classFilterIds, setClassFilterIds] = React.useState<string[]>([]);
+  const [classQuery, setClassQuery] = React.useState("");
+  const classFilterInit = React.useRef(false);
   const [stream, setStream] = React.useState("");
   const [includeGradeSheet, setIncludeGradeSheet] = React.useState(true);
   const [includeReportCard, setIncludeReportCard] = React.useState(true);
@@ -82,6 +89,11 @@ export function DocumentCenter({
     name: string;
     kind: string;
   } | null>(null);
+  const [batchInfo, setBatchInfo] = React.useState<{
+    unit: number;
+    units: number;
+    label: string;
+  } | null>(null);
   const [result, setResult] = React.useState<{
     students: number;
     files: number;
@@ -92,6 +104,74 @@ export function DocumentCenter({
   // A tabbed parent page decides the document type; otherwise the checkboxes do.
   const wantGradeSheet = lockedKind ? lockedKind === "GRADE_SHEET" : includeGradeSheet;
   const wantReportCard = lockedKind ? lockedKind === "REPORT_CARD" : includeReportCard;
+
+  const periods: any[] = calendar?.periods || [];
+  React.useEffect(() => {
+    if (periodId || !periods.length) return;
+    const now = Date.now();
+    const current =
+      periods.find(
+        (p: any) =>
+          p.startDate &&
+          p.endDate &&
+          now >= new Date(p.startDate).getTime() &&
+          now <= new Date(p.endDate).getTime()
+      ) || periods[0];
+    if (current?.id) setPeriodId(current.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendar, periodId]);
+
+  React.useEffect(() => {
+    if (classFilterInit.current || !classrooms.length) return;
+    classFilterInit.current = true;
+    setClassFilterIds(classrooms.map((room: any) => room.id));
+  }, [classrooms]);
+
+  // Scope -> exams. Only exams linked to an assessment are attributable to a
+  // period/year, and year scopes stay inside the active calendar (the exams
+  // list is not year-filtered and would otherwise include old years).
+  const scopedExams = React.useMemo(() => {
+    const linked = exams.filter(
+      (exam) => exam?.examComponentId || exam?.examComponent?.id
+    );
+    if (scopeMode === "ASSESSMENT") return exams.filter((exam) => exam.id === examId);
+    if (scopeMode === "TERM") {
+      return linked.filter(
+        (exam) => String(exam?.examComponent?.period?.id || "") === String(periodId)
+      );
+    }
+    const activePeriodIds = new Set(periods.map((p: any) => String(p.id)));
+    if (!activePeriodIds.size) return linked;
+    return linked.filter((exam) =>
+      activePeriodIds.has(String(exam?.examComponent?.period?.id || ""))
+    );
+  }, [exams, scopeMode, examId, periodId, periods]);
+
+  const scopedClasses = React.useMemo(
+    () => classrooms.filter((room: any) => classFilterIds.includes(room.id)),
+    [classrooms, classFilterIds]
+  );
+
+  /** One work unit = one roster request (exam x class). */
+  const units = React.useMemo(() => {
+    const list: Array<{
+      examId: string;
+      classId: string;
+      exam: any;
+      classRoom: any;
+    }> = [];
+    for (const exam of scopedExams) {
+      for (const room of scopedClasses) {
+        list.push({
+          examId: exam.id,
+          classId: room.id,
+          exam,
+          classRoom: room,
+        });
+      }
+    }
+    return list;
+  }, [scopedExams, scopedClasses]);
   const [history, setHistory] = React.useState<
     Array<{ at: string; exam: string; className: string; files: number; failures: number; bytes: number }>
   >([]);
@@ -198,20 +278,23 @@ export function DocumentCenter({
     setError("");
   }, [examId, classId, stream, wantGradeSheet, wantReportCard]);
 
-  const selectedExam = exams.find((exam) => exam.id === examId) || null;
-  const selectedClass = classrooms.find((room) => room.id === classId) || null;
-
   const generate = async () => {
-    if (!school?.id || !examId || !classId) return;
+    if (!school?.id || !units.length) return;
     if (!wantGradeSheet && !wantReportCard) {
       setError("Choose at least one document type.");
       return;
     }
 
+    const scopeLabel =
+      scopeMode === "ASSESSMENT" ? "Assessment" : scopeMode === "TERM" ? "Term" : "Year";
     // Prefer streaming the ZIP straight to disk where the browser supports it.
     // The picker must run while the click still counts as a user gesture.
-    const bundleFileName = `GNET_${safeSegment(selectedClass?.name || "Class")}_${safeSegment(
-      selectedExam?.title || "Documents"
+    const bundleFileName = `GNET_${scopeLabel}_${safeSegment(
+      wantGradeSheet && wantReportCard
+        ? "GradeSheets-ReportCards"
+        : wantGradeSheet
+          ? "GradeSheets"
+          : "ReportCards"
     )}.zip`;
     let fileWritable: any = null;
     let writableClosed = false;
@@ -239,6 +322,36 @@ export function DocumentCenter({
     setResult(null);
     cancelRef.current = false;
     try {
+      const zip = createZipWriter(
+        fileWritable
+          ? {
+              onChunk: async (chunk) => {
+                await fileWritable.write(chunk);
+              },
+            }
+          : undefined
+      );
+      const rows: Array<Record<string, unknown>> = [];
+      const failures: string[] = [];
+      let files = 0;
+      let bytes = 0;
+      let stopped = false;
+
+      for (let unitIndex = 0; unitIndex < units.length; unitIndex++) {
+        const unit = units[unitIndex];
+        // Shadow the page-level selections so the per-unit code below stays
+        // unchanged while it runs for every (exam, class) pair.
+        const examId = unit.examId;
+        const classId = unit.classId;
+        const selectedExam = unit.exam;
+        const selectedClass = unit.classRoom;
+        setBatchInfo({
+          unit: unitIndex + 1,
+          units: units.length,
+          label: `${selectedClass?.name || classId} · ${selectedExam?.title || examId}`,
+        });
+
+        try {
       const rosterUrl = (cursor?: string | null) =>
         `/api/exams/${examId}/classes/${classId}/document-roster?pageSize=25&types=${
           [wantGradeSheet ? "GRADE_SHEET" : "", wantReportCard ? "REPORT_CARD" : ""]
@@ -276,7 +389,12 @@ export function DocumentCenter({
         cursor = next;
         pageGuard++;
       } while (cursor && pageGuard < 100);
-      if (!students.length) throw new Error("This class has no student members.");
+      if (!students.length) {
+        failures.push(
+          `${selectedClass?.name || classId} · ${selectedExam?.title || examId}: no student members`
+        );
+        continue;
+      }
 
       const exam = firstPage?.exam || (await examsApi.get(examId));
       const legends = firstPage?.legends || [];
@@ -319,22 +437,8 @@ export function DocumentCenter({
         }
       }
 
-      const zip = createZipWriter(
-        fileWritable
-          ? {
-              onChunk: async (chunk) => {
-                await fileWritable.write(chunk);
-              },
-            }
-          : undefined
-      );
       const classFolder = safeSegment(selectedClass?.name || firstPage?.class?.name || "Class");
       const examFolder = safeSegment(exam?.title || "Exam");
-      const rows: Array<Record<string, unknown>> = [];
-      const failures: string[] = [];
-      let files = 0;
-      let bytes = 0;
-      let stopped = false;
 
       for (let index = 0; index < students.length; index++) {
         if (cancelRef.current) {
@@ -409,7 +513,7 @@ export function DocumentCenter({
               officialSignatures,
             });
             zip.addFile(
-              `${classFolder}/${studentFolder}/${doc.filename}`,
+              `${examFolder}/${classFolder}/${studentFolder}/${doc.filename}`,
               new Uint8Array(await doc.blob.arrayBuffer())
             );
             bytes += doc.blob.size;
@@ -453,7 +557,7 @@ export function DocumentCenter({
               officialSignatures,
             });
             zip.addFile(
-              `${classFolder}/${studentFolder}/${doc.filename}`,
+              `${examFolder}/${classFolder}/${studentFolder}/${doc.filename}`,
               new Uint8Array(await doc.blob.arrayBuffer())
             );
             bytes += doc.blob.size;
@@ -489,6 +593,16 @@ export function DocumentCenter({
           break;
         }
       }
+        } catch (unitErr: any) {
+          // One bad roster must not discard the documents already generated.
+          failures.push(
+            `${selectedExam?.title || examId} · ${selectedClass?.name || classId}: ${
+              unitErr?.message || "generation failed"
+            }`
+          );
+        }
+        if (stopped) break;
+      }
 
       const manifest = [
         ["studentId", "studentName", "studentNumber", "class", "stream", "gradeSheet", "reportCard", "status", "error"].map(csvCell).join(","),
@@ -498,18 +612,22 @@ export function DocumentCenter({
             .join(",")
         ),
       ].join("\r\n");
-      zip.addFile(`${classFolder}/manifest.csv`, strToU8(manifest));
+      zip.addFile(`manifest.csv`, strToU8(manifest));
       zip.addFile(
-        `${classFolder}/README.txt`,
+        `README.txt`,
         strToU8(
           [
             `School: ${school.name}`,
-            `Exam: ${exam?.title || ""}`,
-            `Class: ${selectedClass?.name || ""}`,
+            `Scope: ${scopeLabel}${
+              scopeMode === "TERM"
+                ? ` · ${periods.find((p: any) => p.id === periodId)?.label || ""}`
+                : ""
+            }`,
+            `Rosters: ${units.length}`,
+            `Students: ${rows.length}`,
             `Generated: ${new Date().toISOString()}`,
             `Grade Sheet template: ${school.gradeSheetTemplate || ""}`,
             `Report Card template: ${school.reportCardTemplate || ""}`,
-            `Students: ${rows.length}${stopped ? ` of ${students.length}` : ""}`,
             `Files: ${files}`,
             stopped ? "NOTE: generation was cancelled; this is a partial bundle." : "",
             "This ZIP contains confidential student records.",
@@ -519,7 +637,7 @@ export function DocumentCenter({
         )
       );
       if (failures.length) {
-        zip.addFile(`${classFolder}/errors.txt`, strToU8(failures.join("\r\n")));
+        zip.addFile(`errors.txt`, strToU8(failures.join("\r\n")));
       }
 
       const bytesOut = await zip.end();
@@ -528,7 +646,7 @@ export function DocumentCenter({
         writableClosed = true;
       } else if (bytesOut) {
         downloadBinary(
-          `GNET_${classFolder}_${examFolder}_Documents.zip`,
+          `GNET_${scopeLabel}_Documents.zip`,
           bytesOut,
           "application/zip"
         );
@@ -542,16 +660,16 @@ export function DocumentCenter({
       });
       rememberBundle({
         at: new Date().toISOString(),
-        exam: exam?.title || "",
-        className: selectedClass?.name || "",
+        exam: scopeLabel,
+        className: `${units.length} roster${units.length === 1 ? "" : "s"}`,
         files,
         failures: failures.length,
         bytes,
       });
       void api
         .post(`/api/schools/${school.id}/document-bundles`, {
-          examId,
-          classId,
+          examId: units[0]?.examId || "",
+          classId: units[0]?.classId || "",
           kinds: [
             ...(wantGradeSheet ? ["GRADE_SHEET"] : []),
             ...(wantReportCard ? ["REPORT_CARD"] : []),
@@ -573,37 +691,151 @@ export function DocumentCenter({
       }
       setBusy(false);
       setProgress(null);
+      setBatchInfo(null);
     }
   };
 
   const content = (
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1.9fr]">
         <Surface className="space-y-4 p-5 sm:p-6">
-          <div>
-            <label htmlFor="dc-exam" className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              {d("exam", "Exam")}
-            </label>
-            <select id="dc-exam" className={fieldClass} value={examId} disabled={busy} onChange={(event) => setExamId(event.target.value)}>
-              <option value="">{d("selectExam", "Select exam…")}</option>
-              {exams.map((exam) => (
-                <option key={exam.id} value={exam.id}>
-                  {exam.title}
-                </option>
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              {d("scope", "Download scope")}
+            </p>
+            <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1">
+              {(
+                [
+                  ["ASSESSMENT", d("scopeAssessment", "Assessment")],
+                  ["TERM", d("scopeTerm", "Term / semester")],
+                  ["YEAR", d("scopeYear", "Full year")],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={scopeMode === id}
+                  onClick={() => setScopeMode(id)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                    scopeMode === id
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-500 hover:text-slate-700"
+                  }`}
+                >
+                  {label}
+                </button>
               ))}
-            </select>
+            </div>
+            {scopeMode === "ASSESSMENT" ? (
+              <select
+                id="dc-exam"
+                className={fieldClass}
+                value={examId}
+                disabled={busy}
+                onChange={(event) => setExamId(event.target.value)}
+              >
+                <option value="">{d("selectExam", "Select exam…")}</option>
+                {exams.map((exam) => (
+                  <option key={exam.id} value={exam.id}>
+                    {exam.title}
+                  </option>
+                ))}
+              </select>
+            ) : scopeMode === "TERM" ? (
+              <select
+                id="dc-period"
+                className={fieldClass}
+                value={periodId}
+                disabled={busy}
+                onChange={(event) => setPeriodId(event.target.value)}
+              >
+                {periods.map((period: any) => (
+                  <option key={period.id} value={period.id}>
+                    {period.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-xs font-medium text-slate-500">
+                {d("yearScopeHint", "Every graded assessment in the active academic year.")}
+              </p>
+            )}
+            <p className="text-[11px] font-bold text-indigo-600">
+              {scopedExams.length} assessment{scopedExams.length === 1 ? "" : "s"} in scope
+            </p>
           </div>
-          <div>
-            <label htmlFor="dc-class" className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              {d("class", "Class")}
-            </label>
-            <select id="dc-class" className={fieldClass} value={classId} disabled={busy} onChange={(event) => setClassId(event.target.value)}>
-              <option value="">{d("selectClass", "Select class…")}</option>
-              {classrooms.map((room) => (
-                <option key={room.id} value={room.id}>
-                  {room.name}
-                </option>
-              ))}
-            </select>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                {d("classes", "Classes")}
+              </p>
+              <div className="flex gap-2 text-[11px] font-bold">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setClassFilterIds(classrooms.map((room: any) => room.id))}
+                  className="text-indigo-600 hover:underline"
+                >
+                  {d("all", "All")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setClassFilterIds([])}
+                  className="text-slate-400 hover:underline"
+                >
+                  {d("none", "None")}
+                </button>
+              </div>
+            </div>
+            <input
+              type="text"
+              value={classQuery}
+              disabled={busy}
+              onChange={(event) => setClassQuery(event.target.value)}
+              placeholder={d("searchClasses", "Search classes…")}
+              className={fieldClass}
+            />
+            <div className="max-h-44 space-y-0.5 overflow-auto rounded-xl border border-slate-200 p-2">
+              {classrooms
+                .filter(
+                  (room: any) =>
+                    !classQuery.trim() ||
+                    String(room.name || "")
+                      .toLowerCase()
+                      .includes(classQuery.toLowerCase().trim())
+                )
+                .map((room: any) => (
+                  <label
+                    key={room.id}
+                    className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      className="h-4 w-4 rounded accent-indigo-600"
+                      checked={classFilterIds.includes(room.id)}
+                      onChange={(event) =>
+                        setClassFilterIds((prev) =>
+                          event.target.checked
+                            ? [...prev, room.id]
+                            : prev.filter((id) => id !== room.id)
+                        )
+                      }
+                    />
+                    <span className="truncate">{room.name}</span>
+                  </label>
+                ))}
+              {!classrooms.length && (
+                <p className="text-xs text-slate-500">
+                  {d("noClasses", "No classes available.")}
+                </p>
+              )}
+            </div>
+            <p className="text-[11px] font-bold text-indigo-600">
+              {scopedClasses.length} class{scopedClasses.length === 1 ? "" : "es"} selected
+            </p>
           </div>
           {school?.streamEnforcement ? (
             <div>
@@ -652,6 +884,22 @@ export function DocumentCenter({
             )}
           </div>
 
+          <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3 text-xs font-medium leading-relaxed text-indigo-900">
+            <p className="font-extrabold">
+              {units.length} roster{units.length === 1 ? "" : "s"} ·{" "}
+              {[wantGradeSheet ? "Grade sheets" : "", wantReportCard ? "Report cards" : ""]
+                .filter(Boolean)
+                .join(" + ") || "No document type"}
+            </p>
+            <p className="mt-1 text-indigo-700/80">
+              {scopedExams.length} assessment{scopedExams.length === 1 ? "" : "s"} ×{" "}
+              {scopedClasses.length} class{scopedClasses.length === 1 ? "" : "es"}
+              {units.length > 50
+                ? " · large scope: generation streams to disk, can be cancelled and stops at 250 MB."
+                : ""}
+            </p>
+          </div>
+
           {busy ? (
             <button
               type="button"
@@ -667,11 +915,11 @@ export function DocumentCenter({
             <button
               type="button"
               onClick={() => void generate()}
-              disabled={!examId || !classId}
+              disabled={!units.length || (!wantGradeSheet && !wantReportCard)}
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               <Package className="h-4 w-4" />
-              {d("generate", "Generate class ZIP")}
+              {d("generate", "Generate document ZIP")}
             </button>
           )}
 
@@ -716,21 +964,27 @@ export function DocumentCenter({
           <p className="mt-1 text-xs text-slate-500">
             {d(
               "bundlePreviewHint",
-              "One folder per class, one folder per student, plus manifest, README, and errors."
+              "One folder per assessment, one per class, one per student, plus manifest, README, and errors."
             )}
           </p>
           <pre className="mt-4 overflow-auto rounded-xl bg-slate-950 p-4 text-xs leading-relaxed text-slate-200">
-{`${safeSegment(selectedClass?.name || "Class")}/
-  manifest.csv
-  README.txt
-  errors.txt            (only if needed)
-  ${safeSegment("Student_Name")}_xxxxxxxx/
-    Student_Name_GradeSheet_${safeSegment(selectedExam?.title || "Exam")}.pdf
-    Student_Name_ReportCard_${safeSegment(selectedExam?.title || "Exam")}.pdf`}
+{`manifest.csv
+README.txt
+errors.txt                          (only if needed)
+${safeSegment("Assessment")}/
+  ${safeSegment("Class")}/
+    Student_Name_xxxxxxxx/
+      Student_Name_GradeSheet_${safeSegment("Assessment")}.pdf
+      Student_Name_ReportCard_${safeSegment("Assessment")}.pdf`}
           </pre>
 
           {progress ? (
             <div className="mt-5 space-y-2">
+              {batchInfo ? (
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Roster {batchInfo.unit}/{batchInfo.units} · {batchInfo.label}
+                </p>
+              ) : null}
               <div className="flex items-center justify-between text-xs font-bold text-slate-600">
                 <span className="inline-flex items-center gap-1.5">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
