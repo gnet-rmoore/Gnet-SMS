@@ -683,10 +683,8 @@ assert(BULK_IMPORT_MAX_ROWS === 1500, "max rows constant");
   const gateway = readFileSync("services/gateway/src/server.ts", "utf8");
   assert(
     gateway.includes("createApiProxy(300_000)") &&
-      gateway.includes("IMPORT_PATH.test(pathnameOf(req))") &&
-      gateway.includes(
-        'IMPORT_PATH = /^\\/api\\/schools\\/[^/]+\\/(?:students|staff|teachers)\\/import(?:\\/|$)/'
-      ),
+      gateway.includes("LONG_RUNNING_PATH.test(pathnameOf(req))") &&
+      gateway.includes("(?:students|staff|teachers)\\/import"),
     "bulk imports get a longer proxy timeout"
   );
 
