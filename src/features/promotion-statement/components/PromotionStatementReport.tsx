@@ -3,6 +3,7 @@ import { Loader2, Printer, FileSpreadsheet, FileText, FileType2 } from "lucide-r
 import { useTranslation } from "react-i18next";
 import { Button, SelectField, StatTile, TextField } from "../../../components/ui";
 import { yearTransitionApi, type PromotionStatement, type StatementCell } from "../../year-transition/api";
+import { schoolYearApi } from "../../school-year/api";
 import { usePageToast } from "../../academics-shared/PageToast";
 import {
   exportStatementCsv,
@@ -72,6 +73,9 @@ export function PromotionStatementReport({
   const { showToast } = usePageToast();
 
   const [yearKey, setYearKey] = React.useState(initialYearKey || defaultYearKey());
+  const [years, setYears] = React.useState<
+    Array<{ yearKey: string; label?: string | null; status?: string }>
+  >([]);
   const [runId, setRunId] = React.useState(initialRunId || "");
   const [scope, setScope] = React.useState<"YEAR" | "TERM">("YEAR");
   const [periodId, setPeriodId] = React.useState("");
@@ -79,6 +83,31 @@ export function PromotionStatementReport({
   const [busy, setBusy] = React.useState<string | null>(null);
   const [statement, setStatement] = React.useState<PromotionStatement | null>(null);
   const statementDocRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Year options come from the school's own Academic Years settings; the
+  // active year is the default so the statement always matches the school.
+  React.useEffect(() => {
+    if (!schoolId) return;
+    let cancelled = false;
+    schoolYearApi
+      .list(schoolId)
+      .then((rows) => {
+        if (cancelled) return;
+        const list = Array.isArray(rows) ? rows : [];
+        setYears(list);
+        setYearKey((current) => {
+          if (current && list.some((row) => row.yearKey === current)) return current;
+          const active = list.find((row) => row.status === "ACTIVE");
+          return active?.yearKey || list[0]?.yearKey || current || defaultYearKey();
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setYears([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [schoolId]);
 
   const load = React.useCallback(async () => {
     if (!schoolId || !yearKey) return;
@@ -120,12 +149,29 @@ export function PromotionStatementReport({
       <div className="rounded-2xl border border-slate-200 bg-white p-4 print:hidden sm:p-5">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[10rem] flex-1">
-            <TextField
+            <SelectField
               id="ps-year"
               label={t("yearTransition.schoolYearKey")}
               value={yearKey}
               onChange={(e) => setYearKey(e.target.value)}
-            />
+            >
+              {years.length === 0 ? (
+                <option value={yearKey}>{yearKey}</option>
+              ) : (
+                years.map((year) => (
+                  <option key={year.yearKey} value={year.yearKey}>
+                    {year.label || year.yearKey}
+                    {year.status
+                      ? ` · ${
+                          year.status === "ACTIVE"
+                            ? t("promotionStatement.activeYear", { defaultValue: "Active" })
+                            : year.status
+                        }`
+                      : ""}
+                  </option>
+                ))
+              )}
+            </SelectField>
           </div>
           <div className="min-w-[9rem]">
             <SelectField

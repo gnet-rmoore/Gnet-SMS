@@ -47,7 +47,15 @@ function csvCell(value: unknown): string {
   return /[",\r\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
 }
 
-export function DocumentCenter() {
+export function DocumentCenter({
+  embedded = false,
+  lockedKind = null,
+}: {
+  /** Render without the page shell/header (used inside another page). */
+  embedded?: boolean;
+  /** Force one document type (tabbed view) and hide the type checkboxes. */
+  lockedKind?: "GRADE_SHEET" | "REPORT_CARD" | null;
+} = {}) {
   const { t } = useTranslation(["pages", "common"]);
   const d = (key: string, fallback: string) =>
     t(`pages:documentCenter.${key}`, { defaultValue: fallback });
@@ -81,6 +89,9 @@ export function DocumentCenter() {
     bytes: number;
     partial?: boolean;
   } | null>(null);
+  // A tabbed parent page decides the document type; otherwise the checkboxes do.
+  const wantGradeSheet = lockedKind ? lockedKind === "GRADE_SHEET" : includeGradeSheet;
+  const wantReportCard = lockedKind ? lockedKind === "REPORT_CARD" : includeReportCard;
   const [history, setHistory] = React.useState<
     Array<{ at: string; exam: string; className: string; files: number; failures: number; bytes: number }>
   >([]);
@@ -185,14 +196,14 @@ export function DocumentCenter() {
   React.useEffect(() => {
     setResult(null);
     setError("");
-  }, [examId, classId, stream, includeGradeSheet, includeReportCard]);
+  }, [examId, classId, stream, wantGradeSheet, wantReportCard]);
 
   const selectedExam = exams.find((exam) => exam.id === examId) || null;
   const selectedClass = classrooms.find((room) => room.id === classId) || null;
 
   const generate = async () => {
     if (!school?.id || !examId || !classId) return;
-    if (!includeGradeSheet && !includeReportCard) {
+    if (!wantGradeSheet && !wantReportCard) {
       setError("Choose at least one document type.");
       return;
     }
@@ -230,7 +241,7 @@ export function DocumentCenter() {
     try {
       const rosterUrl = (cursor?: string | null) =>
         `/api/exams/${examId}/classes/${classId}/document-roster?pageSize=25&types=${
-          [includeGradeSheet ? "GRADE_SHEET" : "", includeReportCard ? "REPORT_CARD" : ""]
+          [wantGradeSheet ? "GRADE_SHEET" : "", wantReportCard ? "REPORT_CARD" : ""]
             .filter(Boolean)
             .join(",")
         }${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}${
@@ -276,7 +287,7 @@ export function DocumentCenter() {
         string,
         { code: string; url: string; qrDataUrl: string }
       >();
-      if (includeGradeSheet && students.length) {
+      if (wantGradeSheet && students.length) {
         for (let index = 0; index < students.length; index += 200) {
           const chunk = students.slice(index, index + 200);
           try {
@@ -371,7 +382,7 @@ export function DocumentCenter() {
               assessmentIds.has(gradeAssessmentKey(grade)) || grade.examId === examId
           );
 
-          if (includeGradeSheet) {
+          if (wantGradeSheet) {
             if (!sheetGrades.length) {
               studentErrors.push("Grade Sheet: no grades for this exam");
             } else {
@@ -410,7 +421,7 @@ export function DocumentCenter() {
             }
           }
 
-          if (includeReportCard) {
+          if (wantReportCard) {
             setProgress({ done: index, total: students.length, name: student.name, kind: "Report Card" });
             const reportTemplate = resolveReportCardTemplateKey(
               school.reportCardTemplate
@@ -542,8 +553,8 @@ export function DocumentCenter() {
           examId,
           classId,
           kinds: [
-            ...(includeGradeSheet ? ["GRADE_SHEET"] : []),
-            ...(includeReportCard ? ["REPORT_CARD"] : []),
+            ...(wantGradeSheet ? ["GRADE_SHEET"] : []),
+            ...(wantReportCard ? ["REPORT_CARD"] : []),
           ],
           studentCount: rows.length,
           fileCount: files,
@@ -565,18 +576,7 @@ export function DocumentCenter() {
     }
   };
 
-  return (
-    <PageShell width="wide" className="pb-20">
-      <PageHeader
-        title={t("pages:documentCenter.title", {
-          defaultValue: "Student documents",
-        })}
-        subtitle={t("pages:documentCenter.subtitle", {
-          defaultValue:
-            "Generate Grade Sheets and Report Cards for a whole class as one ZIP.",
-        })}
-      />
-
+  const content = (
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1.9fr]">
         <Surface className="space-y-4 p-5 sm:p-6">
           <div>
@@ -617,6 +617,7 @@ export function DocumentCenter() {
               </select>
             </div>
           ) : null}
+          {lockedKind ? null : (
           <div className="space-y-2">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               {d("documents", "Documents")}
@@ -642,6 +643,7 @@ export function DocumentCenter() {
               {d("reportCard", "Report Card")} · {school?.reportCardTemplate || "TEMPLATE_1"}
             </label>
           </div>
+          )}
 
           <div className="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">
             {d(
@@ -773,6 +775,22 @@ export function DocumentCenter() {
           </div>
         </Surface>
       </div>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <PageShell width="wide" className="pb-20">
+      <PageHeader
+        title={t("pages:documentCenter.title", {
+          defaultValue: "Student documents",
+        })}
+        subtitle={t("pages:documentCenter.subtitle", {
+          defaultValue:
+            "Generate Grade Sheets and Report Cards for a whole class as one ZIP.",
+        })}
+      />
+      {content}
     </PageShell>
   );
 }

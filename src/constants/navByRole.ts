@@ -92,7 +92,6 @@ export const ROUTE_ROLES: Record<string, string[]> = {
   gradebook: ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"],
   "grade-import": ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"],
   "grade-review": ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"],
-  "student-documents": ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "REGISTRAR", "TEACHER"],
   "grade-access": ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"],
   "lesson-plans": ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"],
   schedules: ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "REGISTRAR"],
@@ -159,7 +158,6 @@ export function getNavSections(role: string | undefined, slug: string | undefine
           { to: `/${slug}/gradebook`, icon: Award, labelKey: "items.gradebook" },
           { to: `/${slug}/grade-import`, icon: FileSpreadsheet, labelKey: "items.gradeImport" },
           { to: `/${slug}/grade-review`, icon: ClipboardCheck, labelKey: "items.gradeReview" },
-          { to: `/${slug}/student-documents`, icon: FileText, labelKey: "items.studentDocuments" },
           { to: `/${slug}/grade-access`, icon: KeyRound, labelKey: "items.gradeAccess" },
           { to: `/${slug}/exam-paper-review`, icon: FileSignature, labelKey: "items.examPaperReview" },
           { to: `/${slug}/attendance`, icon: UserCheck, labelKey: "items.attendance" },
@@ -217,7 +215,6 @@ export function getNavSections(role: string | undefined, slug: string | undefine
           { to: `/${slug}/gradebook`, icon: Award, labelKey: "items.gradebook" },
           { to: `/${slug}/grade-import`, icon: FileSpreadsheet, labelKey: "items.gradeImport" },
           { to: `/${slug}/grade-review`, icon: ClipboardCheck, labelKey: "items.gradeReview" },
-          { to: `/${slug}/student-documents`, icon: FileText, labelKey: "items.studentDocuments" },
           { to: `/${slug}/grade-access`, icon: KeyRound, labelKey: "items.gradeAccess" },
           { to: `/${slug}/exam-paper-review`, icon: FileSignature, labelKey: "items.examPaperReview" },
           { to: `/${slug}/attendance`, icon: UserCheck, labelKey: "items.attendance" },
@@ -258,7 +255,6 @@ export function getNavSections(role: string | undefined, slug: string | undefine
         ]),
         section("academics", "Academics", [
           { to: `/${slug}/schedules`, icon: CalendarClock, labelKey: "items.classSchedules" },
-          { to: `/${slug}/student-documents`, icon: FileText, labelKey: "items.studentDocuments" },
         ]),
         section("people", "People", [
           { to: `/${slug}/admissions`, icon: FileSignature, labelKey: "items.admissions" },
@@ -294,7 +290,6 @@ export function getNavSections(role: string | undefined, slug: string | undefine
           { to: `/${slug}/gradebook`, icon: Award, labelKey: "items.gradebook" },
           { to: `/${slug}/grade-import`, icon: FileSpreadsheet, labelKey: "items.gradeImport" },
           { to: `/${slug}/grade-review`, icon: ClipboardCheck, labelKey: "items.gradeReview" },
-          { to: `/${slug}/student-documents`, icon: FileText, labelKey: "items.studentDocuments" },
           { to: `/${slug}/grade-access`, icon: KeyRound, labelKey: "items.gradeAccess" },
           { to: `/${slug}/exam-paper-review`, icon: FileSignature, labelKey: "items.examPaperReview" },
           { to: `/${slug}/attendance`, icon: UserCheck, labelKey: "items.attendance" },
@@ -352,7 +347,6 @@ export function getNavSections(role: string | undefined, slug: string | undefine
           { to: `/${slug}/question-bank`, icon: Library, labelKey: "items.questionBank" },
           { to: `/${slug}/gradebook`, icon: Award, labelKey: "items.gradebook" },
           { to: `/${slug}/grade-review`, icon: ClipboardCheck, labelKey: "items.mySubmissions" },
-          { to: `/${slug}/student-documents`, icon: FileText, labelKey: "items.studentDocuments" },
           { to: `/${slug}/attendance`, icon: UserCheck, labelKey: "items.attendance" },
         ]),
         section("people", "People", [
