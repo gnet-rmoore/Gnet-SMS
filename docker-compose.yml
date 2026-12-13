@@ -152,6 +152,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3011"
+      # One proxy hop (api-gateway) so req.ip is the real client for rate limits.
+      TRUST_PROXY_HOPS: "1"
       DATABASE_URL: postgresql://sms_identity:sms_identity@postgres:5432/sms_db?schema=identity
       DATABASE_PROVIDER: postgresql
       # Admin connection (cluster role `sms`) for full-DB backup + VACUUM across schemas.

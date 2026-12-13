@@ -106,6 +106,7 @@ const SCHOOL_SUFFIX_TO_SERVICE: Record<string, ServiceKey> = {
   "exam-papers": "academic",
   grades: "academic",
   "grade-review": "academic",
+  "document-bundles": "academic",
   transcripts: "academic",
   gradebook: "academic",
   promotion: "academic",
@@ -367,6 +368,9 @@ function getCorsOrigin(): string | string[] | false {
 }
 
 const app = express();
+// Behind Caddy (and the compose edge) one proxy hop is trusted so req.ip is
+// the real client, not the proxy container. Set to 0 when directly exposed.
+app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 1));
 const corsOrigin = getCorsOrigin();
 
 app.use((req, res, next) => {
@@ -477,6 +481,9 @@ app.use("/api", (req: Request, res: Response, next: NextFunction) => {
 function createApiProxy(timeoutMs: number) {
   return createProxyMiddleware<Request>({
     changeOrigin: true,
+    // Forward the client IP so downstream services can rate-limit per user
+    // instead of per gateway container.
+    xfwd: true,
     pathRewrite: (path) => `/api${path.startsWith("/") ? path : `/${path}`}`,
     router: (req) => (req as any).__upstream,
     timeout: timeoutMs,

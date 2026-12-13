@@ -13,7 +13,7 @@
     "docker:prod": "docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile edge up -d",
     "docker:prune": "docker image prune -f && docker builder prune -f",
     "lint": "tsc --noEmit",
-    "test:security": "tsx tests/security.test.ts && tsx tests/mfa-totp.test.ts",
+    "test:security": "tsx tests/security.test.ts && tsx tests/mfa-totp.test.ts && tsx tests/rate-limit.test.ts",
     "test:onboarding": "tsx tests/onboarding-admission.test.ts",
     "test:setup-checklist": "tsx tests/setup-checklist.test.ts",
     "test:enroll": "tsx tests/enroll-integration.test.ts",

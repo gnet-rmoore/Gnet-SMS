@@ -12,6 +12,9 @@ import parentAccessRoutes from "./routes/parentAccessRoutes";
 import prisma from "./lib/prisma";
 
 const app = express();
+// Trust one proxy hop (the gateway) only when configured, so req.ip is the
+// real client for rate limiting. Direct deployments keep this at 0.
+app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 0));
 
 app.use(helmet());
 app.use(express.json({ limit: "20mb" }));

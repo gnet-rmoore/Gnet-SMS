@@ -21,8 +21,15 @@ export function createRateLimiter(options: {
   max: number;
   keyFn?: (req: Request) => string;
   message?: string;
+  /** Do not count requests that end with a 2xx/3xx response (login success). */
+  skipSuccessfulRequests?: boolean;
 }) {
-  const { windowMs, max, message = "Too many requests, please try again later" } = options;
+  const {
+    windowMs,
+    max,
+    message = "Too many requests, please try again later",
+    skipSuccessfulRequests = false,
+  } = options;
   const keyFn = options.keyFn ?? ((req) => req.ip || "unknown");
 
   // In-memory fallback (single-replica only)
@@ -62,6 +69,13 @@ export function createRateLimiter(options: {
   return async (req: Request, res: Response, next: NextFunction) => {
     const key = `ratelimit:${keyFn(req)}`;
     const now = Date.now();
+    /** Undo this request's increment when it succeeds (skipSuccessfulRequests). */
+    const releaseOnSuccess = (release: () => void | Promise<void>) => {
+      if (!skipSuccessfulRequests) return;
+      res.on("finish", () => {
+        if (res.statusCode < 400) void release();
+      });
+    };
 
     const redis = await getRedis();
     if (!redis && !ALLOW_MEMORY_FALLBACK) {
@@ -76,9 +90,10 @@ export function createRateLimiter(options: {
     }
     if (redis) {
       try {
+        const member = `${now}-${Math.random()}`;
         const multi = redis.multi();
         multi.zremrangebyscore(key, 0, now - windowMs);
-        multi.zadd(key, now.toString(), `${now}-${Math.random()}`);
+        multi.zadd(key, now.toString(), member);
         multi.zcard(key);
         multi.pexpire(key, windowMs);
         const results = await multi.exec();
@@ -110,6 +125,7 @@ export function createRateLimiter(options: {
             .catch(() => undefined);
           return res.status(429).json({ error: message });
         }
+        releaseOnSuccess(() => redis.zrem(key, member));
         return next();
       } catch {
         // Redis error — fall through to in-memory
@@ -148,6 +164,9 @@ export function createRateLimiter(options: {
         .catch(() => undefined);
       return res.status(429).json({ error: message });
     }
+    releaseOnSuccess(() => {
+      bucket.count = Math.max(0, bucket.count - 1);
+    });
     next();
   };
 }
@@ -157,6 +176,7 @@ export const loginRateLimiter = createRateLimiter({
   max: 20,
   keyFn: (req) => `${req.ip}:${(req.body?.email as string) || "anon"}`,
   message: "Too many login attempts. Please wait and try again.",
+  skipSuccessfulRequests: true,
 });
 
 function parentRateHash(...parts: string[]): string {
@@ -176,6 +196,7 @@ export const parentAccessCodeRateLimiter = createRateLimiter({
   max: 5,
   keyFn: (req) => `parent-access-code:${parentRateHash(req.ip || "unknown")}`,
   message: "Too many parent code attempts. Please wait and try again.",
+  skipSuccessfulRequests: true,
 });
 
 export const parentPhoneSendRateLimiter = createRateLimiter({
@@ -188,6 +209,7 @@ export const parentPhoneSendRateLimiter = createRateLimiter({
       requestPart(req, "phone")
     )}`,
   message: "Too many code requests. Please wait and try again.",
+  skipSuccessfulRequests: true,
 });
 
 export const parentPhoneLoginRateLimiter = createRateLimiter({
@@ -200,6 +222,7 @@ export const parentPhoneLoginRateLimiter = createRateLimiter({
       requestPart(req, "phone")
     )}`,
   message: "Too many parent phone sign-in attempts. Please wait and try again.",
+  skipSuccessfulRequests: true,
 });
 
 export const parentPhoneVerifyRateLimiter = createRateLimiter({
@@ -208,4 +231,5 @@ export const parentPhoneVerifyRateLimiter = createRateLimiter({
   keyFn: (req) =>
     `parent-phone-verify:${parentRateHash(req.ip || "unknown", String(req.params?.id || "unknown"))}`,
   message: "Too many verification attempts. Please wait and try again.",
+  skipSuccessfulRequests: true,
 });
