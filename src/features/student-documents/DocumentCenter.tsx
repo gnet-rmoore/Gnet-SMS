@@ -17,6 +17,7 @@ import {
   resolveGradeSheetAssessments,
 } from "../gradesheets";
 import { useAcademicCalendarQuery } from "../academics-shared/calendar/useAcademicCalendar";
+import { resolveAcademicShape } from "../academics-shared/calendar/academicShape";
 import { academicYearLabel } from "../academics-shared/calendar/selectors";
 import { useDocumentOfficialSignatures } from "../../hooks/useDocumentOfficialSignatures";
 import {
@@ -75,10 +76,11 @@ export function DocumentCenter({
   const [classrooms, setClassrooms] = React.useState<any[]>([]);
   const [examId, setExamId] = React.useState("");
   const [classId, setClassId] = React.useState("");
-  const [scopeMode, setScopeMode] = React.useState<"ASSESSMENT" | "TERM" | "YEAR">(
-    "ASSESSMENT"
-  );
+  const [scopeMode, setScopeMode] = React.useState<
+    "ASSESSMENT" | "TERM" | "GROUP" | "YEAR"
+  >("ASSESSMENT");
   const [periodId, setPeriodId] = React.useState("");
+  const [groupId, setGroupId] = React.useState("");
   const [classFilterIds, setClassFilterIds] = React.useState<string[]>([]);
   const [classQuery, setClassQuery] = React.useState("");
   const classFilterInit = React.useRef(false);
@@ -110,6 +112,39 @@ export function DocumentCenter({
   const wantReportCard = lockedKind ? lockedKind === "REPORT_CARD" : includeReportCard;
 
   const periods: any[] = calendar?.periods || [];
+  // Same shape resolver the calendar and documents use (semester/term/custom).
+  const academicShape = React.useMemo(
+    () =>
+      resolveAcademicShape({
+        patternType: (calendar as any)?.patternType,
+        periods: periods.map((p: any) => ({
+          id: p.id,
+          number: p.periodNumber,
+          orderIndex: p.orderIndex,
+          label: p.label,
+          startDate: p.startDate,
+          endDate: p.endDate,
+          weightPct: p.annualWeightPct,
+        })),
+      }),
+    [calendar, periods]
+  );
+  React.useEffect(() => {
+    if (groupId || !academicShape.groups.length) return;
+    const now = Date.now();
+    const current =
+      academicShape.groups.find((group) =>
+        group.periodIds.some((id) => {
+          const period = periods.find((p: any) => p.id === id);
+          if (!period?.startDate || !period?.endDate) return false;
+          return (
+            now >= new Date(period.startDate).getTime() &&
+            now <= new Date(period.endDate).getTime()
+          );
+        })
+      ) || academicShape.groups[0];
+    setGroupId(current.id);
+  }, [academicShape, groupId, periods]);
   React.useEffect(() => {
     if (periodId || !periods.length) return;
     const now = Date.now();
@@ -144,12 +179,19 @@ export function DocumentCenter({
         (exam) => String(exam?.examComponent?.period?.id || "") === String(periodId)
       );
     }
+    if (scopeMode === "GROUP") {
+      const group = academicShape.groups.find((item) => item.id === groupId);
+      const groupPeriodIds = new Set((group?.periodIds || []).map(String));
+      return linked.filter((exam) =>
+        groupPeriodIds.has(String(exam?.examComponent?.period?.id || ""))
+      );
+    }
     const activePeriodIds = new Set(periods.map((p: any) => String(p.id)));
     if (!activePeriodIds.size) return linked;
     return linked.filter((exam) =>
       activePeriodIds.has(String(exam?.examComponent?.period?.id || ""))
     );
-  }, [exams, scopeMode, examId, periodId, periods]);
+  }, [exams, scopeMode, examId, periodId, periods, academicShape, groupId]);
 
   const scopedClasses = React.useMemo(
     () => classrooms.filter((room: any) => classFilterIds.includes(room.id)),
@@ -752,6 +794,7 @@ export function DocumentCenter({
                 [
                   ["ASSESSMENT", d("scopeAssessment", "Assessment")],
                   ["TERM", d("scopeTerm", "Term / semester")],
+                  ["GROUP", d("scopeGroup", "Semester / group")],
                   ["YEAR", d("scopeYear", "Full year")],
                 ] as const
               ).map(([id, label]) => (
@@ -797,6 +840,21 @@ export function DocumentCenter({
                 {periods.map((period: any) => (
                   <option key={period.id} value={period.id}>
                     {period.label}
+                  </option>
+                ))}
+              </select>
+            ) : scopeMode === "GROUP" ? (
+              <select
+                id="dc-group"
+                className={fieldClass}
+                value={groupId}
+                disabled={busy}
+                onChange={(event) => setGroupId(event.target.value)}
+              >
+                {academicShape.groups.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.label} ({group.periodIds.length} period
+                    {group.periodIds.length === 1 ? "" : "s"})
                   </option>
                 ))}
               </select>
