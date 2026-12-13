@@ -66,7 +66,9 @@ export function DocumentCenter({
   const { t } = useTranslation(["pages", "common"]);
   const d = (key: string, fallback: string) =>
     t(`pages:documentCenter.${key}`, { defaultValue: fallback });
-  const { school, accessToken, user } = useAuthStore();
+  const { school: sessionSchool, accessToken, user } = useAuthStore();
+  // `let` so a generation can swap in freshly saved settings (see generate).
+  let school = sessionSchool;
   const { calendar } = useAcademicCalendarQuery();
   const { officialSignatures } = useDocumentOfficialSignatures(
     school?.id,
@@ -343,6 +345,18 @@ export function DocumentCenter({
 
   const generate = async () => {
     if (!school?.id || !units.length) return;
+    // The template choice, period settings and branding may have changed since
+    // this tab loaded. Always render from the latest saved school settings,
+    // never from the persisted session copy (the "old template" symptom).
+    try {
+      const fresh = await api.get(`/api/schools/${school.id}`);
+      if (fresh?.id) {
+        school = fresh;
+        useAuthStore.getState().setSchool(fresh);
+      }
+    } catch {
+      /* offline or transient: keep the session copy */
+    }
     if (!wantGradeSheet && !wantReportCard) {
       setError("Choose at least one document type.");
       return;
