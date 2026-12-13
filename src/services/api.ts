@@ -17,6 +17,8 @@ export interface ApiRequestOptions {
   params?: Record<string, ApiQueryValue>;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  /** Abort the request after this many milliseconds. */
+  timeoutMs?: number;
 }
 
 export class ApiError extends Error {
@@ -77,12 +79,32 @@ async function request(
     payload = isRawBody ? (body as BodyInit) : JSON.stringify(body);
   }
 
-  const res = await fetch(buildUrl(path, options?.params), {
-    method,
-    headers,
-    body: payload,
-    signal: options?.signal,
-  });
+  const res = await (async () => {
+    const controller =
+      options?.signal || !options?.timeoutMs ? null : new AbortController();
+    const timer = controller
+      ? setTimeout(() => controller.abort(), options!.timeoutMs)
+      : null;
+    try {
+      return await fetch(buildUrl(path, options?.params), {
+        method,
+        headers,
+        body: payload,
+        signal: options?.signal ?? controller?.signal,
+      });
+    } catch (error: any) {
+      if (controller?.signal.aborted) {
+        throw new ApiError(
+          "The server took too long to respond. Please try again.",
+          0,
+          "REQUEST_TIMEOUT"
+        );
+      }
+      throw error;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  })();
 
   const data = await parseBody(res);
 

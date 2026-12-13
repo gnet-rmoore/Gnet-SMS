@@ -741,11 +741,18 @@ export const Settings = () => {
         brandColor,
         payrollAttendanceRules: attendanceRules,
       });
+      // The school settings are saved at this point. A receipt-template
+      // failure must not be reported as "nothing was saved".
       let latestSchool = updatedSchool;
+      let receiptError: any = null;
       if (canManageReceiptTemplate) {
-        latestSchool = await settingsApi.updateReceiptTemplate(school.id, {
-          receiptTemplates: receiptTemplatesPatchForRole(user?.role, receiptTemplates),
-        });
+        try {
+          latestSchool = await settingsApi.updateReceiptTemplate(school.id, {
+            receiptTemplates: receiptTemplatesPatchForRole(user?.role, receiptTemplates),
+          });
+        } catch (err: any) {
+          receiptError = err;
+        }
       }
       setSchool({
         ...latestSchool,
@@ -754,7 +761,18 @@ export const Settings = () => {
       });
       syncFromSchool(latestSchool);
       refetchSettings();
-      showToast(t("common:successSaved"));
+      if (receiptError) {
+        showToast(
+          t("settings.toast.receiptTemplateSaveFailed", {
+            defaultValue:
+              "Settings saved, but the receipt template could not be updated: {{error}}",
+            error: receiptError?.message || "",
+          }),
+          "error"
+        );
+      } else {
+        showToast(t("common:successSaved"));
+      }
     } catch (err: any) {
       showToast(err.message || t("settings.toast.saveFailed"), "error");
     } finally {

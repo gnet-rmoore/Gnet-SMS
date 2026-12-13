@@ -17,13 +17,14 @@ export type SchoolApiKeyRow = {
 /** Thin API wrappers for the settings feature. */
 export const settingsApi = {
   fetchSchool: (schoolId: string) => api.get(`/api/schools/${schoolId}`),
-  updateSchool: (schoolId: string, data: unknown) => api.patch(`/api/schools/${schoolId}`, data),
+  updateSchool: (schoolId: string, data: unknown) =>
+    api.patch(`/api/schools/${schoolId}`, data, { timeoutMs: 90_000 }),
   fetchIdentityNumberRules: (schoolId: string) =>
     api.get(`/api/schools/${schoolId}/identity-number-rules`) as Promise<IdentityNumberRulesStatus>,
   updateReceiptTemplate: (
     schoolId: string,
     payload: { receiptTemplates: Partial<Record<string, string>> }
-  ) => api.patch(`/api/schools/${schoolId}/receipt-template`, payload),
+  ) => api.patch(`/api/schools/${schoolId}/receipt-template`, payload, { timeoutMs: 90_000 }),
   updateCertificateSettings: (schoolId: string, data: unknown) =>
     api.patch(`/api/schools/${schoolId}/certificate-settings`, data),
   fetchNotificationPrefs: (schoolId: string) =>
