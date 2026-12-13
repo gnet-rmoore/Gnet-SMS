@@ -52,7 +52,9 @@ const TABS: {
   hint: string;
 }[] = [
   { id: "RETURNED", label: "Returned", hint: "Fix and resubmit" },
-  { id: "IN_REVIEW", label: "Submitted", hint: "Awaiting approval" },
+  { id: "IN_REVIEW", label: "In review", hint: "Awaiting approval" },
+  { id: "UNSUBMITTED", label: "Submitted", hint: "Saved marks not yet sent for review" },
+  { id: "UNTOUCHED", label: "Untouched", hint: "Assigned to you with no grades entered yet" },
   { id: "APPROVED", label: "Approved", hint: "Locked marks" },
 ];
 
@@ -155,8 +157,10 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
     tabInitialized.current = true;
     if (counts.RETURNED > 0) setTab("RETURNED");
     else if (counts.IN_REVIEW > 0) setTab("IN_REVIEW");
+    else if (counts.UNSUBMITTED > 0) setTab("UNSUBMITTED");
+    else if (untouched.length > 0) setTab("UNTOUCHED");
     else setTab("APPROVED");
-  }, [loading, counts]);
+  }, [loading, counts, untouched.length]);
 
   const matchesSearch = React.useCallback(
     (g: ReviewGrade) => {
@@ -250,7 +254,7 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-gradient-to-br from-slate-950 to-slate-900 p-5 sm:p-6 rounded-[32px] text-white">
           <p className="text-xs font-bold uppercase tracking-wider text-rose-300">
             Needs action
@@ -262,11 +266,29 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
         </div>
         <div className="bg-white p-5 sm:p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
           <div className="w-10 h-10 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center mb-3">
-            <Send className="w-5 h-5" />
+            <Clock className="w-5 h-5" />
+          </div>
+          <p className="text-xs text-slate-500 font-medium">In review</p>
+          <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono mt-1">
+            {counts.IN_REVIEW}
+          </p>
+        </div>
+        <div className="bg-white p-5 sm:p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
+          <div className="w-10 h-10 bg-slate-100 text-slate-600 rounded-xl flex items-center justify-center mb-3">
+            <FileEdit className="w-5 h-5" />
           </div>
           <p className="text-xs text-slate-500 font-medium">Submitted</p>
           <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono mt-1">
-            {counts.IN_REVIEW}
+            {counts.UNSUBMITTED}
+          </p>
+        </div>
+        <div className="bg-white p-5 sm:p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
+          <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center mb-3">
+            <BookOpen className="w-5 h-5" />
+          </div>
+          <p className="text-xs text-slate-500 font-medium">Untouched</p>
+          <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono mt-1">
+            {untouched.length}
           </p>
         </div>
         <div className="bg-white p-5 sm:p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
