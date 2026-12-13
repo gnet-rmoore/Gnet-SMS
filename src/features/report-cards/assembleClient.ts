@@ -10,6 +10,7 @@ import { IPREP_LEGEND_SCALES } from "./iprepLegend";
 import { isIprepProgressTemplate } from "./iprepTemplates";
 import { IPREP_TERM_COLUMNS, matchIprepTermKey } from "./iprepTermColumns";
 import { getReportCardTemplateDef, resolveReportCardTemplateKey } from "./registry";
+import type { AcademicShape } from "../academics-shared/calendar/academicShape";
 import type {
   AssembleReportCardInput,
   ReportCardColumn,
@@ -53,6 +54,76 @@ function scoresFromKeys(
     .filter((s): s is number => typeof s === "number");
 }
 
+/* --------------------------------------------------------------------------
+ * Shape-driven columns (Phase 4)
+ * ------------------------------------------------------------------------ */
+
+function normalizeToken(value?: string | null): string {
+  return String(value || "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "");
+}
+
+/** Period columns for the real shape; labels are school-authored. */
+export function shapeReportColumns(shape: AcademicShape): ReportCardColumn[] {
+  const columns: ReportCardColumn[] = [];
+  shape.periods.forEach((period, index) => {
+    const group = shape.groups.find((item) => item.periodIds.includes(period.id));
+    const groupIndex = group ? group.index : 0;
+    const groupKey =
+      shape.kind === "SEMESTER" && group ? `SEM${groupIndex + 1}` : undefined;
+    const key =
+      shape.kind === "SEMESTER"
+        ? `SEM${groupIndex + 1}_P${index + 1}`
+        : shape.kind === "TERM"
+          ? `T${index + 1}`
+          : `P${index + 1}`;
+    columns.push({
+      key,
+      label: period.shortLabel || period.label || `Period ${index + 1}`,
+      groupKey,
+      groupLabel: group?.label,
+      periodId: period.id,
+    });
+  });
+  return columns;
+}
+
+/** Component id -> period id, from the calendar payload. */
+function componentPeriodMap(input: AssembleReportCardInput): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const period of input.calendar?.periods || []) {
+    if (!period.id) continue;
+    for (const component of period.examComponents || []) {
+      if (component.id) map.set(component.id, period.id);
+    }
+  }
+  return map;
+}
+
+/**
+ * Legacy alias fallback: map a short code / label onto a shape period.
+ * Only an exact normalized match counts; two matches stay ambiguous.
+ */
+function matchShapePeriodAlias(
+  shape: AcademicShape,
+  columns: ReportCardColumn[],
+  codeOrLabel?: string | null
+): { column?: ReportCardColumn; ambiguous?: string[] } {
+  const token = normalizeToken(codeOrLabel);
+  if (!token) return {};
+  const matches = shape.periods.filter((period) => {
+    const tokens = [period.shortLabel, period.label, `P${period.number}`]
+      .map(normalizeToken)
+      .filter(Boolean);
+    return tokens.includes(token);
+  });
+  if (matches.length === 1) {
+    const column = columns.find((item) => item.periodId === matches[0].id);
+    return column ? { column } : {};
+  }
+  if (matches.length > 1) return { ambiguous: matches.map((period) => period.id) };
+  return {};
+}
+
 /** Progress-report title from grade label (matches filled class PDF style). */
 export function liberianProgressReportTitle(gradeLabel?: string | null, fallback?: string): string {
   const g = (gradeLabel || "").trim();
@@ -76,12 +147,26 @@ export function liberianProgressReportTitle(gradeLabel?: string | null, fallback
 /**
  * Client-side Liberian (and INTL fallback) payload from released grades.
  * Prefer Academic assembly API when Phase 2 lands; keep this for SPA + tests.
+ *
+ * With a shape, period columns come from the real calendar and grades map by
+ * component id (then an exact legacy alias). Without one, the historic
+ * quarter/term columns are kept unchanged.
  */
 export function assembleReportCardPayload(input: AssembleReportCardInput): ReportCardPayload {
   const templateKey = resolveReportCardTemplateKey(input.templateKey);
   const def = getReportCardTemplateDef(templateKey);
   const useLiberia = def.region === "LR";
   const useIprepTerms = isIprepProgressTemplate(templateKey);
+  const shape = input.shape?.periods.length ? input.shape : null;
+  const warnings: Array<{ code: string; message: string }> = [];
+  const warn = (code: string, message: string) => {
+    if (!warnings.some((item) => item.code === code && item.message === message)) {
+      warnings.push({ code, message });
+    }
+  };
+  if (shape) {
+    for (const warning of shape.warnings) warn(warning.code, warning.message);
+  }
 
   const legends =
     input.gradeLegends && input.gradeLegends.length > 0
@@ -101,13 +186,22 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
     key: c.key,
     label: c.label,
   }));
-  const columns: ReportCardColumn[] = useLiberia
+  const legacyColumns: ReportCardColumn[] = useLiberia
     ? [...periodCols, ...examCols]
     : useIprepTerms
       ? IPREP_TERM_COLUMNS.map((c) => ({ key: c.key, label: c.label }))
       : [{ key: "SCORE", label: "Mark" }];
+  const columns: ReportCardColumn[] = shape
+    ? shapeReportColumns(shape)
+    : legacyColumns;
 
   const bySubject = new Map<string, ReportCardSubjectRow>();
+  const componentToPeriod = shape ? componentPeriodMap(input) : new Map<string, string>();
+  const columnByPeriod = new Map(
+    columns
+      .filter((column) => column.periodId)
+      .map((column) => [column.periodId as string, column.key])
+  );
 
   for (const g of input.grades) {
     const subjectId = g.subjectId || g.subject?.id || g.subject?.code || g.id;
@@ -132,7 +226,42 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
     const score = gradePercent(g);
     if (score == null && !incomplete) continue;
 
-    if (useLiberia) {
+    if (shape) {
+      const componentId = g.examComponent?.id || g.examComponentId || null;
+      const periodId = componentId ? componentToPeriod.get(componentId) : null;
+      let colKey = periodId ? columnByPeriod.get(periodId) : null;
+      if (!colKey) {
+        const alias = matchShapePeriodAlias(
+          shape,
+          columns,
+          g.examComponent?.shortCode || g.examComponent?.label
+        );
+        if (alias.column) {
+          colKey = alias.column.key;
+          warn(
+            "LEGACY_ALIAS",
+            `"${g.examComponent?.shortCode || g.examComponent?.label}" matched a period by legacy alias instead of a component id.`
+          );
+        } else if (alias.ambiguous) {
+          warn(
+            "AMBIGUOUS_COLUMN",
+            `"${g.examComponent?.shortCode || g.examComponent?.label}" matches ${alias.ambiguous.length} periods; it was not assigned.`
+          );
+        }
+      }
+      if (colKey && row.cells[colKey]) {
+        row.cells[colKey] = {
+          score: incomplete ? null : score,
+          letter: incomplete ? "I" : score != null ? letterFromScore(score, legends) : null,
+          incomplete,
+        };
+      } else {
+        warn(
+          "UNMAPPED_GRADE",
+          `A ${name} mark (${g.examComponent?.label || g.examComponent?.shortCode || g.id}) does not match any period column.`
+        );
+      }
+    } else if (useLiberia) {
       const colKey =
         matchLiberiaColumnKey(g.examComponent?.shortCode) ||
         matchLiberiaColumnKey(g.examComponent?.label) ||
@@ -143,6 +272,10 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
           letter: incomplete ? "I" : score != null ? letterFromScore(score, legends) : null,
           incomplete,
         };
+        warn(
+          "LEGACY_ALIAS",
+          `"${g.examComponent?.shortCode || g.examComponent?.label}" matched the legacy Liberian column ${colKey}; configure an academic shape to map by component id.`
+        );
       } else if (!g.examComponent) {
         const empty = periodCols.find((c) => row.cells[c.key]?.score == null && !row.cells[c.key]?.incomplete);
         const target = empty?.key || "SEM1_EX";
@@ -152,6 +285,10 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
             letter: incomplete ? "I" : score != null ? letterFromScore(score, legends) : null,
             incomplete,
           };
+          warn(
+            "LEGACY_ALIAS",
+            "A mark without an exam component was placed in the first empty period column."
+          );
         }
       }
     } else if (useIprepTerms) {
@@ -166,6 +303,10 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
           letter: incomplete ? "INC" : score != null ? letterFromScore(score, legends) : null,
           incomplete,
         };
+        warn(
+          "LEGACY_ALIAS",
+          `"${g.examComponent?.shortCode || g.examComponent?.label}" matched the legacy term column ${colKey}; configure an academic shape to map by component id.`
+        );
       }
     } else {
       row.cells.SCORE = {
@@ -177,14 +318,34 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
   }
 
   const subjects = Array.from(bySubject.values()).map((row) => {
-    const sem1Avg = avg(scoresFromKeys(row.cells, SEM1_KEYS));
-    const sem2Avg = avg(scoresFromKeys(row.cells, SEM2_KEYS));
-    const yearlyAvg = avg(
-      [sem1Avg, sem2Avg].filter((a): a is number => typeof a === "number")
+    // Averages follow the columns actually printed, not a hard-coded
+    // SEM1/SEM2 key list: one average per reporting group, then the year.
+    const groupKeys = Array.from(
+      new Set(
+        columns
+          .map((column) => column.groupKey)
+          .filter((key): key is string => Boolean(key))
+      )
     );
+    const groupAvgs = groupKeys.length
+      ? groupKeys.map((groupKey) =>
+          avg(
+            scoresFromKeys(
+              row.cells,
+              columns.filter((column) => column.groupKey === groupKey).map((c) => c.key)
+            )
+          )
+        )
+      : [
+          avg(scoresFromKeys(row.cells, SEM1_KEYS)),
+          avg(scoresFromKeys(row.cells, SEM2_KEYS)),
+        ].filter((value): value is number => typeof value === "number");
     const allScores = Object.values(row.cells)
       .map((cell) => cell.score)
       .filter((score): score is number => typeof score === "number");
+    const sem1Avg = groupAvgs[0] ?? null;
+    const sem2Avg = groupAvgs[1] ?? null;
+    const yearlyAvg = avg(groupAvgs) ?? avg(allScores);
     const average = useLiberia
       ? yearlyAvg ?? sem1Avg ?? sem2Avg
       : avg(allScores);
@@ -220,11 +381,17 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
     input.grades.find((g) => g.classroom?.name)?.classroom?.name ||
     "—";
   const gradeLevelLabel = reportGradeLabel(input.student.gradeLevelLabel, classLabel);
+  if (!input.school.name) {
+    warn(
+      "MISSING_SCHOOL_NAME",
+      "The school has no name configured; the document prints a dash."
+    );
+  }
 
   return {
     school: {
       ...input.school,
-      name: input.school.name || "School",
+      name: input.school.name || "—",
     },
     student: {
       ...input.student,
@@ -236,8 +403,15 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
       label: input.academicYearLabel || new Date().getFullYear().toString(),
     },
     calendar: {
-      patternType: input.patternType || (useLiberia ? "SEMESTER" : "ANY"),
-      periods: [],
+      patternType: shape?.patternType || input.patternType || (useLiberia ? "SEMESTER" : "ANY"),
+      periods: shape
+        ? shape.periods.map((period) => ({
+            id: period.id,
+            label: period.label,
+            shortCode: period.shortLabel || period.label,
+            orderIndex: period.orderIndex,
+          }))
+        : [],
     },
     columns,
     subjects,
@@ -258,6 +432,7 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
     gradeColors: legendGradeColors(legends),
     templateKey,
     generatedAt: new Date().toISOString(),
+    warnings,
   };
 }
 

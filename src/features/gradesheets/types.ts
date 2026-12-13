@@ -21,6 +21,19 @@ export type GradeSheetLegendBand = {
   remark?: string;
 };
 
+/** Warning recorded while assembling a sheet (never a silent fallback). */
+export type GradeSheetWarning = {
+  code: string;
+  message: string;
+};
+
+/** Shape summary printed by templates that show periods/semesters. */
+export type GradeSheetShapeSummary = {
+  kind: "SEMESTER" | "TERM" | "CUSTOM";
+  groupLabels: string[];
+  periodLabels: string[];
+};
+
 export type GradeSheetSubject = {
   name: string;
   code?: string;
@@ -74,6 +87,10 @@ export type GradeSheetData = {
   columns: GradeSheetColumn[];
   /** Assessment total columns rendered on the sheet (totals only). */
   assessments?: GradeSheetAssessment[];
+  /** Resolved academic shape (semesters / terms / custom periods). */
+  shape?: GradeSheetShapeSummary;
+  /** Warnings recorded during assembly; missing data is never invented. */
+  warnings?: GradeSheetWarning[];
   legend: GradeSheetLegendBand[];
   /** Pass/fail colors chosen on the school grade legend. */
   gradeColors: { pass: string; fail: string };

@@ -30,6 +30,14 @@ export type ReportCardColumn = {
   key: string;
   label: string;
   roman?: string;
+  /** Reporting group (semester) this column belongs to, e.g. SEM1. */
+  groupKey?: string;
+  /** School-authored group label, printed verbatim. */
+  groupLabel?: string;
+  /** Calendar period this column represents, when shape-driven. */
+  periodId?: string;
+  /** Exam components that map into this column. */
+  componentIds?: string[];
 };
 
 export type ReportCardSubjectRow = {
@@ -108,6 +116,8 @@ export type ReportCardPayload = {
   gradeColors: GradeColors;
   templateKey: string;
   generatedAt: string;
+  /** Non-fatal issues found while assembling (never silent fallbacks). */
+  warnings?: Array<{ code: string; message: string }>;
   officialSignatures?: {
     principal?: { name?: string | null; signatureUrl?: string | null } | null;
     registrar?: { name?: string | null; signatureUrl?: string | null } | null;
@@ -137,4 +147,23 @@ export type AssembleReportCardInput = {
   grades: RawGradeForAssembly[];
   gradeLegends?: GradeLegendLike[] | null;
   patternType?: string;
+  /** Academic Calendar periods; drives dynamic period columns. */
+  calendar?: {
+    patternType?: string | null;
+    periods?: Array<{
+      id: string;
+      label?: string | null;
+      shortCode?: string | null;
+      orderIndex?: number | null;
+      periodNumber?: number | null;
+      examComponents?: Array<{
+        id: string;
+        label?: string | null;
+        shortCode?: string | null;
+        componentType?: string | null;
+      }> | null;
+    }> | null;
+  } | null;
+  /** Pre-resolved shape (wins over calendar). */
+  shape?: import("../academics-shared/calendar/academicShape").AcademicShape | null;
 };

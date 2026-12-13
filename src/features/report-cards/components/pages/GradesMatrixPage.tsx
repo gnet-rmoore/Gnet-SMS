@@ -2,25 +2,17 @@ import React from "react";
 import type { ReportCardPayload, ReportCardSubjectRow, ReportCardTemplateDef } from "../../types";
 import { LIBERIA_FAILING_THRESHOLD } from "../../liberiaLegend";
 import { liberianScoreTone } from "../../assembleClient";
+import {
+  groupAverage,
+  groupLabel,
+  groupsOf,
+  type ReportCardGroup,
+} from "../../columnGroups";
 
 type Props = {
   payload: ReportCardPayload;
   def: ReportCardTemplateDef;
 };
-
-const SEM1_COLS = [
-  { key: "SEM1_P1", label: "1st PD" },
-  { key: "SEM1_P2", label: "2nd PD" },
-  { key: "SEM1_P3", label: "3rd PD" },
-  { key: "SEM1_EX", label: "Sem Exam" },
-] as const;
-
-const SEM2_COLS = [
-  { key: "SEM2_P4", label: "4th PD" },
-  { key: "SEM2_P5", label: "5th PD" },
-  { key: "SEM2_P6", label: "6th PD" },
-  { key: "SEM2_EX", label: "Sem Exam" },
-] as const;
 
 function cellDisplay(score: number | null | undefined, incomplete?: boolean): string {
   if (incomplete) return "I";
@@ -89,22 +81,140 @@ function columnAvg(
 }
 
 /**
- * Inside A4 page — First Semester | Second Semester (same design each side).
- * Matches `k-2_report_card_bifold (2).html` Kleme-style panels.
+ * Drop a column that has no mark at all (never print a blank column), but keep
+ * the full set when the whole card is still blank.
+ */
+function visibleGroups(
+  groups: ReportCardGroup[],
+  subjects: ReportCardSubjectRow[]
+): ReportCardGroup[] {
+  const hasAnyMark = groups.some((group) =>
+    group.columns.some((column) =>
+      subjects.some((subject) => subject.cells[column.key]?.score != null)
+    )
+  );
+  if (!hasAnyMark) return groups;
+  return groups
+    .map((group) => ({
+      ...group,
+      columns: group.columns.filter((column) =>
+        subjects.some((subject) => subject.cells[column.key]?.score != null)
+      ),
+    }))
+    .filter((group) => group.columns.length > 0);
+}
+
+function MatrixTable({
+  groups,
+  subjects,
+  showYearly = false,
+}: {
+  groups: ReportCardGroup[];
+  subjects: ReportCardSubjectRow[];
+  showYearly?: boolean;
+}) {
+  const columns = groups.flatMap((group) => group.columns);
+  const colAvgs = new Map(
+    columns.map((column) => [
+      column.key,
+      columnAvg(subjects, (subject) => subject.cells[column.key]?.score),
+    ])
+  );
+  const groupAvgs = new Map(
+    groups.map((group) => [group.key, columnAvg(subjects, (subject) => groupAverage(subject, group))])
+  );
+  const yearlyAvg = columnAvg(subjects, (subject) => subject.yearlyAvg);
+
+  return (
+    <table className="w-full border-collapse text-[9px] leading-tight">
+      <thead>
+        <tr>
+          <td
+            rowSpan={2}
+            className="border border-black px-1 py-1 align-middle text-center font-bold text-[12px] w-[16%]"
+          >
+            SUBJECTS
+          </td>
+          {groups.map((group) => (
+            <td
+              key={group.key}
+              colSpan={group.columns.length + 1}
+              className="border border-black px-1 py-1 font-bold text-center text-[10px]"
+            >
+              {groupLabel(group)}
+            </td>
+          ))}
+          {showYearly && (
+            <td rowSpan={2} className="border border-black px-0.5 py-0.5 font-bold whitespace-nowrap">
+              Yly Avg
+            </td>
+          )}
+        </tr>
+        <tr>
+          {groups.map((group) => (
+            <React.Fragment key={group.key}>
+              {group.columns.map((column) => (
+                <th
+                  key={column.key}
+                  className="border border-black px-0.5 py-0.5 font-bold whitespace-nowrap"
+                  title={column.label}
+                >
+                  {column.label}
+                </th>
+              ))}
+              <th className="border border-black px-0.5 py-0.5 font-bold whitespace-nowrap">Avg</th>
+            </React.Fragment>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {subjects.map((row) => (
+          <tr key={`${showYearly ? "r" : "l"}-${row.subjectId}`}>
+            <td className="border border-black px-1 py-0.5 text-left font-bold">{row.name}</td>
+            {groups.map((group) => (
+              <React.Fragment key={group.key}>
+                {group.columns.map((column) => (
+                  <ScoreCell
+                    key={column.key}
+                    score={row.cells[column.key]?.score}
+                    incomplete={Boolean(row.cells[column.key]?.incomplete)}
+                  />
+                ))}
+                <ScoreCell score={groupAverage(row, group)} />
+              </React.Fragment>
+            ))}
+            {showYearly && <ScoreCell score={row.yearlyAvg} />}
+          </tr>
+        ))}
+        <tr>
+          <td className="border border-black px-1 py-0.5 font-bold">Average</td>
+          {groups.map((group) => (
+            <React.Fragment key={group.key}>
+              {group.columns.map((column) => (
+                <ScoreCell key={column.key} score={colAvgs.get(column.key)} averageRow />
+              ))}
+              <ScoreCell score={groupAvgs.get(group.key)} averageRow />
+            </React.Fragment>
+          ))}
+          {showYearly && <ScoreCell score={yearlyAvg} averageRow />}
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+/**
+ * Inside A4 page - one panel per half of the reporting groups (semesters,
+ * terms or custom periods), labels and columns come from the shape.
  */
 export function LiberianGradesMatrixPage({ payload }: Props) {
   const realSubjects = payload.subjects;
   const rows = padSubjects(realSubjects, Math.max(12, realSubjects.length));
-
-  const sem1ColAvgs = SEM1_COLS.map((c) =>
-    columnAvg(realSubjects, (s) => s.cells[c.key]?.score)
-  );
-  const sem1AvgAvg = columnAvg(realSubjects, (s) => s.sem1Avg);
-  const sem2ColAvgs = SEM2_COLS.map((c) =>
-    columnAvg(realSubjects, (s) => s.cells[c.key]?.score)
-  );
-  const sem2AvgAvg = columnAvg(realSubjects, (s) => s.sem2Avg);
-  const ylyAvgAvg = columnAvg(realSubjects, (s) => s.yearlyAvg);
+  const groups = visibleGroups(groupsOf(payload.columns), realSubjects);
+  const split = Math.max(1, Math.ceil(groups.length / 2));
+  const leftGroups = groups.length <= 1 ? groups : groups.slice(0, split);
+  const rightGroups = groups.length <= 1 ? [] : groups.slice(split);
+  const twoPanels = rightGroups.length > 0;
 
   return (
     <div
@@ -117,56 +227,10 @@ export function LiberianGradesMatrixPage({ payload }: Props) {
         } as React.CSSProperties
       }
     >
-      {/* LEFT — First Semester (identical panel chrome as Second) */}
-      <div className="sem-box w-1/2 box-border border-[3px] border-black p-2 flex flex-col min-w-0">
-        <table className="w-full border-collapse text-[9px] leading-tight">
-          <thead>
-            <tr>
-              <td
-                rowSpan={2}
-                className="border border-black px-1 py-1 align-middle text-center font-bold text-[12px] w-[22%]"
-              >
-                SUBJECTS
-              </td>
-              <td colSpan={5} className="border border-black px-1 py-1 font-bold text-center text-[10px]">
-                FIRST SEMESTER
-              </td>
-            </tr>
-            <tr>
-              {SEM1_COLS.map((c) => (
-                <th key={c.key} className="border border-black px-0.5 py-0.5 font-bold whitespace-nowrap">
-                  {c.label}
-                </th>
-              ))}
-              <th className="border border-black px-0.5 py-0.5 font-bold whitespace-nowrap">
-                Sem Avg
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={`s1-${row.subjectId}`}>
-                <td className="border border-black px-1 py-0.5 text-left font-bold">{row.name}</td>
-                {SEM1_COLS.map((c) => (
-                  <ScoreCell
-                    key={c.key}
-                    score={row.cells[c.key]?.score}
-                    incomplete={Boolean(row.cells[c.key]?.incomplete)}
-                  />
-                ))}
-                <ScoreCell score={row.sem1Avg} />
-              </tr>
-            ))}
-            <tr>
-              <td className="border border-black px-1 py-0.5 font-bold">Average</td>
-              {sem1ColAvgs.map((v, i) => (
-                <ScoreCell key={SEM1_COLS[i].key} score={v} averageRow />
-              ))}
-              <ScoreCell score={sem1AvgAvg} averageRow />
-            </tr>
-          </tbody>
-        </table>
-
+      <div
+        className={`sem-box ${twoPanels ? "w-1/2" : "w-full"} box-border border-[3px] border-black p-2 flex flex-col min-w-0`}
+      >
+        <MatrixTable groups={leftGroups} subjects={rows} showYearly={!twoPanels} />
         <div className="grading-system border border-black px-2.5 py-1.5 text-[8.5px] mt-2">
           <div className="text-center font-bold mb-0.5">Grading System</div>
           <div className="flex justify-between gap-2">
@@ -180,66 +244,15 @@ export function LiberianGradesMatrixPage({ payload }: Props) {
         </div>
       </div>
 
-      {/* RIGHT — Second Semester (same design) */}
-      <div className="sem-box w-1/2 box-border border-[3px] border-black p-2 flex flex-col min-w-0">
-        <table className="w-full border-collapse text-[9px] leading-tight">
-          <thead>
-            <tr>
-              <td
-                rowSpan={2}
-                className="border border-black px-1 py-1 align-middle text-center font-bold text-[12px] w-[16%]"
-              >
-                &nbsp;
-              </td>
-              <td colSpan={6} className="border border-black px-1 py-1 font-bold text-center text-[10px]">
-                SECOND SEMESTER
-              </td>
-            </tr>
-            <tr>
-              {SEM2_COLS.map((c) => (
-                <th key={c.key} className="border border-black px-0.5 py-0.5 font-bold whitespace-nowrap">
-                  {c.label}
-                </th>
-              ))}
-              <th className="border border-black px-0.5 py-0.5 font-bold whitespace-nowrap">
-                Sem Avg
-              </th>
-              <th className="border border-black px-0.5 py-0.5 font-bold whitespace-nowrap">
-                Yly Avg
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={`s2-${row.subjectId}`}>
-                <td className="border border-black px-1 py-0.5 text-left font-bold">{row.name}</td>
-                {SEM2_COLS.map((c) => (
-                  <ScoreCell
-                    key={c.key}
-                    score={row.cells[c.key]?.score}
-                    incomplete={Boolean(row.cells[c.key]?.incomplete)}
-                  />
-                ))}
-                <ScoreCell score={row.sem2Avg} />
-                <ScoreCell score={row.yearlyAvg} />
-              </tr>
-            ))}
-            <tr>
-              <td className="border border-black px-1 py-0.5 font-bold">Average</td>
-              {sem2ColAvgs.map((v, i) => (
-                <ScoreCell key={SEM2_COLS[i].key} score={v} averageRow />
-              ))}
-              <ScoreCell score={sem2AvgAvg} averageRow />
-              <ScoreCell score={ylyAvgAvg} averageRow />
-            </tr>
-          </tbody>
-        </table>
-
-        <div className="pass-note border border-black px-2.5 py-1.5 text-[8.5px] mt-2 flex-1 flex items-center">
-          Note: To Make a pass, the student is expected to score {LIBERIA_FAILING_THRESHOLD}% or
-          above in all subjects
+      {twoPanels && (
+        <div className="sem-box w-1/2 box-border border-[3px] border-black p-2 flex flex-col min-w-0">
+          <MatrixTable groups={rightGroups} subjects={rows} showYearly />
+          <div className="pass-note border border-black px-2.5 py-1.5 text-[8.5px] mt-2 flex-1 flex items-center">
+            Note: To Make a pass, the student is expected to score {LIBERIA_FAILING_THRESHOLD}% or
+            above in all subjects
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

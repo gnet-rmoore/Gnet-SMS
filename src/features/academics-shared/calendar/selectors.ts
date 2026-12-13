@@ -1,4 +1,5 @@
 import type { AcademicCalendar, AcademicPeriod, ExamComponent } from "./types";
+import { resolveAcademicShape, type AcademicShape } from "./academicShape";
 
 /**
  * Pure, reusable Academic Calendar selectors.
@@ -13,6 +14,7 @@ import type { AcademicCalendar, AcademicPeriod, ExamComponent } from "./types";
 export type CalendarPeriodLike = {
   id?: string;
   periodNumber?: number;
+  orderIndex?: number;
   label?: string;
   shortCode?: string;
   startDate?: string;
@@ -166,4 +168,29 @@ export function asExamComponent(
 ): ExamComponent | null {
   if (!component || !component.label) return null;
   return component as ExamComponent;
+}
+
+/**
+ * One canonical Academic Shape from whatever the calendar endpoint returned.
+ * Every surface (documents, previews, settings) uses this instead of mapping
+ * calendar fields by hand.
+ */
+export function academicShapeFromCalendar(
+  calendar: AcademicCalendar | CalendarLike | null | undefined,
+  opts: { semesterSizes?: number[] | null; semesterCount?: number | null } = {}
+): AcademicShape {
+  const periods = periodsOf(calendar).map((period, index) => ({
+    id: String(period.id || `period-${index + 1}`),
+    number: period.periodNumber ?? index + 1,
+    orderIndex: period.orderIndex ?? index,
+    label: period.label ?? null,
+    shortLabel: period.shortCode ?? null,
+    startDate: period.startDate ?? null,
+    endDate: period.endDate ?? null,
+    weightPct: period.annualWeightPct ?? null,
+  }));
+  return resolveAcademicShape(
+    { patternType: calendar?.patternType ?? "", periods },
+    { semesterSizes: opts.semesterSizes, semesterCount: opts.semesterCount }
+  );
 }

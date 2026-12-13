@@ -1,3 +1,4 @@
+import type { AcademicShape } from "../academics-shared/calendar/academicShape";
 import type { GradeSheetAssessment } from "./types";
 
 /** School-wide setting: one assessment on the sheet, or a selected list. */
@@ -54,13 +55,52 @@ export function serializeGradeSheetPeriodSettings(
   });
 }
 
+/* --------------------------------------------------------------------------
+ * Shape-derived settings (Phase 7)
+ * ------------------------------------------------------------------------ */
+
+export type GradeSheetShapeComponent = {
+  id: string;
+  periodId?: string | null;
+  label?: string | null;
+  shortCode?: string | null;
+};
+
+/**
+ * The calendar is the source of truth: derive the assessment columns from the
+ * shape's components instead of keeping a competing setting.
+ * Multiple components -> MULTIPLE (capped); one/none -> SINGLE.
+ */
+export function deriveGradeSheetPeriodSettings(
+  components: GradeSheetShapeComponent[]
+): GradeSheetPeriodSettings {
+  const ids = [
+    ...new Set(
+      (components || [])
+        .map((component) => String(component?.id || "").trim())
+        .filter(Boolean)
+    ),
+  ].slice(0, MAX_ASSESSMENTS);
+  return ids.length > 1
+    ? { mode: "MULTIPLE", assessmentIds: ids }
+    : DEFAULT_GRADE_SHEET_PERIOD_SETTINGS;
+}
+
 export type GradeSheetCalendarLike =
   | {
+      patternType?: string | null;
       periods?: Array<{
         id: string;
         label?: string;
         shortCode?: string;
-        examComponents?: Array<{ id: string; label?: string; shortCode?: string }>;
+        orderIndex?: number;
+        periodNumber?: number;
+        examComponents?: Array<{
+          id: string;
+          label?: string;
+          shortCode?: string;
+          componentType?: string;
+        }>;
       }>;
     }
   | null
@@ -118,19 +158,56 @@ function fromGrades(
   };
 }
 
+/** Calendar assessment ids in the shape's display order. */
+function orderedAssessmentIds(
+  calendar: GradeSheetCalendarLike,
+  shape?: AcademicShape | null
+): string[] {
+  const periods = calendar?.periods || [];
+  const ordered = shape?.periods?.length
+    ? [...periods].sort((a, b) => {
+        const ai = shape.periods.findIndex((period) => period.id === a.id);
+        const bi = shape.periods.findIndex((period) => period.id === b.id);
+        return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
+      })
+    : periods;
+  const ids: string[] = [];
+  for (const period of ordered) {
+    for (const component of period.examComponents || []) {
+      if (component.id && !ids.includes(component.id)) ids.push(component.id);
+    }
+  }
+  return ids;
+}
+
+export type GradeSheetAssessmentWarning = {
+  code: "STALE_ASSESSMENT_ID" | "NO_ASSESSMENT" | "ASSESSMENT_CAP";
+  message: string;
+  ids?: string[];
+};
+
+export type GradeSheetAssessmentPlan = {
+  assessments: GradeSheetAssessment[];
+  warnings: GradeSheetAssessmentWarning[];
+};
+
 /**
- * Decide which assessment columns a sheet shows.
+ * Decide which assessment columns a sheet shows and report why.
  * - SINGLE: only the assessment being viewed.
  * - MULTIPLE: the configured assessments, plus the current one if missing
  *   (so the sheet being viewed is never empty).
+ * - Stored ids that no longer exist in the shape are honoured for one release
+ *   with a STALE_ASSESSMENT_ID deprecation warning (Phase 7).
  */
-export function resolveGradeSheetAssessments(opts: {
+export function resolveGradeSheetAssessmentPlan(opts: {
   settings: GradeSheetPeriodSettings;
   calendar?: GradeSheetCalendarLike;
+  shape?: AcademicShape | null;
   currentAssessmentId?: string | null;
   grades: GradeSheetGradeRef[];
-}): GradeSheetAssessment[] {
-  const { settings, calendar, currentAssessmentId, grades } = opts;
+}): GradeSheetAssessmentPlan {
+  const { settings, calendar, shape, currentAssessmentId, grades } = opts;
+  const warnings: GradeSheetAssessmentWarning[] = [];
   const ids: string[] = [];
   if (settings.mode === "MULTIPLE" && settings.assessmentIds.length) {
     ids.push(...settings.assessmentIds);
@@ -145,7 +222,39 @@ export function resolveGradeSheetAssessments(opts: {
       if (!ids.includes(id)) ids.push(id);
     }
   }
+
+  // Order derived lists by the shape's period order. An explicit stored list
+  // keeps its own order (it is the school's choice), with unknown ids at the end.
+  const knownOrder = orderedAssessmentIds(calendar, shape);
+  const orderOf = (id: string) => {
+    const index = knownOrder.indexOf(id);
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  if (!(settings.mode === "MULTIPLE" && settings.assessmentIds.length)) {
+    ids.sort((a, b) => orderOf(a) - orderOf(b));
+  }
+
+  if (settings.mode === "MULTIPLE" && knownOrder.length) {
+    const known = new Set(knownOrder);
+    const stale = settings.assessmentIds.filter((id) => !known.has(id));
+    if (stale.length) {
+      warnings.push({
+        code: "STALE_ASSESSMENT_ID",
+        ids: stale,
+        message:
+          "Some stored grade sheet assessments are not part of this academic year; they are shown for one release and will be dropped. Re-save the settings to migrate.",
+      });
+    }
+  }
+
   const capped = ids.slice(0, MAX_ASSESSMENTS);
+  if (ids.length > MAX_ASSESSMENTS) {
+    warnings.push({
+      code: "ASSESSMENT_CAP",
+      ids: ids.slice(MAX_ASSESSMENTS),
+      message: `Only ${MAX_ASSESSMENTS} assessment columns fit on a grade sheet; extra assessments were hidden.`,
+    });
+  }
   // Never drop the assessment being viewed when the list is full.
   if (
     currentAssessmentId &&
@@ -155,13 +264,35 @@ export function resolveGradeSheetAssessments(opts: {
   ) {
     capped[capped.length - 1] = currentAssessmentId;
   }
-  return capped.map(
-    (id) =>
-      fromCalendar(calendar, id) ||
-      fromGrades(grades, id) || {
-        id,
-        label: "Assessment",
-        shortLabel: "ASMT",
-      }
-  );
+
+  if (!capped.length) {
+    warnings.push({
+      code: "NO_ASSESSMENT",
+      message: "No assessment is configured for this grade sheet.",
+    });
+  }
+
+  return {
+    assessments: capped.map(
+      (id) =>
+        fromCalendar(calendar, id) ||
+        fromGrades(grades, id) || {
+          id,
+          label: "Assessment",
+          shortLabel: "ASMT",
+        }
+    ),
+    warnings,
+  };
+}
+
+/** Back-compat wrapper: the assessment list without the warnings. */
+export function resolveGradeSheetAssessments(opts: {
+  settings: GradeSheetPeriodSettings;
+  calendar?: GradeSheetCalendarLike;
+  shape?: AcademicShape | null;
+  currentAssessmentId?: string | null;
+  grades: GradeSheetGradeRef[];
+}): GradeSheetAssessment[] {
+  return resolveGradeSheetAssessmentPlan(opts).assessments;
 }

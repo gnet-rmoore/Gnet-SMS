@@ -18,6 +18,14 @@ export const LIBERIA_SENIOR_HIGH_SCALES: GradeScaleRow[] = [
 
 export const LIBERIA_FAILING_THRESHOLD = 70;
 
+/**
+ * Legacy Liberian column aliases.
+ *
+ * Deprecated for matching: shape-driven columns (see
+ * `academics-shared/documentTemplates/renderContext.ts`) map grades by
+ * component id. These aliases remain only as a last-resort fallback for
+ * schools without an Academic Calendar, and every use is reported.
+ */
 export const LIBERIA_PERIOD_COLUMNS = [
   { key: "SEM1_P1", label: "1st Period", roman: "I", aliases: ["FIRST_PERIOD", "P1", "SEM1_P1"] },
   { key: "SEM1_P2", label: "2nd Period", roman: "II", aliases: ["SECOND_PERIOD", "P2", "SEM1_P2"] },

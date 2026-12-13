@@ -13,12 +13,15 @@ import { workspaceApi } from "../classroom-workspace/api";
 import { examsApi } from "../exams/api";
 import {
   gradeAssessmentKey,
-  parseGradeSheetPeriodSettings,
   resolveGradeSheetAssessments,
 } from "../gradesheets";
 import { useAcademicCalendarQuery } from "../academics-shared/calendar/useAcademicCalendar";
-import { resolveAcademicShape } from "../academics-shared/calendar/academicShape";
 import { academicYearLabel } from "../academics-shared/calendar/selectors";
+import { buildDocumentRenderContext } from "../academics-shared/documentTemplates/renderContext";
+import {
+  checkTemplateCompatibility,
+  getTemplateManifest,
+} from "../academics-shared/documentTemplates/manifest";
 import { useDocumentOfficialSignatures } from "../../hooks/useDocumentOfficialSignatures";
 import {
   isIprepReportCardTemplate,
@@ -26,6 +29,10 @@ import {
   resolveReportCardTemplateKey,
 } from "../report-cards";
 import { createZipWriter } from "../student-documents/lib/zipWriter";
+import {
+  buildBundleManifest,
+  resolveStudentRowStatus,
+} from "../student-documents/lib/bundleManifest";
 import {
   collectStudentDocumentPages,
   type DocumentKind,
@@ -45,11 +52,6 @@ function safeSegment(value: unknown, fallback = "Untitled"): string {
     .trim()
     .slice(0, 60);
   return cleaned || fallback;
-}
-
-function csvCell(value: unknown): string {
-  const raw = value == null ? "" : String(value);
-  return /[",\r\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
 }
 
 export function DocumentCenter({
@@ -112,23 +114,38 @@ export function DocumentCenter({
   const wantReportCard = lockedKind ? lockedKind === "REPORT_CARD" : includeReportCard;
 
   const periods: any[] = calendar?.periods || [];
-  // Same shape resolver the calendar and documents use (semester/term/custom).
-  const academicShape = React.useMemo(
+  // One context assembler for shape + columns + period settings. The same
+  // resolver feeds previews, single documents and bulk generation.
+  const documentContext = React.useMemo(
     () =>
-      resolveAcademicShape({
-        patternType: (calendar as any)?.patternType,
-        periods: periods.map((p: any) => ({
-          id: p.id,
-          number: p.periodNumber,
-          orderIndex: p.orderIndex,
-          label: p.label,
-          startDate: p.startDate,
-          endDate: p.endDate,
-          weightPct: p.annualWeightPct,
-        })),
+      buildDocumentRenderContext({
+        calendar: calendar as any,
+        templateKind: "GRADE_SHEET",
+        templateId: school?.gradeSheetTemplate,
+        gradebookConfig: school?.gradebookConfig,
+        streamEnforcement: school?.streamEnforcement,
+        streams: school?.streamEnforcement ? [null, "ARTS", "SCIENCE"] : [null],
+        periodSettings: school?.gradeSheetPeriodSettings,
+        schoolId: school?.id,
+        yearId: (calendar as any)?.id,
       }),
-    [calendar, periods]
+    [calendar, school]
   );
+  const academicShape = documentContext.shape;
+  const templateCompatibility = React.useMemo(() => {
+    const checks = [
+      { label: "Grade sheet", templateId: school?.gradeSheetTemplate, kind: "GRADE_SHEET" as const },
+      { label: "Report card", templateId: school?.reportCardTemplate, kind: "REPORT_CARD" as const },
+    ];
+    return checks
+      .map(({ label, templateId, kind }) => {
+        const manifest = getTemplateManifest(kind, templateId);
+        if (!manifest) return null;
+        const result = checkTemplateCompatibility(manifest, academicShape);
+        return result.compatible ? null : { label, reasons: result.reasons };
+      })
+      .filter((item): item is { label: string; reasons: string[] } => Boolean(item));
+  }, [school?.gradeSheetTemplate, school?.reportCardTemplate, academicShape]);
   React.useEffect(() => {
     if (groupId || !academicShape.groups.length) return;
     const now = Date.now();
@@ -448,9 +465,7 @@ export function DocumentCenter({
 
       const exam = firstPage?.exam || (await examsApi.get(examId));
       const legends = firstPage?.legends || [];
-      const periodSettings = parseGradeSheetPeriodSettings(
-        school.gradeSheetPeriodSettings
-      );
+      const periodSettings = documentContext.periodSettings;
       const verificationByStudent = new Map<
         string,
         { code: string; url: string; qrDataUrl: string }
@@ -527,6 +542,7 @@ export function DocumentCenter({
           const assessments = resolveGradeSheetAssessments({
             settings: periodSettings,
             calendar: { periods: calendar?.periods || [] },
+            shape: documentContext.shape,
             currentAssessmentId: exam?.examComponentId || examId,
             grades: gradeList,
           });
@@ -558,6 +574,12 @@ export function DocumentCenter({
               templateId: school.gradeSheetTemplate || "TEMPLATE_1",
               assessments,
               gradeLegends: Array.isArray(legends) ? legends : [],
+              calendar: {
+                patternType: calendar?.patternType ?? null,
+                periods: calendar?.periods || null,
+              },
+              shape: academicShape,
+              periodSettings,
               academicYearLabel: academicYearLabel(calendar) || undefined,
               verification: verificationByStudent.get(student.id) || null,
               officialSignatures,
@@ -611,6 +633,11 @@ export function DocumentCenter({
               templateId: reportTemplate,
               gradeLegends: Array.isArray(legends) ? legends : [],
               calendarPeriods: calendar?.periods || null,
+              calendar: {
+                patternType: calendar?.patternType ?? null,
+                periods: calendar?.periods || null,
+              },
+              shape: academicShape,
               academicYearLabel: academicYearLabel(calendar) || undefined,
               officialSignatures,
             });
@@ -642,7 +669,11 @@ export function DocumentCenter({
           );
         }
         if (studentErrors.length) {
-          row.status = row.gradeSheet || row.reportCard ? "PARTIAL" : "FAILED";
+          row.status = resolveStudentRowStatus({
+            studentErrors,
+            gradeSheet: row.gradeSheet as string,
+            reportCard: row.reportCard as string,
+          });
           row.error = studentErrors.join("; ");
           failures.push(`${student.name} (${student.id}): ${row.error}`);
         }
@@ -690,14 +721,7 @@ export function DocumentCenter({
         );
       }
 
-      const manifest = [
-        ["studentId", "studentName", "studentNumber", "class", "stream", "gradeSheet", "reportCard", "status", "error"].map(csvCell).join(","),
-        ...rows.map((row) =>
-          ["studentId", "studentName", "studentNumber", "class", "stream", "gradeSheet", "reportCard", "status", "error"]
-            .map((key) => csvCell(row[key]))
-            .join(",")
-        ),
-      ].join("\r\n");
+      const manifest = buildBundleManifest(rows);
       zip.addFile(`manifest.csv`, strToU8(manifest));
       zip.addFile(
         `README.txt`,
@@ -986,6 +1010,41 @@ export function DocumentCenter({
               "The school-wide templates from Settings → Appearance are used. Each student's PDF is rendered with the same React template you preview, one student at a time."
             )}
           </div>
+
+          {templateCompatibility.length ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium leading-relaxed text-amber-900">
+              <p className="font-extrabold">
+                {d(
+                  "incompatibleTemplates",
+                  "Some selected templates cannot render this academic shape:"
+                )}
+              </p>
+              {templateCompatibility.map((item) => (
+                <p key={item.label} className="mt-1">
+                  <b>{item.label}:</b> {item.reasons.join(" ")}
+                </p>
+              ))}
+              <p className="mt-1">
+                {d(
+                  "incompatibleTemplatesHint",
+                  "Pick a compatible template in Settings → Appearance before generating."
+                )}
+              </p>
+            </div>
+          ) : null}
+
+          {documentContext.warnings.length ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs leading-relaxed text-slate-600">
+              <p className="font-extrabold text-slate-700">
+                {d("shapeWarnings", "Academic shape notes")}
+              </p>
+              <ul className="mt-1 list-disc ps-5">
+                {documentContext.warnings.slice(0, 6).map((warning) => (
+                  <li key={`${warning.code}-${warning.message}`}>{warning.message}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3 text-xs font-medium leading-relaxed text-indigo-900">
             <p className="font-extrabold">

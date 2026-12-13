@@ -82,7 +82,7 @@ function StandardTermCard(p: IntlReportProps) {
             <SchoolMark school={p.school} size={52} />
             <div className="min-w-0">
               <h1 className="text-[18px] font-extrabold tracking-tight leading-tight uppercase truncate">
-                {p.school.name || "School"}
+                {p.school.name || "—"}
               </h1>
               <p className="text-[10px] text-slate-500 mt-1 leading-snug">{p.school.address || "—"}</p>
             </div>
@@ -157,7 +157,7 @@ function BritishCard(p: IntlReportProps) {
             <SchoolMark school={p.school} size={48} />
             <div className="text-right min-w-0">
               <h1 className="text-[16px] font-extrabold uppercase tracking-tight text-[#0b1f3a] leading-tight">
-                {p.school.name || "School"}
+                {p.school.name || "—"}
               </h1>
               <p className="text-[9px] font-bold tracking-[0.22em] text-slate-400 mt-1">
                 EXCELLENCE · CHARACTER · LEADERSHIP
@@ -235,7 +235,7 @@ function AmericanCard(p: IntlReportProps) {
           <div className="flex items-center gap-3 min-w-0">
             <SchoolMark school={p.school} size={48} />
             <div className="min-w-0">
-              <h1 className="text-[17px] font-extrabold tracking-tight truncate">{p.school.name || "School"}</h1>
+              <h1 className="text-[17px] font-extrabold tracking-tight truncate">{p.school.name || "—"}</h1>
               <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-slate-400 mt-0.5">
                 Official high school transcript
               </p>
@@ -304,7 +304,7 @@ function IbCard(p: IntlReportProps) {
       <A4Page className="flex flex-col px-9 py-8 font-sans text-slate-900 border-t-[14px] border-[#1e3a5f] shadow-[0_4px_24px_rgb(0,0,0,0.06)]">
         <div className="flex justify-between items-start gap-4">
           <div className="min-w-0">
-            <h1 className="text-[20px] font-extrabold tracking-tight leading-none">{p.school.name || "School"}</h1>
+            <h1 className="text-[20px] font-extrabold tracking-tight leading-none">{p.school.name || "—"}</h1>
             <p className="text-[13px] font-semibold text-[#1e3a5f] mt-2 italic">Diploma Programme report</p>
             <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-slate-400 mt-1">
               Inquiry · Knowledge · Care
@@ -394,7 +394,7 @@ function CambridgeCard(p: IntlReportProps) {
             <SchoolMark school={p.school} size={44} />
           </div>
           <h1 className="text-[16px] font-bold uppercase tracking-[0.08em] leading-tight">
-            {p.school.name || "School"}
+            {p.school.name || "—"}
           </h1>
           {p.school.address ? (
             <p className="text-[10px] text-slate-500 mt-1 italic">{p.school.address}</p>
@@ -475,7 +475,7 @@ function NordicCard(p: IntlReportProps) {
     <Shell>
       <A4Page className="flex flex-col px-12 py-10 font-sans text-slate-800 shadow-[0_4px_24px_rgb(0,0,0,0.06)]">
         <p className="text-[10px] font-medium tracking-[0.28em] uppercase text-teal-700/80">Progress report</p>
-        <h1 className="text-[28px] font-light tracking-tight mt-2 text-slate-900">{p.school.name || "School"}</h1>
+        <h1 className="text-[28px] font-light tracking-tight mt-2 text-slate-900">{p.school.name || "—"}</h1>
         <div className="w-12 h-px bg-teal-700/40 mt-4 mb-8" />
 
         <div className="flex justify-between items-end mb-8">
@@ -535,7 +535,7 @@ function EuropeanCard(p: IntlReportProps) {
               <SchoolMark school={p.school} size={44} />
               <div className="min-w-0">
                 <h1 className="text-[15px] font-extrabold uppercase tracking-tight truncate">
-                  {p.school.name || "School"}
+                  {p.school.name || "—"}
                 </h1>
                 <p className="text-[9px] text-slate-500 mt-0.5">Bulletin scolaire · Academic bulletin</p>
               </div>
@@ -613,7 +613,7 @@ function AsiaPacificCard(p: IntlReportProps) {
             <SchoolMark school={p.school} size={40} dark />
             <div className="min-w-0">
               <h1 className="text-[14px] font-extrabold uppercase tracking-tight truncate">
-                {p.school.name || "School"}
+                {p.school.name || "—"}
               </h1>
               <p className="text-[8px] font-bold tracking-[0.18em] uppercase opacity-60 mt-0.5">
                 Academic performance report
@@ -710,7 +710,7 @@ function PrimaryCard(p: IntlReportProps) {
           <div className="flex items-center gap-3 min-w-0">
             <SchoolMark school={p.school} size={48} />
             <div className="min-w-0">
-              <h1 className="text-[16px] font-extrabold tracking-tight truncate">{p.school.name || "School"}</h1>
+              <h1 className="text-[16px] font-extrabold tracking-tight truncate">{p.school.name || "—"}</h1>
               <p className="text-[11px] font-semibold text-amber-800/80 mt-0.5">Primary progress report</p>
             </div>
           </div>
@@ -777,7 +777,7 @@ function ExecutiveCard(p: IntlReportProps) {
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200">
           <div>
             <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-slate-400">Executive brief</p>
-            <h1 className="text-[20px] font-extrabold tracking-tight mt-1">{p.school.name || "School"}</h1>
+            <h1 className="text-[20px] font-extrabold tracking-tight mt-1">{p.school.name || "—"}</h1>
           </div>
           <SchoolMark school={p.school} size={44} />
         </div>

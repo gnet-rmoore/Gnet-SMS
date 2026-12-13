@@ -95,7 +95,7 @@ function YmcaStyleCover({ payload, def }: CoverProps) {
         <SchoolLogo url={school.logoUrl} size="md" />
       </div>
       <p className="text-center text-[9px] leading-snug mb-2">
-        {school.address || "Republic of Liberia"}
+        {school.address || "—"}
       </p>
 
       <h2 className="text-center text-[12px] font-bold uppercase underline underline-offset-2 decoration-2 mb-0.5">
@@ -155,7 +155,7 @@ function MartyrsAeCover({ payload, def }: CoverProps) {
           <SchoolLogo url={school.logoUrl} size="md" />
         </div>
         <p className="text-[9px] leading-snug mb-2">
-          {school.address || "Republic of Liberia"}
+          {school.address || "—"}
           {school.poBox ? (
             <>
               <br />
@@ -212,7 +212,7 @@ function MartyrsScaleCover({ payload, def }: CoverProps) {
         {school.name}
       </h1>
       <p className="text-center text-[9px] leading-snug">
-        {school.address || "Republic of Liberia"}
+        {school.address || "—"}
       </p>
       {school.poBox ? (
         <p className="text-center text-[9px] font-bold mb-1.5">{school.poBox}</p>

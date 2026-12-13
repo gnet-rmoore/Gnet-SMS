@@ -7,13 +7,13 @@ import { useStudentDocumentData } from "../../features/student-documents/hooks/u
 import {
   getGradeSheetTemplateDef,
   gradeAssessmentKey,
-  parseGradeSheetPeriodSettings,
   resolveGradeSheetAssessments,
   resolveGradeSheetTemplateKey,
 } from "../../features/gradesheets";
 import { useDocumentOfficialSignatures } from "../../hooks/useDocumentOfficialSignatures";
 import { useAcademicCalendarQuery } from "../../features/academics-shared/calendar/useAcademicCalendar";
 import { academicYearLabel } from "../../features/academics-shared/calendar/selectors";
+import { buildDocumentRenderContext } from "../../features/academics-shared/documentTemplates/renderContext";
 import { downloadPdf } from "../../lib/pdf-download";
 import { alertError } from "../../lib/swal";
 import QRCode from "qrcode";
@@ -50,26 +50,47 @@ export const GradeSheet = () => {
   const templateDef = getGradeSheetTemplateDef(templateKey);
   const { calendar } = useAcademicCalendarQuery();
   const yearLabel = academicYearLabel(calendar);
+  const documentContext = React.useMemo(
+    () =>
+      buildDocumentRenderContext({
+        calendar: calendar as any,
+        templateKind: "GRADE_SHEET",
+        templateId: templateKey,
+        gradebookConfig: school?.gradebookConfig,
+        streamEnforcement: school?.streamEnforcement,
+        stream: studentStream,
+        periodSettings: school?.gradeSheetPeriodSettings,
+        schoolId: school?.id,
+      }),
+    [
+      calendar,
+      templateKey,
+      school?.gradebookConfig,
+      school?.streamEnforcement,
+      studentStream,
+      school?.gradeSheetPeriodSettings,
+      school?.id,
+    ]
+  );
+  const academicShape = documentContext.shape;
   const { officialSignatures } = useDocumentOfficialSignatures(
     school?.id,
     school?.documentSignatories,
     accessToken
   );
 
-  const periodSettings = React.useMemo(
-    () => parseGradeSheetPeriodSettings(school?.gradeSheetPeriodSettings),
-    [school?.gradeSheetPeriodSettings]
-  );
+  const periodSettings = documentContext.periodSettings;
   const currentAssessmentId = examData?.examComponentId || examId || null;
   const assessments = React.useMemo(
     () =>
       resolveGradeSheetAssessments({
         settings: periodSettings,
         calendar,
+        shape: academicShape,
         currentAssessmentId,
         grades,
       }),
-    [periodSettings, calendar, currentAssessmentId, grades]
+    [periodSettings, calendar, academicShape, currentAssessmentId, grades]
   );
   const assessmentIds = React.useMemo(
     () => new Set(assessments.map((a) => a.id)),
@@ -261,6 +282,19 @@ export const GradeSheet = () => {
         </div>
       </div>
 
+      {!documentContext.compatibility.compatible ? (
+        <div className="no-print rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-900">
+          <p className="font-extrabold">
+            This template cannot render your academic shape exactly.
+          </p>
+          <ul className="mt-1 list-disc ps-5">
+            {documentContext.compatibility.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
@@ -279,6 +313,12 @@ export const GradeSheet = () => {
             templateId={templateKey}
             gradeLegends={legends}
             studentStream={studentStream}
+            shape={academicShape}
+            calendar={{
+              patternType: calendar?.patternType ?? null,
+              periods: calendar?.periods ?? null,
+            }}
+            periodSettings={periodSettings}
             academicYearLabel={yearLabel || undefined}
             admissionNo={
               studentProfile?.admissionNo ||

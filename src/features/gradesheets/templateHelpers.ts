@@ -56,7 +56,12 @@ export function resolveAssessments(data: GradeSheetData): GradeSheetAssessment[]
         label: column.name || column.code,
         shortLabel: column.code,
       }));
-  return list.slice(0, 6);
+  // Hide a column that has no mark at all, unless every column is empty (a
+  // blank sheet still needs its headings).
+  const filled = list.filter((assessment) =>
+    data.subjects.some((subject) => assessmentScore(subject, assessment.id) != null)
+  );
+  return (filled.length ? filled : list).slice(0, 6);
 }
 
 export function assessmentScore(

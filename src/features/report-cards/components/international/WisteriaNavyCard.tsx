@@ -94,7 +94,7 @@ function NavyBadge({
  * columns from Academic Calendar periods; tenant brandColor tints chrome.
  */
 export function WisteriaNavyCard(p: IntlReportProps) {
-  const columns = resolvePeriodColumns(p.calendarPeriods);
+  const columns = resolvePeriodColumns(p.calendarPeriods, p.shape);
   const rows = buildPeriodSubjectRows(p.grades, columns, p.examTitle);
   const dense = isDenseSubjectList(rows.length);
   const classLabel =
@@ -131,7 +131,7 @@ export function WisteriaNavyCard(p: IntlReportProps) {
                 }`}
                 style={{ color: accent.ink }}
               >
-                {p.school.name || "School"}
+                {p.school.name || "—"}
               </h1>
               {p.school.address ? (
                 <p className="text-[9px] mt-0.5 truncate" style={{ color: accent.inkSoft }}>

@@ -1,3 +1,10 @@
+/**
+ * Legacy IPREP term aliases.
+ *
+ * Deprecated for matching: shape-driven columns map grades by component id.
+ * Kept only as a last-resort fallback for schools without an Academic
+ * Calendar, and every use is reported by the assembly.
+ */
 export const IPREP_TERM_COLUMNS = [
   { key: "T1", label: "Term 1" },
   { key: "T2", label: "Term 2" },

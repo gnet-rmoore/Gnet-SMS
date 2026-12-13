@@ -9,6 +9,7 @@ import {
   type GradeColors,
   type GradeLegendLike,
 } from "../../../../lib/gradeLegend";
+import type { AcademicShape } from "../../../academics-shared/calendar/academicShape";
 
 export const A4_W = 210;
 export const A4_H = 297;
@@ -60,6 +61,8 @@ export type IntlReportProps = {
   academicYearLabel?: string;
   /** Active Academic Calendar periods — Wisteria uses these as grade columns. */
   calendarPeriods?: IntlCalendarPeriod[] | null;
+  /** Real shape; supplies group headers and ordered period columns. */
+  shape?: AcademicShape | null;
   attendanceDays?: {
     total?: number | null;
     present?: number | null;

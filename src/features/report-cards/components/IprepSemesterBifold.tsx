@@ -7,10 +7,9 @@ import {
   groupsOf,
   humanize,
   number,
-  semesterAverage,
-  semesterLabel,
   value,
 } from "./IprepSemesterBooklet";
+import { groupAverage, groupLabel } from "../columnGroups";
 import {
   bandTone,
   gradeColor,
@@ -230,7 +229,7 @@ function CoverPanel({ payload }: { payload: ReportCardPayload }) {
 }
 
 function RecordPanel({ payload }: { payload: ReportCardPayload }) {
-  const groups = groupsOf(payload.columns);
+  const groups = groupsOf(payload.columns, payload.subjects);
   const passThreshold = passThresholdFromScales(
     payload.legend.map((row) => ({
       minScore: row.min,
@@ -316,7 +315,7 @@ function RecordPanel({ payload }: { payload: ReportCardPayload }) {
                   verticalAlign: "middle",
                 }}
               >
-                {semesterLabel(group.key)}
+                {groupLabel(group)}
               </th>
             ))}
             <th
@@ -415,7 +414,7 @@ function RecordPanel({ payload }: { payload: ReportCardPayload }) {
                       background: "#f8faff",
                     }}
                   >
-                    {number(semesterAverage(subject, group.key), 1)}
+                    {number(groupAverage(subject, group), 1)}
                   </td>
                 </React.Fragment>
               ))}

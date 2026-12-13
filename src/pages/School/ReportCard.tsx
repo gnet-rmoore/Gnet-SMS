@@ -17,6 +17,7 @@ import {
 } from "../../features/report-cards";
 import { useAcademicCalendarQuery } from "../../features/academic-calendar/hooks/useAcademicCalendarQuery";
 import { academicYearLabel as academicYearLabelFor } from "../../features/academics-shared/calendar/selectors";
+import { buildDocumentRenderContext } from "../../features/academics-shared/documentTemplates/renderContext";
 import { useDocumentOfficialSignatures } from "../../hooks/useDocumentOfficialSignatures";
 import { useStudentDocumentData } from "../../features/student-documents/hooks/useStudentDocumentData";
 
@@ -53,6 +54,20 @@ export const ReportCard = () => {
   const { calendar } = useAcademicCalendarQuery();
   const calendarPeriods = calendar?.periods ?? null;
   const academicYearLabel = academicYearLabelFor(calendar) || undefined;
+  const documentContext = React.useMemo(
+    () =>
+      buildDocumentRenderContext({
+        calendar: calendar as any,
+        templateKind: "REPORT_CARD",
+        templateId,
+        gradebookConfig: school?.gradebookConfig,
+        streamEnforcement: school?.streamEnforcement,
+        stream: studentStream,
+        schoolId: school?.id,
+      }),
+    [calendar, templateId, school?.gradebookConfig, school?.streamEnforcement, studentStream, school?.id]
+  );
+  const academicShape = documentContext.shape;
   const { officialSignatures } = useDocumentOfficialSignatures(
     school?.id,
     school?.documentSignatories,
@@ -187,6 +202,19 @@ export const ReportCard = () => {
         </div>
       </div>
 
+      {!documentContext.compatibility.compatible ? (
+        <div className="no-print rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-900">
+          <p className="font-extrabold">
+            This template cannot render your academic shape exactly.
+          </p>
+          <ul className="mt-1 list-disc ps-5">
+            {documentContext.compatibility.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
@@ -210,6 +238,11 @@ export const ReportCard = () => {
             studentStream={studentStream}
             academicYearLabel={academicYearLabel}
             calendarPeriods={calendarPeriods}
+            calendar={{
+              patternType: calendar?.patternType ?? null,
+              periods: calendarPeriods,
+            }}
+            shape={academicShape}
             officialSignatures={officialSignatures}
           />
         </div>

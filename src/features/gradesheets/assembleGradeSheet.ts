@@ -16,11 +16,17 @@ import {
   scaleFromScore,
   type GradeLegendLike,
 } from "../../lib/gradeLegend";
-import type { GradeSheetData, GradeSheetSubject, GradeSheetColumn, GradeSheetLegendBand, GradeSheetAssessment } from "./types";
+import type { GradeSheetData, GradeSheetSubject, GradeSheetColumn, GradeSheetLegendBand, GradeSheetAssessment, GradeSheetWarning } from "./types";
 import {
   canonicalSubjectName,
   reportGradeLabel,
 } from "../academics-shared/gradeSubjectLabels";
+import {
+  deriveGradebookColumnRole,
+  type ColumnRole,
+} from "../academics-shared/documentTemplates/columnRoles";
+import type { AcademicShape } from "../academics-shared/calendar/academicShape";
+import { resolveGradeSheetAssessmentPlan, deriveGradeSheetPeriodSettings, parseGradeSheetPeriodSettings, type GradeSheetPeriodSettings } from "./assessments";
 
 
 export type AssembleGradeEntry = {
@@ -59,6 +65,20 @@ export type AssembleGradeSheetInput = {
   gradeLegends?: GradeLegendLike[] | null;
   /** ARTS | SCIENCE - the viewed student's stream, when streams are enforced. */
   studentStream?: string | null;
+  /** Resolved academic shape (semesters / terms / custom periods). */
+  shape?: AcademicShape | null;
+  /** Calendar periods (ordered by the shape) used to resolve assessments. */
+  calendar?: {
+    patternType?: string | null;
+    periods?: Array<{
+      id: string;
+      label?: string;
+      shortCode?: string;
+      examComponents?: Array<{ id: string; label?: string; shortCode?: string; componentType?: string }>;
+    }>;
+  } | null;
+  /** Stored assessment-column setting; reconciled against the shape. */
+  periodSettings?: GradeSheetPeriodSettings | string | null;
   admissionNo?: string | null;
   classLabel?: string | null;
   section?: string | null;
@@ -202,28 +222,121 @@ function computeTotalWithLegacy(
   return Math.round((weightedSum / weightTotal) * 1000) / 10;
 }
 
-/** Match a legacy entry to a structure column by short code / component type. */
+/**
+ * Match a legacy entry to a structure column.
+ *
+ * Roles win (componentType first, then category), then an exact short code as
+ * a last-resort legacy alias. Every fallback is reported, never silent.
+ */
 function matchLegacyColumn(
   structure: AssessmentStructureColumn[],
   entry: LegacyEntry
-): AssessmentStructureColumn | undefined {
+): { column?: AssessmentStructureColumn; warning?: GradeSheetWarning } {
   const comp = String(entry.shortCode || entry.componentType || "").toUpperCase();
-  if (!comp) return undefined;
+  if (!comp) return {};
   const codeOf = (c: AssessmentStructureColumn) =>
     String(c.shortCode || c.code || "").toUpperCase();
-  // Exact short-code match first (the common case: CW, FIN, MID...).
+
+  const roleOf = (c: AssessmentStructureColumn): ColumnRole | null =>
+    deriveGradebookColumnRole({
+      id: c.id,
+      componentType: c.componentType,
+      categoryName: c.label || c.name,
+      shortCode: c.shortCode || c.code,
+      label: c.label || c.name,
+    }).role;
+
+  const role = deriveGradebookColumnRole({
+    id: comp,
+    componentType: entry.componentType,
+    shortCode: entry.shortCode,
+  }).role;
+  if (role) {
+    const candidates = structure.filter((c) => roleOf(c) === role);
+    if (candidates.length === 1) return { column: candidates[0] };
+    if (candidates.length > 1) {
+      const exact = structure.find((c) => codeOf(c) === comp);
+      if (exact) {
+        return {
+          column: exact,
+          warning: {
+            code: "AMBIGUOUS_COLUMN",
+            message: `${candidates.length} gradebook columns share the ${role} role; "${comp}" was matched by its legacy short code.`,
+          },
+        };
+      }
+      return {
+        warning: {
+          code: "AMBIGUOUS_COLUMN",
+          message: `${candidates.length} gradebook columns share the ${role} role; "${comp}" was not assigned.`,
+        },
+      };
+    }
+  }
+
+  // Legacy alias: exact short-code equality only, and always reported.
   const exact = structure.find((c) => codeOf(c) === comp);
-  if (exact) return exact;
+  if (exact) {
+    return {
+      column: exact,
+      warning: {
+        code: "LEGACY_SHORT_CODE",
+        message: `"${comp}" matched by legacy short code instead of a column role.`,
+      },
+    };
+  }
   // Fuzzy only for multi-character codes to avoid "A" matching "CA".
-  if (comp.length < 2) return undefined;
-  return structure.find((c) => {
+  if (comp.length < 2) return {};
+  const fuzzy = structure.find((c) => {
     const code = codeOf(c);
     return code.length >= 2 && (comp.includes(code) || code.includes(comp));
   });
+  return fuzzy
+    ? {
+        column: fuzzy,
+        warning: {
+          code: "LEGACY_SHORT_CODE",
+          message: `"${comp}" matched "${codeOf(fuzzy)}" by a fuzzy legacy alias.`,
+        },
+      }
+    : {};
+}
+
+/** First configured score whose column derives the requested role. */
+function scoreForRole(
+  scores: Record<string, number | null>,
+  columns: GradeSheetColumn[],
+  role: ColumnRole
+): number | null {
+  for (const column of columns) {
+    const derived = deriveGradebookColumnRole({
+      id: column.code,
+      shortCode: column.code,
+      categoryName: column.name,
+      label: column.name,
+    }).role;
+    if (derived !== role) continue;
+    const value = scores[column.code];
+    if (value != null) return value;
+  }
+  return null;
 }
 
 export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeSheetData {
-  const schoolName = input.school?.name?.trim() || "School";
+  const warnings: GradeSheetWarning[] = [];
+  const warn = (code: string, message: string) => {
+    if (!warnings.some((w) => w.code === code && w.message === message)) {
+      warnings.push({ code, message });
+    }
+  };
+  const schoolName = input.school?.name?.trim() || "—";
+  if (!input.school?.name?.trim()) {
+    warn("MISSING_SCHOOL_NAME", "The school has no name configured; the document prints a dash.");
+  }
+  const examTitle = input.examTitle?.trim() || "—";
+  if (!input.examTitle?.trim()) {
+    warn("MISSING_ASSESSMENT_LABEL", "The assessment has no label; the document prints a dash.");
+  }
   const schoolConfigRaw = input.school?.gradebookConfig;
   const effectiveStream = input.school?.streamEnforcement ? input.studentStream : null;
   const parsedCols = resolveGradebookCategories(schoolConfigRaw, effectiveStream).filter(
@@ -236,11 +349,49 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
         weightPct: c.weightPct,
       }))
     : DEFAULT_COLUMNS;
+  if (!parsedCols.length) {
+    warn(
+      "GRADEBOOK_STRUCTURE_MISSING",
+      "No gradebook structure is configured; default assessment columns are shown."
+    );
+  }
+  const columnWeightTotal = columns.reduce((sum, c) => sum + (Number(c.weightPct) || 0), 0);
+  if (columns.length && Math.abs(columnWeightTotal - 100) > 0.01) {
+    warn(
+      "WEIGHTS_NOT_100",
+      `Gradebook column weights total ${Math.round(columnWeightTotal * 100) / 100}% instead of 100%; shown as configured.`
+    );
+  }
   const colCodes = new Set(columns.map((c) => c.code));
 
-  const assessments: GradeSheetAssessment[] = input.assessments?.length
+  if (input.shape) {
+    for (const warning of input.shape.warnings) warn(warning.code, warning.message);
+  }
+
+  let assessments: GradeSheetAssessment[] = input.assessments?.length
     ? input.assessments
-    : deriveAssessments(input.grades);
+    : [];
+  if (!assessments.length) {
+    if (input.shape && input.calendar) {
+      const components = (input.calendar.periods || []).flatMap(
+        (period) => period.examComponents || []
+      );
+      const settings: GradeSheetPeriodSettings =
+        input.periodSettings != null
+          ? parseGradeSheetPeriodSettings(input.periodSettings)
+          : deriveGradeSheetPeriodSettings(components);
+      const plan = resolveGradeSheetAssessmentPlan({
+        settings,
+        calendar: input.calendar,
+        shape: input.shape,
+        grades: input.grades,
+      });
+      assessments = plan.assessments;
+      for (const warning of plan.warnings) warn(warning.code, warning.message);
+    } else {
+      assessments = deriveAssessments(input.grades);
+    }
+  }
 
   // Legacy entries can be keyed by exam id while the sheet is keyed by exam
   // component id. With a single assessment there is no ambiguity: fold them in
@@ -308,8 +459,39 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
       continue;
     }
     const comp = (g.examComponent?.shortCode || g.examComponent?.componentType || "EXAM").toUpperCase();
-    const target = colCodes.has(comp) ? comp : (comp.includes("CA") || comp.includes("CW") || comp.includes("HW") || comp.includes("QZ") || comp.includes("QUIZ") ? (colCodes.has("CA") ? "CA" : comp) : (colCodes.has("EXAM") || colCodes.has("FIN") ? (colCodes.has("EXAM") ? "EXAM" : "FIN") : comp));
-    const finalKey = colCodes.has(target) ? target : columns[0]?.code || comp;
+    let finalKey: string | null = colCodes.has(comp) ? comp : null;
+    if (!finalKey) {
+      const role = deriveGradebookColumnRole({
+        id: comp,
+        componentType: g.examComponent?.componentType,
+        shortCode: g.examComponent?.shortCode,
+      }).role;
+      const candidates = role
+        ? columns.filter(
+            (c) =>
+              deriveGradebookColumnRole({
+                id: c.code,
+                shortCode: c.code,
+                categoryName: c.name,
+                label: c.name,
+              }).role === role
+          )
+        : [];
+      if (candidates.length === 1) finalKey = candidates[0].code;
+      else if (candidates.length > 1) {
+        warn(
+          "AMBIGUOUS_COLUMN",
+          `${candidates.length} gradebook columns share the ${role} role for "${comp}"; it was not assigned.`
+        );
+      }
+    }
+    if (!finalKey) {
+      finalKey = columns[0]?.code || comp;
+      warn(
+        "UNMAPPED_COLUMN",
+        `"${comp}" does not match a gradebook column; it was placed in "${finalKey}".`
+      );
+    }
     if (!row.byCol[finalKey]) row.byCol[finalKey] = [];
     row.byCol[finalKey].push(g.score);
   }
@@ -344,8 +526,9 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
         const legacyByColumn: Record<string, number[]> = {};
         const legacyUnmapped: number[] = [];
         for (const entry of aa.legacyEntries) {
-          const col = matchLegacyColumn(structure, entry);
-          if (col) (legacyByColumn[col.id] ||= []).push(entry.score);
+          const matched = matchLegacyColumn(structure, entry);
+          if (matched.warning) warn(matched.warning.code, matched.warning.message);
+          if (matched.column) (legacyByColumn[matched.column.id] ||= []).push(entry.score);
           else legacyUnmapped.push(entry.score);
         }
         const examCol =
@@ -396,8 +579,8 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     subjects.push({
       name: acc.name, code: acc.code, scores, assessmentTotals, total, letter, remark, position: null,
       max: 100, obtained: total ?? 0, classAvg: null, grade: letter || "—",
-      ca: scores["CA"] ?? scores["CW"] ?? scores["HW"] ?? scores["QZ"] ?? scores["QUIZ"] ?? null,
-      exam: scores["EXAM"] ?? scores["FIN"] ?? scores["MID"] ?? null,
+      ca: scoreForRole(scores, columns, "CA"),
+      exam: scoreForRole(scores, columns, "EXAM"),
     });
     if (total != null) obtainedSum += total;
   }
@@ -414,9 +597,15 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
   const contactParts = [input.school?.contactPhone, input.school?.contactEmail].filter(Boolean);
   const classFromGrades = input.classLabel || [...map.values()].find((m) => m.classroomName)?.classroomName || "";
   const gradeLevelLabel = reportGradeLabel(input.classLabel, classFromGrades);
-  const issueIso = input.examDate || new Date().toISOString();
+  const issueIso = input.examDate?.trim() || "";
   let yearLabel = input.academicYearLabel?.trim() || "";
-  if (!yearLabel) { try { yearLabel = String(new Date(issueIso).getFullYear()); } catch { yearLabel = ""; } }
+  if (!yearLabel && issueIso) {
+    try {
+      yearLabel = String(new Date(issueIso).getFullYear());
+    } catch {
+      yearLabel = "";
+    }
+  }
   const computedGpa = input.gpa != null ? input.gpa : gpaCount > 0 ? Math.round((gpaPointsSum / gpaCount) * 10) / 10 : null;
   const rankNum = input.classPosition != null && /^\d+$/.test(String(input.classPosition).trim()) ? Number(String(input.classPosition).trim()) : null;
 
@@ -424,11 +613,11 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     school: {
       name: schoolName, address: dash(input.school?.address), contact: contactParts.join(" · ") || "—",
       phone: input.school?.contactPhone || undefined, email: input.school?.contactEmail || undefined,
-      motto: input.school?.motto || undefined, crestInitials: crestFromName(schoolName), logoUrl: input.school?.logoUrl,
+      motto: input.school?.motto || undefined, crestInitials: schoolName === "—" ? "" : crestFromName(schoolName), logoUrl: input.school?.logoUrl,
     },
     term: {
-      label: yearLabel ? `${input.examTitle || "Examination"} — ${yearLabel}` : input.examTitle || "Examination",
-      periodLabel: input.examTitle || undefined, examName: input.examTitle || "Examination",
+      label: yearLabel ? `${examTitle} — ${yearLabel}` : examTitle,
+      periodLabel: examTitle === "—" ? undefined : examTitle, examName: examTitle,
       issueDate: formatIssueDate(issueIso), nextTermStart: dash(input.nextTermStart),
       academicYear: yearLabel || "—", schoolYear: yearLabel || undefined,
     },
@@ -437,7 +626,18 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
       classLabel: dash(classFromGrades), gradeLevel: dash(gradeLevelLabel), section: dash(input.section),
       dob: dash(input.dob), guardian: dash(input.guardian),
     },
-    columns, assessments, legend, gradeColors, passThreshold, subjects,
+    columns, assessments,
+    shape: input.shape
+      ? {
+          kind: input.shape.kind,
+          groupLabels: input.shape.groups.map((group) => group.label),
+          periodLabels: input.shape.periods.map(
+            (period, index) => period.label || `Period ${index + 1}`
+          ),
+        }
+      : undefined,
+    warnings,
+    legend, gradeColors, passThreshold, subjects,
     summary: {
       average, rank: rankNum, classSize: input.classSize ?? null, gpa: computedGpa,
       promotionStatus: input.promotionStatus?.trim() || null,

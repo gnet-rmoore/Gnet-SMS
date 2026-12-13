@@ -250,7 +250,7 @@ const normalizedAssembly = assembleReportCardPayload({
 });
 assert(normalizedAssembly.templateKey === IPREP_PROGRESS_MODERN, "normalized legacy key resolves in assembly");
 assert(normalizedAssembly.columns.map((c) => c.key).join(",") === "T1,T2,T3", "normalized legacy key uses IPREP term columns");
-assert(normalizedAssembly.school.name === "School", "empty school name keeps fallback");
+assert(normalizedAssembly.school.name === "—", "empty school name prints a dash, never a placeholder");
 assert(normalizedAssembly.subjects[0].cells.T1?.letter === "D", "normalized legacy key uses IPREP legend");
 
 const nonGradeAssembly = assembleReportCardPayload({

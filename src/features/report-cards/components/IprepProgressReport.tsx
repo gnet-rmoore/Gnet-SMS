@@ -3,6 +3,7 @@ import { signaturesForLabels } from "../signatureSlots";
 import { A4Page, SigBlock } from "./international/shared";
 import { IPREP_LEGEND_SCALES } from "../iprepLegend";
 import { IPREP_TERM_COLUMNS } from "../iprepTermColumns";
+import { visibleColumns } from "../columnGroups";
 import type { ReportCardPayload } from "../types";
 
 type Props = {
@@ -76,7 +77,7 @@ function columnAverage(payload: ReportCardPayload, key: string): number | null {
 }
 
 function Logo({ payload, dark = false }: { payload: ReportCardPayload; dark?: boolean }) {
-  const name = payload.school.name || "School";
+  const name = payload.school.name || "—";
   const initials = name
     .split(/\s+/)
     .map((word) => word[0])
@@ -337,7 +338,10 @@ function PromotionBlock({ payload, modern }: { payload: ReportCardPayload; moder
 
 export function IprepProgressReport({ payload, variant, preview = false }: Props) {
   const modern = variant === "modern";
-  const columns = payload.columns.length ? payload.columns : IPREP_TERM_COLUMNS;
+  const columns = visibleColumns(
+    payload.columns.length ? payload.columns : IPREP_TERM_COLUMNS,
+    payload.subjects
+  );
   const overall = payload.aggregates.overallAverage;
   const signatureLabels = ["Vice Principal for Instruction", "General Manager / Co-Founder"];
 
@@ -377,7 +381,7 @@ export function IprepProgressReport({ payload, variant, preview = false }: Props
           <Logo payload={payload} dark={modern} />
           <div style={{ flex: 1, textAlign: modern ? "left" : "center" }}>
             <div style={{ fontSize: modern ? 13.5 : 16, fontWeight: 800 }}>
-              {payload.school.name || "School"}
+              {payload.school.name || "—"}
             </div>
             {payload.school.motto ? (
               <div style={{ fontStyle: "italic", fontSize: modern ? 8.6 : 12, opacity: modern ? 0.9 : 1 }}>

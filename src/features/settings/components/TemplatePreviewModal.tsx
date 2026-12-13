@@ -21,6 +21,16 @@ import {
   type ReceiptTypeKey,
 } from "../../receipts/registry";
 import { getTranscriptTemplateOption } from "../../transcripts/api";
+import {
+  sampleAcademicShape,
+  shapeForPreview,
+} from "../../academics-shared/documentTemplates/renderContext";
+import {
+  checkTemplateCompatibility,
+  getTemplateManifest,
+} from "../../academics-shared/documentTemplates/manifest";
+import { academicShapeFromCalendar } from "../../academics-shared/calendar/selectors";
+import type { AcademicPatternKind } from "../../academics-shared/calendar/academicShape";
 
 const RECEIPT_TYPE_PREVIEW_LABEL: Record<ReceiptTypeKey, string> = {
   FEE_PAYMENT: "settings.receiptTypeFeePayment",
@@ -67,8 +77,28 @@ export function TemplatePreviewModal({
   const { t } = useTranslation(["pages", "common"]);
   const certPreviewRef = React.useRef<HTMLDivElement | null>(null);
   const [downloadingPdf, setDownloadingPdf] = React.useState(false);
+  const [shapeKind, setShapeKind] = React.useState<AcademicPatternKind | null>(null);
   const m = (key: string, opts?: Record<string, unknown>) =>
     t(`settings.templatePreviewModal.${key}`, opts);
+
+  const showShapeSwitcher = previewType === "GRADE" || previewType === "REPORT";
+  const realShape = previewOptions?.shape?.periods.length
+    ? previewOptions.shape
+    : previewOptions?.calendar?.periods?.length
+      ? academicShapeFromCalendar(previewOptions.calendar as any)
+      : null;
+  const previewShape = shapeKind
+    ? shapeForPreview(realShape, shapeKind)
+    : realShape || sampleAcademicShape();
+  const manifest = showShapeSwitcher
+    ? getTemplateManifest(
+        previewType === "GRADE" ? "GRADE_SHEET" : "REPORT_CARD",
+        previewTemplate
+      )
+    : null;
+  const compatibility = manifest
+    ? checkTemplateCompatibility(manifest, previewShape)
+    : null;
 
   const a4Report =
     previewType === "REPORT" &&
@@ -205,33 +235,95 @@ export function TemplatePreviewModal({
         ref={certDef ? certPreviewRef : undefined}
         className={previewType === "RECEIPT" ? "bg-slate-50 p-4 sm:p-6" : `bg-slate-50 ${widePrint ? "p-3 sm:p-4" : "p-6 sm:p-8"}`}
       >
-        <div
-          className={
-            previewType === "RECEIPT"
-              ? "w-full"
-              : widePrint
-                ? "w-full flex justify-center"
-                : "max-w-3xl mx-auto"
-          }
-        >
-          {previewType === "RECEIPT" && schoolId ? (
-            <ReceiptTemplatePreview
-              schoolId={schoolId}
-              templateId={resolveReceiptTemplateId(previewTemplate) as ReceiptTemplateId}
-              schoolName={schoolName}
-              address={address}
-              logoUrl={logoUrl}
-              brandColor={brandColor}
-            />
-          ) : (
-            renderTemplatePreview({
-              templateId: previewTemplate,
-              type: previewType as "GRADE" | "REPORT" | "TRANSCRIPT" | "CERT",
-              schoolName,
-              address,
-              opts: previewOptions ?? { logoUrl, brandColor },
-            })
-          )}
+        {showShapeSwitcher ? (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              {m("previewShape", { defaultValue: "Preview shape" })}
+            </span>
+            {(["SEMESTER", "TERM", "CUSTOM"] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={shapeKind === kind}
+                onClick={() => setShapeKind(shapeKind === kind ? null : kind)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                  shapeKind === kind
+                    ? "bg-indigo-600 text-white"
+                    : "bg-white text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {kind === "SEMESTER" ? "Semester" : kind === "TERM" ? "Term" : "Custom"}
+              </button>
+            ))}
+            {shapeKind ? (
+              <button
+                type="button"
+                onClick={() => setShapeKind(null)}
+                className="rounded-lg px-3 py-1.5 text-xs font-bold text-slate-500 hover:bg-slate-100"
+              >
+                {m("useSchoolShape", { defaultValue: "Use school shape" })}
+              </button>
+            ) : null}
+            <span className="text-[11px] font-medium text-slate-400">
+              {previewShape.periods.length} period{previewShape.periods.length === 1 ? "" : "s"} ·{" "}
+              {previewShape.groups.length} group{previewShape.groups.length === 1 ? "" : "s"}
+            </span>
+          </div>
+        ) : null}
+        {compatibility && !compatibility.compatible ? (
+          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="font-bold">
+              {m("incompatibleTitle", {
+                defaultValue: "This template cannot render the selected shape exactly.",
+              })}
+            </p>
+            <ul className="mt-1 list-disc ps-5">
+              {compatibility.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <div className="relative">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden"
+          >
+            <span
+              className="text-5xl font-black uppercase tracking-[0.35em] text-slate-900/[0.07] sm:text-7xl"
+              style={{ transform: "rotate(-30deg)" }}
+            >
+              Preview
+            </span>
+          </div>
+          <div
+            className={
+              previewType === "RECEIPT"
+                ? "w-full"
+                : widePrint
+                  ? "w-full flex justify-center"
+                  : "max-w-3xl mx-auto"
+            }
+          >
+            {previewType === "RECEIPT" && schoolId ? (
+              <ReceiptTemplatePreview
+                schoolId={schoolId}
+                templateId={resolveReceiptTemplateId(previewTemplate) as ReceiptTemplateId}
+                schoolName={schoolName}
+                address={address}
+                logoUrl={logoUrl}
+                brandColor={brandColor}
+              />
+            ) : (
+              renderTemplatePreview({
+                templateId: previewTemplate,
+                type: previewType as "GRADE" | "REPORT" | "TRANSCRIPT" | "CERT",
+                schoolName,
+                address,
+                opts: { ...(previewOptions ?? { logoUrl, brandColor }), shapeKind },
+              })
+            )}
+          </div>
         </div>
       </div>
     </FeatureModalShell>

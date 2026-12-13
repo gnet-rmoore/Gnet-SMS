@@ -1,6 +1,6 @@
 import React from "react";
 import type { GradeLegendLike } from "../../../lib/gradeLegend";
-import { assembleGradeSheetData, type AssembleGradeEntry } from "../assembleGradeSheet";
+import { assembleGradeSheetData, type AssembleGradeEntry, type AssembleGradeSheetInput } from "../assembleGradeSheet";
 import type { GradeSheetAssessment } from "../types";
 import { resolveGradeSheetTemplateKey } from "../registry";
 import { AcademicSummaryGradeSheet } from "./AcademicSummaryGradeSheet";
@@ -22,6 +22,10 @@ export type GradeSheetViewProps = {
   gradeLegends?: GradeLegendLike[] | null;
   /** ARTS | SCIENCE - the viewed student's stream, when streams are enforced. */
   studentStream?: string | null;
+  /** Resolved academic shape; templates print its real period columns. */
+  shape?: AssembleGradeSheetInput["shape"];
+  calendar?: AssembleGradeSheetInput["calendar"];
+  periodSettings?: AssembleGradeSheetInput["periodSettings"];
   admissionNo?: string | null;
   classLabel?: string | null;
   section?: string | null;
@@ -62,6 +66,9 @@ export function GradeSheetView(props: GradeSheetViewProps) {
       school: props.school,
       gradeLegends: props.gradeLegends,
       studentStream: props.studentStream,
+      shape: props.shape,
+      calendar: props.calendar,
+      periodSettings: props.periodSettings,
       admissionNo: props.admissionNo,
       classLabel: props.classLabel,
       section: props.section,

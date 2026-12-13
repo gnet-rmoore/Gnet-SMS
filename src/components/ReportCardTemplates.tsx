@@ -16,6 +16,7 @@ import {
   resolveReportCardTemplateKey,
 } from "../features/report-cards";
 import type { IntlCalendarPeriod } from "../features/report-cards/components/international/shared";
+import type { AssembleReportCardInput } from "../features/report-cards/types";
 import { reportGradeLabel } from "../features/academics-shared/gradeSubjectLabels";
 
 interface GradeEntry {
@@ -48,6 +49,10 @@ interface ReportCardProps {
   gradeLevelLabel?: string | null;
   academicYearLabel?: string;
   calendarPeriods?: IntlCalendarPeriod[] | null;
+  /** Real Academic Calendar (components included) for shape-driven columns. */
+  calendar?: AssembleReportCardInput["calendar"];
+  /** Pre-resolved academic shape. */
+  shape?: AssembleReportCardInput["shape"];
   preview?: boolean;
   officialSignatures?: {
     principal?: { name?: string | null; signatureUrl?: string | null } | null;
@@ -76,6 +81,8 @@ export const ReportCardTemplate: React.FC<ReportCardProps> = ({
   gradeLevelLabel,
   academicYearLabel,
   calendarPeriods = null,
+  calendar = null,
+  shape = null,
   preview = false,
   officialSignatures = null,
 }) => {
@@ -111,6 +118,8 @@ export const ReportCardTemplate: React.FC<ReportCardProps> = ({
         (examDate ? format(new Date(examDate), "yyyy") : undefined),
       grades,
       gradeLegends,
+      calendar,
+      shape,
     });
     if (attendanceRate != null) payload.aggregates.attendanceRate = attendanceRate;
     if (classPosition != null) payload.aggregates.classPosition = classPosition;
@@ -164,6 +173,7 @@ export const ReportCardTemplate: React.FC<ReportCardProps> = ({
       studentId={studentId}
       academicYearLabel={academicYearLabel}
       calendarPeriods={calendarPeriods}
+      shape={shape}
       preview={preview}
       officialSignatures={officialSignatures}
     />

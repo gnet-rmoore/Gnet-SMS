@@ -30,6 +30,17 @@ import {
 import { getTranscriptTemplateOption } from "../../transcripts/api";
 import { legendGradeColors, passThresholdFromScales, pickLegendScales, type GradeLegendLike } from "../../../lib/gradeLegend";
 import {
+  sampleAcademicShape,
+  shapeForPreview,
+  type ShapeComponent,
+} from "../../academics-shared/documentTemplates/renderContext";
+import { academicShapeFromCalendar } from "../../academics-shared/calendar/selectors";
+import type {
+  AcademicPatternKind,
+  AcademicShape,
+} from "../../academics-shared/calendar/academicShape";
+import { deriveGradeSheetPeriodSettings } from "../../gradesheets/assessments";
+import {
   SAMPLE_TRANSCRIPT_RECORDS,
   TranscriptPreview,
 } from "../../transcripts/components/TranscriptPreview";
@@ -54,12 +65,21 @@ export type TemplatePreviewSchool = {
 
 export type TemplatePreviewCalendar = {
   name?: string | null;
+  patternType?: string | null;
   periods?: Array<{
+    id?: string;
     label?: string | null;
     shortCode?: string | null;
     periodNumber?: number | null;
+    orderIndex?: number | null;
     startDate?: string | null;
     endDate?: string | null;
+    examComponents?: Array<{
+      id?: string;
+      label?: string | null;
+      shortCode?: string | null;
+      componentType?: string | null;
+    }> | null;
   }> | null;
 } | null;
 
@@ -72,6 +92,14 @@ export type TemplatePreviewOptions = {
   brandColor?: string | null;
   certificateDefaults?: CertificateDefaults | null;
   gradeLegends?: GradeLegendLike[] | null;
+  /** Preview shape override chosen in the modal (Semester / Term / Custom). */
+  shapeKind?: AcademicPatternKind | null;
+  /** Pre-resolved real shape (wins over calendar). */
+  shape?: AcademicShape | null;
+  /** School gradebook structure used by preview grade sheets. */
+  gradebookConfig?: string | null;
+  /** ARTS | SCIENCE preview stream, when streams are enforced. */
+  stream?: string | null;
 };
 
 export type TemplatePreviewProps = {
@@ -108,7 +136,21 @@ type Academic = {
   termLabel: string;
   issueDate: string;
   nowIso: string;
-  periods: Array<{ label: string; shortCode: string; orderIndex: number }>;
+  shape: AcademicShape;
+  periods: Array<{
+    id: string;
+    label: string;
+    shortCode: string;
+    orderIndex: number;
+    groupIndex: number | null;
+    groupLabel: string | null;
+    examComponents: Array<{
+      id: string;
+      label: string;
+      shortCode: string;
+      componentType: string;
+    }>;
+  }>;
 };
 
 type Signatures = {
@@ -272,16 +314,42 @@ function schoolIdentity(
   };
 }
 
-function academicContext(calendar?: TemplatePreviewCalendar): Academic {
+function resolvePreviewShape(opts?: TemplatePreviewOptions): AcademicShape {
+  const real = opts?.shape?.periods.length
+    ? opts.shape
+    : opts?.calendar?.periods?.length
+      ? academicShapeFromCalendar(opts.calendar as any)
+      : null;
+  if (!real?.periods.length) return sampleAcademicShape(opts?.shapeKind || "SEMESTER");
+  return opts?.shapeKind ? shapeForPreview(real, opts.shapeKind) : real;
+}
+
+function academicContext(
+  calendar?: TemplatePreviewCalendar,
+  shapeOverride?: AcademicShape
+): Academic {
   const now = new Date();
+  const shape = shapeOverride || sampleAcademicShape();
   const rawPeriods = calendar?.periods || [];
-  const periods = rawPeriods
-    .map((period, index) => ({
+  const periods = shape.periods.map((period, index) => {
+    const raw = rawPeriods.find((item) => item.id && item.id === period.id) || rawPeriods[index];
+    const group = shape.groups.find((item) => item.periodIds.includes(period.id));
+    const components = (raw?.examComponents || []).map((component, componentIndex) => ({
+      id: component.id || `preview-${period.id}-${componentIndex + 1}`,
+      label: clean(component.label) || `Assessment ${componentIndex + 1}`,
+      shortCode: clean(component.shortCode) || `A${componentIndex + 1}`,
+      componentType: clean(component.componentType) || "EXAM",
+    }));
+    return {
+      id: period.id,
       label: clean(period.label) || `Period ${index + 1}`,
-      shortCode: clean(period.shortCode) || `P${index + 1}`,
-      orderIndex: period.periodNumber ?? index,
-    }))
-    .filter((period) => period.label || period.shortCode);
+      shortCode: clean(period.shortLabel) || `P${index + 1}`,
+      orderIndex: period.orderIndex ?? index,
+      groupIndex: group?.index ?? null,
+      groupLabel: group?.label ?? null,
+      examComponents: components,
+    };
+  });
   const startYear =
     yearFromDate(rawPeriods.find((period) => yearFromDate(period.startDate) != null)?.startDate) ??
     now.getFullYear();
@@ -298,8 +366,78 @@ function academicContext(calendar?: TemplatePreviewCalendar): Academic {
     termLabel: `${periodLabel} — ${yearLabel}`,
     issueDate: now.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
     nowIso: now.toISOString(),
+    shape,
     periods,
   };
+}
+
+/** Components from the shape, synthesized when the preview calendar has none. */
+function previewComponents(academic: Academic): ShapeComponent[] {
+  const real: ShapeComponent[] = [];
+  academic.periods.forEach((period, periodIndex) => {
+    for (const component of period.examComponents) {
+      real.push({
+        id: component.id,
+        periodId: period.id,
+        periodIndex,
+        groupId: period.groupIndex == null ? null : `semester-${period.groupIndex + 1}`,
+        groupIndex: period.groupIndex,
+        label: component.label,
+        shortCode: component.shortCode,
+        componentType: component.componentType,
+        maxScore: null,
+        weightPct: null,
+        isGraded: true,
+        startDate: null,
+        endDate: null,
+        deadline: null,
+        gradebookStructure: null,
+        gradebookStructureCustom: false,
+      });
+    }
+  });
+  if (real.length) return real;
+  return academic.periods.map((period, index) => ({
+    id: `preview-${period.id}`,
+    periodId: period.id,
+    periodIndex: index,
+    groupId: period.groupIndex == null ? null : `semester-${period.groupIndex + 1}`,
+    groupIndex: period.groupIndex,
+    label: `${period.label} Assessment`,
+    shortCode: period.shortCode,
+    componentType: "EXAM",
+    maxScore: null,
+    weightPct: null,
+    isGraded: true,
+    startDate: null,
+    endDate: null,
+    deadline: null,
+    gradebookStructure: null,
+    gradebookStructureCustom: false,
+  }));
+}
+
+/** Deterministic sample marks for one subject list, keyed by real components. */
+function shapeMockGrades(
+  subjects: ReadonlyArray<{ id: string; name: string; code: string }>,
+  components: ShapeComponent[],
+  classLabel: string
+) {
+  return subjects.flatMap((subject, subjectIndex) =>
+    components.map((component, componentIndex) => ({
+      id: `${subject.id}-${component.id}`,
+      score: 55 + ((subjectIndex * 13 + componentIndex * 17) % 45),
+      status: "RELEASED",
+      subject: { id: subject.id, name: subject.name, code: subject.code },
+      examComponent: {
+        id: component.id,
+        shortCode: component.shortCode,
+        label: component.label,
+        componentType: component.componentType,
+      },
+      classroom: { name: classLabel },
+    }))
+  );
 }
 
 function previewSignatures(opts?: TemplatePreviewOptions): Signatures {
@@ -353,7 +491,8 @@ export function renderTemplatePreview({
   opts,
 }: TemplatePreviewProps) {
   const school = schoolIdentity(schoolName, address, opts);
-  const academic = academicContext(opts?.calendar);
+  const academic = academicContext(opts?.calendar, resolvePreviewShape(opts));
+  const components = previewComponents(academic);
   const signatures = previewSignatures(opts);
 
   if (type === "CERT") {
@@ -394,19 +533,10 @@ export function renderTemplatePreview({
     const semester = isIprepSemesterTemplate(templateId);
     const bifold = isIprepSemesterBifoldTemplate(templateId);
     const basis = getReportCardTemplateDef(templateId).basisLabel;
-    const columnKeys = semester
-      ? ["SEM1_P1", "SEM1_P2", "SEM1_P3", "SEM1_EX", "SEM2_P4", "SEM2_P5", "SEM2_P6", "SEM2_EX"]
-      : ["T1", "T2", "T3"];
-    const scoresBySubject = semester ? IPREP_SEMESTER_SCORES : IPREP_TERM_SCORES;
-    const mockGrades = IPREP_SUBJECTS.flatMap((subject, subjectIndex) =>
-      columnKeys.map((key, columnIndex) => ({
-        id: `${subject.id}-${key}`,
-        score: scoresBySubject[subject.id][columnIndex],
-        status: "RELEASED",
-        subject: { id: subject.id, name: subject.name, code: subject.code },
-        examComponent: { shortCode: key, label: key },
-        classroom: { name: PREVIEW_STUDENT.classLabel },
-      }))
+    const mockGrades = shapeMockGrades(
+      IPREP_SUBJECTS,
+      components,
+      PREVIEW_STUDENT.classLabel
     );
     const payload = assembleReportCardPayload({
       templateKey: templateId,
@@ -420,6 +550,17 @@ export function renderTemplatePreview({
       },
       academicYearLabel: academic.yearLabel,
       grades: mockGrades,
+      shape: academic.shape,
+      calendar: {
+        patternType: academic.shape.patternType,
+        periods: academic.periods.map((period) => ({
+          id: period.id,
+          label: period.label,
+          shortCode: period.shortCode,
+          orderIndex: period.orderIndex,
+          examComponents: period.examComponents,
+        })),
+      },
     });
     payload.aggregates.classPosition = "1 of 32";
     payload.aggregates.attendanceRate = 96;
@@ -461,31 +602,10 @@ export function renderTemplatePreview({
       { id: "b", name: "Bible", code: "BIB" },
       { id: "s", name: "G. Science", code: "SCI" },
     ] as const;
-    const periodScores: Record<string, number[]> = {
-      m: [88, 76, 82, 80, 85, 70, 78, 75],
-      e: [75, 86, 70, 60, 77, 78, 70, 70],
-      b: [80, 85, 79, 70, 80, 60, 70, 70],
-      s: [70, 96, 75, 80, 81, 80, 86, 86],
-    };
-    const colKeys = [
-      "SEM1_P1",
-      "SEM1_P2",
-      "SEM1_P3",
-      "SEM1_EX",
-      "SEM2_P4",
-      "SEM2_P5",
-      "SEM2_P6",
-      "SEM2_EX",
-    ] as const;
-    const mockGrades = subjects.flatMap((sub, si) =>
-      colKeys.map((key, ki) => ({
-        id: `${si}-${ki}`,
-        score: periodScores[sub.id][ki],
-        status: "RELEASED",
-        subject: { id: sub.id, name: sub.name, code: sub.code },
-        examComponent: { shortCode: key, label: key },
-        classroom: { name: PREVIEW_STUDENT.classLabel },
-      }))
+    const mockGrades = shapeMockGrades(
+      subjects,
+      components,
+      PREVIEW_STUDENT.classLabel
     );
     const payload = assembleReportCardPayload({
       templateKey: templateId,
@@ -499,6 +619,17 @@ export function renderTemplatePreview({
       },
       academicYearLabel: academic.yearLabel,
       grades: mockGrades,
+      shape: academic.shape,
+      calendar: {
+        patternType: academic.shape.patternType,
+        periods: academic.periods.map((period) => ({
+          id: period.id,
+          label: period.label,
+          shortCode: period.shortCode,
+          orderIndex: period.orderIndex,
+          examComponents: period.examComponents,
+        })),
+      },
     });
     payload.aggregates.classPosition = "4 of 38";
     payload.aggregates.attendanceRate = 94;
@@ -518,23 +649,19 @@ export function renderTemplatePreview({
 
   if (type === "REPORT") {
     const basis = getReportCardTemplateDef(templateId).basisLabel;
-    const periods = academic.periods.length
-      ? academic.periods
-      : ["Q1", "Q2", "Q3", "Q4"].map((shortCode, index) => ({
-          label: `Term ${index + 1}`,
-          shortCode,
-          orderIndex: index,
-        }));
+    const periods = academic.periods;
     const periodKeys = periods.map((period) => period.shortCode);
     const calendarPeriods = periods.map((period) => ({
+      id: period.id,
       label: period.label,
       shortCode: period.shortCode,
       orderIndex: period.orderIndex,
+      examComponents: period.examComponents,
     }));
     const intlGrades = WISTERIA_SUBJECTS.flatMap((subject, subjectIndex) =>
       periodKeys.map((key, periodIndex) => ({
         id: `${subject.id}-${key}`,
-        score: WISTERIA_SCORES[subject.id][periodIndex],
+        score: WISTERIA_SCORES[subject.id][periodIndex % 4],
         status: "RELEASED",
         subject: { id: subject.id, name: subject.name, code: subject.code },
         examComponent: { shortCode: key, label: key },
@@ -568,6 +695,7 @@ export function renderTemplatePreview({
           }}
           academicYearLabel={academic.yearLabel}
           calendarPeriods={calendarPeriods}
+          shape={academic.shape}
           gradeLegends={opts?.gradeLegends}
           gradeColors={legendGradeColors(opts?.gradeLegends)}
           attendanceDays={attendanceDays}
@@ -593,21 +721,32 @@ export function renderTemplatePreview({
     key === "INTL_STANDARD_TERM" || key === "INTL_EXECUTIVE"
       ? "Term-based · single term"
       : null;
-  const previewScales = opts?.gradeLegends?.length
-    ? pickLegendScales(opts.gradeLegends)
-    : null;
-  const previewLegendOverrides = previewScales
-    ? {
-        legend: previewScales.map((s) => ({
-          min: s.minScore,
-          max: s.maxScore,
-          letter: s.gradeLetter,
-          remark: s.remark ?? undefined,
-        })),
-        gradeColors: legendGradeColors(opts?.gradeLegends),
-        passThreshold: passThresholdFromScales(previewScales),
-      }
-    : {};
+  const assessments = components.slice(0, 6).map((component) => {
+    const period = academic.periods.find((item) => item.id === component.periodId);
+    const label =
+      [period?.label, component.label].filter(Boolean).join(" · ") || component.label;
+    return { id: component.id, label, shortLabel: label, periodLabel: period?.label };
+  });
+  const previewSubjects = [
+    { id: "m", name: "Mathematics", code: "MTH" },
+    { id: "e", name: "English Language", code: "ENG" },
+    { id: "s", name: "Integrated Science", code: "SCI" },
+    { id: "h", name: "Social Studies", code: "SST" },
+    { id: "r", name: "Religious Education", code: "REL" },
+    { id: "f", name: "French", code: "FRN" },
+    { id: "c", name: "Creative Arts", code: "CRT" },
+    { id: "p", name: "Physical Education", code: "PED" },
+    { id: "b", name: "Biology", code: "BIO" },
+    { id: "ch", name: "Chemistry", code: "CHM" },
+    { id: "ph", name: "Physics", code: "PHY" },
+    { id: "g", name: "Geography", code: "GEO" },
+  ];
+  const grades = shapeMockGrades(
+    previewSubjects,
+    components,
+    PREVIEW_STUDENT.classLabel
+  );
+  const periodSettings = deriveGradeSheetPeriodSettings(components);
 
   return (
     <div className="bg-slate-300/70 p-4 rounded-2xl inline-flex flex-col items-center min-w-min mx-auto">
@@ -617,44 +756,40 @@ export function renderTemplatePreview({
         studentName={PREVIEW_STUDENT.name}
         examTitle={academic.examTitle}
         examDate={academic.nowIso}
-        grades={[]}
-        school={{ name: school.name, address: school.address }}
-        compact
-        data={{
-          ...sampleGradeSheetData(school.name, school.address, {
-          school: {
-            address: school.address,
-            contact: school.contact,
-            phone: school.contactPhone,
-            email: school.contactEmail,
-            motto: school.motto,
-            crestInitials: school.crestInitials,
-            logoUrl: school.logoUrl,
-          },
-          term: {
-            label: academic.termLabel,
-            periodLabel: academic.periodLabel,
-            examName: academic.examTitle,
-            issueDate: academic.issueDate,
-            academicYear: academic.yearLabel,
-            schoolYear: academic.yearLabel,
-          },
-          student: {
-            name: PREVIEW_STUDENT.name,
-            id: PREVIEW_STUDENT.id,
-            admissionNo: PREVIEW_STUDENT.id,
-            classLabel: PREVIEW_STUDENT.classLabel,
-            gradeLevel: PREVIEW_STUDENT.gradeLevelLabel,
-            section: PREVIEW_STUDENT.section,
-          },
-          signatures: {
-            teacher: { name: null },
-            principal: signatures.principal,
-          },
-          issuedOn: academic.issueDate,
-          }),
-          ...previewLegendOverrides,
+        grades={grades}
+        assessments={assessments}
+        school={{
+          name: school.name,
+          address: school.address,
+          contactPhone: school.contactPhone,
+          contactEmail: school.contactEmail,
+          motto: school.motto,
+          logoUrl: school.logoUrl,
+          gradebookConfig: opts?.gradebookConfig ?? null,
+          streamEnforcement: Boolean(opts?.stream),
         }}
+        gradeLegends={opts?.gradeLegends}
+        studentStream={opts?.stream ?? null}
+        admissionNo={PREVIEW_STUDENT.id}
+        classLabel={PREVIEW_STUDENT.classLabel}
+        section={PREVIEW_STUDENT.section}
+        academicYearLabel={academic.yearLabel}
+        shape={academic.shape}
+        calendar={{
+          patternType: academic.shape.patternType,
+          periods: academic.periods.map((period) => ({
+            id: period.id,
+            label: period.label,
+            shortCode: period.shortCode,
+            examComponents: period.examComponents,
+          })),
+        }}
+        periodSettings={periodSettings}
+        signatures={{
+          teacher: { name: null },
+          principal: signatures.principal,
+        }}
+        compact
       />
     </div>
   );

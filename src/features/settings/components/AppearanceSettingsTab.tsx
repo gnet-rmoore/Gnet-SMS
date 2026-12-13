@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import {
@@ -30,6 +31,7 @@ import type {
   GradeSheetPeriodSettings,
 } from "../../gradesheets";
 import { MAX_GRADE_SHEET_ASSESSMENTS } from "../../gradesheets";
+import { academicShapeFromCalendar } from "../../academics-shared/calendar/selectors";
 import {
   CERTIFICATE_TEMPLATES,
   resolveCertificateTemplateKey,
@@ -83,6 +85,10 @@ export type AppearanceSettingsTabProps = {
   brandColor: string;
   gradeSheetTemplate: string;
   gradeSheetPeriodSettings: GradeSheetPeriodSettings;
+  /** Assessment columns derived from the Academic Calendar shape. */
+  derivedGradeSheetPeriodSettings: GradeSheetPeriodSettings;
+  /** Link to Settings → Academic Calendar. */
+  academicCalendarHref: string;
   calendar?: GradeSheetCalendarLike;
   reportCardTemplate: string;
   transcriptTemplate: string;
@@ -186,102 +192,112 @@ function GradeSheetPick({
 
 const MAX_SHEET_ASSESSMENTS = MAX_GRADE_SHEET_ASSESSMENTS;
 
+/**
+ * Phase 7: the Academic Calendar owns the assessment columns. This is a
+ * read-only summary of the derived setting, plus a deprecation notice for
+ * stored legacy ids that no longer resolve.
+ */
 function GradeSheetAssessmentsPick({
   settings,
-  onChange,
+  derived,
   calendar,
+  href,
 }: {
   settings: GradeSheetPeriodSettings;
-  onChange: (next: GradeSheetPeriodSettings) => void;
+  derived: GradeSheetPeriodSettings;
   calendar?: GradeSheetCalendarLike;
+  href: string;
 }) {
   const { t } = useTranslation(["pages", "common"]);
   const periods = calendar?.periods || [];
-  const toggle = (id: string) => {
-    const has = settings.assessmentIds.includes(id);
-    const next = has
-      ? settings.assessmentIds.filter((x) => x !== id)
-      : [...settings.assessmentIds, id].slice(0, MAX_SHEET_ASSESSMENTS);
-    onChange({ ...settings, assessmentIds: next });
-  };
-  const modeButton = (mode: GradeSheetPeriodSettings["mode"], label: string) => (
-    <button
-      type="button"
-      aria-pressed={settings.mode === mode}
-      onClick={() =>
-        onChange({
-          mode,
-          assessmentIds: mode === "SINGLE" ? [] : settings.assessmentIds,
-        })
-      }
-      className={`px-3 py-1.5 rounded-lg text-sm font-bold transition-colors ${
-        settings.mode === mode
-          ? "bg-indigo-600 text-white"
-          : "text-slate-600 hover:bg-white"
-      }`}
-    >
-      {label}
-    </button>
+  const known = new Set(
+    periods.flatMap((period) =>
+      (period.examComponents || []).map((component) => component.id)
+    )
   );
+  const staleIds =
+    settings.mode === "MULTIPLE"
+      ? settings.assessmentIds.filter((id) => !known.has(id))
+      : [];
+  const selected = new Set(derived.assessmentIds);
 
   return (
     <div className="space-y-3">
-      <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 p-1 bg-slate-50">
-        {modeButton("SINGLE", t("pages:settings.gradeSheetAssessmentsSingle"))}
-        {modeButton("MULTIPLE", t("pages:settings.gradeSheetAssessmentsMultiple"))}
-      </div>
-      {settings.mode === "MULTIPLE" && (
-        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
-          {periods.length === 0 ? (
-            <p className="text-sm text-slate-500">
-              {t("pages:settings.gradeSheetAssessmentsNoCalendar")}
-            </p>
-          ) : (
-            periods.map((period) => {
-              const components = period.examComponents || [];
-              if (!components.length) return null;
-              return (
-                <div key={period.id} className="space-y-1.5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    {period.label || period.shortCode}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {components.map((component) => {
-                      const active = settings.assessmentIds.includes(component.id);
-                      return (
-                        <button
-                          key={component.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => toggle(component.id)}
-                          className={`px-3 py-1.5 rounded-lg border text-sm font-bold transition-colors ${
-                            active
-                              ? "border-indigo-300 bg-indigo-50 text-indigo-700"
-                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                          }`}
-                        >
-                          {[
-                            period.shortCode || period.label,
-                            component.shortCode || component.label,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })
-          )}
-          <p className="text-xs text-slate-500">
-            {t("pages:settings.gradeSheetAssessmentsSelected", {
-              count: settings.assessmentIds.length,
-              max: MAX_SHEET_ASSESSMENTS,
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            {t("pages:settings.gradeSheetAssessmentsDerived", {
+              defaultValue: "Columns follow the Academic Calendar",
             })}
           </p>
+          <Link
+            to={href}
+            className="text-xs font-bold text-indigo-600 hover:underline"
+          >
+            {t("pages:settings.openAcademicCalendar", {
+              defaultValue: "Open Academic Calendar",
+            })}
+          </Link>
         </div>
-      )}
+        {periods.length === 0 ? (
+          <p className="text-sm text-slate-500">
+            {t("pages:settings.gradeSheetAssessmentsNoCalendar")}
+          </p>
+        ) : (
+          periods.map((period) => {
+            const components = period.examComponents || [];
+            if (!components.length) return null;
+            return (
+              <div key={period.id} className="space-y-1.5">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  {period.label || period.shortCode}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {components.map((component) => {
+                    const active = selected.has(component.id);
+                    return (
+                      <span
+                        key={component.id}
+                        className={`rounded-lg border px-3 py-1.5 text-sm font-bold ${
+                          active
+                            ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                            : "border-slate-200 bg-white text-slate-400"
+                        }`}
+                      >
+                        {[period.shortCode || period.label, component.shortCode || component.label]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })
+        )}
+        <p className="text-xs text-slate-500">
+          {t("pages:settings.gradeSheetAssessmentsSelected", {
+            count: derived.assessmentIds.length,
+            max: MAX_SHEET_ASSESSMENTS,
+          })}
+        </p>
+      </div>
+      {staleIds.length ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium leading-relaxed text-amber-900">
+          <p className="font-extrabold">
+            {t("pages:settings.gradeSheetAssessmentsStaleTitle", {
+              defaultValue: "Stored assessments no longer exist in this year",
+            })}
+          </p>
+          <p className="mt-1">
+            {t("pages:settings.gradeSheetAssessmentsStaleHint", {
+              defaultValue:
+                "They are honoured for one release with a deprecation warning, then dropped the next time these settings are saved.",
+            })}
+          </p>
+          <p className="mt-1 font-mono text-[11px]">{staleIds.join(", ")}</p>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -674,6 +690,8 @@ export function AppearanceSettingsTab({
   brandColor,
   gradeSheetTemplate,
   gradeSheetPeriodSettings,
+  derivedGradeSheetPeriodSettings,
+  academicCalendarHref,
   calendar,
   reportCardTemplate,
   transcriptTemplate,
@@ -704,11 +722,18 @@ export function AppearanceSettingsTab({
 }: AppearanceSettingsTabProps) {
   const { t } = useTranslation(["pages", "common"]);
   const reportGroups = reportCardPickerGroups();
-  const calendarPatternType =
-    calendar?.periods?.length === 2
+  const calendarShape = React.useMemo(
+    () => academicShapeFromCalendar(calendar as any),
+    [calendar]
+  );
+  const calendarPatternType = !calendarShape.periods.length
+    ? "ANY"
+    : calendarShape.kind === "SEMESTER"
       ? "SEMESTER"
-      : calendar?.periods?.length === 3
-        ? "THREE_TERM"
+      : calendarShape.kind === "TERM"
+        ? calendarShape.periods.length === 2
+          ? "TWO_TERM"
+          : "THREE_TERM"
         : "ANY";
 
   const confirmGradeSheetTemplate = async (id: string) => {
@@ -920,8 +945,9 @@ export function AppearanceSettingsTab({
           </p>
           <GradeSheetAssessmentsPick
             settings={gradeSheetPeriodSettings}
-            onChange={setGradeSheetPeriodSettings}
+            derived={derivedGradeSheetPeriodSettings}
             calendar={calendar}
+            href={academicCalendarHref}
           />
         </div>
       </section>

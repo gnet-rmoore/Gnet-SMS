@@ -87,6 +87,7 @@ import { LanguageSelect } from "../../i18n/LanguageSelect";
 import { DEFAULT_LOCALE, normalizeLocale, type AppLocale } from "../../i18n";
 import {
   DEFAULT_GRADE_SHEET_PERIOD_SETTINGS,
+  deriveGradeSheetPeriodSettings,
   parseGradeSheetPeriodSettings,
   resolveGradeSheetTemplateKey,
   serializeGradeSheetPeriodSettings,
@@ -241,6 +242,16 @@ export const Settings = () => {
   const [gradeSheetTemplate, setGradeSheetTemplate] = React.useState("TEMPLATE_1");
   const [gradeSheetPeriodSettings, setGradeSheetPeriodSettings] =
     React.useState<GradeSheetPeriodSettings>(DEFAULT_GRADE_SHEET_PERIOD_SETTINGS);
+  // The Academic Calendar owns the assessment columns now: derive the grade
+  // sheet setting from the shape instead of keeping a competing setting.
+  const derivedGradeSheetPeriodSettings = React.useMemo(() => {
+    const components = (calendar?.periods || []).flatMap(
+      (period: any) => period.examComponents || []
+    );
+    return components.length
+      ? deriveGradeSheetPeriodSettings(components)
+      : gradeSheetPeriodSettings;
+  }, [calendar, gradeSheetPeriodSettings]);
   const [reportCardTemplate, setReportCardTemplate] = React.useState("TEMPLATE_1");
   const [transcriptTemplate, setTranscriptTemplate] = React.useState<string>(DEFAULT_TRANSCRIPT_TEMPLATE);
   const [certificateTemplate, setCertificateTemplate] = React.useState("CERT_CLASSIC_BROWN");
@@ -719,7 +730,9 @@ export const Settings = () => {
         guideRequired,
         logoUrl: logoPreview,
         gradeSheetTemplate,
-        gradeSheetPeriodSettings: serializeGradeSheetPeriodSettings(gradeSheetPeriodSettings),
+        gradeSheetPeriodSettings: serializeGradeSheetPeriodSettings(
+          derivedGradeSheetPeriodSettings
+        ),
         reportCardTemplate,
         transcriptTemplate,
         certificateTemplate,
@@ -1100,6 +1113,8 @@ export const Settings = () => {
               brandColor={brandColor}
               gradeSheetTemplate={gradeSheetTemplate}
               gradeSheetPeriodSettings={gradeSheetPeriodSettings}
+              derivedGradeSheetPeriodSettings={derivedGradeSheetPeriodSettings}
+              academicCalendarHref={`/${slug}/settings/academic-calendar`}
               calendar={calendar}
               reportCardTemplate={reportCardTemplate}
               transcriptTemplate={transcriptTemplate}
@@ -1295,6 +1310,7 @@ export const Settings = () => {
               brandColor,
               certificateDefaults,
               gradeLegends: legends,
+              gradebookConfig: school?.gradebookConfig ?? null,
             }}
             setGradeSheetTemplate={setGradeSheetTemplate}
             setPreviewTemplate={setPreviewTemplate}

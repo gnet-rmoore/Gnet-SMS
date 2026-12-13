@@ -34,6 +34,27 @@ export type StudentDocumentInput = {
   assessments?: any[];
   gradeLegends?: GradeLegendLike[] | null;
   calendarPeriods?: any[] | null;
+  /** Real Academic Calendar (components included) for shape-driven columns. */
+  calendar?: {
+    patternType?: string | null;
+    periods?: Array<{
+      id: string;
+      label?: string | null;
+      shortCode?: string | null;
+      orderIndex?: number | null;
+      periodNumber?: number | null;
+      examComponents?: Array<{
+        id: string;
+        label?: string | null;
+        shortCode?: string | null;
+        componentType?: string | null;
+      }> | null;
+    }> | null;
+  } | null;
+  /** Pre-resolved academic shape. */
+  shape?: import("../../academics-shared/calendar/academicShape").AcademicShape | null;
+  /** Stored assessment-column setting for grade sheets. */
+  periodSettings?: import("../../gradesheets/assessments").GradeSheetPeriodSettings | null;
   academicYearLabel?: string;
   verification?: { code: string; url: string; qrDataUrl?: string | null } | null;
   officialSignatures?: any;
@@ -71,7 +92,7 @@ async function renderStudentDocument(
   // Prefer the assessment's full label ("Mid-Term") over the exam's own
   // title/short code ("T1_MID") on every generated document.
   const examTitle =
-    input.exam?.examComponent?.label || input.exam?.title || "Examination";
+    input.exam?.examComponent?.label || input.exam?.title || "—";
   const examDate = input.exam?.startDate || new Date().toISOString();
 
   try {
@@ -87,6 +108,9 @@ async function renderStudentDocument(
           assessments={input.assessments}
           gradeLegends={input.gradeLegends || []}
           studentStream={input.student.stream || null}
+          shape={input.shape || null}
+          calendar={input.calendar || null}
+          periodSettings={input.periodSettings || null}
           admissionNo={input.student.admissionNo || null}
           classLabel={input.grades[0]?.classroom?.name || input.student.gradeLevelLabel || null}
           dob={input.student.dob || null}
@@ -112,6 +136,8 @@ async function renderStudentDocument(
           gradeLevelLabel={input.student.gradeLevelLabel || null}
           academicYearLabel={input.academicYearLabel}
           calendarPeriods={input.calendarPeriods || null}
+          calendar={input.calendar || null}
+          shape={input.shape || null}
           officialSignatures={input.officialSignatures || null}
         />
       );

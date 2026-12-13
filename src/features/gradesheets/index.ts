@@ -2,9 +2,11 @@ export type {
   GradeSheetAssessment,
   GradeSheetData,
   GradeSheetPageSize,
+  GradeSheetShapeSummary,
   GradeSheetSubject,
   GradeSheetTemplateDef,
   GradeSheetTemplateId,
+  GradeSheetWarning,
 } from "./types";
 export {
   GRADE_SHEET_TEMPLATES,
@@ -24,13 +26,18 @@ export { sampleGradeSheetData, type SampleGradeSheetOverrides } from "./sampleDa
 export {
   DEFAULT_GRADE_SHEET_PERIOD_SETTINGS,
   MAX_GRADE_SHEET_ASSESSMENTS,
+  deriveGradeSheetPeriodSettings,
   gradeAssessmentKey,
   parseGradeSheetPeriodSettings,
+  resolveGradeSheetAssessmentPlan,
   resolveGradeSheetAssessments,
   serializeGradeSheetPeriodSettings,
+  type GradeSheetAssessmentPlan,
+  type GradeSheetAssessmentWarning,
   type GradeSheetCalendarLike,
   type GradeSheetGradeRef,
   type GradeSheetPeriodSettings,
+  type GradeSheetShapeComponent,
 } from "./assessments";
 export {
   DENSE_SUBJECT_THRESHOLD,

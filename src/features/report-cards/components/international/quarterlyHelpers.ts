@@ -1,5 +1,6 @@
 import type { GradeLegendLike } from "../../../../lib/gradeLegend";
 import { letterFromScore } from "../../../../lib/gradeLegend";
+import type { AcademicShape } from "../../../academics-shared/calendar/academicShape";
 import type { IntlGradeRow } from "./shared";
 
 /** Column driven by Academic Calendar period (or Q1–Q4 fallback). */
@@ -10,6 +11,14 @@ export type PeriodColumn = {
   orderIndex: number;
   /** Nested exam-component shortCodes that also map into this column */
   componentCodes: string[];
+  /** Reporting group (semester) this period belongs to. */
+  groupKey?: string;
+  groupLabel?: string;
+  /**
+   * True only for the hard-coded Q1..Q4 fallback. Legacy string aliases are
+   * consulted for these columns alone, never for real calendar columns.
+   */
+  legacy?: boolean;
 };
 
 /** US-style A+…F bands matching the reference PDFs (display legend). */
@@ -31,10 +40,10 @@ export const WISTERIA_GRADE_BANDS: Array<{ letter: string; range: string }> = [
 
 /** Fallback when school has no Academic Calendar configured. */
 export const FALLBACK_QUARTER_COLUMNS: PeriodColumn[] = [
-  { key: "Q1", label: "1st", shortCode: "Q1", orderIndex: 0, componentCodes: ["P1", "SEM1_P1", "T1", "TERM1"] },
-  { key: "Q2", label: "2nd", shortCode: "Q2", orderIndex: 1, componentCodes: ["P2", "SEM1_P2", "T2", "TERM2"] },
-  { key: "Q3", label: "3rd", shortCode: "Q3", orderIndex: 2, componentCodes: ["P3", "SEM1_P3", "SEM2_P1", "T3", "TERM3"] },
-  { key: "Q4", label: "4th", shortCode: "Q4", orderIndex: 3, componentCodes: ["P4", "FIN", "FINAL", "EXAM", "SEM2_EX", "T4", "TERM4"] },
+  { key: "Q1", label: "1st", shortCode: "Q1", orderIndex: 0, componentCodes: ["P1", "SEM1_P1", "T1", "TERM1"], legacy: true },
+  { key: "Q2", label: "2nd", shortCode: "Q2", orderIndex: 1, componentCodes: ["P2", "SEM1_P2", "T2", "TERM2"], legacy: true },
+  { key: "Q3", label: "3rd", shortCode: "Q3", orderIndex: 2, componentCodes: ["P3", "SEM1_P3", "SEM2_P1", "T3", "TERM3"], legacy: true },
+  { key: "Q4", label: "4th", shortCode: "Q4", orderIndex: 3, componentCodes: ["P4", "FIN", "FINAL", "EXAM", "SEM2_EX", "T4", "TERM4"], legacy: true },
 ];
 
 export type CalendarPeriodInput = {
@@ -47,9 +56,29 @@ export type CalendarPeriodInput = {
 };
 
 export function resolvePeriodColumns(
-  calendarPeriods?: CalendarPeriodInput[] | null
+  calendarPeriods?: CalendarPeriodInput[] | null,
+  shape?: AcademicShape | null
 ): PeriodColumn[] {
   if (!calendarPeriods?.length) return FALLBACK_QUARTER_COLUMNS;
+  if (shape?.periods.length) {
+    // Real shape: one column per ordered period, labels verbatim, grouped by
+    // semester. No legacy aliases and no shortening.
+    return shape.periods.map((period, index) => {
+      const calendarPeriod = calendarPeriods.find((item) => item.id === period.id);
+      const group = shape.groups.find((item) => item.periodIds.includes(period.id));
+      return {
+        key: period.id,
+        label: period.label || period.shortLabel || `Period ${index + 1}`,
+        shortCode: period.shortLabel || period.label || `P${index + 1}`,
+        orderIndex: period.orderIndex ?? index,
+        componentCodes: ((calendarPeriod?.examComponents || []) as Array<{ shortCode?: string | null }>)
+          .map((component) => (component.shortCode || "").trim())
+          .filter(Boolean),
+        groupKey: group?.id,
+        groupLabel: group?.label,
+      };
+    });
+  }
   return calendarPeriods
     .map((p, i) => {
       const shortCode = (p.shortCode || `P${i + 1}`).trim();
@@ -98,8 +127,13 @@ function columnForCode(columns: PeriodColumn[], code?: string | null): PeriodCol
   for (const col of columns) {
     if (norm(col.shortCode) === n) return col;
     if (col.componentCodes.some((c) => norm(c) === n)) return col;
-    // Liberian-style aliases often embed period index
-    if (n.includes(norm(col.shortCode)) && norm(col.shortCode).length >= 2) return col;
+  }
+  // Fuzzy substring aliases only exist for the legacy fallback set; real
+  // calendar columns never match by guesswork.
+  if (columns.every((col) => col.legacy)) {
+    for (const col of columns) {
+      if (n.includes(norm(col.shortCode)) && norm(col.shortCode).length >= 2) return col;
+    }
   }
   return null;
 }
@@ -113,31 +147,33 @@ function columnForTitle(columns: PeriodColumn[], title?: string | null): PeriodC
     if (label && t.includes(label)) return col;
     if (code && t.includes(code.toLowerCase())) return col;
   }
-  // Ordinal / numbered period heuristics against column order
+  // Ordinal / numbered period heuristics against column order (any count).
   const numbered =
-    t.match(/\b(?:q|quarter|period|term|grading\s*period)\s*([1-4])\b/i) ||
-    t.match(/\b([1-4])(?:st|nd|rd|th)\b/i);
+    t.match(/\b(?:q|quarter|period|term|grading\s*period)\s*(\d{1,2})\b/i) ||
+    t.match(/\b(\d{1,2})(?:st|nd|rd|th)\b/i);
   if (numbered) {
     const idx = Number(numbered[1]) - 1;
     if (columns[idx]) return columns[idx];
   }
-  if (/\b(4th|fourth)\b/.test(t) && columns[3]) return columns[3];
-  if (/\b(3rd|third)\b/.test(t) && columns[2]) return columns[2];
-  if (/\b(2nd|second)\b/.test(t) && columns[1]) return columns[1];
-  if (/\b(1st|first)\b/.test(t) && columns[0]) return columns[0];
   return null;
 }
 
 /**
  * Build subject × period matrix from released grades + Academic Calendar columns.
+ * `warnings` (optional) collects anything that could not be mapped; a mark is
+ * never silently moved into an unrelated column.
  */
 export function buildPeriodSubjectRows(
   grades: GradeWithComponent[],
   columns: PeriodColumn[],
-  examTitle?: string
+  examTitle?: string,
+  warnings?: string[]
 ): PeriodSubjectRow[] {
   const cols = columns.length ? columns : FALLBACK_QUARTER_COLUMNS;
-  const fallbackCol = columnForTitle(cols, examTitle) || cols[0];
+  const legacyOnly = cols.every((column) => column.legacy);
+  const fallbackCol = legacyOnly
+    ? columnForTitle(cols, examTitle) || cols[0]
+    : undefined;
   const map = new Map<string, PeriodSubjectRow>();
 
   for (const g of grades) {
@@ -161,6 +197,10 @@ export function buildPeriodSubjectRows(
     if (col && typeof g.score === "number" && !Number.isNaN(g.score)) {
       // Prefer first filled; if multi entries in same column, keep latest (overwrite)
       row.cells[col.key] = g.score;
+    } else if (!col && warnings) {
+      warnings.push(
+        `A ${row.name} mark (${g.examComponent?.label || g.examComponent?.shortCode || g.id}) does not match any period column.`
+      );
     }
   }
 

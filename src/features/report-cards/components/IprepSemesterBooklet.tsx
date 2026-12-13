@@ -1,6 +1,7 @@
 import React from "react";
 import { A4Page } from "./international/shared";
 import { liberianScoreTone } from "../assembleClient";
+import { groupAverage, groupLabel } from "../columnGroups";
 import { isLiberianReportCardTemplate } from "../registry";
 import type { ReportCardPayload } from "../types";
 import {
@@ -55,34 +56,8 @@ export function cellState(
   };
 }
 
-export function semesterLabel(key: string): string {
-  if (key === "SEM1") return "First semester";
-  if (key === "SEM2") return "Second semester";
-  return "Marks";
-}
-
-export function semesterAverage(
-  subject: ReportCardPayload["subjects"][number],
-  key: string
-): number | null {
-  if (key === "SEM1") return subject.sem1Avg;
-  if (key === "SEM2") return subject.sem2Avg;
-  return subject.average;
-}
-
-export function groupsOf(columns: ReportCardPayload["columns"]) {
-  const groups: Array<{ key: string; columns: ReportCardPayload["columns"] }> = [];
-  for (const column of columns) {
-    const key = /^(SEM\d)_/.exec(column.key)?.[1] || "ALL";
-    let group = groups.find((item) => item.key === key);
-    if (!group) {
-      group = { key, columns: [] };
-      groups.push(group);
-    }
-    group.columns.push(column);
-  }
-  return groups;
-}
+export { groupsOf } from "../columnGroups";
+import { groupsOf } from "../columnGroups";
 
 function Frame({
   children,
@@ -268,7 +243,7 @@ function CoverPage({ payload }: { payload: ReportCardPayload }) {
   const contact = [school.address, poBox, school.contactPhone, school.contactEmail]
     .filter(Boolean)
     .join(" · ");
-  const initials = (school.name || "SCHOOL")
+  const initials = (school.name || "")
     .split(/\s+/)
     .map((word) => word[0])
     .filter(Boolean)
@@ -301,7 +276,7 @@ function CoverPage({ payload }: { payload: ReportCardPayload }) {
               fontWeight: 800,
             }}
           >
-            {initials || "S"}
+            {initials || "—"}
           </div>
         )}
         <h1 style={{ margin: 0, fontFamily: "Georgia, serif", fontSize: "25pt", color: "#1b2f6b", lineHeight: 1.15 }}>
@@ -335,7 +310,7 @@ function CoverPage({ payload }: { payload: ReportCardPayload }) {
 }
 
 function GradesPage({ payload }: { payload: ReportCardPayload }) {
-  const groups = groupsOf(payload.columns);
+  const groups = groupsOf(payload.columns, payload.subjects);
   const passThreshold = passThresholdFromScales(
     payload.legend.map((row) => ({
       minScore: row.min,
@@ -374,7 +349,7 @@ function GradesPage({ payload }: { payload: ReportCardPayload }) {
                   colSpan={group.columns.length + (group.key === "ALL" ? 0 : 1)}
                   style={{ background: index % 2 ? "#7a1a24" : "#223b86", color: "#fff", border: "0.2mm solid #fff", padding: "1.4mm 0.5mm", overflowWrap: "anywhere" }}
                 >
-                  {semesterLabel(group.key)}
+                  {groupLabel(group)}
                 </th>
               ))}
               <th rowSpan={2} style={{ background: "#1b2f6b", color: "#fff", border: "0.2mm solid #fff", padding: "1.4mm 0.5mm", overflowWrap: "anywhere" }}>
@@ -419,7 +394,7 @@ function GradesPage({ payload }: { payload: ReportCardPayload }) {
                     })}
                     {group.key !== "ALL" && (
                       <td style={{ textAlign: "center", background: "#f3f5fa", fontWeight: 700, border: "0.2mm solid #cfd5e3", padding: "1.7mm 0.5mm", overflowWrap: "anywhere" }}>
-                        {number(semesterAverage(subject, group.key))}
+                        {number(groupAverage(subject, group))}
                       </td>
                     )}
                   </React.Fragment>
