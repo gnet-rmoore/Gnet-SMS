@@ -42,6 +42,8 @@ type Props = {
   slug: string;
   grades: ReviewGrade[];
   untouched: UntouchedAssessment[];
+  /** Exact distinct-subject counts per tab from the API (page is capped). */
+  statusCounts?: Record<string, number> | null;
   loading: boolean;
   periods: ReviewPeriodRef[];
 };
@@ -112,7 +114,7 @@ const scoreTone = (tab: TeacherSubmissionTab) =>
         ? "bg-emerald-50 text-emerald-700"
         : "bg-slate-100 text-slate-600";
 
-export function TeacherSubmissions({ slug, grades, untouched, loading, periods }: Props) {
+export function TeacherSubmissions({ slug, grades, untouched, statusCounts, loading, periods }: Props) {
   const [tab, setTab] = React.useState<ViewTab>("RETURNED");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [term, setTerm] = React.useState("ALL");
@@ -148,9 +150,28 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
       RETURNED: 0,
       APPROVED: 0,
     };
-    for (const g of grades) c[teacherSubmissionTabOf(g)] += 1;
+    if (statusCounts) {
+      // Exact totals from the API: count distinct subjects, not page rows.
+      for (const key of Object.keys(c) as TeacherSubmissionTab[]) {
+        c[key] = Number(statusCounts[key]) || 0;
+      }
+      return c;
+    }
+    // Fallback: distinct subjects in the loaded list.
+    const subjects: Record<TeacherSubmissionTab, Set<string>> = {
+      UNSUBMITTED: new Set(),
+      IN_REVIEW: new Set(),
+      RETURNED: new Set(),
+      APPROVED: new Set(),
+    };
+    for (const g of grades) {
+      subjects[teacherSubmissionTabOf(g)].add(g.subjectId || g.subject?.id || g.id);
+    }
+    for (const key of Object.keys(c) as TeacherSubmissionTab[]) {
+      c[key] = subjects[key].size;
+    }
     return c;
-  }, [grades]);
+  }, [grades, statusCounts]);
 
   React.useEffect(() => {
     if (loading || tabInitialized.current) return;
@@ -247,8 +268,13 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
     return totals;
   }, [untouched]);
 
+  const untouchedSubjectCount = React.useMemo(
+    () => new Set(untouched.map((item) => item.subjectId)).size,
+    [untouched]
+  );
+
   const tabCount = (id: ViewTab) =>
-    id === "UNTOUCHED" ? untouched.length : counts[id];
+    id === "UNTOUCHED" ? untouchedSubjectCount : counts[id];
 
   const activeTab = TABS.find((item) => item.id === tab);
 
@@ -288,7 +314,7 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
           </div>
           <p className="text-xs text-slate-500 font-medium">Untouched</p>
           <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono mt-1">
-            {untouched.length}
+            {untouchedSubjectCount}
           </p>
         </div>
         <div className="bg-white p-5 sm:p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">

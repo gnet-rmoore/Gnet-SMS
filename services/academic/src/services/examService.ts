@@ -853,6 +853,20 @@ export const examService = {
     const page = Math.max(1, opts?.page || 1);
     const limit = Math.min(100, Math.max(1, opts?.limit || 50));
     const skip = (page - 1) * limit;
+    const defaultStatusFilter = {
+      OR: [
+        { status: { in: ["SUBMITTED", "REJECTED", "ACCEPTED"] } },
+        // A reopened grade is unlocked back to DRAFT with a reviewer set.
+        // It needs teacher action, so it must stay in this list.
+        { status: "DRAFT", reviewedBy: { not: null } },
+        // Unsubmitted work that actually has something to grade;
+        // empty autosaved cells would flood the list with blank rows.
+        {
+          status: "DRAFT",
+          OR: [{ score: { not: null } }, { isIncomplete: true }],
+        },
+      ],
+    };
     const statusFilter =
       opts?.status === "ATTENTION"
         ? {
@@ -863,20 +877,7 @@ export const examService = {
           }
         : opts?.status
           ? { status: opts.status }
-          : {
-              OR: [
-                { status: { in: ["SUBMITTED", "REJECTED", "ACCEPTED"] } },
-                // A reopened grade is unlocked back to DRAFT with a reviewer set.
-                // It needs teacher action, so it must stay in this list.
-                { status: "DRAFT", reviewedBy: { not: null } },
-                // Unsubmitted work that actually has something to grade;
-                // empty autosaved cells would flood the list with blank rows.
-                {
-                  status: "DRAFT",
-                  OR: [{ score: { not: null } }, { isIncomplete: true }],
-                },
-              ],
-            };
+          : defaultStatusFilter;
 
     const where = {
       schoolId,
@@ -884,7 +885,7 @@ export const examService = {
       ...statusFilter,
     };
 
-    const [total, rows] = await Promise.all([
+    const [total, rows, countRows] = await Promise.all([
       prisma.gradeEntry.count({ where }),
       prisma.gradeEntry.findMany({
         where,
@@ -892,13 +893,52 @@ export const examService = {
         skip,
         take: limit,
       }),
+      // Exact per-category subject counts: the page above is capped at
+      // `limit` rows, so counting the loaded list would be wrong.
+      prisma.gradeEntry.findMany({
+        where: { schoolId, enteredBy: teacherId, ...defaultStatusFilter },
+        select: { status: true, subjectId: true, reviewedBy: true },
+      }),
     ]);
+
+    const subjectsByCategory: Record<string, Set<string>> = {
+      RETURNED: new Set(),
+      IN_REVIEW: new Set(),
+      UNSUBMITTED: new Set(),
+      APPROVED: new Set(),
+    };
+    for (const entry of countRows) {
+      const status = String(entry.status || "").toUpperCase();
+      const category =
+        status === "SUBMITTED"
+          ? "IN_REVIEW"
+          : status === "REJECTED"
+            ? "RETURNED"
+            : status === "ACCEPTED" || status === "RELEASED"
+              ? "APPROVED"
+              : entry.reviewedBy
+                ? "RETURNED"
+                : "UNSUBMITTED";
+      subjectsByCategory[category].add(entry.subjectId);
+    }
+    const statusCounts = Object.fromEntries(
+      Object.entries(subjectsByCategory).map(([key, subjects]) => [key, subjects.size])
+    ) as Record<string, number>;
 
     const [grades, untouched] = await Promise.all([
       enrichGradeRows(rows, { streamSettings: await getSchoolStreamSettings(schoolId) }),
       this.listUntouchedAssessments(schoolId, teacherId),
     ]);
-    return { page, limit, total, grades, untouched };
+    const untouchedSubjects = new Set(untouched.map((item) => item.subjectId)).size;
+    return {
+      page,
+      limit,
+      total,
+      grades,
+      untouched,
+      /** Exact distinct-subject counts per teacher tab. */
+      statusCounts: { ...statusCounts, UNTOUCHED: untouchedSubjects },
+    };
   },
 
   async bulkReviewGradeEntries(

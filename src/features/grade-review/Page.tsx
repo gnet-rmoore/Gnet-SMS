@@ -21,6 +21,9 @@ export function GradeReviewPage() {
   const { toast, showToast } = usePageToast();
   const [grades, setGrades] = React.useState<ReviewGrade[]>([]);
   const [untouched, setUntouched] = React.useState<UntouchedAssessment[]>([]);
+  const [teacherStatusCounts, setTeacherStatusCounts] = React.useState<
+    Record<string, number> | null
+  >(null);
   const [total, setTotal] = React.useState(0);
   const [assessmentTotals, setAssessmentTotals] = React.useState<Record<string, number>>({});
   const [loading, setLoading] = React.useState(true);
@@ -104,6 +107,11 @@ export function GradeReviewPage() {
             : [];
         setGrades(list);
         setUntouched(Array.isArray(data?.untouched) ? data.untouched : []);
+        setTeacherStatusCounts(
+          data?.statusCounts && typeof data.statusCounts === "object"
+            ? (data.statusCounts as Record<string, number>)
+            : null
+        );
         setAssessmentTotals({});
         setTotal(Number(data?.total) || list.length);
       }
@@ -203,6 +211,7 @@ export function GradeReviewPage() {
           slug={slug}
           grades={grades}
           untouched={untouched}
+          statusCounts={teacherStatusCounts}
           loading={loading}
           periods={periods}
         />
