@@ -161,7 +161,7 @@ function deriveAssessments(grades: AssembleGradeEntry[]): GradeSheetAssessment[]
     if (seen.has(id)) continue;
     seen.add(id);
     const label = g.examComponent?.label || g.exam?.title || "Assessment";
-    out.push({ id, label, shortLabel: g.examComponent?.shortCode || label });
+    out.push({ id, label, shortLabel: label });
   }
   return out;
 }

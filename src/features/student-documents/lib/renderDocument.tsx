@@ -54,7 +54,10 @@ export async function renderStudentDocumentPdf(
   const root = createRoot(host);
 
   try {
-    const examTitle = input.exam?.title || "Examination";
+    // Prefer the assessment's full label ("Mid-Term") over the exam's own
+    // title/short code ("T1_MID") on every generated document.
+    const examTitle =
+      input.exam?.examComponent?.label || input.exam?.title || "Examination";
     const examDate = input.exam?.startDate || new Date().toISOString();
 
     if (input.kind === "GRADE_SHEET") {

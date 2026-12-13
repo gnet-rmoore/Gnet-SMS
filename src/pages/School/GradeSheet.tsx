@@ -87,7 +87,11 @@ export const GradeSheet = () => {
     [grades, assessmentIds, examId]
   );
   const examTitle =
-    examData?.title || grades[0]?.exam?.title || "Examination";
+    examData?.examComponent?.label ||
+    examData?.title ||
+    grades[0]?.exam?.examComponent?.label ||
+    grades[0]?.exam?.title ||
+    "Examination";
   const examDate =
     examData?.startDate || grades[0]?.exam?.startDate || new Date().toISOString();
 

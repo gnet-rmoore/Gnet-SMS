@@ -86,13 +86,16 @@ function fromCalendar(
   for (const period of calendar?.periods || []) {
     for (const component of period.examComponents || []) {
       if (component.id !== id) continue;
-      const periodShort = String(period.shortCode || period.label || "").trim();
-      const compShort = String(component.shortCode || component.label || "").trim();
+      const fallback = String(
+        component.label || component.shortCode || period.shortCode || "Assessment"
+      ).trim();
+      const label =
+        [period.label, component.label].filter(Boolean).join(" · ") || fallback;
       return {
         id,
-        label: [period.label, component.label].filter(Boolean).join(" · ") || compShort,
-        shortLabel:
-          [periodShort, compShort].filter(Boolean).join("·") || compShort || "ASMT",
+        label,
+        // Always show the full assessment label ("Mid-Term"), never "T1_MID".
+        shortLabel: label,
         periodLabel: period.label || undefined,
       };
     }
@@ -110,7 +113,8 @@ function fromGrades(
   return {
     id,
     label,
-    shortLabel: g.examComponent?.shortCode || label,
+    // Full label for display; short codes are for matching only.
+    shortLabel: label,
   };
 }
 

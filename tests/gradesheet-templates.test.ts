@@ -262,7 +262,11 @@ const resolvedSingle = resolveGradeSheetAssessments({
   currentAssessmentId: "comp-1",
   grades: [],
 });
-assert(resolvedSingle.length === 1 && resolvedSingle[0].shortLabel === "T1·MID", "SINGLE resolves the viewed assessment from the calendar");
+assert(
+  resolvedSingle.length === 1 &&
+    resolvedSingle[0].shortLabel === "Term 1 · Midterm",
+  "SINGLE resolves the viewed assessment with its full label (not the short code)"
+);
 
 const resolvedMulti = resolveGradeSheetAssessments({
   settings: { mode: "MULTIPLE", assessmentIds: ["comp-2"] },

@@ -196,7 +196,11 @@ export const ReportCard = () => {
         <div className={liberian ? "p-4 flex justify-center overflow-x-auto" : "min-w-[900px]"}>
           <ReportCardTemplate
             studentName={studentName}
-            examTitle={documentGrades[0]?.exam?.title || templateDef.label}
+            examTitle={
+              documentGrades[0]?.exam?.examComponent?.label ||
+              documentGrades[0]?.exam?.title ||
+              templateDef.label
+            }
             examDate={documentGrades[0]?.exam?.startDate || new Date().toISOString()}
             grades={documentGrades}
             school={school}
