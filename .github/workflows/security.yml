@@ -1,11 +1,10 @@
 name: Security
 
 # Static and supply-chain checks (the nightly-tests workflow covers the test
-# suite). Runs on PRs, main, and nightly so drift is caught early.
+# suite). Runs on PRs and nightly; NOT on every push to main so a push does not
+# fan out into three workflow runs (Deploy + Nightly tests + Security).
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main]
   schedule:
     - cron: "0 4 * * *"
