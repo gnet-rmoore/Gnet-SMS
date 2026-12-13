@@ -37,6 +37,7 @@ import {
 } from "../lib/subjectEligibility";
 import { isStreamAllowedByScope, resolveAssignedSubjectScope } from "../lib/subjectStreamScope";
 import { planForkEntries, type ForkGradeRow } from "../lib/columnFork";
+import { resolveActiveCalendarPattern } from "../lib/activeCalendar";
 import { buildSubmissionSummary } from "../lib/submissionSummary";
 import { structureStreamForRow } from "../lib/gradebookStreamScope";
 
@@ -763,6 +764,87 @@ export const examService = {
     };
   },
 
+  /**
+   * Assessments the teacher is assigned to (a subject room they teach) but has
+   * not touched yet - no grade entry at all for that class + assessment.
+   * Derived from the active calendar, so "not created" assessments never appear.
+   */
+  async listUntouchedAssessments(schoolId: string, teacherId: string) {
+    const [pattern, rooms] = await Promise.all([
+      resolveActiveCalendarPattern(schoolId),
+      getClassroomsByMember(teacherId, ["TEACHER", "CO_TEACHER", "ASSISTANT"], schoolId),
+    ]);
+    if (!pattern) return [];
+    const seenRooms = new Set<string>();
+    const subjectRooms = rooms.filter((room) => {
+      if (!room.subjectId || seenRooms.has(room.id)) return false;
+      seenRooms.add(room.id);
+      return true;
+    });
+    if (!subjectRooms.length) return [];
+
+    const components = (pattern.periods || []).flatMap((period: any) =>
+      (period.examComponents || [])
+        .filter((component: any) => component.isGraded !== false)
+        .map((component: any) => ({ ...component, period }))
+    );
+    if (!components.length) return [];
+
+    const subjectIds = [...new Set(subjectRooms.map((room) => String(room.subjectId)))];
+    const componentIds = components.map((component: any) => String(component.id));
+    const [subjects, entries] = await Promise.all([
+      prisma.subject.findMany({
+        where: { schoolId, id: { in: subjectIds } },
+        select: { id: true, name: true, code: true },
+      }),
+      prisma.gradeEntry.findMany({
+        where: { schoolId, enteredBy: teacherId, examComponentId: { in: componentIds } },
+        select: { examComponentId: true, classId: true },
+      }),
+    ]);
+    const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
+    // Any entry for the room + assessment means the teacher touched it
+    // (legacy rows may have no subjectId, so key on the classroom).
+    const touched = new Set(
+      entries.map((entry) => `${entry.examComponentId}|${entry.classId}`)
+    );
+
+    const untouched: Array<{
+      key: string;
+      examComponentId: string;
+      assessmentTitle: string;
+      periodId: string;
+      periodLabel: string;
+      classId: string;
+      className: string;
+      subjectId: string;
+      subjectName: string;
+      subjectCode: string | null;
+      studentCount: number | null;
+    }> = [];
+    for (const component of components) {
+      for (const room of subjectRooms) {
+        if (touched.has(`${component.id}|${room.id}`)) continue;
+        const subject = subjectById.get(String(room.subjectId));
+        untouched.push({
+          key: `${component.id}|${room.id}`,
+          examComponentId: String(component.id),
+          assessmentTitle: component.label || component.shortCode || "Assessment",
+          periodId: String(component.period?.id || component.periodId || ""),
+          periodLabel: component.period?.label || "",
+          classId: room.id,
+          className: room.name,
+          subjectId: String(room.subjectId),
+          subjectName: subject?.name || "Subject",
+          subjectCode: subject?.code || null,
+          studentCount: room._count?.members ?? null,
+        });
+        if (untouched.length >= 500) return untouched;
+      }
+    }
+    return untouched;
+  },
+
   /** Teacher hub: own submitted / returned / recently approved grades. */
   async getTeacherGradeSubmissions(
     schoolId: string,
@@ -788,6 +870,12 @@ export const examService = {
                 // A reopened grade is unlocked back to DRAFT with a reviewer set.
                 // It needs teacher action, so it must stay in this list.
                 { status: "DRAFT", reviewedBy: { not: null } },
+                // Unsubmitted work that actually has something to grade;
+                // empty autosaved cells would flood the list with blank rows.
+                {
+                  status: "DRAFT",
+                  OR: [{ score: { not: null } }, { isIncomplete: true }],
+                },
               ],
             };
 
@@ -807,10 +895,11 @@ export const examService = {
       }),
     ]);
 
-    const grades = await enrichGradeRows(rows, {
-      streamSettings: await getSchoolStreamSettings(schoolId),
-    });
-    return { page, limit, total, grades };
+    const [grades, untouched] = await Promise.all([
+      enrichGradeRows(rows, { streamSettings: await getSchoolStreamSettings(schoolId) }),
+      this.listUntouchedAssessments(schoolId, teacherId),
+    ]);
+    return { page, limit, total, grades, untouched };
   },
 
   async bulkReviewGradeEntries(

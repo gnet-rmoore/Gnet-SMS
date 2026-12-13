@@ -42,6 +42,8 @@ export type ReviewGrade = {
   /** Resolved column (label, max, weight) for this student's stream. */
   structureColumn?: StructureColumnInfo | null;
   enteredBy?: string;
+  /** Set by a reviewer (return / reopen). A reopened draft carries it. */
+  reviewedBy?: string | null;
   assessmentTitle?: string;
   classroom?: { id: string; name: string };
   student?: GradePerson;
@@ -407,4 +409,123 @@ export function gradebookHref(slug: string, g: ReviewGrade | SubmissionBundle) {
   }
   const qs = params.toString();
   return `/${slug}/gradebook${qs ? `?${qs}` : ""}`;
+}
+
+/* ---------------------------------------------------------------------------
+ * Teacher "My Submissions": same vocabulary as the reviewer queue.
+ * ------------------------------------------------------------------------- */
+
+export type TeacherSubmissionTab =
+  | "UNSUBMITTED"
+  | "IN_REVIEW"
+  | "RETURNED"
+  | "APPROVED";
+
+/**
+ * One GradeEntry status -> one teacher tab.
+ * - SUBMITTED  = waiting for a reviewer (In review)
+ * - REJECTED   = returned with feedback
+ * - ACCEPTED   = approved and locked
+ * - DRAFT      = not submitted yet, unless a reviewer reopened it (Returned)
+ */
+export function teacherSubmissionTabOf(g: ReviewGrade): TeacherSubmissionTab {
+  switch (String(g.status || "").toUpperCase()) {
+    case "SUBMITTED":
+      return "IN_REVIEW";
+    case "REJECTED":
+      return "RETURNED";
+    case "ACCEPTED":
+    case "RELEASED":
+      return "APPROVED";
+    case "DRAFT":
+    default:
+      return g.reviewedBy ? "RETURNED" : "UNSUBMITTED";
+  }
+}
+
+export type TeacherSubjectGroup = {
+  key: string;
+  subjectName: string;
+  subjectCode: string | null;
+  classroomNames: string[];
+  grades: ReviewGrade[];
+  counts: Record<TeacherSubmissionTab, number>;
+  updatedAt: string;
+};
+
+/** One card per subject, alphabetical; grades keep their incoming order. */
+export function groupTeacherGradesBySubject(
+  grades: ReviewGrade[]
+): TeacherSubjectGroup[] {
+  const map = new Map<string, TeacherSubjectGroup>();
+  for (const grade of grades) {
+    const key =
+      grade.subjectId || grade.subject?.id || grade.subject?.name || "unknown-subject";
+    let group = map.get(key);
+    if (!group) {
+      group = {
+        key,
+        subjectName: grade.subject?.name || "Subject",
+        subjectCode: grade.subject?.code || null,
+        classroomNames: [],
+        grades: [],
+        counts: { UNSUBMITTED: 0, IN_REVIEW: 0, RETURNED: 0, APPROVED: 0 },
+        updatedAt: grade.updatedAt || grade.enteredAt,
+      };
+      map.set(key, group);
+    }
+    group.grades.push(grade);
+    group.counts[teacherSubmissionTabOf(grade)] += 1;
+    const room = grade.classroom?.name;
+    if (room && !group.classroomNames.includes(room)) group.classroomNames.push(room);
+    const ts = grade.updatedAt || grade.enteredAt;
+    if (ts && new Date(ts) > new Date(group.updatedAt)) group.updatedAt = ts;
+  }
+  return [...map.values()].sort((a, b) =>
+    a.subjectName.localeCompare(b.subjectName, undefined, { sensitivity: "base" })
+  );
+}
+
+/** An assessment the teacher is assigned to but has not entered anything for. */
+export type UntouchedAssessment = {
+  key: string;
+  examComponentId: string;
+  assessmentTitle: string;
+  periodId: string;
+  periodLabel: string;
+  classId: string;
+  className: string;
+  subjectId: string;
+  subjectName: string;
+  subjectCode?: string | null;
+  studentCount?: number | null;
+};
+
+export type UntouchedSubjectGroup = {
+  key: string;
+  subjectName: string;
+  items: UntouchedAssessment[];
+};
+
+/** One card per subject for untouched assessments, alphabetical. */
+export function groupUntouchedBySubject(
+  items: UntouchedAssessment[]
+): UntouchedSubjectGroup[] {
+  const map = new Map<string, UntouchedSubjectGroup>();
+  for (const item of items) {
+    const key = item.subjectId || item.subjectName || "unknown-subject";
+    let group = map.get(key);
+    if (!group) {
+      group = {
+        key,
+        subjectName: item.subjectName || "Subject",
+        items: [],
+      };
+      map.set(key, group);
+    }
+    group.items.push(item);
+  }
+  return [...map.values()].sort((a, b) =>
+    a.subjectName.localeCompare(b.subjectName, undefined, { sensitivity: "base" })
+  );
 }

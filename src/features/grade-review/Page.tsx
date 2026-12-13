@@ -8,7 +8,7 @@ import { academicCalendarApi } from "../academics-shared/calendar/api";
 import { ReviewerQueue } from "./components/ReviewerQueue";
 import { TeacherSubmissions } from "./components/TeacherSubmissions";
 import { ReportsTab } from "./reports/ReportsTab";
-import type { ReviewGrade } from "./types";
+import type { ReviewGrade, UntouchedAssessment } from "./types";
 import { useTranslation } from "react-i18next";
 import { ListPagination } from "../../components/ui";
 import { useListFilters } from "../list-filters";
@@ -20,6 +20,7 @@ export function GradeReviewPage() {
   const { school, user } = useAuthStore();
   const { toast, showToast } = usePageToast();
   const [grades, setGrades] = React.useState<ReviewGrade[]>([]);
+  const [untouched, setUntouched] = React.useState<UntouchedAssessment[]>([]);
   const [total, setTotal] = React.useState(0);
   const [assessmentTotals, setAssessmentTotals] = React.useState<Record<string, number>>({});
   const [loading, setLoading] = React.useState(true);
@@ -86,6 +87,7 @@ export function GradeReviewPage() {
               ? data
               : [];
         setGrades(list);
+        setUntouched([]);
         setAssessmentTotals(data?.assessmentTotals || {});
         setTotal(
           Number(data?.totalPending) || Number(data?.totalBatches) || list.length
@@ -101,12 +103,14 @@ export function GradeReviewPage() {
             ? data
             : [];
         setGrades(list);
+        setUntouched(Array.isArray(data?.untouched) ? data.untouched : []);
         setAssessmentTotals({});
         setTotal(Number(data?.total) || list.length);
       }
     } catch (err: any) {
       showToast(err?.message || "Failed to load grade review", "error");
       setGrades([]);
+      setUntouched([]);
       setTotal(0);
     } finally {
       setLoading(false);
@@ -198,6 +202,7 @@ export function GradeReviewPage() {
         <TeacherSubmissions
           slug={slug}
           grades={grades}
+          untouched={untouched}
           loading={loading}
           periods={periods}
         />

@@ -9,69 +9,107 @@ import {
   ArrowRight,
   MessageSquare,
   BookOpen,
+  FileEdit,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Link } from "react-router-dom";
 import { UserAvatar } from "../../../components/UserAvatar";
 import {
   displayScore,
+  gradebookHref,
   groupBundlesByAssessment,
   groupIntoBundles,
-  gradebookHref,
+  groupTeacherGradesBySubject,
+  groupUntouchedBySubject,
+  teacherSubmissionTabOf,
+  type AssessmentGroup,
   type ReviewGrade,
+  type TeacherSubmissionTab,
+  type UntouchedAssessment,
 } from "../types";
 import { ReviewFilters, type ReviewPeriodRef } from "./ReviewFilters";
 
-type Tab = "REJECTED" | "SUBMITTED" | "ACCEPTED";
+type ViewTab = TeacherSubmissionTab | "UNTOUCHED";
 
 type Props = {
   slug: string;
   grades: ReviewGrade[];
+  untouched: UntouchedAssessment[];
   loading: boolean;
   periods: ReviewPeriodRef[];
 };
 
-const TABS: { id: Tab; label: string; hint: string }[] = [
-  { id: "REJECTED", label: "Returned", hint: "Fix and resubmit" },
-  { id: "SUBMITTED", label: "In review", hint: "Awaiting approval" },
-  { id: "ACCEPTED", label: "Approved", hint: "Locked marks" },
+const TABS: {
+  id: ViewTab;
+  label: string;
+  hint: string;
+}[] = [
+  { id: "RETURNED", label: "Returned", hint: "Fix and resubmit" },
+  { id: "IN_REVIEW", label: "In review", hint: "Awaiting approval" },
+  { id: "UNSUBMITTED", label: "Unsubmitted", hint: "Entered but not sent for review" },
+  { id: "UNTOUCHED", label: "Untouched", hint: "Assigned to you with no grades entered yet" },
+  { id: "APPROVED", label: "Approved", hint: "Locked marks" },
 ];
 
-/**
- * A reopened grade is unlocked back to DRAFT (with a reviewer on it). It needs
- * the teacher's attention, so it is shown with the returned grades.
- */
-const submissionTab = (grade: ReviewGrade): Tab =>
-  grade.status === "DRAFT" ? "REJECTED" : (grade.status as Tab);
+const TAB_TONE: Record<ViewTab, string> = {
+  RETURNED: "bg-rose-50 text-rose-700",
+  IN_REVIEW: "bg-amber-50 text-amber-700",
+  UNSUBMITTED: "bg-slate-100 text-slate-600",
+  UNTOUCHED: "bg-indigo-50 text-indigo-700",
+  APPROVED: "bg-emerald-50 text-emerald-700",
+};
 
-export function TeacherSubmissions({ slug, grades, loading, periods }: Props) {
-  const [tab, setTab] = React.useState<Tab>("REJECTED");
+const TAB_ICON: Record<ViewTab, React.ReactNode> = {
+  RETURNED: <XCircle className="w-3.5 h-3.5" />,
+  IN_REVIEW: <Clock className="w-3.5 h-3.5" />,
+  UNSUBMITTED: <FileEdit className="w-3.5 h-3.5" />,
+  UNTOUCHED: <BookOpen className="w-3.5 h-3.5" />,
+  APPROVED: <CheckCircle2 className="w-3.5 h-3.5" />,
+};
+
+const assessmentKeyOf = (g: ReviewGrade) =>
+  g.examComponentId || g.examId || g.assessmentTitle || "assessment";
+
+const assessmentTitleOf = (g: ReviewGrade) =>
+  g.assessmentTitle || g.examComponent?.label || g.exam?.title || "Assessment";
+
+const columnLabelOf = (g: ReviewGrade) =>
+  g.structureColumn?.shortCode ||
+  g.structureColumn?.label ||
+  g.structureColumnId ||
+  "Overall";
+
+export function TeacherSubmissions({ slug, grades, untouched, loading, periods }: Props) {
+  const [tab, setTab] = React.useState<ViewTab>("RETURNED");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [term, setTerm] = React.useState("ALL");
   const [assessment, setAssessment] = React.useState("ALL");
   const tabInitialized = React.useRef(false);
 
   const counts = React.useMemo(() => {
-    const c = { REJECTED: 0, SUBMITTED: 0, ACCEPTED: 0 };
-    for (const g of grades) {
-      const key = submissionTab(g);
-      if (key in c) c[key]++;
-    }
+    const c: Record<TeacherSubmissionTab, number> = {
+      UNSUBMITTED: 0,
+      IN_REVIEW: 0,
+      RETURNED: 0,
+      APPROVED: 0,
+    };
+    for (const g of grades) c[teacherSubmissionTabOf(g)] += 1;
     return c;
   }, [grades]);
 
   React.useEffect(() => {
     if (loading || tabInitialized.current) return;
     tabInitialized.current = true;
-    if (counts.REJECTED > 0) setTab("REJECTED");
-    else if (counts.SUBMITTED > 0) setTab("SUBMITTED");
-    else setTab("ACCEPTED");
-  }, [loading, counts.REJECTED, counts.SUBMITTED, counts.ACCEPTED]);
+    if (counts.RETURNED > 0) setTab("RETURNED");
+    else if (counts.IN_REVIEW > 0) setTab("IN_REVIEW");
+    else if (counts.UNSUBMITTED > 0) setTab("UNSUBMITTED");
+    else if (untouched.length > 0) setTab("UNTOUCHED");
+    else setTab("APPROVED");
+  }, [loading, counts, untouched.length]);
 
-  const filtered = React.useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    return grades.filter((g) => {
-      if (submissionTab(g) !== tab) return false;
+  const matchesSearch = React.useCallback(
+    (g: ReviewGrade) => {
+      const q = searchQuery.toLowerCase().trim();
       if (!q) return true;
       return (
         (g.student?.name || "").toLowerCase().includes(q) ||
@@ -79,73 +117,150 @@ export function TeacherSubmissions({ slug, grades, loading, periods }: Props) {
         (g.classroom?.name || "").toLowerCase().includes(q) ||
         (g.subject?.name || "").toLowerCase().includes(q)
       );
-    });
-  }, [grades, tab, searchQuery]);
+    },
+    [searchQuery]
+  );
 
-  const bundles = React.useMemo(() => groupIntoBundles(filtered), [filtered]);
-  const assessmentGroups = React.useMemo(
-    () => groupBundlesByAssessment(bundles),
-    [bundles]
-  );
-  const visibleGroups = React.useMemo(
+  const tabGrades = React.useMemo(
     () =>
-      assessmentGroups.filter(
-        (group) =>
-          (term === "ALL" || (group.periodId || "") === term) &&
-          (assessment === "ALL" || group.key === assessment)
-      ),
-    [assessmentGroups, term, assessment]
+      tab === "UNTOUCHED"
+        ? []
+        : grades.filter((g) => teacherSubmissionTabOf(g) === tab && matchesSearch(g)),
+    [grades, tab, matchesSearch]
   );
+
+  const assessmentGroups = React.useMemo(
+    () => groupBundlesByAssessment(groupIntoBundles(tabGrades)),
+    [tabGrades]
+  );
+
+  const visibleGrades = React.useMemo(
+    () =>
+      tabGrades.filter(
+        (g) =>
+          (term === "ALL" || (g.examComponent?.periodId || "") === term) &&
+          (assessment === "ALL" || assessmentKeyOf(g) === assessment)
+      ),
+    [tabGrades, term, assessment]
+  );
+
+  const subjectGroups = React.useMemo(
+    () => groupTeacherGradesBySubject(visibleGrades),
+    [visibleGrades]
+  );
+
+  const visibleUntouched = React.useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return untouched.filter((item) => {
+      if (!(term === "ALL" || (item.periodId || "") === term)) return false;
+      if (!(assessment === "ALL" || item.examComponentId === assessment)) return false;
+      if (!q) return true;
+      return (
+        item.subjectName.toLowerCase().includes(q) ||
+        item.assessmentTitle.toLowerCase().includes(q) ||
+        item.className.toLowerCase().includes(q) ||
+        (item.periodLabel || "").toLowerCase().includes(q)
+      );
+    });
+  }, [untouched, term, assessment, searchQuery]);
+
+  const untouchedSubjectGroups = React.useMemo(
+    () => groupUntouchedBySubject(visibleUntouched),
+    [visibleUntouched]
+  );
+
+  /** Assessment filter options while the Untouched tab is active. */
+  const untouchedAssessmentGroups = React.useMemo<AssessmentGroup[]>(() => {
+    const map = new Map<string, AssessmentGroup>();
+    for (const item of untouched) {
+      if (map.has(item.examComponentId)) continue;
+      map.set(item.examComponentId, {
+        key: item.examComponentId,
+        title: item.assessmentTitle,
+        periodId: item.periodId || null,
+        subjectName: "",
+        bundles: [],
+        grades: [],
+        teacherNames: [],
+        classroomNames: [],
+        updatedAt: new Date(0).toISOString(),
+      });
+    }
+    return [...map.values()];
+  }, [untouched]);
+
+  const untouchedTotals = React.useMemo(() => {
+    const totals: Record<string, number> = {};
+    for (const item of untouched) {
+      totals[item.examComponentId] = (totals[item.examComponentId] || 0) + 1;
+    }
+    return totals;
+  }, [untouched]);
+
+  const tabCount = (id: ViewTab) =>
+    id === "UNTOUCHED" ? untouched.length : counts[id];
+
+  const activeTab = TABS.find((item) => item.id === tab);
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-gradient-to-br from-slate-950 to-slate-900 p-6 rounded-[32px] text-white">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-gradient-to-br from-slate-950 to-slate-900 p-5 sm:p-6 rounded-[32px] text-white">
           <p className="text-xs font-bold uppercase tracking-wider text-rose-300">
             Needs action
           </p>
           <p className="text-3xl font-extrabold tracking-tight font-mono mt-2">
-            {counts.REJECTED}
+            {counts.RETURNED}
           </p>
           <p className="text-xs text-slate-500 mt-1">Returned for correction</p>
         </div>
-        <div className="bg-white p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
+        <div className="bg-white p-5 sm:p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
           <div className="w-10 h-10 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center mb-3">
             <Send className="w-5 h-5" />
           </div>
           <p className="text-xs text-slate-500 font-medium">In review</p>
           <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono mt-1">
-            {counts.SUBMITTED}
+            {counts.IN_REVIEW}
           </p>
         </div>
-        <div className="bg-white p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
+        <div className="bg-white p-5 sm:p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
+          <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center mb-3">
+            <FileEdit className="w-5 h-5" />
+          </div>
+          <p className="text-xs text-slate-500 font-medium">Unsubmitted</p>
+          <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono mt-1">
+            {counts.UNSUBMITTED}
+          </p>
+        </div>
+        <div className="bg-white p-5 sm:p-6 rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]">
           <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center mb-3">
             <CheckCircle2 className="w-5 h-5" />
           </div>
           <p className="text-xs text-slate-500 font-medium">Approved</p>
           <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono mt-1">
-            {counts.ACCEPTED}
+            {counts.APPROVED}
           </p>
         </div>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
-        <div className="inline-flex p-1 bg-slate-100 rounded-2xl">
-          {TABS.map((t) => (
+        <div className="inline-flex flex-wrap p-1 bg-slate-100 rounded-2xl">
+          {TABS.map((item) => (
             <button
-              key={t.id}
+              key={item.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                setTab(item.id);
+                setAssessment("ALL");
+              }}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
-                tab === t.id
+                tab === item.id
                   ? "bg-white text-slate-900 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]"
                   : "text-slate-500 hover:text-slate-700"
               }`}
             >
-              {t.label}
-              <span className="ml-1.5 font-mono text-slate-400">
-                {counts[t.id]}
-              </span>
+              {item.label}
+              <span className="ml-1.5 font-mono text-slate-400">{tabCount(item.id)}</span>
             </button>
           ))}
         </div>
@@ -161,14 +276,13 @@ export function TeacherSubmissions({ slug, grades, loading, periods }: Props) {
         </div>
       </div>
 
-      <p className="text-xs text-slate-500 font-medium px-1">
-        {TABS.find((t) => t.id === tab)?.hint}
-      </p>
+      <p className="text-xs text-slate-500 font-medium px-1">{activeTab?.hint}</p>
 
       {!loading ? (
         <ReviewFilters
-          groups={assessmentGroups}
+          groups={tab === "UNTOUCHED" ? untouchedAssessmentGroups : assessmentGroups}
           periods={periods}
+          assessmentTotals={tab === "UNTOUCHED" ? untouchedTotals : undefined}
           term={term}
           assessment={assessment}
           onTermChange={setTerm}
@@ -181,36 +295,125 @@ export function TeacherSubmissions({ slug, grades, loading, periods }: Props) {
           {[1, 2].map((i) => (
             <div
               key={i}
-              className="h-32 bg-white border border-slate-200 rounded-[32px] animate-pulse"
+              className="h-40 bg-white border border-slate-200 rounded-[32px] animate-pulse"
             />
           ))}
         </div>
-      ) : bundles.length === 0 ? (
+      ) : tab === "UNTOUCHED" ? (
+        untouchedSubjectGroups.length === 0 ? (
+          <div className="text-center py-16 bg-white rounded-[32px] border border-dashed border-slate-200">
+            <div className="w-14 h-14 bg-slate-50 rounded-2xl flex items-center justify-center mx-auto mb-4 text-slate-300">
+              {TAB_ICON.UNTOUCHED}
+            </div>
+            <h3 className="text-lg font-extrabold tracking-tight text-slate-900">
+              Nothing untouched
+            </h3>
+            <p className="text-slate-500 max-w-sm mx-auto mt-2 text-sm">
+              Every assessment assigned to you has at least one grade entered.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {untouchedSubjectGroups.map((group, index) => (
+              <motion.section
+                key={group.key}
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.15) }}
+                className="bg-white rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden"
+              >
+                <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-50">
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-extrabold tracking-tight text-slate-900 truncate">
+                      {group.subjectName}
+                    </h3>
+                    <p className="text-xs text-slate-500 font-medium mt-1">
+                      {group.items.length} assessment{group.items.length === 1 ? "" : "s"} with no grades
+                      entered
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-700">
+                    {TAB_ICON.UNTOUCHED}
+                    Not started
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[560px] text-left">
+                    <thead>
+                      <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                        <th className="px-5 py-3">Assessment</th>
+                        <th className="px-4 py-3">Term</th>
+                        <th className="px-4 py-3">Class</th>
+                        <th className="px-4 py-3 text-right">Students</th>
+                        <th className="px-5 py-3 text-right">Gradebook</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {group.items.map((item) => {
+                        const params = new URLSearchParams({
+                          mode: "assessment",
+                          classId: item.classId,
+                          assessmentId: item.examComponentId,
+                        });
+                        if (item.periodId) params.set("periodId", item.periodId);
+                        if (item.subjectId) params.set("subjectId", item.subjectId);
+                        return (
+                          <tr key={item.key} className="hover:bg-slate-50/70">
+                            <td className="px-5 py-3 text-sm font-extrabold tracking-tight text-slate-900">
+                              {item.assessmentTitle}
+                            </td>
+                            <td className="px-4 py-3 text-xs font-medium text-slate-500">
+                              {item.periodLabel || "—"}
+                            </td>
+                            <td className="px-4 py-3 text-xs font-medium text-slate-500">
+                              {item.className}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono text-xs font-bold text-slate-500">
+                              {item.studentCount ?? "—"}
+                            </td>
+                            <td className="px-5 py-3 text-right">
+                              <Link
+                                to={`/${slug}/gradebook?${params.toString()}`}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold hover:bg-indigo-100"
+                              >
+                                Enter grades
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </motion.section>
+            ))}
+          </div>
+        )
+      ) : subjectGroups.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-[32px] border border-dashed border-slate-200">
           <div className="w-14 h-14 bg-slate-50 rounded-2xl flex items-center justify-center mx-auto mb-4 text-slate-300">
-            {tab === "REJECTED" ? (
-              <CheckCircle2 className="w-7 h-7" />
-            ) : tab === "SUBMITTED" ? (
-              <Send className="w-7 h-7" />
-            ) : (
-              <CheckCircle2 className="w-7 h-7" />
-            )}
+            {TAB_ICON[tab]}
           </div>
           <h3 className="text-lg font-extrabold tracking-tight text-slate-900">
-            {tab === "REJECTED"
+            {tab === "RETURNED"
               ? "Nothing to fix"
-              : tab === "SUBMITTED"
+              : tab === "IN_REVIEW"
                 ? "Nothing in review"
-                : "No approved marks yet"}
+                : tab === "UNSUBMITTED"
+                  ? "Nothing unsubmitted"
+                  : "No approved marks yet"}
           </h3>
           <p className="text-slate-500 max-w-sm mx-auto mt-2 text-sm">
-            {tab === "REJECTED"
+            {tab === "RETURNED"
               ? "When a reviewer returns a submission, it will show here with feedback."
-              : tab === "SUBMITTED"
+              : tab === "IN_REVIEW"
                 ? "Submit marks from Gradebook to send them for review."
-                : "Approved grades appear here after leadership signs off."}
+                : tab === "UNSUBMITTED"
+                  ? "Marks you entered but have not submitted appear here."
+                  : "Approved grades appear here after leadership signs off."}
           </p>
-          {(tab === "REJECTED" || tab === "SUBMITTED") && (
+          {tab !== "APPROVED" && (
             <Link
               to={`/${slug}/gradebook`}
               className="mt-6 inline-flex items-center gap-1.5 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm"
@@ -221,159 +424,129 @@ export function TeacherSubmissions({ slug, grades, loading, periods }: Props) {
           )}
         </div>
       ) : (
-        <div className="space-y-7">
-          {visibleGroups.length === 0 ? (
-            <div className="rounded-[32px] border border-dashed border-slate-200 bg-white py-12 text-center">
-              <p className="text-sm font-extrabold text-slate-900">Nothing in this view</p>
-              <p className="mt-1 text-xs text-slate-500">
-                No submissions match the selected term and assessment.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setTerm("ALL");
-                  setAssessment("ALL");
-                }}
-                className="mt-4 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
-              >
-                Clear filters
-              </button>
-            </div>
-          ) : null}
-          {visibleGroups.map((group) => (
-            <section key={group.key} className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div className="space-y-6">
+          {subjectGroups.map((group, index) => (
+            <motion.section
+              key={group.key}
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.15) }}
+              className="bg-white rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden"
+            >
+              <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-50">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-extrabold tracking-tight text-slate-900">
-                    {group.title}
-                  </p>
-                  <p className="text-xs font-medium text-slate-500">
-                    {group.subjectName ? `${group.subjectName} · ` : ""}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg font-extrabold tracking-tight text-slate-900 truncate">
+                      {group.subjectName}
+                    </h3>
+                    {group.subjectCode && (
+                      <span className="font-mono text-[11px] font-bold text-slate-400">
+                        {group.subjectCode}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 font-medium mt-1 truncate">
+                    {group.classroomNames.join(" · ") || "Classroom"} ·{" "}
                     {group.grades.length} mark{group.grades.length === 1 ? "" : "s"} ·{" "}
-                    {group.bundles.length} submission{group.bundles.length === 1 ? "" : "s"}
+                    {format(new Date(group.updatedAt), "MMM d, h:mm a")}
                   </p>
                 </div>
-                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-extrabold text-slate-600">
-                  {format(new Date(group.updatedAt), "MMM d")}
-                </span>
-              </div>
-              {group.bundles.map((bundle, index) => {
-            const sampleFeedback = bundle.grades.find((g) => g.feedback)?.feedback;
-            const bundleReopened = bundle.grades.some((g) => g.status === "DRAFT");
-            return (
-              <motion.div
-                key={bundle.key}
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.15) }}
-                className="bg-white rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden"
-              >
-                <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-50">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <h3 className="text-lg font-extrabold tracking-tight text-slate-900 truncate">
-                        {bundle.assessmentTitle}
-                      </h3>
-                      <span
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider ${
-                          tab === "REJECTED"
-                            ? "bg-rose-50 text-rose-700"
-                            : tab === "SUBMITTED"
-                              ? "bg-amber-50 text-amber-700"
-                              : "bg-emerald-50 text-emerald-700"
-                        }`}
-                      >
-                        {tab === "REJECTED"
-                          ? bundleReopened
-                            ? "Reopened"
-                            : "Returned"
-                          : tab === "SUBMITTED"
-                            ? "In review"
-                            : "Approved"}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 font-medium">
-                      <span className="inline-flex items-center gap-1">
-                        <BookOpen className="w-3.5 h-3.5" />
-                        {bundle.classroomName}
-                      </span>
-                      {bundle.subjectName && <span>{bundle.subjectName}</span>}
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5" />
-                        {format(new Date(bundle.updatedAt), "MMM d, h:mm a")}
-                      </span>
-                      <span className="font-mono">
-                        {bundle.grades.length} marks
-                      </span>
-                    </div>
-                  </div>
-                  {tab !== "ACCEPTED" && (
-                    <Link
-                      to={gradebookHref(slug, bundle)}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm shrink-0"
-                    >
-                      {tab === "REJECTED" ? "Fix in Gradebook" : "View in Gradebook"}
-                      <ArrowRight className="w-4 h-4" />
-                    </Link>
+                <div className="flex items-center gap-2 shrink-0">
+                  {(["RETURNED", "IN_REVIEW", "UNSUBMITTED", "APPROVED"] as const).map(
+                    (key) =>
+                      group.counts[key] > 0 ? (
+                        <span
+                          key={key}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold ${TAB_TONE[key]}`}
+                        >
+                          {TAB_ICON[key]}
+                          {group.counts[key]}
+                        </span>
+                      ) : null
                   )}
+                  <Link
+                    to={gradebookHref(slug, group.grades[0])}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm"
+                  >
+                    Open
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
                 </div>
+              </div>
 
-                {tab === "REJECTED" && sampleFeedback && (
-                  <div className="px-5 sm:px-6 py-3 bg-rose-50/50 border-b border-rose-50 flex gap-2">
-                    <MessageSquare className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                    <p className="text-sm text-rose-900 font-medium leading-relaxed">
-                      {sampleFeedback}
-                    </p>
-                  </div>
-                )}
-
-                <div className="divide-y divide-slate-50 max-h-72 overflow-y-auto">
-                  {bundle.grades.map((grade) => {
-                    const name = grade.student?.name || "Student";
-                    return (
-                      <div
-                        key={grade.id}
-                        className="px-5 sm:px-6 py-3 flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <UserAvatar
-                            name={name}
-                            userId={grade.student?.id}
-                            size="sm"
-                          />
-                          <div className="min-w-0">
-                            <p className="text-sm font-extrabold tracking-tight text-slate-900 truncate">
-                              {name}
-                            </p>
-                            {grade.feedback && tab === "REJECTED" && (
-                              <p className="text-xs text-rose-600 truncate">
-                                {grade.feedback}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-mono font-extrabold text-slate-900">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[620px] text-left">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                      <th className="px-5 py-3">Student</th>
+                      <th className="px-4 py-3">Assessment</th>
+                      <th className="px-4 py-3">Column</th>
+                      <th className="px-4 py-3 text-right">Score</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-5 py-3 text-right">Updated</th>
+                      <th className="px-3 py-3" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                    {group.grades.map((grade) => {
+                      const name = grade.student?.name || "Student";
+                      const rowTab = teacherSubmissionTabOf(grade);
+                      return (
+                        <tr key={grade.id} className="hover:bg-slate-50/70">
+                          <td className="px-5 py-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <UserAvatar name={name} userId={grade.student?.id} size="sm" />
+                              <div className="min-w-0">
+                                <p className="text-sm font-extrabold tracking-tight text-slate-900 truncate">
+                                  {name}
+                                </p>
+                                {rowTab === "RETURNED" && grade.feedback && (
+                                  <p className="text-xs text-rose-600 truncate max-w-[220px] flex items-center gap-1">
+                                    <MessageSquare className="w-3 h-3 shrink-0" />
+                                    {grade.feedback}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-sm font-medium text-slate-600 max-w-[180px] truncate">
+                            {assessmentTitleOf(grade)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="font-mono text-xs font-bold text-slate-500">
+                              {columnLabelOf(grade)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-extrabold text-slate-900 whitespace-nowrap">
                             {displayScore(grade)}
-                          </span>
-                          {tab === "REJECTED" && (
-                            <XCircle className="w-4 h-4 text-rose-400" />
-                          )}
-                          {tab === "SUBMITTED" && (
-                            <Clock className="w-4 h-4 text-amber-400" />
-                          )}
-                          {tab === "ACCEPTED" && (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </motion.div>
-            );
-              })}
-            </section>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider ${TAB_TONE[rowTab]}`}
+                            >
+                              {TAB_ICON[rowTab]}
+                              {TABS.find((item) => item.id === rowTab)?.label}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3 text-right text-xs font-medium text-slate-400 whitespace-nowrap">
+                            {format(new Date(grade.updatedAt || grade.enteredAt), "MMM d, h:mm a")}
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            <Link
+                              to={gradebookHref(slug, grade)}
+                              aria-label={`Open ${assessmentTitleOf(grade)} in gradebook`}
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-50 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
+                            >
+                              <ArrowRight className="w-4 h-4" />
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </motion.section>
           ))}
         </div>
       )}

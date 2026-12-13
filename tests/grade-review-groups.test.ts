@@ -9,7 +9,10 @@ import {
   groupBundlesByAssessment,
   groupGradesByColumn,
   groupIntoBundles,
+  groupTeacherGradesBySubject,
+  groupUntouchedBySubject,
   reviewStreamTabs,
+  teacherSubmissionTabOf,
   type ReviewGrade,
 } from "../src/features/grade-review/types.ts";
 
@@ -204,6 +207,43 @@ const clamped = buildReviewMatrix([
   grade({ id: "over", studentId: "s1", structureColumnId: "hw", structureColumn: hw, score: 15 }),
 ]);
 assert(clamped.rows[0].total.earned === 10, "row total clamps points to the column max");
+
+// --- Teacher "My Submissions" ---
+assert(teacherSubmissionTabOf(grade({ status: "DRAFT" })) === "UNSUBMITTED", "a plain draft is unsubmitted");
+assert(
+  teacherSubmissionTabOf(grade({ status: "DRAFT", reviewedBy: "r1" })) === "RETURNED",
+  "a reopened draft is returned"
+);
+assert(teacherSubmissionTabOf(grade({ status: "SUBMITTED" })) === "IN_REVIEW", "submitted is in review");
+assert(teacherSubmissionTabOf(grade({ status: "REJECTED" })) === "RETURNED", "rejected is returned");
+assert(teacherSubmissionTabOf(grade({ status: "ACCEPTED" })) === "APPROVED", "accepted is approved");
+
+const subjectGroups = groupTeacherGradesBySubject([
+  grade({ id: "sg1", subjectId: "sub-b", subject: { id: "sub-b", name: "Science" }, status: "DRAFT", classroom: { id: "c1", name: "10A" } }),
+  grade({ id: "sg2", subjectId: "sub-a", subject: { id: "sub-a", name: "Math" }, status: "SUBMITTED", classroom: { id: "c1", name: "10A" } }),
+  grade({ id: "sg3", subjectId: "sub-b", subject: { id: "sub-b", name: "Science" }, status: "REJECTED", classroom: { id: "c2", name: "10B" } }),
+]);
+assert(subjectGroups.length === 2, "one card per subject");
+assert(subjectGroups[0].subjectName === "Math", "subject cards are alphabetical");
+const scienceGroup = subjectGroups.find((group) => group.key === "sub-b")!;
+assert(scienceGroup.grades.length === 2, "a subject card holds all its marks");
+assert(
+  scienceGroup.counts.UNSUBMITTED === 1 && scienceGroup.counts.RETURNED === 1,
+  "subject card counts marks by tab"
+);
+assert(scienceGroup.classroomNames.length === 2, "subject card lists its classrooms");
+
+const untouchedGroups = groupUntouchedBySubject([
+  { key: "c1|r1", examComponentId: "c1", assessmentTitle: "Midterm", periodId: "p1", periodLabel: "Term 1", classId: "r1", className: "10A", subjectId: "s-b", subjectName: "Science", studentCount: 30 },
+  { key: "c2|r1", examComponentId: "c2", assessmentTitle: "Final", periodId: "p2", periodLabel: "Term 2", classId: "r1", className: "10A", subjectId: "s-b", subjectName: "Science", studentCount: 30 },
+  { key: "c1|r2", examComponentId: "c1", assessmentTitle: "Midterm", periodId: "p1", periodLabel: "Term 1", classId: "r2", className: "10B", subjectId: "s-a", subjectName: "Math", studentCount: 25 },
+]);
+assert(untouchedGroups.length === 2, "untouched items group by subject");
+assert(untouchedGroups[0].subjectName === "Math", "untouched subject groups are alphabetical");
+assert(
+  untouchedGroups.find((group) => group.key === "s-b")!.items.length === 2,
+  "a subject keeps all its untouched assessments"
+);
 
 console.log("\n=========================================");
 if (failed) {
