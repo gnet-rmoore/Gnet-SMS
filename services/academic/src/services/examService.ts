@@ -437,7 +437,6 @@ async function syncSubmissionBatchStatus(batchId: string | null | undefined, rev
   let status = "MIXED";
   if (statuses.every((s) => s === "ACCEPTED")) status = "ACCEPTED";
   else if (statuses.every((s) => s === "REJECTED")) status = "REJECTED";
-  else if (statuses.every((s) => s === "SUBMITTED")) status = "SUBMITTED";
   else if (statuses.some((s) => s === "SUBMITTED")) status = "SUBMITTED";
   else status = "MIXED";
 
@@ -1988,6 +1987,12 @@ export const examService = {
         status: 409,
       });
     }
+    // A mark already waiting for review keeps that status when the teacher
+    // edits it from autosave (which always sends DRAFT). Demoting it would
+    // strand the entry outside the review queue and mislabel it for the teacher.
+    if (existing?.status === "SUBMITTED" && status === "DRAFT" && !matchedGrant) {
+      status = "SUBMITTED";
+    }
 
     if (matchedGrant && existing && ["SUBMITTED", "ACCEPTED"].includes(existing.status)) {
       if (status !== "SUBMITTED") status = "DRAFT";
@@ -2869,6 +2874,12 @@ export const examService = {
       throw Object.assign(new Error("Accepted grades cannot be re-submitted"), {
         status: 409,
       });
+    }
+    // A mark already waiting for review keeps that status when the teacher
+    // edits it from autosave (which always sends DRAFT). Demoting it would
+    // strand the entry outside the review queue and mislabel it for the teacher.
+    if (existing?.status === "SUBMITTED" && status === "DRAFT" && !matchedGrant) {
+      status = "SUBMITTED";
     }
 
     if (matchedGrant && existing && ["SUBMITTED", "ACCEPTED"].includes(existing.status)) {
