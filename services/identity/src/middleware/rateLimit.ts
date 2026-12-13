@@ -4,17 +4,18 @@ import type { Request, Response, NextFunction } from "express";
 type Bucket = { count: number; resetAt: number };
 
 /**
- * In-memory buckets are only safe with one replica. Outside production we
- * keep the convenient fallback; in production the limiter fails closed when
- * Redis is unavailable unless explicitly opted out.
+ * Fail closed only when a deployment explicitly opts in. Locking every user
+ * out of sign-in because Redis hiccuped is worse than per-replica limits,
+ * which still bound brute-force attempts.
  */
-const ALLOW_MEMORY_FALLBACK =
-  process.env.RATE_LIMIT_ALLOW_MEMORY_FALLBACK === "true" ||
-  process.env.NODE_ENV !== "production";
+const FAIL_CLOSED = process.env.RATE_LIMIT_FAIL_CLOSED === "true";
+
+/** Do not retry a dead Redis connection on every request. */
+const REDIS_RETRY_COOLDOWN_MS = 30_000;
 
 /**
  * Rate limiter with Redis backing for multi-replica deployments.
- * Falls back to in-memory when Redis is unavailable (dev only).
+ * Falls back to in-memory when Redis is unavailable.
  */
 export function createRateLimiter(options: {
   windowMs: number;
@@ -44,21 +45,32 @@ export function createRateLimiter(options: {
 
   let redisClient: any = null;
   let redisConnecting = false;
+  let redisUnavailableUntil = 0;
 
   async function getRedis() {
     if (redisClient) return redisClient;
     if (redisConnecting) return null;
+    if (Date.now() < redisUnavailableUntil) return null;
     const url = process.env.REDIS_URL;
     if (!url) return null;
     redisConnecting = true;
     try {
       const Redis = (await import("ioredis")).default;
-      redisClient = new Redis(url, { maxRetriesPerRequest: 3, lazyConnect: true });
+      redisClient = new Redis(url, {
+        maxRetriesPerRequest: 3,
+        lazyConnect: true,
+        // Fail fast when Redis is down; the memory limiter covers the gap.
+        connectTimeout: 2000,
+        retryStrategy: () => null,
+      });
       await redisClient.connect();
       console.log("[rateLimit] Redis connected — distributed rate limiting enabled");
       return redisClient;
     } catch {
-      console.warn("[rateLimit] Redis unavailable — using in-memory fallback (NOT safe for multi-replica)");
+      redisUnavailableUntil = Date.now() + REDIS_RETRY_COOLDOWN_MS;
+      console.warn(
+        "[rateLimit] Redis unavailable — using the in-memory limiter (per-replica; retry in 30s)"
+      );
       redisClient = null;
       return null;
     } finally {
@@ -73,15 +85,22 @@ export function createRateLimiter(options: {
     const releaseOnSuccess = (release: () => void | Promise<void>) => {
       if (!skipSuccessfulRequests) return;
       res.on("finish", () => {
-        if (res.statusCode < 400) void release();
+        if (res.statusCode >= 400) return;
+        try {
+          // Never let a Redis hiccup become an unhandled rejection.
+          Promise.resolve(release()).catch(() => undefined);
+        } catch {
+          /* ignore */
+        }
       });
     };
 
     const redis = await getRedis();
-    if (!redis && !ALLOW_MEMORY_FALLBACK) {
-      // Failing closed beats silently enforcing limits per replica.
+    if (!redis && FAIL_CLOSED) {
+      // Explicit opt-in only: refusing sign-in entirely when Redis is down is
+      // an availability outage, so it is not the default.
       console.error(
-        "[rateLimit] Redis unavailable in production - refusing request (fail closed). Set RATE_LIMIT_ALLOW_MEMORY_FALLBACK=true only for single-replica setups."
+        "[rateLimit] Redis unavailable and RATE_LIMIT_FAIL_CLOSED=true - refusing request."
       );
       res.status(503).json({
         error: "Service temporarily unavailable. Please try again shortly.",
