@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
 
@@ -192,17 +193,69 @@ export const requireSelfOrRoles = (allowedRoles: string[]) => {
   };
 };
 
-/** Internal service-to-service calls. No user-facing secret. */
+/**
+ * Internal service-to-service calls. No user-facing secret.
+ *
+ * `INTERNAL_SERVICE_TOKENS` (JSON object `{ "<service>": "<token>" }`, or
+ * `service:token,service2:token2`) enables per-service credentials so one
+ * leaked token does not unlock every internal API and tokens can rotate
+ * independently. The legacy shared `INTERNAL_SERVICE_TOKEN` keeps working
+ * until every caller is migrated.
+ */
+function internalServiceTokens(): Map<string, string> {
+  const map = new Map<string, string>();
+  const raw = process.env.INTERNAL_SERVICE_TOKENS;
+  if (!raw) return map;
+  const add = (name: unknown, token: unknown) => {
+    const key = String(name || "").trim();
+    const value = String(token || "").trim();
+    if (key && value) map.set(key, value);
+  };
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [name, token] of Object.entries(parsed)) add(name, token);
+      return map;
+    }
+  } catch {
+    /* fall back to the pair list */
+  }
+  for (const pair of raw.split(",")) {
+    const idx = pair.indexOf(":");
+    if (idx > 0) add(pair.slice(0, idx), pair.slice(idx + 1));
+  }
+  return map;
+}
+
+function tokensMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 export const authenticateInternal = (req: any, res: Response, next: NextFunction) => {
+  const provided = String(req.headers["x-internal-token"] || "");
+
+  for (const [service, token] of internalServiceTokens()) {
+    if (provided && tokensMatch(provided, token)) {
+      req.internalService = service;
+      return next();
+    }
+  }
+
   const expected = process.env.INTERNAL_SERVICE_TOKEN;
   if (!expected) {
     if (process.env.NODE_ENV === "production") {
-      return res.status(500).json({ error: "INTERNAL_SERVICE_TOKEN not configured" });
+      return res
+        .status(500)
+        .json({ error: "Internal service credentials are not configured" });
     }
     return next(); // dev convenience only
   }
-  if (req.headers["x-internal-token"] !== expected) {
+  if (!provided || !tokensMatch(provided, expected)) {
     return res.status(401).json({ error: "Unauthorized (internal)" });
   }
+  req.internalService = "legacy";
   next();
 };
