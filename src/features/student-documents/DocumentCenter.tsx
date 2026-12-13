@@ -26,9 +26,13 @@ import {
 } from "../report-cards";
 import { createZipWriter } from "../student-documents/lib/zipWriter";
 import {
-  renderStudentDocumentPdf,
+  collectStudentDocumentPages,
   type DocumentKind,
 } from "../student-documents/lib/renderDocument";
+import {
+  createPdfPageAccumulator,
+  type PdfPageAccumulator,
+} from "../../lib/pdf-download";
 
 const fieldClass =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500";
@@ -336,6 +340,10 @@ export function DocumentCenter({
       let files = 0;
       let bytes = 0;
       let stopped = false;
+      // One merged PDF per document kind for the whole run: students render
+      // one at a time (bounded DOM) but every page is appended to a single
+      // PDF, so printing the stack is one file.
+      const accumulators: Partial<Record<DocumentKind, PdfPageAccumulator>> = {};
 
       for (let unitIndex = 0; unitIndex < units.length; unitIndex++) {
         const unit = units[unitIndex];
@@ -492,7 +500,7 @@ export function DocumentCenter({
             } else {
             try {
             setProgress({ done: index, total: students.length, name: student.name, kind: "Grade Sheet" });
-            const doc = await renderStudentDocumentPdf({
+            const pages = await collectStudentDocumentPages({
               kind: "GRADE_SHEET" as DocumentKind,
               student: {
                 id: student.id,
@@ -512,13 +520,21 @@ export function DocumentCenter({
               verification: verificationByStudent.get(student.id) || null,
               officialSignatures,
             });
-            zip.addFile(
-              `${examFolder}/${classFolder}/${studentFolder}/${doc.filename}`,
-              new Uint8Array(await doc.blob.arrayBuffer())
-            );
-            bytes += doc.blob.size;
-            files++;
-            row.gradeSheet = doc.filename;
+            try {
+              accumulators.GRADE_SHEET =
+                accumulators.GRADE_SHEET ||
+                createPdfPageAccumulator({
+                  format: pages.format,
+                  orientation: pages.orientation,
+                  marginMm: 0,
+                  pagination: "fit",
+                });
+              await accumulators.GRADE_SHEET.add(pages.elements);
+              files += pages.elements.length;
+              row.gradeSheet = "Merged PDF";
+            } finally {
+              pages.cleanup();
+            }
             } catch (err: any) {
               studentErrors.push(`Grade Sheet: ${err?.message || "generation failed"}`);
             }
@@ -538,7 +554,7 @@ export function DocumentCenter({
               studentErrors.push("Report Card: no grades for this exam");
             } else {
             try {
-            const doc = await renderStudentDocumentPdf({
+            const pages = await collectStudentDocumentPages({
               kind: "REPORT_CARD" as DocumentKind,
               student: {
                 id: student.id,
@@ -556,13 +572,21 @@ export function DocumentCenter({
               academicYearLabel: academicYearLabel(calendar) || undefined,
               officialSignatures,
             });
-            zip.addFile(
-              `${examFolder}/${classFolder}/${studentFolder}/${doc.filename}`,
-              new Uint8Array(await doc.blob.arrayBuffer())
-            );
-            bytes += doc.blob.size;
-            files++;
-            row.reportCard = doc.filename;
+            try {
+              accumulators.REPORT_CARD =
+                accumulators.REPORT_CARD ||
+                createPdfPageAccumulator({
+                  format: pages.format,
+                  orientation: pages.orientation,
+                  marginMm: 0,
+                  pagination: "fit",
+                });
+              await accumulators.REPORT_CARD.add(pages.elements);
+              files += pages.elements.length;
+              row.reportCard = "Merged PDF";
+            } finally {
+              pages.cleanup();
+            }
             } catch (err: any) {
               studentErrors.push(`Report Card: ${err?.message || "generation failed"}`);
             }
@@ -587,9 +611,16 @@ export function DocumentCenter({
           name: student.name,
           kind: "",
         });
-        if (bytes >= 250 * 1024 * 1024) {
+        // The merged PDF holds every page in memory, so cap by page count
+        // (the byte total is only known once the PDF is finished).
+        const mergedPages =
+          (accumulators.GRADE_SHEET?.pageCount() || 0) +
+          (accumulators.REPORT_CARD?.pageCount() || 0);
+        if (mergedPages >= 3000) {
           stopped = true;
-          failures.push("Bundle size limit reached (250 MB); remaining students were skipped.");
+          failures.push(
+            "Merged PDF limit reached (3000 pages); narrow the scope and generate the rest separately."
+          );
           break;
         }
       }
@@ -602,6 +633,19 @@ export function DocumentCenter({
           );
         }
         if (stopped) break;
+      }
+
+      // One merged PDF per document kind instead of a folder per student -
+      // open it once and print the whole stack.
+      for (const kind of ["GRADE_SHEET", "REPORT_CARD"] as const) {
+        const accumulator = accumulators[kind];
+        if (!accumulator || accumulator.pageCount() === 0) continue;
+        const blob = accumulator.finish();
+        bytes += blob.size;
+        zip.addFile(
+          `All_Students_${kind === "GRADE_SHEET" ? "GradeSheets" : "ReportCards"}.pdf`,
+          new Uint8Array(await blob.arrayBuffer())
+        );
       }
 
       const manifest = [
@@ -629,6 +673,7 @@ export function DocumentCenter({
             `Grade Sheet template: ${school.gradeSheetTemplate || ""}`,
             `Report Card template: ${school.reportCardTemplate || ""}`,
             `Files: ${files}`,
+            `Output: one merged PDF per document type (All_Students_*.pdf) - open and print the whole stack.`,
             stopped ? "NOTE: generation was cancelled; this is a partial bundle." : "",
             "This ZIP contains confidential student records.",
           ]
@@ -971,11 +1016,8 @@ export function DocumentCenter({
 {`manifest.csv
 README.txt
 errors.txt                          (only if needed)
-${safeSegment("Assessment")}/
-  ${safeSegment("Class")}/
-    Student_Name_xxxxxxxx/
-      Student_Name_GradeSheet_${safeSegment("Assessment")}.pdf
-      Student_Name_ReportCard_${safeSegment("Assessment")}.pdf`}
+All_Students_GradeSheets.pdf        (all students, in scope order)
+All_Students_ReportCards.pdf        (when report cards are selected)`}
           </pre>
 
           {progress ? (

@@ -43,9 +43,24 @@ function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-export async function renderStudentDocumentPdf(
+type RenderedDocument = {
+  host: HTMLDivElement;
+  root: ReturnType<typeof createRoot>;
+  elements: HTMLElement[];
+  format: "a4" | "legal";
+  orientation: "portrait" | "landscape";
+  examTitle: string;
+};
+
+/**
+ * Render one student document off-screen and return its page elements while
+ * they are still mounted. Callers either build a PDF immediately (single
+ * document) or collect pages from several students and build one merged PDF.
+ * `cleanup` must always be called.
+ */
+async function renderStudentDocument(
   input: StudentDocumentInput
-): Promise<{ blob: Blob; filename: string }> {
+): Promise<RenderedDocument> {
   const host = document.createElement("div");
   host.style.cssText =
     "position:fixed;left:-10000px;top:0;width:1000px;background:#fff;pointer-events:none;z-index:-1;";
@@ -53,13 +68,13 @@ export async function renderStudentDocumentPdf(
   document.body.appendChild(host);
   const root = createRoot(host);
 
-  try {
-    // Prefer the assessment's full label ("Mid-Term") over the exam's own
-    // title/short code ("T1_MID") on every generated document.
-    const examTitle =
-      input.exam?.examComponent?.label || input.exam?.title || "Examination";
-    const examDate = input.exam?.startDate || new Date().toISOString();
+  // Prefer the assessment's full label ("Mid-Term") over the exam's own
+  // title/short code ("T1_MID") on every generated document.
+  const examTitle =
+    input.exam?.examComponent?.label || input.exam?.title || "Examination";
+  const examDate = input.exam?.startDate || new Date().toISOString();
 
+  try {
     if (input.kind === "GRADE_SHEET") {
       root.render(
         <GradeSheetTemplate
@@ -143,29 +158,71 @@ export async function renderStudentDocumentPdf(
       throw new Error("No document pages were rendered for this student");
     }
 
+    return { host, root, elements, format, orientation, examTitle };
+  } catch (err) {
+    root.unmount();
+    host.remove();
+    throw err;
+  }
+}
+
+function safeFilePart(value: string): string {
+  return String(value || "Document")
+    .replace(/[\\/:*?"<>|]+/g, "_")
+    .replace(/\s+/g, "_")
+    .slice(0, 80);
+}
+
+export async function renderStudentDocumentPdf(
+  input: StudentDocumentInput
+): Promise<{ blob: Blob; filename: string }> {
+  const rendered = await renderStudentDocument(input);
+  try {
     const blob = await createPdfBlob({
       kind: "pages",
-      elements,
+      elements: rendered.elements,
       page: {
-        format,
-        orientation,
+        format: rendered.format,
+        orientation: rendered.orientation,
         marginMm: 0,
         pagination: "fit",
       },
     });
-
-    const safe = (value: string) =>
-      String(value || "Document")
-        .replace(/[\\/:*?"<>|]+/g, "_")
-        .replace(/\s+/g, "_")
-        .slice(0, 80);
     const kindLabel = input.kind === "GRADE_SHEET" ? "GradeSheet" : "ReportCard";
     return {
       blob,
-      filename: `${safe(input.student.name)}_${kindLabel}_${safe(examTitle)}.pdf`,
+      filename: `${safeFilePart(input.student.name)}_${kindLabel}_${safeFilePart(
+        rendered.examTitle
+      )}.pdf`,
     };
   } finally {
-    root.unmount();
-    host.remove();
+    rendered.root.unmount();
+    rendered.host.remove();
   }
+}
+
+export type CollectedStudentPages = {
+  elements: HTMLElement[];
+  format: "a4" | "legal";
+  orientation: "portrait" | "landscape";
+  cleanup: () => void;
+};
+
+/**
+ * Render a student's pages and keep them mounted so the caller can merge
+ * several students into one PDF. Always call `cleanup` when done.
+ */
+export async function collectStudentDocumentPages(
+  input: StudentDocumentInput
+): Promise<CollectedStudentPages> {
+  const rendered = await renderStudentDocument(input);
+  return {
+    elements: rendered.elements,
+    format: rendered.format,
+    orientation: rendered.orientation,
+    cleanup: () => {
+      rendered.root.unmount();
+      rendered.host.remove();
+    },
+  };
 }

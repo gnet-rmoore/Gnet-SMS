@@ -130,18 +130,22 @@ function pageSize(page: PdfPageOptions): PdfJsOptions {
   };
 }
 
-async function renderPages(
+type PdfPagesState = { pdf?: jsPDF; outputPageCount: number };
+
+async function appendPages(
+  state: PdfPagesState,
   elements: readonly HTMLElement[],
   page: PdfPageOptions = {}
-): Promise<Blob> {
+): Promise<void> {
   const pages = normalizePdfPageElements(elements);
   if (!pages.length) throw new PdfDownloadError("No document pages were provided");
   assertPageOptions(page);
   const maxCanvasPixels = page.maxCanvasPixels ?? DEFAULT_MAX_CANVAS_PIXELS;
   const scale = page.scale ?? DEFAULT_SCALE;
-  let pdf: jsPDF | undefined;
-  let outputPageCount = 0;
+  let pdf = state.pdf;
+  let outputPageCount = state.outputPageCount;
 
+  try {
   for (const [index, element] of pages.entries()) {
     if (!element.isConnected) {
       throw new PdfDownloadError("The document page is no longer available");
@@ -319,10 +323,50 @@ async function renderPages(
     }
   }
 
-  if (!pdf || pdf.getNumberOfPages() !== outputPageCount) {
+  } finally {
+    state.pdf = pdf;
+    state.outputPageCount = outputPageCount;
+  }
+}
+
+async function renderPages(
+  elements: readonly HTMLElement[],
+  page: PdfPageOptions = {}
+): Promise<Blob> {
+  const state: PdfPagesState = { outputPageCount: 0 };
+  await appendPages(state, elements, page);
+  if (!state.pdf || state.pdf.getNumberOfPages() !== state.outputPageCount) {
     throw new PdfDownloadError("The PDF did not contain all requested pages");
   }
-  return pdf.output("blob");
+  return state.pdf.output("blob");
+}
+
+export type PdfPageAccumulator = {
+  add(elements: readonly HTMLElement[]): Promise<void>;
+  finish(): Blob;
+  pageCount(): number;
+};
+
+/**
+ * Incremental version of renderPages: add pages one student at a time so the
+ * DOM stays small while a single PDF grows across a whole class or term.
+ */
+export function createPdfPageAccumulator(
+  page: PdfPageOptions = {}
+): PdfPageAccumulator {
+  const state: PdfPagesState = { outputPageCount: 0 };
+  return {
+    async add(elements) {
+      await appendPages(state, elements, page);
+    },
+    finish() {
+      if (!state.pdf || state.pdf.getNumberOfPages() !== state.outputPageCount) {
+        throw new PdfDownloadError("The PDF did not contain all requested pages");
+      }
+      return state.pdf.output("blob");
+    },
+    pageCount: () => state.outputPageCount,
+  };
 }
 
 async function resolveSource(source: PdfDocumentSource): Promise<Blob> {
