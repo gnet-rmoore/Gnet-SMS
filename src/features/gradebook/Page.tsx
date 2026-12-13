@@ -371,7 +371,13 @@ export const Gradebook = () => {
 
   const examAutosave = useGradebookAutosave({
     scope: examScope,
-    entries: rows.map((r) => ({ studentId: r.studentId, grade: r.grade })),
+    // Only rows that can still change: submitted/accepted/locked marks are
+    // rejected by the server and would keep the draft in an error state.
+    entries: rows
+      .filter(
+        (r) => !r.isLocked && r.status !== "SUBMITTED" && r.status !== "ACCEPTED"
+      )
+      .map((r) => ({ studentId: r.studentId, grade: r.grade })),
     enabled: Boolean(examScope) && hubMode === "exams",
     syncDraft: syncExamDraft,
   });
@@ -635,14 +641,27 @@ export const Gradebook = () => {
       assessmentRows
         .filter((r) => !r.needsStream)
         .flatMap((r) =>
-          columnsForRow(r).map((col) => ({
-            studentId: r.studentId,
-            structureColumnId: col.id,
-            grade: r.cells[col.id]?.grade ?? null,
-            isIncomplete: Boolean(r.cells[col.id]?.isIncomplete),
-          }))
+          columnsForRow(r)
+            .filter((col) => {
+              const cell = r.cells[col.id];
+              if (!cell) return true;
+              if (cell.isReopened) return true;
+              // With a grant the server decides per cell.
+              if (mineGrants.length) return true;
+              return (
+                !cell.isLocked &&
+                cell.status !== "SUBMITTED" &&
+                cell.status !== "ACCEPTED"
+              );
+            })
+            .map((col) => ({
+              studentId: r.studentId,
+              structureColumnId: col.id,
+              grade: r.cells[col.id]?.grade ?? null,
+              isIncomplete: Boolean(r.cells[col.id]?.isIncomplete),
+            }))
         ),
-    [assessmentRows, columnsForRow]
+    [assessmentRows, columnsForRow, mineGrants]
   );
 
   const assessmentAutosave = useGradebookAutosave({
