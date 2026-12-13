@@ -10,17 +10,24 @@ import {
   MessageSquare,
   BookOpen,
   FileEdit,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  School,
+  User,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Link } from "react-router-dom";
 import { UserAvatar } from "../../../components/UserAvatar";
 import {
+  buildReviewMatrix,
   displayScore,
+  filterByStreamTab,
   gradebookHref,
   groupBundlesByAssessment,
   groupIntoBundles,
-  groupTeacherGradesBySubject,
   groupUntouchedBySubject,
+  reviewStreamTabs,
   teacherSubmissionTabOf,
   type AssessmentGroup,
   type ReviewGrade,
@@ -46,7 +53,7 @@ const TABS: {
 }[] = [
   { id: "RETURNED", label: "Returned", hint: "Fix and resubmit" },
   { id: "IN_REVIEW", label: "In review", hint: "Awaiting approval" },
-  { id: "UNSUBMITTED", label: "Unsubmitted", hint: "Entered but not sent for review" },
+  { id: "UNSUBMITTED", label: "Submitted", hint: "Saved marks not yet sent for review" },
   { id: "UNTOUCHED", label: "Untouched", hint: "Assigned to you with no grades entered yet" },
   { id: "APPROVED", label: "Approved", hint: "Locked marks" },
 ];
@@ -67,24 +74,72 @@ const TAB_ICON: Record<ViewTab, React.ReactNode> = {
   APPROVED: <CheckCircle2 className="w-3.5 h-3.5" />,
 };
 
-const assessmentKeyOf = (g: ReviewGrade) =>
-  g.examComponentId || g.examId || g.assessmentTitle || "assessment";
+function Meta({
+  icon: Icon,
+  label,
+  value,
+  muted,
+}: {
+  icon: React.ElementType;
+  label: string;
+  value: string;
+  muted?: boolean;
+}) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+      <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+        {label}
+      </span>
+      <span
+        title={value}
+        className={`truncate ${
+          muted ? "text-xs font-semibold text-slate-400" : "text-sm font-extrabold text-slate-900"
+        }`}
+      >
+        {value}
+      </span>
+    </span>
+  );
+}
 
-const assessmentTitleOf = (g: ReviewGrade) =>
-  g.assessmentTitle || g.examComponent?.label || g.exam?.title || "Assessment";
-
-const columnLabelOf = (g: ReviewGrade) =>
-  g.structureColumn?.shortCode ||
-  g.structureColumn?.label ||
-  g.structureColumnId ||
-  "Overall";
+const scoreTone = (tab: TeacherSubmissionTab) =>
+  tab === "RETURNED"
+    ? "bg-rose-50 text-rose-700"
+    : tab === "IN_REVIEW"
+      ? "bg-amber-50 text-amber-700"
+      : tab === "APPROVED"
+        ? "bg-emerald-50 text-emerald-700"
+        : "bg-slate-100 text-slate-600";
 
 export function TeacherSubmissions({ slug, grades, untouched, loading, periods }: Props) {
   const [tab, setTab] = React.useState<ViewTab>("RETURNED");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [term, setTerm] = React.useState("ALL");
   const [assessment, setAssessment] = React.useState("ALL");
+  const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
+  const [streamTab, setStreamTab] = React.useState<Record<string, string>>({});
   const tabInitialized = React.useRef(false);
+
+  const toggleExpand = (key: string) =>
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const avgOf = (list: ReviewGrade[]) => {
+    const scores = list.flatMap((g) => {
+      if (g.score == null || Number.isNaN(g.score)) return [];
+      if (g.structureColumn && g.structureColumn.maxScore > 0) {
+        return [(g.score / g.structureColumn.maxScore) * 100];
+      }
+      return [g.score];
+    });
+    if (!scores.length) return null;
+    return scores.reduce((a, b) => a + b, 0) / scores.length;
+  };
 
   const counts = React.useMemo(() => {
     const c: Record<TeacherSubmissionTab, number> = {
@@ -134,19 +189,14 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
     [tabGrades]
   );
 
-  const visibleGrades = React.useMemo(
+  const visibleGroups = React.useMemo(
     () =>
-      tabGrades.filter(
-        (g) =>
-          (term === "ALL" || (g.examComponent?.periodId || "") === term) &&
-          (assessment === "ALL" || assessmentKeyOf(g) === assessment)
+      assessmentGroups.filter(
+        (group) =>
+          (term === "ALL" || (group.periodId || "") === term) &&
+          (assessment === "ALL" || group.key === assessment)
       ),
-    [tabGrades, term, assessment]
-  );
-
-  const subjectGroups = React.useMemo(
-    () => groupTeacherGradesBySubject(visibleGrades),
-    [visibleGrades]
+    [assessmentGroups, term, assessment]
   );
 
   const visibleUntouched = React.useMemo(() => {
@@ -227,7 +277,7 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
           <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center mb-3">
             <FileEdit className="w-5 h-5" />
           </div>
-          <p className="text-xs text-slate-500 font-medium">Unsubmitted</p>
+          <p className="text-xs text-slate-500 font-medium">Submitted</p>
           <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono mt-1">
             {counts.UNSUBMITTED}
           </p>
@@ -390,7 +440,7 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
             ))}
           </div>
         )
-      ) : subjectGroups.length === 0 ? (
+      ) : visibleGroups.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-[32px] border border-dashed border-slate-200">
           <div className="w-14 h-14 bg-slate-50 rounded-2xl flex items-center justify-center mx-auto mb-4 text-slate-300">
             {TAB_ICON[tab]}
@@ -401,7 +451,7 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
               : tab === "IN_REVIEW"
                 ? "Nothing in review"
                 : tab === "UNSUBMITTED"
-                  ? "Nothing unsubmitted"
+                  ? "Nothing submitted"
                   : "No approved marks yet"}
           </h3>
           <p className="text-slate-500 max-w-sm mx-auto mt-2 text-sm">
@@ -410,7 +460,7 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
               : tab === "IN_REVIEW"
                 ? "Submit marks from Gradebook to send them for review."
                 : tab === "UNSUBMITTED"
-                  ? "Marks you entered but have not submitted appear here."
+                  ? "Marks you saved but have not sent for review appear here."
                   : "Approved grades appear here after leadership signs off."}
           </p>
           {tab !== "APPROVED" && (
@@ -424,130 +474,296 @@ export function TeacherSubmissions({ slug, grades, untouched, loading, periods }
           )}
         </div>
       ) : (
-        <div className="space-y-6">
-          {subjectGroups.map((group, index) => (
-            <motion.section
-              key={group.key}
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.15) }}
-              className="bg-white rounded-[32px] border border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden"
-            >
-              <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-50">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-lg font-extrabold tracking-tight text-slate-900 truncate">
-                      {group.subjectName}
-                    </h3>
-                    {group.subjectCode && (
-                      <span className="font-mono text-[11px] font-bold text-slate-400">
-                        {group.subjectCode}
+        <div className="space-y-8">
+          {visibleGroups.map((group) => {
+            const groupAvg = avgOf(group.grades);
+            return (
+              <section key={group.key} className="space-y-3">
+                <div className="flex flex-col gap-2 rounded-[24px] border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-indigo-600">
+                      <ClipboardList className="h-3.5 w-3.5" />
+                      Assessment
+                    </div>
+                    <h2 className="mt-1 truncate text-lg font-extrabold tracking-tight text-slate-900">
+                      {group.title}
+                    </h2>
+                    <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-slate-500">
+                      {group.subjectName ? <span>{group.subjectName}</span> : null}
+                      <span>
+                        {group.bundles.length} subject submission
+                        {group.bundles.length === 1 ? "" : "s"}
                       </span>
-                    )}
+                      <span>{group.grades.length} marks</span>
+                      {groupAvg != null ? <span>avg {groupAvg.toFixed(0)}%</span> : null}
+                    </p>
                   </div>
-                  <p className="text-xs text-slate-500 font-medium mt-1 truncate">
-                    {group.classroomNames.join(" · ") || "Classroom"} ·{" "}
-                    {group.grades.length} mark{group.grades.length === 1 ? "" : "s"} ·{" "}
+                  <span className="w-fit rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-extrabold text-slate-600">
                     {format(new Date(group.updatedAt), "MMM d, h:mm a")}
-                  </p>
+                  </span>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {(["RETURNED", "IN_REVIEW", "UNSUBMITTED", "APPROVED"] as const).map(
-                    (key) =>
-                      group.counts[key] > 0 ? (
-                        <span
-                          key={key}
-                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold ${TAB_TONE[key]}`}
-                        >
-                          {TAB_ICON[key]}
-                          {group.counts[key]}
-                        </span>
-                      ) : null
-                  )}
-                  <Link
-                    to={gradebookHref(slug, group.grades[0])}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm"
-                  >
-                    Open
-                    <ArrowRight className="w-4 h-4" />
-                  </Link>
-                </div>
-              </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[620px] text-left">
-                  <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                      <th className="px-5 py-3">Student</th>
-                      <th className="px-4 py-3">Assessment</th>
-                      <th className="px-4 py-3">Column</th>
-                      <th className="px-4 py-3 text-right">Score</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-5 py-3 text-right">Updated</th>
-                      <th className="px-3 py-3" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-50">
-                    {group.grades.map((grade) => {
-                      const name = grade.student?.name || "Student";
-                      const rowTab = teacherSubmissionTabOf(grade);
-                      return (
-                        <tr key={grade.id} className="hover:bg-slate-50/70">
-                          <td className="px-5 py-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <UserAvatar name={name} userId={grade.student?.id} size="sm" />
-                              <div className="min-w-0">
-                                <p className="text-sm font-extrabold tracking-tight text-slate-900 truncate">
-                                  {name}
-                                </p>
-                                {rowTab === "RETURNED" && grade.feedback && (
-                                  <p className="text-xs text-rose-600 truncate max-w-[220px] flex items-center gap-1">
-                                    <MessageSquare className="w-3 h-3 shrink-0" />
-                                    {grade.feedback}
-                                  </p>
+                <div className="space-y-4">
+                  {group.bundles.map((bundle) => {
+                    const open = expanded.has(bundle.key);
+                    const streamScoped = bundle.grades.some((g) => g.subjectStreamScoped);
+                    const tabs = streamScoped ? reviewStreamTabs(bundle.grades) : [];
+                    const activeTab = streamScoped ? streamTab[bundle.key] || "ALL" : "ALL";
+                    const matrix = buildReviewMatrix(
+                      streamScoped
+                        ? filterByStreamTab(bundle.grades, activeTab)
+                        : bundle.grades
+                    );
+                    const bundleAvg = avgOf(bundle.grades);
+                    const feedback = bundle.grades.find((g) => g.feedback)?.feedback;
+                    return (
+                      <div
+                        key={bundle.key}
+                        className={`overflow-hidden rounded-[24px] border bg-white transition-shadow ${
+                          open
+                            ? "border-indigo-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.08)]"
+                            : "border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04)]"
+                        }`}
+                      >
+                        <div className="p-4 sm:p-5">
+                          <div className="flex items-start gap-3">
+                            <div className="min-w-0 flex-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleExpand(bundle.key)}
+                                aria-expanded={open}
+                                className="group flex max-w-full items-center gap-2 text-left"
+                              >
+                                <h3 className="truncate text-base font-extrabold tracking-tight text-slate-900 transition-colors group-hover:text-indigo-700 sm:text-lg">
+                                  {bundle.subjectName || "Subject"}
+                                </h3>
+                                <span
+                                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${TAB_TONE[tab]}`}
+                                >
+                                  {TABS.find((item) => item.id === tab)?.label}
+                                </span>
+                                {open ? (
+                                  <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                                ) : (
+                                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
                                 )}
+                              </button>
+                              <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2">
+                                <Meta icon={School} label="Class" value={bundle.classroomName} />
+                                <Meta icon={User} label="Teacher" value={bundle.teacherName} />
+                                <Meta
+                                  icon={Clock}
+                                  label="Updated"
+                                  value={format(new Date(bundle.updatedAt), "MMM d, h:mm a")}
+                                  muted
+                                />
                               </div>
+                              {feedback ? (
+                                <p className="mt-2 flex items-center gap-1 truncate text-xs font-medium text-rose-600">
+                                  <MessageSquare className="h-3 w-3 shrink-0" />
+                                  {feedback}
+                                </p>
+                              ) : null}
                             </div>
-                          </td>
-                          <td className="px-4 py-3 text-sm font-medium text-slate-600 max-w-[180px] truncate">
-                            {assessmentTitleOf(grade)}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="font-mono text-xs font-bold text-slate-500">
-                              {columnLabelOf(grade)}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-right font-mono font-extrabold text-slate-900 whitespace-nowrap">
-                            {displayScore(grade)}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider ${TAB_TONE[rowTab]}`}
+                            <div className="hidden shrink-0 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-right sm:block">
+                              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                                Marks
+                              </p>
+                              <p className="font-mono text-xl font-extrabold leading-tight text-slate-900">
+                                {bundle.grades.length}
+                              </p>
+                              {bundleAvg != null ? (
+                                <p className="text-[11px] font-bold text-slate-500">
+                                  avg {bundleAvg.toFixed(0)}%
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                          <div className="mt-4 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleExpand(bundle.key)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
                             >
-                              {TAB_ICON[rowTab]}
-                              {TABS.find((item) => item.id === rowTab)?.label}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3 text-right text-xs font-medium text-slate-400 whitespace-nowrap">
-                            {format(new Date(grade.updatedAt || grade.enteredAt), "MMM d, h:mm a")}
-                          </td>
-                          <td className="px-3 py-3 text-right">
+                              {open ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4" />
+                              )}
+                              {open ? "Hide marks" : `Review ${bundle.grades.length} marks`}
+                            </button>
                             <Link
-                              to={gradebookHref(slug, grade)}
-                              aria-label={`Open ${assessmentTitleOf(grade)} in gradebook`}
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-50 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
+                              to={gradebookHref(slug, bundle)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-indigo-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50/50"
                             >
-                              <ArrowRight className="w-4 h-4" />
+                              <ArrowRight className="h-3.5 w-3.5" />
+                              Open gradebook
                             </Link>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </motion.section>
-          ))}
+                          </div>
+                        </div>
+
+                        {open ? (
+                          <div className="border-t border-slate-100">
+                            {tabs.length > 1 ? (
+                              <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+                                <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400">
+                                  Stream
+                                </span>
+                                {tabs.map((tabItem) => (
+                                  <button
+                                    key={tabItem.key}
+                                    type="button"
+                                    aria-pressed={activeTab === tabItem.key}
+                                    onClick={() =>
+                                      setStreamTab((previous) => ({
+                                        ...previous,
+                                        [bundle.key]: tabItem.key,
+                                      }))
+                                    }
+                                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                                      activeTab === tabItem.key
+                                        ? "border-indigo-600 bg-indigo-600 text-white"
+                                        : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                                    }`}
+                                  >
+                                    {tabItem.label}
+                                    <span
+                                      className={`font-mono ${
+                                        activeTab === tabItem.key
+                                          ? "text-white/80"
+                                          : "text-slate-400"
+                                      }`}
+                                    >
+                                      {tabItem.count}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            ) : null}
+                            {matrix.rows.length === 0 ? (
+                              <div className="px-5 py-10 text-center">
+                                <BookOpen className="mx-auto h-6 w-6 text-slate-300" />
+                                <p className="mt-2 text-sm font-bold text-slate-600">
+                                  No marks in this stream
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="overflow-x-auto">
+                                <table className="w-full min-w-[620px] text-left text-sm">
+                                  <thead>
+                                    <tr className="border-y border-slate-100 bg-slate-50/80 text-[10px] uppercase tracking-[0.12em] text-slate-500">
+                                      <th className="sticky left-0 z-20 min-w-[15rem] bg-slate-50/95 px-4 py-3 font-extrabold">
+                                        Student
+                                      </th>
+                                      {streamScoped ? (
+                                        <th className="px-3 py-3 font-extrabold">Stream</th>
+                                      ) : null}
+                                      {matrix.columns.map((column) => (
+                                        <th
+                                          key={column.key}
+                                          className="min-w-[7rem] px-3 py-3 text-center font-extrabold"
+                                        >
+                                          <span className="block text-slate-700">
+                                            {column.column?.shortCode ||
+                                              column.column?.label ||
+                                              "Legacy"}
+                                          </span>
+                                          {column.column ? (
+                                            <span className="block font-mono text-[10px] font-bold normal-case tracking-normal text-slate-400">
+                                              /{column.column.maxScore} ·{" "}
+                                              {column.column.weightPct}%
+                                            </span>
+                                          ) : null}
+                                        </th>
+                                      ))}
+                                      <th className="px-4 py-3 text-center font-extrabold">
+                                        Total
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-50">
+                                    {matrix.rows.map((row) => (
+                                      <tr
+                                        key={row.studentId}
+                                        className="group transition-colors hover:bg-slate-50/80"
+                                      >
+                                        <td className="sticky left-0 z-10 bg-white px-4 py-3 group-hover:bg-slate-50">
+                                          <div className="flex min-w-0 items-center gap-2.5">
+                                            <UserAvatar
+                                              name={row.student?.name || "Student"}
+                                              userId={row.student?.id}
+                                              size="sm"
+                                            />
+                                            <div className="min-w-0">
+                                              <p className="truncate text-sm font-extrabold tracking-tight text-slate-900">
+                                                {row.student?.name || "Student"}
+                                              </p>
+                                              <p className="truncate text-xs font-medium text-slate-500">
+                                                {row.student?.email || "—"}
+                                              </p>
+                                            </div>
+                                          </div>
+                                        </td>
+                                        {streamScoped ? (
+                                          <td className="px-3 py-3">
+                                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                                              {row.stream || "None"}
+                                            </span>
+                                          </td>
+                                        ) : null}
+                                        {matrix.columns.map((column) => {
+                                          const grade = row.cells[column.columnId];
+                                          if (!grade) {
+                                            return (
+                                              <td
+                                                key={column.key}
+                                                className="px-3 py-3 text-center text-slate-300"
+                                              >
+                                                –
+                                              </td>
+                                            );
+                                          }
+                                          const rowTab = teacherSubmissionTabOf(grade);
+                                          return (
+                                            <td
+                                              key={column.key}
+                                              className="px-3 py-3 text-center"
+                                            >
+                                              <span
+                                                className={`inline-block rounded-lg px-2 py-0.5 font-mono text-xs font-extrabold ${scoreTone(rowTab)}`}
+                                              >
+                                                {displayScore(grade)}
+                                              </span>
+                                            </td>
+                                          );
+                                        })}
+                                        <td className="px-4 py-3 text-center">
+                                          <p className="font-mono text-sm font-extrabold text-slate-900">
+                                            {row.total.weighted != null
+                                              ? `${row.total.weighted.toFixed(1)}%`
+                                              : "—"}
+                                          </p>
+                                          <p className="font-mono text-[10px] font-bold text-slate-400">
+                                            {row.total.possible > 0
+                                              ? `${row.total.earned}/${row.total.possible}`
+                                              : `${row.total.entered} entered`}
+                                          </p>
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
     </div>
