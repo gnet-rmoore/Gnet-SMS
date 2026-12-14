@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   Search,
   Filter,
+  Lock,
+  AlertTriangle,
 } from "lucide-react";
 import { motion } from "motion/react";
 import type { SyncStatus } from "../hooks/useGradebookAutosave";
@@ -69,6 +71,15 @@ export type GradebookAssessmentSheetProps = {
     columnId: string,
     cell: AssessmentGradeCell | undefined
   ) => boolean;
+  /** Human reason for a disabled cell (tooltip). */
+  cellLockReason?: (
+    studentId: string,
+    columnId: string,
+    cell: AssessmentGradeCell | undefined
+  ) => string | null;
+  /** Closed submission window (teachers only). */
+  submissionWindowBlocked?: boolean;
+  submissionWindowState?: string | null;
   grantBanner?: string | null;
   syncStatus: SyncStatus;
   lastSavedAt?: string | null;
@@ -143,6 +154,9 @@ export function GradebookAssessmentSheet({
   onChangeGrade,
   onToggleIncomplete,
   cellEditable,
+  cellLockReason,
+  submissionWindowBlocked,
+  submissionWindowState,
   grantBanner,
   syncStatus,
   lastSavedAt,
@@ -217,6 +231,20 @@ export function GradebookAssessmentSheet({
     () => tabColumns.filter((c) => c.isActive !== false),
     [tabColumns]
   );
+
+  /**
+   * Students whose own structure columns do not appear in the merged header:
+   * every cell would render as "–". Surface it instead of looking uneditable.
+   */
+  const unmatchedStructureRows = useMemo(() => {
+    const headerIds = new Set(activeColumns.map((column) => column.id));
+    return streamRows.filter(
+      (row) =>
+        Array.isArray(row.structureColumnIds) &&
+        row.structureColumnIds.length > 0 &&
+        !row.structureColumnIds.some((id) => headerIds.has(id))
+    );
+  }, [streamRows, activeColumns]);
 
   /** Active columns that apply to one student (its stream structure). */
   const columnsForRow = React.useCallback(
@@ -404,7 +432,17 @@ export function GradebookAssessmentSheet({
         >
           –
         </td>
-      ) : null;
+      ) : (
+        <div
+          key={col.id}
+          title={t("gradebook.notInStream", {
+            defaultValue: "This column is not part of the student's stream",
+          })}
+          className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-3 text-center text-xs font-bold text-slate-300"
+        >
+          –
+        </div>
+      );
     }
     const cell = row.cells[col.id] || {
       grade: null,
@@ -428,6 +466,9 @@ export function GradebookAssessmentSheet({
         : false;
     const isActive = col.id === activeColumnId;
     const locked = !editable;
+    const lockReason = locked
+      ? cellLockReason?.(row.studentId, col.id, cell) || null
+      : null;
     const maxScore = defaultMaxScoreForColumn(rowColumn);
     // When the missing filter is on, point at every empty/zero cell.
     const missingHighlight = showMissingOnly && isMissingGrade(cell.grade);
@@ -436,6 +477,7 @@ export function GradebookAssessmentSheet({
       return (
         <div
           key={col.id}
+          title={lockReason || undefined}
           className={`rounded-2xl border p-3 space-y-2 transition-colors ${
             isActive
               ? "border-indigo-300 bg-indigo-50/50 ring-1 ring-indigo-200"
@@ -496,6 +538,7 @@ export function GradebookAssessmentSheet({
     return (
       <td
         key={col.id}
+        title={lockReason || undefined}
         className={`p-2 sm:p-2.5 text-center border-r border-slate-100/80 transition-colors ${
           isActive ? "bg-indigo-50/40" : ""
         } ${locked ? "bg-slate-50/50" : ""} ${
@@ -643,6 +686,34 @@ export function GradebookAssessmentSheet({
         </div>
       ) : null}
 
+      {submissionWindowBlocked ? (
+        <div className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            The submission window is{" "}
+            {String(submissionWindowState || "").toLowerCase() || "closed"}. Only
+            reopened or granted marks can be edited right now.
+          </p>
+        </div>
+      ) : null}
+
+      {unmatchedStructureRows.length ? (
+        <div className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            {unmatchedStructureRows.length} student
+            {unmatchedStructureRows.length === 1 ? "" : "s"} have grade columns that
+            are not part of this assessment&apos;s structure (
+            {unmatchedStructureRows
+              .slice(0, 3)
+              .map((row) => row.student.name)
+              .join(", ")}
+            {unmatchedStructureRows.length > 3 ? "…" : ""}). Their cells cannot be
+            edited until the structure is migrated.
+          </p>
+        </div>
+      ) : null}
+
       {/* Executive context band */}
       <div
         className={`rounded-[32px] overflow-hidden border border-slate-800 ${SMS_SHADOW_SURFACE}`}
@@ -781,6 +852,13 @@ export function GradebookAssessmentSheet({
           ) : null}
         </button>
       </div>
+
+      {streamEnforcement ? (
+        <p className="px-1 text-[11px] font-medium text-slate-400">
+          “–” means the column is not part of that student&apos;s structure · a grey
+          input is locked for review or outside the submission window.
+        </p>
+      ) : null}
 
       {streamScoped && streamRows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-8 text-center">

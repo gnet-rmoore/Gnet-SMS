@@ -741,6 +741,35 @@ export const Gradebook = () => {
 
   const isAdminGrader = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "");
 
+  const assessmentGrantCellOk = (
+    columnId: string,
+    cell:
+      | {
+          grade: number | null;
+          status: string;
+          isLocked: boolean;
+          isIncomplete?: boolean;
+          isReopened?: boolean;
+        }
+      | undefined
+  ) => {
+    if (!assessmentClassId || !assessmentId) return false;
+    const col = structureColumns.find((c) => c.id === columnId);
+    if (!col) return false;
+    return grantAllowsPeriodCell({
+      grants: mineGrants,
+      classId: assessmentClassId,
+      subjectId: assessmentSubjectId,
+      column: {
+        id: assessmentId,
+        label: assessmentMeta?.label || "",
+        shortCode: assessmentMeta?.shortCode || "",
+        componentType: col.componentType,
+      },
+      cell: cell || {},
+    });
+  };
+
   const assessmentCellEditable = (
     studentId: string,
     columnId: string,
@@ -759,30 +788,47 @@ export const Gradebook = () => {
       ? windowStateAt(assessmentMeta.submissionWindow, now)
       : null;
     const windowBlocked = Boolean(state) && state !== "OPEN";
-    const grantCellOk = () => {
-      if (!assessmentClassId || !assessmentId) return false;
-      const col = structureColumns.find((c) => c.id === columnId);
-      if (!col) return false;
-      return grantAllowsPeriodCell({
-        grants: mineGrants,
-        classId: assessmentClassId,
-        subjectId: assessmentSubjectId,
-        column: {
-          id: assessmentId,
-          label: assessmentMeta?.label || "",
-          shortCode: assessmentMeta?.shortCode || "",
-          componentType: col.componentType,
-        },
-        cell: cell || {},
-      });
-    };
     // Outside the window only reopened cells and granted cells stay editable.
-    if (windowBlocked && !cell?.isReopened && !grantCellOk()) return false;
+    if (windowBlocked && !cell?.isReopened && !assessmentGrantCellOk(columnId, cell)) {
+      return false;
+    }
     if (!cell) return true;
     if (!cell.isLocked && cell.status !== "SUBMITTED" && cell.status !== "ACCEPTED") {
       return true;
     }
-    return grantCellOk();
+    return assessmentGrantCellOk(columnId, cell);
+  };
+
+  /** Why a cell is not editable - shown as a tooltip on the disabled input. */
+  const assessmentCellLockReason = (
+    studentId: string,
+    columnId: string,
+    cell:
+      | {
+          grade: number | null;
+          status: string;
+          isLocked: boolean;
+          isIncomplete?: boolean;
+          isReopened?: boolean;
+        }
+      | undefined
+  ): string | null => {
+    if (isAdminGrader) return null;
+    if (assessmentCellEditable(studentId, columnId, cell)) return null;
+    const state = assessmentMeta?.submissionWindow
+      ? windowStateAt(assessmentMeta.submissionWindow, now)
+      : null;
+    const windowBlocked = Boolean(state) && state !== "OPEN";
+    if (windowBlocked && !cell?.isReopened && !assessmentGrantCellOk(columnId, cell)) {
+      return `The submission window is ${String(state).toLowerCase()}. Only reopened or granted marks can be edited.`;
+    }
+    if (cell?.isLocked || cell?.status === "ACCEPTED") {
+      return "This mark is approved and locked. Ask an administrator to reopen it or grant edit access.";
+    }
+    if (cell?.status === "SUBMITTED") {
+      return "This mark is submitted and awaiting review. It becomes editable if it is returned.";
+    }
+    return "This mark is locked.";
   };
 
   const handleAssessmentToggleIncomplete = (
@@ -1250,6 +1296,13 @@ export const Gradebook = () => {
               : undefined
           }
           cellEditable={assessmentCellEditable}
+          cellLockReason={assessmentCellLockReason}
+          submissionWindowState={currentWindowState}
+          submissionWindowBlocked={
+            !isAdminGrader &&
+            Boolean(currentWindowState) &&
+            currentWindowState !== "OPEN"
+          }
           grantBanner={grantBanner}
           syncStatus={assessmentAutosave.status}
           lastSavedAt={assessmentAutosave.lastSavedAt}
