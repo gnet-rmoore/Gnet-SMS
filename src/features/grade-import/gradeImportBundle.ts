@@ -325,7 +325,9 @@ export function buildGradeScopeIndexFromRooms(
   streams: string[] = []
 ): GradeScopeRef[] {
   const refs: GradeScopeRef[] = [];
-  const streamKeys: Array<string | null> = streams.length ? streams : [null];
+  // Include the stream-less ref: All-students templates have no Stream column,
+  // and the API resolves a scoped subject's own stream when none is requested.
+  const streamKeys: Array<string | null> = streams.length ? [null, ...streams] : [null];
   for (const room of rooms) {
     for (const assessment of assessments) {
       for (const stream of streamKeys) {

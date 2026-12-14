@@ -132,6 +132,7 @@ export function SchoolGradeImportPage() {
   const [previewDirty, setPreviewDirty] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
   const reviewRevisionRef = React.useRef(0);
+  const reviewRequestRef = React.useRef(0);
   const [bundleGroups, setBundleGroups] = useState<GradeImportGroup[]>([]);
   const [bundleIssues, setBundleIssues] = useState<GradeImportIssue[]>([]);
   const [bundleEditingKey, setBundleEditingKey] = useState("");
@@ -501,12 +502,12 @@ export function SchoolGradeImportPage() {
     t,
   ]);
 
-  const maxScoreForRow = (row: GradeImportRow) =>
+  const maxScoreForRow = (row: GradeImportRow): number | null =>
     scopedPayload?.columns.find(
       (column) =>
         column.assessmentId === row.assessmentId &&
         column.structureColumnId === row.structureColumnId,
-    )?.maxScore ?? 0;
+    )?.maxScore ?? null;
 
   const updateRowGrade = (index: number, value: string) => {
     const row = canonicalRows[index];
@@ -516,7 +517,7 @@ export function SchoolGradeImportPage() {
     );
     setLocalErrors((previous) => ({
       ...previous,
-      [index]: gradeInputErrors(value, maxScoreForRow(row)),
+      [index]: gradeInputErrors(value, maxScoreForRow(row) ?? Number.POSITIVE_INFINITY),
     }));
     reviewRevisionRef.current += 1;
     setPreviewDirty(true);
@@ -558,6 +559,7 @@ export function SchoolGradeImportPage() {
     if (!previewDirty || step !== "review" || !scopedPayload || !schoolId) return;
     const revision = reviewRevisionRef.current;
     const timer = window.setTimeout(async () => {
+      const requestId = ++reviewRequestRef.current;
       setReviewBusy(true);
       setError("");
       try {
@@ -571,7 +573,7 @@ export function SchoolGradeImportPage() {
         if (reviewRevisionRef.current !== revision) return;
         setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
       } finally {
-        if (reviewRevisionRef.current === revision) setReviewBusy(false);
+        if (reviewRequestRef.current === requestId) setReviewBusy(false);
       }
     }, 600);
     return () => window.clearTimeout(timer);
@@ -807,6 +809,10 @@ export function SchoolGradeImportPage() {
     setPreview(null);
     setResult(null);
     setStep("setup");
+    // Invalidate any in-flight review revalidation for the previous upload.
+    reviewRevisionRef.current += 1;
+    reviewRequestRef.current += 1;
+    setReviewBusy(false);
     try {
       if (scopedPayload.limits.maxFileBytes && file.size > scopedPayload.limits.maxFileBytes) {
         setError(
@@ -951,8 +957,14 @@ export function SchoolGradeImportPage() {
 
   const openBundleGroup = (group: GradeImportGroup) => {
     reviewRevisionRef.current += 1;
+    reviewRequestRef.current += 1;
     setReviewBusy(false);
     setBundleEditingKey(group.key);
+    // Keep the selected room/period/assessment in sync with the group so the
+    // review screen shows (and can submit) the assessment it actually holds.
+    setRoomId(group.ref.gradingClassroomId);
+    setPeriodId(group.ref.periodId || "");
+    setAssessmentId(group.ref.assessmentId);
     setScopedPayload(group.payload);
     setCanonicalRows(group.rows.map((row) => ({ ...row })));
     setOriginalRows(group.rows.map((row) => ({ ...row })));
@@ -1781,7 +1793,7 @@ export function SchoolGradeImportPage() {
                                   className={`w-24 rounded-lg border px-2.5 py-1.5 text-sm font-bold text-slate-900 outline-none transition focus:ring-2 ${errors.length ? "border-rose-300 bg-rose-50 focus:ring-rose-100" : "border-slate-200 bg-white focus:border-indigo-400 focus:ring-indigo-100"}`}
                                 />
                                 <span className="text-[11px] font-bold text-slate-400">
-                                  max {maxScore}
+                                  {maxScore != null ? `max ${maxScore}` : ""}
                                 </span>
                               </div>
                             </td>

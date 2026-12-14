@@ -73,8 +73,12 @@ function payload(streamEnforcement: boolean): GradeImportTemplatePayload {
 }
 
 assert(
-  buildSimpleGradeHeaders(payload(true), "a1").includes("Stream"),
-  "a legacy payload keeps the stream column when streams are enforced"
+  !buildSimpleGradeHeaders(payload(true), "a1").includes("Stream"),
+  "school-wide stream enforcement alone does not add the Stream column"
+);
+assert(
+  buildSimpleGradeHeaders({ ...payload(true), stream: "ARTS" }, "a1").includes("Stream"),
+  "a legacy payload with a resolved subject stream keeps the column"
 );
 assert(
   !buildSimpleGradeHeaders(payload(false), "a1").includes("Stream"),
@@ -120,7 +124,13 @@ const parsed = parseSimpleGradeRecords(matrix);
 assert(parsed.parseErrors.length === 0, "a stream template parses cleanly");
 assert(parsed.rows[0]?.stream === "ARTS", "the stream cell is recognized");
 
-const arts = resolveSimpleGradeRows(parsed, payload(true), "a1");
+const scopedPayload: GradeImportTemplatePayload = {
+  ...payload(true),
+  subjectStreamScoped: true,
+  subjectStreamScope: "ARTS",
+};
+
+const arts = resolveSimpleGradeRows(parsed, scopedPayload, "a1");
 assert(arts.errors.length === 0, "Arts row resolves without errors");
 assert(arts.rows[0]?.studentId === "st1", "the stream disambiguates the student name");
 
@@ -130,7 +140,7 @@ const ambiguousMatrix = [
 ];
 const ambiguous = resolveSimpleGradeRows(
   parseSimpleGradeRecords(ambiguousMatrix),
-  payload(true),
+  scopedPayload,
   "a1"
 );
 assert(
@@ -144,7 +154,7 @@ const mismatchMatrix = [
 ];
 const mismatch = resolveSimpleGradeRows(
   parseSimpleGradeRecords(mismatchMatrix),
-  payload(true),
+  scopedPayload,
   "a1"
 );
 assert(
@@ -262,6 +272,51 @@ assert(
 assert(
   scopedWorkbookHeaders.includes("Stream"),
   "the Arts/Science workbook has a Stream column"
+);
+
+// Row alignment: dropping the Stream column must not shift scores into it.
+async function workbookMatrix(template: GradeImportTemplatePayload): Promise<unknown[][]> {
+  const bytes = await buildSimpleSchoolGradeImportWorkbook(template, "a1");
+  const workbook = XLSX.read(bytes, { type: "array" });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  return XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 }) as unknown[][];
+}
+const gradeCells = {
+  "st1:s1:a1::HW": {
+    grade: 8,
+    status: "DRAFT",
+    isLocked: false,
+    isIncomplete: false,
+    incompleteNote: null,
+    notes: null,
+  },
+};
+const unscopedMatrix = await workbookMatrix({
+  ...payload(true),
+  subjectStreamScoped: false,
+  subjectStreamScope: "ALL",
+  cells: gradeCells,
+});
+const unscopedHeaders = (unscopedMatrix[0] || []).map(String);
+const unscopedRow = (unscopedMatrix[1] || []).map(String);
+assert(
+  unscopedHeaders.indexOf("Homework") >= 0 &&
+    unscopedRow[unscopedHeaders.indexOf("Homework")] === "8",
+  "an All-students workbook row keeps scores aligned when Stream is omitted"
+);
+
+const scopedMatrix = await workbookMatrix({
+  ...payload(true),
+  subjectStreamScoped: true,
+  subjectStreamScope: "ARTS",
+  cells: gradeCells,
+});
+const scopedHeaders = (scopedMatrix[0] || []).map(String);
+const scopedRow = (scopedMatrix[1] || []).map(String);
+assert(
+  scopedRow[scopedHeaders.indexOf("Stream")] === "ARTS" &&
+    scopedRow[scopedHeaders.indexOf("Homework")] === "8",
+  "an Arts/Science workbook row carries the stream and the score in their columns"
 );
 
 summary("grades-import-stream");

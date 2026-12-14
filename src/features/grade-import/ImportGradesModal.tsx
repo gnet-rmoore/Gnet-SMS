@@ -141,13 +141,6 @@ export function ImportGradesModal({
     void loadTemplate();
   }, [loadTemplate, open]);
 
-  const previewRows = React.useMemo(() => {
-    const all = preview?.rows || [];
-    const invalid = all.filter((row) => !row.ok);
-    const valid = all.filter((row) => row.ok).slice(0, 8);
-    return [...invalid, ...valid];
-  }, [preview]);
-
   if (!open) return null;
 
   const selectedAssessment =
@@ -181,12 +174,12 @@ export function ImportGradesModal({
     return { ...request, classId };
   };
 
-  const maxScoreForRow = (row: GradeImportRow) =>
+  const maxScoreForRow = (row: GradeImportRow): number | null =>
     template?.columns.find(
       (column) =>
         column.assessmentId === row.assessmentId &&
         column.structureColumnId === row.structureColumnId,
-    )?.maxScore ?? 0;
+    )?.maxScore ?? null;
 
   const updateRowGrade = (index: number, value: string) => {
     const row = rows[index];
@@ -198,7 +191,7 @@ export function ImportGradesModal({
     );
     setLocalErrors((previous) => ({
       ...previous,
-      [index]: gradeInputErrors(value, maxScoreForRow(row)),
+      [index]: gradeInputErrors(value, maxScoreForRow(row) ?? Number.POSITIVE_INFINITY),
     }));
     reviewRevisionRef.current += 1;
     setPreviewDirty(true);
@@ -246,7 +239,7 @@ export function ImportGradesModal({
       if (reviewRevisionRef.current !== revision) return;
       setError(translateApiError(err) || err?.message || t("common:errorGeneric"));
     } finally {
-      if (reviewRevisionRef.current === revision) setReviewBusy(false);
+      setReviewBusy(false);
     }
   };
 
@@ -275,6 +268,10 @@ export function ImportGradesModal({
 
   const handleFile = async (file: File | null) => {
     if (!file || busy || !template || !selectedAssessment) return;
+    // Invalidate any in-flight revalidation so a stale preview cannot
+    // overwrite this upload's result.
+    reviewRevisionRef.current += 1;
+    setReviewBusy(false);
     setStep("setup");
     setPreview(null);
     setResult(null);
@@ -403,6 +400,9 @@ export function ImportGradesModal({
               <p className="text-sm font-medium text-slate-500">
                 {preview?.validCount ?? 0} {t("pages:gradesImport.validRows")} ·{" "}
                 {preview?.errorCount ?? 0} {t("pages:gradesImport.invalidRows")}
+                {blockedMessage ? (
+                  <span className="ml-2 font-bold text-amber-700">{blockedMessage}</span>
+                ) : null}
               </p>
               <div className="flex justify-end gap-2">
                 <Button
@@ -694,7 +694,7 @@ export function ImportGradesModal({
                 <Button
                   variant="secondary"
                   loading={reviewBusy}
-                  disabled={!previewDirty || busy}
+                  disabled={!previewDirty || busy || reviewBusy}
                   onClick={() => void revalidate()}
                 >
                   Validate changes
@@ -740,7 +740,7 @@ export function ImportGradesModal({
                                 className={`w-24 rounded-lg border px-2.5 py-1.5 text-sm font-bold text-slate-900 outline-none transition focus:ring-2 ${errors.length ? "border-rose-300 bg-rose-50 focus:ring-rose-100" : "border-slate-200 bg-white focus:border-indigo-400 focus:ring-indigo-100"}`}
                               />
                               <span className="ml-2 text-[11px] font-bold text-slate-400">
-                                max {maxScoreForRow(row)}
+                                {maxScoreForRow(row) != null ? `max ${maxScoreForRow(row)}` : ""}
                               </span>
                             </td>
                             <td className="px-4 py-3">

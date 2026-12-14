@@ -294,7 +294,9 @@ async function resolveSubjectScope(
     schoolId,
     subjectId,
     classroomId: gradingClassroom.id,
-    classGroupId: classRoom.id,
+    // The caller may pass a subject room as the "class": assignments can be
+    // stored on the real parent class group, so resolve the actual parent.
+    classGroupId: classRoom.parentClassroomId || classRoom.id,
     classroomStream: gradingClassroom.stream ?? classRoom.stream ?? null,
     // INHERIT on the subject room must fall through to the class group.
     classroomPolicy:
