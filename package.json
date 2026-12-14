@@ -68,7 +68,7 @@
     "test:pdf-download": "tsx tests/pdf-download-engine.test.ts",
     "test:promotion-statement": "tsx tests/promotion-statement.test.ts",
     "test:gradebook": "tsx tests/gradebook-local.test.ts && tsx tests/assessment-structure.test.ts && tsx tests/gradebook-streams.test.ts && tsx tests/gradebook-row-columns.test.ts && tsx tests/gradebook-row-rollup.test.ts && tsx tests/grade-review-groups.test.ts && tsx tests/gradebook-column-fork.test.ts && tsx tests/grade-release-visibility.test.ts && tsx tests/grade-window.test.ts && tsx tests/grade-window-wiring.test.ts && tsx tests/grade-window-precedence.test.ts && tsx tests/stream-column-migration.test.ts",
-    "test:grade-review-reports": "tsx tests/grade-review-report-math.test.ts && tsx tests/grade-review-report-pdf.test.ts && tsx tests/grade-review-reports-wiring.test.ts",
+    "test:grade-review-reports": "tsx tests/grade-review-report-math.test.ts && tsx tests/grade-review-report-sections.test.ts && tsx tests/grade-review-report-pdf.test.ts && tsx tests/grade-review-reports-wiring.test.ts",
     "test:student-documents": "tsx tests/reporting-template-manifest-parity.test.ts && tsx tests/student-documents.test.ts",
     "test:grades-import": "tsx tests/grades-import.test.ts && tsx tests/grades-import-stream.test.ts && tsx tests/grades-import-roles.test.ts",
     "test:grade-edit-grant": "tsx tests/grade-edit-grant.test.ts",

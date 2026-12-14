@@ -969,7 +969,7 @@ function buildSubmissionCompliance(context: ReportContext) {
   };
 }
 
-function buildTeacherRows(context: ReportContext) {
+export function buildTeacherRows(context: ReportContext) {
   type Assignment = {
     teacherId: string;
     role: string;
@@ -1584,7 +1584,7 @@ function buildDoublePromotion(context: ReportContext) {
     .slice(0, 10);
 }
 
-function buildAudit(context: ReportContext, input: ReportScopeInput) {
+export function buildAudit(context: ReportContext, input: ReportScopeInput) {
   type AuditRow = {
     studentId: string;
     name: string;
@@ -1626,7 +1626,10 @@ function buildAudit(context: ReportContext, input: ReportScopeInput) {
       if (!entry || entry.score == null) missingCells++;
     }
     const statuses: Record<string, number> = {};
-    for (const entry of entries) addCount(statuses as any, String(entry.status || "DRAFT"));
+    for (const entry of entries) {
+      const status = String(entry.status || "DRAFT");
+      statuses[status] = (statuses[status] || 0) + 1;
+    }
     const draftOnly = entries.length > 0 && entries.every((entry) => String(entry.status) === "DRAFT");
     const hasInvalid = entries.some((entry) => {
       if (entry.score == null) return false;
@@ -1774,7 +1777,7 @@ function buildAudit(context: ReportContext, input: ReportScopeInput) {
   };
 }
 
-function buildRecommendations(context: ReportContext, sections: Any): SchoolRecommendation[] {
+export function buildRecommendations(context: ReportContext, sections: Any): SchoolRecommendation[] {
   const list: SchoolRecommendation[] = [];
   const reportBase = `${context.scope.schoolSlug ? `/${context.scope.schoolSlug}` : ""}/grade-review?tab=reports`;
   const push = (
@@ -2012,7 +2015,7 @@ function buildTrend(context: ReportContext) {
   });
 }
 
-function buildTeacherPerformance(
+export function buildTeacherPerformance(
   context: ReportContext,
   teacherRows: Any[],
   auditAllRows: Any[]
