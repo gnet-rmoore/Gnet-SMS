@@ -1,0 +1,14 @@
+---
+description: Always write implementation plans into the docs/ folder
+alwaysApply: true
+---
+
+# Plans live in docs/
+
+Every implementation plan (feature, fix, migration, redesign, audit) must be written as a Markdown file inside `docs/` at the repo root, named `<TOPIC>_PLAN.md` - for example `docs/STREAM_SUBJECT_EXCEPTION_PLAN.md`.
+
+- Update the existing plan for a topic instead of creating duplicates.
+- Never leave a plan only in chat, in the repo root, or in a feature folder.
+- A plan covers: current state, proposed design, data/API/UI changes, edge cases, migration, tests, risks, open questions and phases.
+- Keep code out of the plan until the user confirms it.
+- `docs/` is gitignored in this repo. The plan still lives there; force-add it only when the user asks for it to be committed.
