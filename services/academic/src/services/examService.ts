@@ -851,7 +851,8 @@ export const examService = {
     opts?: { page?: number; limit?: number; status?: string }
   ) {
     const page = Math.max(1, opts?.page || 1);
-    const limit = Math.min(100, Math.max(1, opts?.limit || 50));
+    // One page = one set of subject submissions, not individual marks.
+    const limit = Math.min(50, Math.max(1, opts?.limit || 10));
     const skip = (page - 1) * limit;
     const defaultStatusFilter = {
       OR: [
@@ -867,6 +868,29 @@ export const examService = {
         },
       ],
     };
+    const categoryFilter = (category: string) => {
+      switch (category) {
+        case "IN_REVIEW":
+          return { status: "SUBMITTED" };
+        case "RETURNED":
+          return {
+            OR: [
+              { status: "REJECTED" },
+              { status: "DRAFT", reviewedBy: { not: null } },
+            ],
+          };
+        case "UNSUBMITTED":
+          return {
+            status: "DRAFT",
+            reviewedBy: null,
+            OR: [{ score: { not: null } }, { isIncomplete: true }],
+          };
+        case "APPROVED":
+          return { status: { in: ["ACCEPTED", "RELEASED"] } };
+        default:
+          return null;
+      }
+    };
     const statusFilter =
       opts?.status === "ATTENTION"
         ? {
@@ -875,9 +899,8 @@ export const examService = {
               { status: "DRAFT", reviewedBy: { not: null } },
             ],
           }
-        : opts?.status
-          ? { status: opts.status }
-          : defaultStatusFilter;
+        : categoryFilter(String(opts?.status || "").toUpperCase()) ||
+          defaultStatusFilter;
 
     const where = {
       schoolId,
@@ -885,14 +908,73 @@ export const examService = {
       ...statusFilter,
     };
 
-    const [total, rows, countRows] = await Promise.all([
-      prisma.gradeEntry.count({ where }),
-      prisma.gradeEntry.findMany({
-        where,
-        orderBy: { updatedAt: "desc" },
-        skip,
-        take: limit,
-      }),
+    // Group the teacher's entries the same way the UI bundles them
+    // (assessment, class, subject). The page limit applies to these
+    // submissions, so a teacher with many marks in one subject still sees
+    // every subject, and every mark of a shown subject is returned.
+    const scopeRows = await prisma.gradeEntry.findMany({
+      where,
+      select: {
+        examId: true,
+        examComponentId: true,
+        classId: true,
+        subjectId: true,
+        updatedAt: true,
+      },
+    });
+    const groupMap = new Map<
+      string,
+      {
+        examId: string | null;
+        examComponentId: string | null;
+        classId: string;
+        subjectId: string;
+        updatedAt: Date;
+      }
+    >();
+    for (const row of scopeRows) {
+      const key = [
+        row.examId || row.examComponentId || "none",
+        row.classId,
+        row.subjectId,
+      ].join("|");
+      const current = groupMap.get(key);
+      if (!current) {
+        groupMap.set(key, {
+          examId: row.examId,
+          examComponentId: row.examComponentId,
+          classId: row.classId,
+          subjectId: row.subjectId,
+          updatedAt: row.updatedAt,
+        });
+      } else if (row.updatedAt > current.updatedAt) {
+        current.updatedAt = row.updatedAt;
+      }
+    }
+    const orderedGroups = [...groupMap.values()].sort(
+      (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()
+    );
+    const pageGroups = orderedGroups.slice(skip, skip + limit);
+
+    const [rows, countRows] = await Promise.all([
+      pageGroups.length
+        ? prisma.gradeEntry.findMany({
+            where: {
+              AND: [
+                where,
+                {
+                  OR: pageGroups.map((group) => ({
+                    examId: group.examId,
+                    examComponentId: group.examComponentId,
+                    classId: group.classId,
+                    subjectId: group.subjectId,
+                  })),
+                },
+              ],
+            },
+            orderBy: { updatedAt: "desc" },
+          })
+        : Promise.resolve([]),
       // Exact per-category subject counts: the page above is capped at
       // `limit` rows, so counting the loaded list would be wrong.
       prisma.gradeEntry.findMany({
@@ -933,7 +1015,9 @@ export const examService = {
     return {
       page,
       limit,
-      total,
+      // The pager moves through subject submissions of the selected tab.
+      // The badge request (status=ATTENTION) still reports individual marks.
+      total: opts?.status === "ATTENTION" ? scopeRows.length : orderedGroups.length,
       grades,
       untouched,
       /** Exact distinct-subject counts per teacher tab. */

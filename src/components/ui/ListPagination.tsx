@@ -16,6 +16,8 @@ export type ListPaginationProps = {
   className?: string;
   /** When false, hide even if total ≤ pageSize. Default: hide when a single page. */
   alwaysShow?: boolean;
+  /** Hide the "Showing X–Y of Z" range (page navigation only). */
+  hideRange?: boolean;
 };
 
 /**
@@ -30,6 +32,7 @@ export function ListPagination({
   onPageSizeChange,
   className,
   alwaysShow = false,
+  hideRange = false,
 }: ListPaginationProps) {
   const { t } = useTranslation(["pages", "common"]);
   const pages = totalPages(total, pageSize);
@@ -48,16 +51,26 @@ export function ListPagination({
         className
       )}
     >
-      <p className="text-sm font-medium text-slate-500 font-mono">
-        {total > 0
-          ? t("pages:listFilters.showingRange", {
-              from,
-              to,
-              total,
-              defaultValue: `Showing ${from}–${to} of ${total}`,
-            })
-          : t("pages:listFilters.showing", { count: 0 })}
-      </p>
+      {!hideRange ? (
+        <p className="text-sm font-medium text-slate-500 font-mono">
+          {total > 0
+            ? t("pages:listFilters.showingRange", {
+                from,
+                to,
+                total,
+                defaultValue: `Showing ${from}–${to} of ${total}`,
+              })
+            : t("pages:listFilters.showing", { count: 0 })}
+        </p>
+      ) : (
+        <p className="text-sm font-medium text-slate-500">
+          {t("pages:listFilters.pageOf", {
+            page,
+            pages,
+            defaultValue: `Page ${page} of ${pages}`,
+          })}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {onPageSizeChange ? (
           <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-500">

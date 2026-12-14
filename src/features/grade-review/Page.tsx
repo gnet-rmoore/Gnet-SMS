@@ -8,7 +8,7 @@ import { academicCalendarApi } from "../academics-shared/calendar/api";
 import { ReviewerQueue } from "./components/ReviewerQueue";
 import { TeacherSubmissions } from "./components/TeacherSubmissions";
 import { ReportsTab } from "./reports/ReportsTab";
-import type { ReviewGrade, UntouchedAssessment } from "./types";
+import type { ReviewGrade, TeacherViewTab, UntouchedAssessment } from "./types";
 import { useTranslation } from "react-i18next";
 import { ListPagination } from "../../components/ui";
 import { useListFilters } from "../list-filters";
@@ -24,6 +24,7 @@ export function GradeReviewPage() {
   const [teacherStatusCounts, setTeacherStatusCounts] = React.useState<
     Record<string, number> | null
   >(null);
+  const [teacherTab, setTeacherTab] = React.useState<TeacherViewTab>("RETURNED");
   const [total, setTotal] = React.useState(0);
   const [assessmentTotals, setAssessmentTotals] = React.useState<Record<string, number>>({});
   const [loading, setLoading] = React.useState(true);
@@ -64,7 +65,7 @@ export function GradeReviewPage() {
 
   const filters = useListFilters({
     fields: [],
-    defaultPageSize: isReviewer ? 20 : 50,
+    defaultPageSize: isReviewer ? 20 : 10,
     syncUrl: true,
   });
 
@@ -99,6 +100,8 @@ export function GradeReviewPage() {
         const data = await gradeReviewApi.fetchMySubmissions(school.id, {
           page: filters.page,
           limit: filters.pageSize,
+          // The tab is a server filter so each tab paginates its own records.
+          ...(teacherTab !== "UNTOUCHED" ? { status: teacherTab } : {}),
         });
         const list = Array.isArray(data?.grades)
           ? data.grades
@@ -124,7 +127,7 @@ export function GradeReviewPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [school?.id, isReviewer, showToast, filters.page, filters.pageSize]);
+  }, [school?.id, isReviewer, showToast, filters.page, filters.pageSize, teacherTab]);
 
   React.useEffect(() => {
     if (tab === "reports") {
@@ -214,10 +217,15 @@ export function GradeReviewPage() {
           statusCounts={teacherStatusCounts}
           loading={loading}
           periods={periods}
+          tab={teacherTab}
+          onTabChange={(next) => {
+            setTeacherTab(next);
+            filters.setPage(1);
+          }}
         />
       )}
 
-      {tab !== "reports" && total > filters.pageSize ? (
+      {tab !== "reports" && !(!isReviewer && teacherTab === "UNTOUCHED") && total > filters.pageSize ? (
         <div className="rounded-[32px] border border-slate-200 bg-white shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden">
           <ListPagination
             total={total}
@@ -226,6 +234,7 @@ export function GradeReviewPage() {
             onPageChange={filters.setPage}
             onPageSizeChange={filters.setPageSize}
             alwaysShow
+            hideRange
           />
         </div>
       ) : null}

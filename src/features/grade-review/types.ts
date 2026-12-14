@@ -443,6 +443,8 @@ export function teacherSubmissionTabOf(g: ReviewGrade): TeacherSubmissionTab {
   }
 }
 
+export type TeacherViewTab = TeacherSubmissionTab | "UNTOUCHED";
+
 export type TeacherSubjectGroup = {
   key: string;
   subjectName: string;

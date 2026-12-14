@@ -32,11 +32,12 @@ import {
   type AssessmentGroup,
   type ReviewGrade,
   type TeacherSubmissionTab,
+  type TeacherViewTab,
   type UntouchedAssessment,
 } from "../types";
 import { ReviewFilters, type ReviewPeriodRef } from "./ReviewFilters";
 
-type ViewTab = TeacherSubmissionTab | "UNTOUCHED";
+type ViewTab = TeacherViewTab;
 
 type Props = {
   slug: string;
@@ -46,6 +47,9 @@ type Props = {
   statusCounts?: Record<string, number> | null;
   loading: boolean;
   periods: ReviewPeriodRef[];
+  /** Active tab is owned by the page so the API can filter by it. */
+  tab: ViewTab;
+  onTabChange: (tab: ViewTab) => void;
 };
 
 const TABS: {
@@ -114,14 +118,21 @@ const scoreTone = (tab: TeacherSubmissionTab) =>
         ? "bg-emerald-50 text-emerald-700"
         : "bg-slate-100 text-slate-600";
 
-export function TeacherSubmissions({ slug, grades, untouched, statusCounts, loading, periods }: Props) {
-  const [tab, setTab] = React.useState<ViewTab>("RETURNED");
+export function TeacherSubmissions({
+  slug,
+  grades,
+  untouched,
+  statusCounts,
+  loading,
+  periods,
+  tab,
+  onTabChange,
+}: Props) {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [term, setTerm] = React.useState("ALL");
   const [assessment, setAssessment] = React.useState("ALL");
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
   const [streamTab, setStreamTab] = React.useState<Record<string, string>>({});
-  const tabInitialized = React.useRef(false);
 
   const toggleExpand = (key: string) =>
     setExpanded((previous) => {
@@ -172,16 +183,6 @@ export function TeacherSubmissions({ slug, grades, untouched, statusCounts, load
     }
     return c;
   }, [grades, statusCounts]);
-
-  React.useEffect(() => {
-    if (loading || tabInitialized.current) return;
-    tabInitialized.current = true;
-    if (counts.RETURNED > 0) setTab("RETURNED");
-    else if (counts.IN_REVIEW > 0) setTab("IN_REVIEW");
-    else if (counts.UNSUBMITTED > 0) setTab("UNSUBMITTED");
-    else if (untouched.length > 0) setTab("UNTOUCHED");
-    else setTab("APPROVED");
-  }, [loading, counts, untouched.length]);
 
   const matchesSearch = React.useCallback(
     (g: ReviewGrade) => {
@@ -328,24 +329,36 @@ export function TeacherSubmissions({ slug, grades, untouched, statusCounts, load
         </div>
       </div>
 
-      <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
-        <div className="inline-flex flex-wrap p-1 bg-slate-100 rounded-2xl">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div
+          role="tablist"
+          aria-label="Submission status"
+          className="flex gap-1 overflow-x-auto rounded-2xl bg-slate-100 p-1"
+        >
           {TABS.map((item) => (
             <button
               key={item.id}
               type="button"
+              role="tab"
+              aria-selected={tab === item.id}
               onClick={() => {
-                setTab(item.id);
+                onTabChange(item.id);
                 setAssessment("ALL");
               }}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+              className={`shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
                 tab === item.id
                   ? "bg-white text-slate-900 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]"
                   : "text-slate-500 hover:text-slate-700"
               }`}
             >
               {item.label}
-              <span className="ml-1.5 font-mono text-slate-400">{tabCount(item.id)}</span>
+              <span
+                className={`ml-1.5 rounded-md px-1 py-0.5 font-mono text-[10px] ${
+                  tab === item.id ? "bg-indigo-50 text-indigo-700" : "bg-slate-200/70 text-slate-500"
+                }`}
+              >
+                {tabCount(item.id)}
+              </span>
             </button>
           ))}
         </div>
@@ -602,22 +615,22 @@ export function TeacherSubmissions({ slug, grades, untouched, statusCounts, load
                             </div>
                             <div className="hidden shrink-0 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-right sm:block">
                               <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                                Marks
+                                Students
                               </p>
                               <p className="font-mono text-xl font-extrabold leading-tight text-slate-900">
-                                {bundle.grades.length}
+                                {new Set(bundle.grades.map((g) => g.studentId)).size}
                               </p>
-                              {bundleAvg != null ? (
-                                <p className="text-[11px] font-bold text-slate-500">
-                                  avg {bundleAvg.toFixed(0)}%
-                                </p>
-                              ) : null}
+                              <p className="text-[11px] font-bold text-slate-500">
+                                {bundle.grades.length} marks
+                                {bundleAvg != null ? ` · avg ${bundleAvg.toFixed(0)}%` : ""}
+                              </p>
                             </div>
                           </div>
                           <div className="mt-4 flex flex-wrap items-center gap-2">
                             <button
                               type="button"
                               onClick={() => toggleExpand(bundle.key)}
+                              aria-expanded={open}
                               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
                             >
                               {open ? (
@@ -625,7 +638,7 @@ export function TeacherSubmissions({ slug, grades, untouched, statusCounts, load
                               ) : (
                                 <ChevronRight className="h-4 w-4" />
                               )}
-                              {open ? "Hide marks" : `Review ${bundle.grades.length} marks`}
+                              {open ? "Hide marks" : "View marks"}
                             </button>
                             <Link
                               to={gradebookHref(slug, bundle)}
