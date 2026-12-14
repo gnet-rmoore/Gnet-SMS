@@ -10,6 +10,7 @@ import { api } from "../../../services/api";
 import {
   activeScopeForRows,
   buildClassScopeRows,
+  exceptionRowsMissingReason,
   scopeAssignmentsToSave,
   scopeMismatch,
   type ClassScopeRow,
@@ -88,11 +89,46 @@ export function EditSubjectModal({
 
   const setRowScope = (roomId: string, scope: string) =>
     setClassScopes((prev) =>
-      prev.map((row) => (row.roomId === roomId ? { ...row, scope } : row))
+      prev.map((row) =>
+        row.roomId === roomId
+          ? {
+              ...row,
+              scope,
+              // An exception only exists for Arts/Science scopes.
+              ...(scope === "ALL"
+                ? { allowAllStudents: false, exceptionReason: "" }
+                : {}),
+            }
+          : row
+      )
+    );
+
+  const setRowException = (roomId: string, enabled: boolean) =>
+    setClassScopes((prev) =>
+      prev.map((row) =>
+        row.roomId === roomId
+          ? {
+              ...row,
+              allowAllStudents: enabled,
+              ...(enabled ? {} : { exceptionReason: "" }),
+            }
+          : row
+      )
+    );
+
+  const setRowExceptionReason = (roomId: string, reason: string) =>
+    setClassScopes((prev) =>
+      prev.map((row) => (row.roomId === roomId ? { ...row, exceptionReason: reason } : row))
     );
 
   const setAllScopes = (scope: string) =>
-    setClassScopes((prev) => prev.map((row) => ({ ...row, scope })));
+    setClassScopes((prev) =>
+      prev.map((row) => ({
+        ...row,
+        scope,
+        ...(scope === "ALL" ? { allowAllStudents: false, exceptionReason: "" } : {}),
+      }))
+    );
 
   // The bulk buttons behave like tabs: only highlighted when every class
   // shares that scope (a mixed selection has no single active tab).
@@ -126,6 +162,13 @@ export function EditSubjectModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const missingReason = exceptionRowsMissingReason(classScopes);
+    if (missingReason.length) {
+      setScopeError(
+        "Add a reason for every all-students exception before saving."
+      );
+      return;
+    }
     const payload: any = {
       name: formData.name.trim(),
       code: formData.code.trim().toUpperCase(),
@@ -269,7 +312,16 @@ export function EditSubjectModal({
                     className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 transition-colors ${scopeRowClass(row.scope)}`}
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-800 truncate">{row.label}</p>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="text-sm font-bold text-slate-800 truncate">{row.label}</p>
+                        {row.allowAllStudents ? (
+                          <span className="shrink-0 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                            {t("curriculum.subjectModal.streamExceptionBadge", {
+                              defaultValue: "Exception",
+                            })}
+                          </span>
+                        ) : null}
+                      </div>
                       <p className={`text-[11px] ${mismatch ? "text-rose-600 font-semibold" : "text-slate-500"}`}>
                         {row.classStream
                           ? `${t("pages:students.stream", { defaultValue: "Stream" })}: ${row.classStream}`
@@ -280,17 +332,47 @@ export function EditSubjectModal({
                         {mismatch ? " · conflicts with the class stream" : ""}
                       </p>
                     </div>
-                    <select
-                      value={row.scope}
-                      onChange={(e) => setRowScope(row.roomId, e.target.value)}
-                      className={`sm:w-44 px-3 py-2 rounded-xl border bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500 ${scopeSelectClass(row.scope)}`}
-                    >
-                      <option value="ALL">
-                        {t("curriculum.subjectModal.streamAll", { defaultValue: "All students" })}
-                      </option>
-                      <option value="ARTS">Arts</option>
-                      <option value="SCIENCE">Science</option>
-                    </select>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-end">
+                      <select
+                        value={row.scope}
+                        onChange={(e) => setRowScope(row.roomId, e.target.value)}
+                        className={`sm:w-40 px-3 py-2 rounded-xl border bg-white text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500 ${scopeSelectClass(row.scope)}`}
+                      >
+                        <option value="ALL">
+                          {t("curriculum.subjectModal.streamAll", { defaultValue: "All students" })}
+                        </option>
+                        <option value="ARTS">Arts</option>
+                        <option value="SCIENCE">Science</option>
+                      </select>
+                      {row.scope !== "ALL" ? (
+                        <div className="flex flex-col gap-1 sm:w-56">
+                          <label className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-600">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(row.allowAllStudents)}
+                              onChange={(e) => setRowException(row.roomId, e.target.checked)}
+                              className="h-3.5 w-3.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                            />
+                            {t("curriculum.subjectModal.streamException", {
+                              defaultValue: "Include all students (exception)",
+                            })}
+                          </label>
+                          {row.allowAllStudents ? (
+                            <input
+                              value={row.exceptionReason || ""}
+                              maxLength={500}
+                              onChange={(e) =>
+                                setRowExceptionReason(row.roomId, e.target.value)
+                              }
+                              placeholder={t("curriculum.subjectModal.streamExceptionReason", {
+                                defaultValue: "Reason (required)",
+                              })}
+                              className="w-full rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 outline-none focus:ring-2 focus:ring-amber-400"
+                            />
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
                 );
               })}

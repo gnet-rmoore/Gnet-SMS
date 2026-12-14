@@ -12,6 +12,9 @@ export type ClassScopeRow = {
   classStream: string | null;
   scope: string;
   stored: boolean;
+  /** Rare exception: keep the Arts/Science label but include every student. */
+  allowAllStudents?: boolean;
+  exceptionReason?: string | null;
 };
 
 export function buildClassScopeRows(input: {
@@ -46,6 +49,8 @@ export function buildClassScopeRows(input: {
         classStream: classStream || null,
         scope: String(assignment?.streamScope || "ALL").toUpperCase(),
         stored: Boolean(assignment),
+        allowAllStudents: Boolean(assignment?.allowAllStudents),
+        exceptionReason: assignment?.exceptionReason || "",
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
@@ -61,6 +66,8 @@ export function scopeAssignmentsToSave(
   classGroupId?: string;
   scope: string;
   source: string;
+  allowAllStudents: boolean;
+  exceptionReason: string | null;
 }> {
   return rows
     .filter((row) => row.stored || row.scope !== "ALL")
@@ -70,7 +77,25 @@ export function scopeAssignmentsToSave(
       ...(row.classGroupId ? { classGroupId: row.classGroupId } : {}),
       scope: row.scope,
       source: "CURRICULUM",
+      // Explicit for saved rows so clearing the checkbox clears the stored value.
+      allowAllStudents: Boolean(row.allowAllStudents) && row.scope !== "ALL",
+      exceptionReason:
+        row.allowAllStudents && row.scope !== "ALL"
+          ? String(row.exceptionReason || "").trim() || null
+          : null,
     }));
+}
+
+/** Exception rows that still have no reason (blocked before saving). */
+export function exceptionRowsMissingReason(
+  rows: ClassScopeRow[]
+): ClassScopeRow[] {
+  return rows.filter(
+    (row) =>
+      row.allowAllStudents &&
+      row.scope !== "ALL" &&
+      !String(row.exceptionReason || "").trim()
+  );
 }
 
 /**

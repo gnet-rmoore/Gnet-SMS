@@ -2,6 +2,7 @@ import {
   activeScopeForRows,
   buildClassScopeRows,
   buildSubjectStreamBadges,
+  exceptionRowsMissingReason,
   scopeAssignmentsToSave,
   scopeMismatch,
 } from "../src/features/curriculum/lib/classStreamScopes.ts";
@@ -124,6 +125,66 @@ const storedAll = scopeAssignmentsToSave("physics", [
   },
 ]);
 assert(storedAll.length === 1 && storedAll[0].scope === "ALL", "an explicit reset to All is saved");
+
+// --- All-students exception -------------------------------------------------
+const exceptionRow = {
+  roomId: "room-ex",
+  assignmentClassroomId: "room-ex",
+  classGroupId: "group-ex",
+  label: "Grade 10-A",
+  classStream: "ARTS",
+  scope: "ARTS",
+  stored: true,
+  allowAllStudents: true,
+  exceptionReason: "Special case",
+};
+const savedException = scopeAssignmentsToSave("physics", [exceptionRow]);
+assert(
+  savedException[0].allowAllStudents === true &&
+    savedException[0].exceptionReason === "Special case",
+  "exception is saved with its reason"
+);
+const clearedException = scopeAssignmentsToSave("physics", [
+  { ...exceptionRow, allowAllStudents: false, exceptionReason: "" },
+]);
+assert(
+  clearedException[0].allowAllStudents === false &&
+    clearedException[0].exceptionReason === null,
+  "clearing the exception is explicit"
+);
+assert(
+  scopeAssignmentsToSave("physics", [{ ...exceptionRow, scope: "ALL" }])[0]
+    .allowAllStudents === false,
+  "ALL never saves an exception"
+);
+assert(
+  exceptionRowsMissingReason([{ ...exceptionRow, exceptionReason: "  " }]).length === 1,
+  "missing exception reason is detected"
+);
+assert(
+  exceptionRowsMissingReason([exceptionRow]).length === 0,
+  "a reasoned exception passes"
+);
+
+const exceptionRows = buildClassScopeRows({
+  subjectId: "physics",
+  rooms,
+  assignments: [
+    {
+      classroomId: "room-physics-arts",
+      classGroupId: "group-arts",
+      streamScope: "ARTS",
+      allowAllStudents: true,
+      exceptionReason: "Mixed class",
+    },
+  ],
+});
+const exceptionBuilt = exceptionRows.find((row) => row.roomId === "room-physics-arts")!;
+assert(
+  exceptionBuilt.allowAllStudents === true &&
+    exceptionBuilt.exceptionReason === "Mixed class",
+  "stored exception is loaded into the editor row"
+);
 
 assert(scopeMismatch({ classStream: "ARTS", scope: "SCIENCE" }), "contradiction is detected");
 assert(scopeMismatch({ classStream: "arts", scope: "SCIENCE" }), "comparison is case-insensitive");

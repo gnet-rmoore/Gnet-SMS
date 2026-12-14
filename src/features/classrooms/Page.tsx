@@ -219,6 +219,20 @@ export const Classrooms = () => {
             if (!classGroup) {
               return { ok: false, classId, error: t("classrooms.toast.classFailed"), classStream: null };
             }
+            // Reuse the existing subject room: assigning the same subject twice
+            // must update its scope, not create a duplicate classroom.
+            const existingRoom = classrooms.find(
+              (room) =>
+                room.subjectId === wizardSubjectId && room.parentClassroomId === classId
+            );
+            if (existingRoom) {
+              return {
+                ok: true,
+                classId,
+                roomId: existingRoom.id,
+                classStream: classGroup.stream || null,
+              };
+            }
             const teacherId = resolveSubjectTeacherId(
               classGroup,
               classrooms,
@@ -335,6 +349,15 @@ export const Classrooms = () => {
         const results: AssignResult[] = await Promise.all(
           wizardSelectedSubjectIds.map(async (subId) => {
             const subject = subjects.find((s) => s.id === subId);
+            // Reuse the existing subject room instead of duplicating it.
+            const existingRoom = classrooms.find(
+              (room) =>
+                room.subjectId === subId &&
+                room.parentClassroomId === wizardClassGroupId
+            );
+            if (existingRoom) {
+              return { ok: true, subjectId: subId, roomId: existingRoom.id };
+            }
             const teacherId = resolveSubjectTeacherId(
               classGroup,
               classrooms,
