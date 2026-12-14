@@ -57,7 +57,7 @@ router.get(
   "/api/schools/:schoolId/grades/pending",
   authenticate,
   requireTenant,
-  requireRoles(EXAM_ADMIN_ROLES),
+  requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
   examController.getPendingGrades
 );
 
@@ -73,7 +73,7 @@ router.post(
   "/api/schools/:schoolId/grades/review-batch",
   authenticate,
   requireTenant,
-  requireRoles(EXAM_ADMIN_ROLES),
+  requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
   examController.bulkReviewGradeEntries
 );
 
@@ -542,7 +542,7 @@ router.post(
 router.patch(
   "/api/grade-entries/:id",
   authenticate,
-  requireRoles(EXAM_ADMIN_ROLES),
+  requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
   requireResourceTenant(resourceLoaders.gradeEntry),
   examController.updateGradeEntryStatus
 );
@@ -550,7 +550,7 @@ router.patch(
 router.post(
   "/api/grade-entries/:id/reopen",
   authenticate,
-  requireRoles(EXAM_ADMIN_ROLES),
+  requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
   requireResourceTenant(resourceLoaders.gradeEntry),
   examController.reopenGradeEntry
 );

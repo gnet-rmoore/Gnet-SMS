@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../store/authStore";
+import { hasCapabilityOrRole } from "../../lib/capabilities";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { gradeReviewApi } from "./api";
 import { academicCalendarApi } from "../academics-shared/calendar/api";
@@ -18,7 +19,7 @@ const REVIEWER_ROLES = new Set(["SCHOOL_ADMIN", "PRINCIPAL", "VPI"]);
 
 export function GradeReviewPage() {
   const { t } = useTranslation("pages");
-  const { school, user } = useAuthStore();
+  const { school, user, capabilities } = useAuthStore();
   const { toast, showToast } = usePageToast();
   const queryClient = useQueryClient();
   const [teacherTab, setTeacherTab] = React.useState<TeacherViewTab>("RETURNED");
@@ -45,7 +46,12 @@ export function GradeReviewPage() {
     };
   }, [school?.id]);
 
-  const isReviewer = user?.role ? REVIEWER_ROLES.has(user.role) : false;
+  const isReviewer = hasCapabilityOrRole(
+    capabilities,
+    "action.grade_review.decide",
+    [...REVIEWER_ROLES],
+    user?.role
+  );
   const slug = school?.slug || "";
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = isReviewer && searchParams.get("tab") === "reports" ? "reports" : "queue";

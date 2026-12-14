@@ -3,6 +3,7 @@ import { examService } from "../services/examService";
 import { gradeReleaseService } from "../services/gradeReleaseService";
 import { gradesImportService } from "../services/gradesImportService";
 import { isGradeImportRole } from "../domain/gradeImport";
+import { actorHasCapability } from "../lib/capabilities";
 import { assertParentLinked } from "../lib/identityClient";
 import {
   getClassroomMembers,
@@ -87,14 +88,20 @@ export const examController = {
     const { schoolId } = req.params;
     const user = (req as any).user;
 
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
+    if (
+      !(await actorHasCapability(user, "action.grade_review.decide", [
+        "SCHOOL_ADMIN",
+        "PRINCIPAL",
+        "VPI",
+      ]))
+    ) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
     try {
       const result = await examService.bulkReviewGradeEntries(
         schoolId,
-        user.id,
+        { id: user.id, role: user.role, capabilities: user.capabilities },
         req.body
       );
       res.json(result);
@@ -528,12 +535,22 @@ export const examController = {
     const { id } = req.params;
     const user = (req as any).user;
 
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
+    if (
+      !(await actorHasCapability(user, "action.grade_review.decide", [
+        "SCHOOL_ADMIN",
+        "PRINCIPAL",
+        "VPI",
+      ]))
+    ) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
     try {
-      const updated = await examService.updateGradeEntryStatus(id, user.id, req.body);
+      const updated = await examService.updateGradeEntryStatus(
+        id,
+        { id: user.id, role: user.role, capabilities: user.capabilities },
+        req.body
+      );
       res.json(updated);
     } catch (err: any) {
       const status = err.status || 500;
@@ -548,7 +565,13 @@ export const examController = {
     const { id } = req.params;
     const user = (req as any).user;
 
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
+    if (
+      !(await actorHasCapability(user, "action.grade_review.decide", [
+        "SCHOOL_ADMIN",
+        "PRINCIPAL",
+        "VPI",
+      ]))
+    ) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
