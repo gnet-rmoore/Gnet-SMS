@@ -318,6 +318,8 @@ export const schoolUpdateSchema = z
     ]),
     identityNumberGeneration: identityNumberGenerationInputSchema.optional(),
     guideRequired: z.boolean(),
+    /** Explicit confirmation after the scope-removal preview (not persisted). */
+    confirmScopedOutColumns: z.boolean().optional(),
   })
   .partial();
 

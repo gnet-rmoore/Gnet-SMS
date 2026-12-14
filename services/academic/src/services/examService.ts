@@ -203,6 +203,7 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
             id: true,
             label: true,
             shortCode: true,
+            componentType: true,
             periodId: true,
             gradebookStructure: true,
             gradebookStructureCustom: true,
@@ -314,6 +315,9 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
         schoolGradebookConfigRaw: streamSettings?.gradebookConfig ?? null,
         structureCustom: component?.gradebookStructureCustom === true,
         stream: streamSettings?.enforcement ? stream : null,
+        componentId: component?.id ?? null,
+        componentType: component?.componentType ?? null,
+        componentShortCode: component?.shortCode ?? null,
       });
       structureCache.set(key, resolved);
     }
@@ -2436,37 +2440,43 @@ export const examService = {
         { status: 409, code: "SYNC_DISABLED_WITH_STREAMS" }
       );
     }
-    const { columns } = resolveEffectiveAssessmentStructure({
-      schoolGradebookConfigRaw: streamSettings.gradebookConfig,
-      structureCustom: false,
-    });
-    if (!columns.length) return { updated: 0 };
-
-    const serialized = serializeAssessmentStructure(columns);
     const components = await prisma.examComponent.findMany({
       where: { schoolId },
-      select: { id: true, gradebookStructureCustom: true },
+      select: {
+        id: true,
+        componentType: true,
+        shortCode: true,
+        gradebookStructureCustom: true,
+      },
     });
 
-    const ids = components
-      .filter((c) => !c.gradebookStructureCustom)
-      .map((c) => c.id);
+    const updates = components
+      .filter((component) => !component.gradebookStructureCustom)
+      .map((component) => {
+        const { columns } = resolveEffectiveAssessmentStructure({
+          schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+          structureCustom: false,
+          componentId: component.id,
+          componentType: component.componentType,
+          componentShortCode: component.shortCode,
+        });
+        return columns.length
+          ? prisma.examComponent.update({
+              where: { id: component.id },
+              data: {
+                gradebookStructure: serializeAssessmentStructure(columns),
+                gradebookStructureCustom: false,
+              },
+            })
+          : null;
+      })
+      .filter(Boolean) as Array<ReturnType<typeof prisma.examComponent.update>>;
 
-    if (ids.length === 0) return { updated: 0 };
+    if (updates.length === 0) return { updated: 0 };
 
-    await prisma.$transaction(
-      ids.map((id) =>
-        prisma.examComponent.update({
-          where: { id },
-          data: {
-            gradebookStructure: serialized,
-            gradebookStructureCustom: false,
-          },
-        })
-      )
-    );
+    await prisma.$transaction(updates);
 
-    return { updated: ids.length };
+    return { updated: updates.length };
   },
 
   /** GradeEntry counts per structure column (removal / fork warnings). */
@@ -2586,6 +2596,9 @@ export const examService = {
           schoolGradebookConfigRaw: streamSettings.gradebookConfig,
           structureCustom: component.gradebookStructureCustom,
           stream: streamSettings.enforcement ? stream : null,
+          componentId: component.id,
+          componentType: component.componentType,
+          componentShortCode: component.shortCode,
         });
         structureCache.set(key, resolved);
       }

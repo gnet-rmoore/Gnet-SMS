@@ -302,6 +302,9 @@ async function computeReadiness(
             schoolGradebookConfigRaw: streamSettings.gradebookConfig,
             structureCustom: component?.gradebookStructureCustom === true,
             stream: streamSettings.enforcement ? stream : null,
+            componentId: component?.id ?? null,
+            componentType: component?.componentType ?? null,
+            componentShortCode: component?.shortCode ?? null,
           })
             .columns.filter((column) => column.isActive !== false)
             .map((column) => column.id);

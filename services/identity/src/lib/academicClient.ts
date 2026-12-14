@@ -51,3 +51,29 @@ export async function fetchSchoolGradeLevelsInternal(schoolId: string) {
   }
   return res.json();
 }
+
+/**
+ * Count stored grades that a gradebook scope change would hide.
+ * Returns null when the academic service cannot be reached (fail open:
+ * a settings save must not depend on another service being up).
+ */
+export async function previewGradebookScopeRemoval(input: {
+  schoolId: string;
+  before: string;
+  after: string;
+}): Promise<{ total: number; items: Array<Record<string, unknown>> } | null> {
+  try {
+    const res = await fetch(
+      `${ACADEMIC_URL}/api/internal/schools/${encodeURIComponent(input.schoolId)}/gradebook/scope-removal-preview`,
+      {
+        method: "POST",
+        headers: internalHeaders(),
+        body: JSON.stringify({ before: input.before, after: input.after }),
+      }
+    );
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}

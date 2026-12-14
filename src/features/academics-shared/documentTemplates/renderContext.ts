@@ -445,6 +445,9 @@ function resolveStructure(input: {
       : resolveEffectiveAssessmentStructure({
           schoolGradebookConfigRaw: input.gradebookConfig,
           stream: input.stream || null,
+          componentId: input.component?.id ?? null,
+          componentType: input.component?.componentType ?? null,
+          componentShortCode: input.component?.shortCode ?? null,
         });
 
   const weightTotal = structureWeightTotal(effective.columns);

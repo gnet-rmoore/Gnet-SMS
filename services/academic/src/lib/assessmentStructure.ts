@@ -12,6 +12,8 @@ const gradebookCategorySchema = z
     maxScore: z.number().positive().optional(),
     id: z.string().optional(),
     isActive: z.boolean().optional(),
+    /** Assessment scope; absent = every assessment. */
+    appliesTo: z.array(z.string()).optional(),
   })
   .refine((c) => !!(c.shortCode || c.code), { message: "shortCode or code required" });
 
@@ -180,16 +182,66 @@ export function parseGradebookDocument(raw: string | null | undefined): Gradeboo
   }
 }
 
+export type AssessmentScopeRef = {
+  id?: string | null;
+  componentType?: string | null;
+  shortCode?: string | null;
+};
+
+export function normalizeScopeKey(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[-\s]+/g, "_");
+}
+
+function assessmentScopeKeys(assessment: AssessmentScopeRef): string[] {
+  return [assessment.componentType, assessment.shortCode]
+    .map(normalizeScopeKey)
+    .filter(Boolean);
+}
+
+export function columnAppliesToAssessment(
+  column: { appliesTo?: string[] | null },
+  assessment?: AssessmentScopeRef | null
+): boolean {
+  const scope = (column.appliesTo || []).map(normalizeScopeKey).filter(Boolean);
+  if (!scope.length || scope.includes("ALL")) return true;
+  const keys = assessment ? assessmentScopeKeys(assessment) : [];
+  if (!keys.length) return true;
+  return scope.some((item) => keys.includes(item));
+}
+
+/**
+ * Filter a structure to one assessment.
+ * Safety net: if nothing matches, keep the unscoped columns (then everything)
+ * so a teacher's gradebook is never empty.
+ */
+export function filterColumnsForAssessment<T extends { appliesTo?: string[] | null }>(
+  columns: T[],
+  assessment?: AssessmentScopeRef | null
+): T[] {
+  if (!assessment) return columns;
+  const scoped = columns.filter((column) => columnAppliesToAssessment(column, assessment));
+  if (scoped.length) return scoped;
+  const unscoped = columns.filter(
+    (column) => !(column.appliesTo || []).map(normalizeScopeKey).filter(Boolean).length
+  );
+  return unscoped.length ? unscoped : columns;
+}
+
 export function resolveGradebookCategories(
   raw: string | null | undefined,
-  stream?: string | null
+  stream?: string | null,
+  assessment?: AssessmentScopeRef | null
 ): TrackColumns {
   const document = parseGradebookDocument(raw);
+  let columns = document.default;
   if (stream && isStreamKey(stream)) {
     const track = document.tracks[stream];
-    if (track?.length) return track;
+    if (track?.length) columns = track;
   }
-  return document.default;
+  return filterColumnsForAssessment(columns, assessment);
 }
 
 export function structureFromGradebookTemplate(
@@ -287,6 +339,10 @@ export type ResolveStructureOpts = {
   structureCustom?: boolean;
   /** ARTS | SCIENCE - selects the stream track when streams are enforced. */
   stream?: string | null;
+  /** Assessment context for per-column scoping (Mid-Term vs Final). */
+  componentId?: string | null;
+  componentType?: string | null;
+  componentShortCode?: string | null;
 };
 
 export function structureColumnsFingerprint(
@@ -352,7 +408,11 @@ export function resolveEffectiveAssessmentStructure(
 
   const { componentStructureRaw, structureCustom = false } = opts;
   const schoolConfig = {
-    categories: resolveGradebookCategories(opts.schoolGradebookConfigRaw, opts.stream),
+    categories: resolveGradebookCategories(opts.schoolGradebookConfigRaw, opts.stream, {
+      id: opts.componentId,
+      componentType: opts.componentType,
+      shortCode: opts.componentShortCode,
+    }),
   };
   const schoolColumns = ensureUniqueStructureColumnIds(
     structureFromGradebookTemplate(

@@ -132,6 +132,8 @@ function resolveStructureForComponent(
     schoolGradebookConfigRaw: schoolConfigRaw,
     structureCustom: Boolean(comp?.gradebookStructureCustom),
     stream,
+    componentType: comp?.componentType ?? null,
+    componentShortCode: comp?.shortCode ?? null,
   }).columns;
 }
 

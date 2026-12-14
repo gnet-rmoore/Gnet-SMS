@@ -1202,6 +1202,7 @@ export const Settings = () => {
               savedStreamEnforcement={savedStreamEnforcement}
               streamSummary={streamSummary}
               streamSummaryLoading={streamSummaryLoading}
+              calendar={calendar}
               onAssignMissing={() => navigate(`/${slug}/students?stream=UNASSIGNED`)}
               schoolId={school?.id}
               setSchool={setSchool}

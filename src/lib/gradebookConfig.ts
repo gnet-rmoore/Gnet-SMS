@@ -12,6 +12,11 @@ export const gradebookCategorySchema = z
     maxScore: z.number().nonnegative().optional(),
     id: z.string().optional(),
     isActive: z.boolean().optional(),
+    /**
+     * Assessment scope: empty/absent = every assessment. Otherwise matches any
+     * of the assessment's componentType or shortCode (plus "ALL").
+     */
+    appliesTo: z.array(z.string()).optional(),
   })
   .refine((c) => !!(c.shortCode || c.code), { message: "shortCode or code required" });
 
@@ -145,14 +150,75 @@ export function parseGradebookDocument(
 /** Resolve the columns for a student's stream (track wins, then default). */
 export function resolveGradebookCategories(
   raw: string | null | undefined,
-  stream?: string | null
+  stream?: string | null,
+  assessment?: AssessmentScopeRef | null
 ): GradebookCategory[] {
   const document = parseGradebookDocument(raw);
+  let columns = document.default;
   if (stream && isStreamKey(stream)) {
     const track = document.tracks[stream];
-    if (track?.length) return track;
+    if (track?.length) columns = track;
   }
-  return document.default;
+  return filterColumnsForAssessment(columns, assessment);
+}
+
+/* ---------------------------------------------------------------------------
+ * Assessment scoping (Mid-Term vs Final Exams vs ...).
+ * ------------------------------------------------------------------------- */
+
+export type AssessmentScopeRef = {
+  id?: string | null;
+  componentType?: string | null;
+  shortCode?: string | null;
+};
+
+export function normalizeScopeKey(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[-\s]+/g, "_");
+}
+
+/** Keys a column can match: the assessment type and short code. */
+function assessmentScopeKeys(assessment: AssessmentScopeRef): string[] {
+  return [assessment.componentType, assessment.shortCode]
+    .map(normalizeScopeKey)
+    .filter(Boolean);
+}
+
+/**
+ * Does a column belong to this assessment?
+ * - no scope (or "ALL") → every assessment
+ * - no usable assessment context → keep it
+ * - otherwise the scope must match the type or short code
+ */
+export function columnAppliesToAssessment(
+  column: Pick<GradebookCategory, "appliesTo">,
+  assessment?: AssessmentScopeRef | null
+): boolean {
+  const scope = (column.appliesTo || []).map(normalizeScopeKey).filter(Boolean);
+  if (!scope.length || scope.includes("ALL")) return true;
+  const keys = assessment ? assessmentScopeKeys(assessment) : [];
+  if (!keys.length) return true;
+  return scope.some((item) => keys.includes(item));
+}
+
+/**
+ * Filter a structure to one assessment.
+ * Safety net: if nothing matches, keep the unscoped columns (then everything)
+ * so a teacher's gradebook is never empty.
+ */
+export function filterColumnsForAssessment<T extends Pick<GradebookCategory, "appliesTo">>(
+  columns: T[],
+  assessment?: AssessmentScopeRef | null
+): T[] {
+  if (!assessment) return columns;
+  const scoped = columns.filter((column) => columnAppliesToAssessment(column, assessment));
+  if (scoped.length) return scoped;
+  const unscoped = columns.filter(
+    (column) => !(column.appliesTo || []).map(normalizeScopeKey).filter(Boolean).length
+  );
+  return unscoped.length ? unscoped : columns;
 }
 
 /** Serialize the v2 document. Always writes version 2. */

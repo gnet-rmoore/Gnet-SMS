@@ -203,7 +203,11 @@ export const schoolController = {
       res.json(updatedSchool);
     } catch (error: any) {
       const status = Number(error?.status) || 500;
-      res.status(status).json({ error: error?.message || "Failed to update school" });
+      res.status(status).json({
+        error: error?.message || "Failed to update school",
+        ...(error?.code ? { code: error.code } : {}),
+        ...(error?.details !== undefined ? { details: error.details } : {}),
+      });
     }
   },
 

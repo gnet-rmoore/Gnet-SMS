@@ -143,6 +143,10 @@ export type ResolveStructureOpts = {
   structureCustom?: boolean;
   /** ARTS | SCIENCE - selects the stream track when streams are enforced. */
   stream?: string | null;
+  /** Assessment context for per-column scoping (Mid-Term vs Final). */
+  componentId?: string | null;
+  componentType?: string | null;
+  componentShortCode?: string | null;
 };
 
 /** Stable fingerprint for comparing column sets (order-sensitive). */
@@ -200,7 +204,11 @@ export function resolveEffectiveAssessmentStructure(
 
   const { componentStructureRaw, structureCustom = false } = opts;
   const schoolConfig = {
-    categories: resolveGradebookCategories(opts.schoolGradebookConfigRaw, opts.stream),
+    categories: resolveGradebookCategories(opts.schoolGradebookConfigRaw, opts.stream, {
+      id: opts.componentId,
+      componentType: opts.componentType,
+      shortCode: opts.componentShortCode,
+    }),
   };
   const schoolColumns = ensureUniqueStructureColumnIds(
     structureFromGradebookTemplate(

@@ -1,5 +1,6 @@
 import prisma from "../lib/prisma";
 import { serializeGradebookDocument, parseGradebookDocument } from "../lib/gradebookConfig";
+import { previewGradebookScopeRemoval } from "../lib/academicClient";
 import {
   fetchAdmissionStats,
   fetchClassroomCount,
@@ -280,6 +281,38 @@ export const schoolService = {
           select: { admissionPolicy: true },
         })
       : null;
+
+    // Hiding a scoped column can strand real grades. The academic service owns
+    // the entries, so ask it before persisting; fail open when it is unreachable.
+    if (data.gradebookConfig !== undefined && data.confirmScopedOutColumns !== true) {
+      const current = await prisma.school.findUnique({
+        where: { id: schoolId },
+        select: { gradebookConfig: true },
+      });
+      if (current?.gradebookConfig) {
+        const next =
+          typeof data.gradebookConfig === "string"
+            ? data.gradebookConfig
+            : JSON.stringify(data.gradebookConfig);
+        const preview = await previewGradebookScopeRemoval({
+          schoolId,
+          before: current.gradebookConfig,
+          after: next,
+        });
+        if (preview && preview.total > 0) {
+          throw Object.assign(
+            new Error(
+              `${preview.total} stored grade(s) would be hidden by this structure change. Migrate them or confirm the change first.`
+            ),
+            {
+              status: 409,
+              code: "SCOPED_OUT_GRADES_EXIST",
+              details: preview,
+            }
+          );
+        }
+      }
+    }
 
     const updated = await prisma.school.update({
       where: { id: schoolId },

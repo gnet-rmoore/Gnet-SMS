@@ -104,6 +104,23 @@ const auditInvalid = classifyAudit({
   hasDuplicate: false,
 });
 check(auditInvalid.classification === "INVALID", "invalid data wins the primary label");
+const auditScoped = classifyAudit({
+  expectedCells: 8,
+  scoredCells: 4,
+  missingCells: 4,
+  zeroCells: 1,
+  draftOnly: false,
+  hasInvalid: false,
+  hasOrphan: false,
+  hasDuplicate: false,
+  hasOutOfScope: true,
+});
+check(
+  auditScoped.flags.includes("OUT_OF_SCOPE_COLUMN") &&
+    !auditScoped.flags.includes("ORPHAN_COLUMN") &&
+    auditScoped.classification === "PARTIAL",
+  "out-of-scope columns are flagged separately from orphans"
+);
 
 const ranked = rankGroups(
   [

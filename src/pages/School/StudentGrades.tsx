@@ -147,7 +147,11 @@ export const StudentGrades = () => {
     let columns: Array<{ id: string; name: string; code: string; weightPct: number; isActive?: boolean }> =
       resolveGradebookCategories(
         school?.gradebookConfig,
-        school?.streamEnforcement ? studentStream : null
+        school?.streamEnforcement ? studentStream : null,
+        {
+          componentType: examGrades[0]?.examComponent?.componentType ?? null,
+          shortCode: examGrades[0]?.examComponent?.shortCode ?? null,
+        }
       )
         .filter((c) => c.isActive !== false)
         .map((c) => ({

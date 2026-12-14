@@ -106,7 +106,13 @@ export async function resolveStudentStructure(opts: {
   const settings = await settingsFor(opts.schoolId, opts.cache);
   const component = await prisma.examComponent.findFirst({
     where: { id: opts.examComponentId, schoolId: opts.schoolId },
-    select: { gradebookStructure: true, gradebookStructureCustom: true },
+    select: {
+      id: true,
+      componentType: true,
+      shortCode: true,
+      gradebookStructure: true,
+      gradebookStructureCustom: true,
+    },
   });
   const columnsFor = (stream: StudentStream | null, cacheKey: string) => {
     let columns = opts.cache?.structures.get(cacheKey);
@@ -116,6 +122,9 @@ export async function resolveStudentStructure(opts: {
         schoolGradebookConfigRaw: settings.gradebookConfig,
         structureCustom: component?.gradebookStructureCustom,
         ...(stream ? { stream } : {}),
+        componentId: component?.id ?? null,
+        componentType: component?.componentType ?? null,
+        componentShortCode: component?.shortCode ?? null,
       }).columns;
       opts.cache?.structures.set(cacheKey, columns);
     }

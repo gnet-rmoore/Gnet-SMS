@@ -32,6 +32,7 @@ export function resolveExamGradeColumn(
     schoolGradebookConfigRaw,
     structureCustom: component.gradebookStructureCustom,
     stream,
+    componentType: component.componentType ?? null,
   });
   if (!columns.length) return null;
 

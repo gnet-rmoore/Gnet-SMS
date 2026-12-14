@@ -890,8 +890,17 @@ async function validateImport(
         (student) => student.studentId === row.studentId
       );
       rowStream = String(rosterStudent?.stream || "").toUpperCase() || null;
+    }
+    // A blank row that has nothing to import must not be blocked (or counted
+    // as an error) just because its student has no stream yet.
+    const hasContent =
+      !row.blankScore ||
+      row.isIncomplete ||
+      Boolean(row.incompleteNote) ||
+      existingMap.has(gradeImportEntryKey(row));
+    if (scope.streamEnforcement && row.studentId) {
       if (!rowStream) {
-        if (subjectStreamScoped) {
+        if (subjectStreamScoped && hasContent) {
           appendImportError(
             row,
             "STREAM_UNASSIGNED_STUDENT: Assign a stream to this student before importing"
@@ -977,7 +986,9 @@ async function validateImport(
       Boolean(existing.isIncomplete) === row.isIncomplete &&
       (existing.incompleteNote || null) === row.incompleteNote &&
       (existing.notes || null) === (row.notesProvided ? row.notes : existing.notes || null);
-    const changed = Boolean(existing) && (existing.source !== "IMPORT" || !sameGradeValues);
+    // Only a real value change counts. Re-uploading a template with unchanged
+    // grades must not be blocked by locked or submitted rows.
+    const changed = Boolean(existing) && !sameGradeValues;
 
     if (changed && existing?.isLocked) {
       appendImportError(row, "Grade is locked and cannot be modified");
