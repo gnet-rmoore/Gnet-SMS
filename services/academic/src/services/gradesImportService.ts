@@ -65,6 +65,8 @@ type SubjectScope = {
   /** Effective subject scope for this class-subject pair. */
   subjectStreamScope?: string;
   subjectStreamScopeApplies?: boolean;
+  /** True only when the effective scope actually splits the roster by stream. */
+  subjectStreamScoped?: boolean;
 };
 
 type ImportColumn = {
@@ -314,6 +316,20 @@ async function resolveSubjectScope(
     subjectScope.applies && subjectScope.allowedStreams !== "BOTH";
   const streamFilter =
     streamSettings.enforcement && subjectStreamScoped ? requestedStream : "";
+  // A contradictory request (e.g. Science for an Arts-only subject) would
+  // filter the roster down to nobody. Reject it instead of returning an empty
+  // template that looks valid.
+  if (
+    streamFilter &&
+    subjectScope.allowedStreams !== "BOTH" &&
+    streamFilter !== subjectScope.allowedStreams
+  ) {
+    throw httpError(
+      `This subject is only available to ${subjectScope.allowedStreams} students`,
+      400,
+      "STREAM_SCOPE_MISMATCH"
+    );
+  }
   const students = members
     .map((member) => {
       const user = users.get(member.userId);
@@ -401,6 +417,9 @@ async function resolveAssessmentColumns(
       schoolGradebookConfigRaw: schoolGradebookConfig,
       structureCustom: component.gradebookStructureCustom,
       stream,
+      componentId: component.id,
+      componentType: component.componentType,
+      componentShortCode: component.shortCode,
     });
     sources.set(component.id, resolved.source);
     const assessmentColumns: ImportColumn[] = [];
@@ -525,6 +544,9 @@ async function buildTemplate(
     subject: scope.subject,
     stream: effectiveStream,
     streamEnforcement: scope.streamEnforcement,
+    subjectStreamScope: scope.subjectStreamScope,
+    subjectStreamScopeApplies: scope.subjectStreamScopeApplies,
+    subjectStreamScoped: scope.subjectStreamScoped,
     gradingClassroom: scope.gradingClassroom
       ? {
           id: scope.gradingClassroom.id,
@@ -728,11 +750,7 @@ async function validateImport(
   }
   // The effective class-subject scope decides whether rows need a stream.
   // An All-students subject keeps unassigned students importable.
-  const subjectStreamScoped =
-    Boolean(scope.subjectStreamScopeApplies) &&
-    ["ARTS", "SCIENCE"].includes(
-      String(scope.subjectStreamScope || "").toUpperCase()
-    );
+  const subjectStreamScoped = Boolean(scope.subjectStreamScoped);
 
   const assessmentIds = [...new Set(body.rows.map((row) => String(row.assessmentId || "")).filter(Boolean))];
   if (!assessmentIds.length) {

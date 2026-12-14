@@ -1,6 +1,7 @@
 import {
   buildSimpleGradeHeaders,
   buildSimpleGradeRows,
+  buildSimpleSchoolGradeImportWorkbook,
   getSimpleGradeHeaderIssues,
   parseSimpleGradeRecords,
   resolveSimpleGradeRows,
@@ -73,22 +74,37 @@ function payload(streamEnforcement: boolean): GradeImportTemplatePayload {
 
 assert(
   buildSimpleGradeHeaders(payload(true), "a1").includes("Stream"),
-  "stream column is added when the school enforces streams"
+  "a legacy payload keeps the stream column when streams are enforced"
 );
 assert(
   !buildSimpleGradeHeaders(payload(false), "a1").includes("Stream"),
   "stream column is absent for schools without streams"
 );
+assert(
+  buildSimpleGradeHeaders(
+    { ...payload(true), subjectStreamScoped: true, subjectStreamScope: "ARTS" },
+    "a1"
+  ).includes("Stream"),
+  "Arts/Science-scoped subjects get the Stream column"
+);
+assert(
+  !buildSimpleGradeHeaders(
+    { ...payload(true), subjectStreamScoped: false, subjectStreamScope: "ALL" },
+    "a1"
+  ).includes("Stream"),
+  "All-students subjects have no Stream column even when the school enforces streams"
+);
 
-// A gradebook column literally named "Stream" is only reserved when the
-// school enables streams - legacy schools keep their column.
+// A gradebook column literally named "Stream" is always reserved: the parser
+// treats that header as the stream field, so keeping it would silently drop
+// the column's grades.
 const streamNamedColumnPayload = {
   ...payload(false),
   columns: [{ ...column, label: "Stream", code: "STR" }],
 };
 assert(
-  getSimpleGradeHeaderIssues(streamNamedColumnPayload, "a1").length === 0,
-  "a Stream-named column is allowed when streams are off"
+  getSimpleGradeHeaderIssues(streamNamedColumnPayload, "a1").length === 1,
+  "a Stream-named gradebook column is reserved even when streams are off"
 );
 assert(
   getSimpleGradeHeaderIssues({ ...streamNamedColumnPayload, streamEnforcement: true }, "a1")
@@ -218,6 +234,34 @@ const roundTrip = resolveSimpleGradeRows(
 assert(
   roundTrip.errors.length === 0 && roundTrip.rows.length === 3,
   "a downloaded template round-trips every student for an All-students subject"
+);
+
+// The real workbook must follow the same rule, not just the header helper.
+const XLSX = await import("xlsx");
+async function workbookHeaders(template: GradeImportTemplatePayload): Promise<string[]> {
+  const bytes = await buildSimpleSchoolGradeImportWorkbook(template, "a1");
+  const workbook = XLSX.read(bytes, { type: "array" });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 });
+  return (matrix[0] || []).map(String);
+}
+const allWorkbookHeaders = await workbookHeaders({
+  ...payload(true),
+  subjectStreamScoped: false,
+  subjectStreamScope: "ALL",
+});
+const scopedWorkbookHeaders = await workbookHeaders({
+  ...payload(true),
+  subjectStreamScoped: true,
+  subjectStreamScope: "ARTS",
+});
+assert(
+  !allWorkbookHeaders.includes("Stream"),
+  "the All-students workbook has no Stream column"
+);
+assert(
+  scopedWorkbookHeaders.includes("Stream"),
+  "the Arts/Science workbook has a Stream column"
 );
 
 summary("grades-import-stream");

@@ -35,11 +35,29 @@ export type SimpleGradeRow = {
   __sourceRow?: number | null;
 };
 
-/** Recognition headers; Stream is only included when the school enables streams. */
+/** Recognition headers; Stream is only included when the subject's scope is Arts/Science. */
 export function simpleRecognitionHeaders(payload: GradeImportTemplatePayload): string[] {
-  return payload.streamEnforcement
+  return usesStreamColumn(payload)
     ? [...SIMPLE_SCHOOL_GRADE_HEADERS, "Stream"]
     : [...SIMPLE_SCHOOL_GRADE_HEADERS];
+}
+
+/**
+ * The Stream column only belongs in templates for subjects whose effective
+ * scope is Arts or Science. School-wide stream enforcement alone is not
+ * enough: an All-students subject grades the whole roster.
+ */
+export function usesStreamColumn(payload: GradeImportTemplatePayload): boolean {
+  if (typeof payload.subjectStreamScoped === "boolean") {
+    return payload.subjectStreamScoped && Boolean(payload.streamEnforcement);
+  }
+  const scope = String(payload.subjectStreamScope || "").toUpperCase();
+  if (scope === "ARTS" || scope === "SCIENCE") {
+    return Boolean(payload.streamEnforcement);
+  }
+  if (payload.subjectStreamScopeApplies === false || scope === "ALL") return false;
+  // Older payloads without scope info: keep the previous behavior.
+  return Boolean(payload.streamEnforcement);
 }
 
 export type ParsedSimpleGradeTemplate = {
@@ -190,7 +208,10 @@ export function getSimpleGradeHeaderIssues(
     }
     const key = normalized(header);
     const reserved = HEADER_ALIASES[key];
-    if (reserved && (reserved !== "stream" || payload.streamEnforcement)) {
+    // "Stream" is always recognized as the stream field by the parser, so a
+    // gradebook column with that name would be silently dropped even when the
+    // template has no Stream column.
+    if (reserved) {
       issues.push(
         `Gradebook structure column "${header}" conflicts with a built-in template column. Rename it in Settings.`
       );
@@ -254,6 +275,7 @@ export async function buildSimpleSchoolGradeImportWorkbook(
   const headers = buildSimpleGradeHeaders(payload, assessmentId);
   const rows = buildSimpleGradeRows(payload, assessmentId);
   const recognitionHeaders = simpleRecognitionHeaders(payload);
+  const includeStream = usesStreamColumn(payload);
   const XLSX = await import("xlsx");
   const workbook = XLSX.utils.book_new();
 
@@ -265,7 +287,7 @@ export async function buildSimpleSchoolGradeImportWorkbook(
       row.student,
       row.studentIdNumber,
       row.assessment,
-      ...(payload.streamEnforcement ? [row.stream] : []),
+      ...(includeStream ? [row.stream] : []),
       ...headers.slice(recognitionHeaders.length).map((header) => row.scores[header] ?? ""),
     ]),
   ]);
@@ -275,7 +297,7 @@ export async function buildSimpleSchoolGradeImportWorkbook(
     { wch: 26 },
     { wch: 18 },
     { wch: 24 },
-    ...(payload.streamEnforcement ? [{ wch: 12 }] : []),
+    ...(includeStream ? [{ wch: 12 }] : []),
     ...headers.slice(recognitionHeaders.length).map(() => ({ wch: 18 })),
   ];
   XLSX.utils.book_append_sheet(workbook, grades, "Grades");
@@ -283,7 +305,7 @@ export async function buildSimpleSchoolGradeImportWorkbook(
   const instructions = XLSX.utils.aoa_to_sheet([
     ["How to use this template"],
     ["1. Keep Class Group, Subject, Student, Student ID and Assessment exactly as downloaded."],
-    ...(payload.streamEnforcement
+    ...(includeStream
       ? [["1b. The Stream column must match the student's stream (Arts or Science)."]]
       : []),
     ["2. Enter scores under the Gradebook structure columns."],
@@ -527,6 +549,10 @@ export function resolveSimpleGradeRows(
   }
 
   const rows: GradeImportRow[] = [];
+  // Only an Arts- or Science-scoped subject needs every student to have a
+  // stream. An All-students subject grades the whole roster, including
+  // students whose stream is not assigned yet.
+  const streamScoped = usesStreamColumn(payload);
   const expected = {
     classGroup: normalized(
       resolveClassGroupName(payload.class.name, null, payload.subject.name)
@@ -548,16 +574,9 @@ export function resolveSimpleGradeRows(
       rowErrors.push("Assessment does not match the selected assessment");
     }
 
-    const enforcement = Boolean(payload.streamEnforcement);
-    // Only an Arts- or Science-only subject needs every student to have a
+    // Only an Arts- or Science-scoped subject needs every student to have a
     // stream. An All-students subject grades the whole roster, including
     // students whose stream is not assigned yet.
-    const subjectStreamScoped =
-      enforcement &&
-      Boolean(payload.subjectStreamScopeApplies) &&
-      ["ARTS", "SCIENCE"].includes(
-        String(payload.subjectStreamScope || "").toUpperCase()
-      );
     const rowStream = text(row.stream).toUpperCase();
     const nameMatches = studentsByName.get(normalized(row.student)) || [];
     const streamMatches = rowStream
@@ -575,7 +594,7 @@ export function resolveSimpleGradeRows(
       } else if (!nameMatches.some((match) => match.studentId === idMatches[0].studentId)) {
         rowErrors.push("Student ID and student name do not match");
       } else if (
-        enforcement &&
+        streamScoped &&
         rowStream &&
         text(idMatches[0].stream).toUpperCase() !== rowStream
       ) {
@@ -589,13 +608,13 @@ export function resolveSimpleGradeRows(
       rowErrors.push("Student was not found in this class roster");
     } else if (streamMatches.length === 1) {
       student = streamMatches[0];
-    } else if (enforcement && rowStream && streamMatches.length === 0) {
+    } else if (streamScoped && rowStream && streamMatches.length === 0) {
       rowErrors.push(
         `STREAM_MISMATCH: No student named "${row.student}" is in ${rowStream}`
       );
     } else if (nameMatches.length > 1) {
       rowErrors.push(
-        enforcement && !rowStream
+        streamScoped && !rowStream
           ? "STREAM_AMBIGUOUS: Student name matches more than one student; include the Stream column"
           : "Student name is ambiguous in this class roster"
       );
@@ -603,7 +622,7 @@ export function resolveSimpleGradeRows(
       student = nameMatches[0];
     }
 
-    if (student && subjectStreamScoped) {
+    if (student && streamScoped) {
       const studentStream = text(student.stream).toUpperCase();
       if (!studentStream) {
         rowErrors.push("STREAM_UNASSIGNED_STUDENT: This student has no stream assigned");
@@ -670,7 +689,7 @@ export function buildSimpleGradeImportRequest(
     sourceFileName,
     ...(payload.scope.academicYearId ? { academicYearId: payload.scope.academicYearId } : {}),
     ...(payload.scope.periodId ? { periodId: payload.scope.periodId } : {}),
-    ...(payload.stream ? { stream: payload.stream } : {}),
+    ...(usesStreamColumn(payload) && payload.stream ? { stream: payload.stream } : {}),
     rows,
   };
 }

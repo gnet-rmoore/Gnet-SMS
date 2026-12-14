@@ -207,6 +207,22 @@ export function SchoolGradeImportPage() {
         : [],
     [scopedPayload, activeAssessment],
   );
+  /** Stream the active subject is limited to, when its scope is Arts/Science. */
+  const activeScopeStream =
+    scopedPayload?.subjectStreamScoped &&
+    ["ARTS", "SCIENCE"].includes(
+      String(scopedPayload.subjectStreamScope || "").toUpperCase(),
+    )
+      ? String(scopedPayload.subjectStreamScope).toUpperCase()
+      : "";
+
+  // Only one stream can be valid for a scoped subject, and All-students
+  // subjects need none: keep the filter aligned with the loaded subject so a
+  // stale choice cannot leak into the next subject or the bundle.
+  React.useEffect(() => {
+    if (!scopedPayload) return;
+    if (stream !== activeScopeStream) setStream(activeScopeStream);
+  }, [activeScopeStream, scopedPayload, stream]);
 
   const clearUpload = (opts?: { keepBundle?: boolean }) => {
     setSimpleRows(0);
@@ -573,8 +589,16 @@ export function SchoolGradeImportPage() {
 
   const handleDownload = async () => {
     if (!scopedPayload || !activeAssessment || busy) return;
-    if (streamEnforcement && scopedPayload.subjectStreamScoped !== false && !stream) {
-      setError("Choose a stream (Arts or Science) to download a single subject template, or use the bundle download for all streams.");
+    if (
+      streamEnforcement &&
+      scopedPayload.subjectStreamScoped &&
+      stream &&
+      activeScopeStream &&
+      stream !== activeScopeStream
+    ) {
+      setError(
+        `This subject is only available to ${activeScopeStream === "ARTS" ? "Arts" : "Science"} students.`,
+      );
       return;
     }
     if (!gradeHeaders.length) {
@@ -625,11 +649,14 @@ export function SchoolGradeImportPage() {
         return candidate;
       };
 
-      const downloadJobs = roomOptions.flatMap((source) =>
-        (streamEnforcement ? (stream ? [stream] : ["ARTS", "SCIENCE"]) : [""]).map(
-          (trackStream) => ({ source, trackStream }),
-        ),
-      );
+      // One request per source, without a stream filter: the API defaults an
+      // Arts/Science subject to its own stream and returns the whole roster
+      // for All-students subjects. A single global stream could not fit every
+      // subject in the bundle.
+      const downloadJobs = roomOptions.map((source) => ({
+        source,
+        trackStream: "",
+      }));
       await mapWithConcurrency(downloadJobs, 3, async ({ source, trackStream }) => {
         const streamField = trackStream ? { stream: trackStream } : {};
         try {
@@ -737,7 +764,7 @@ export function SchoolGradeImportPage() {
           `Class group: ${classGroupName}`,
           `Assessment: ${selectedAssessmentLabel}`,
           ...(streamEnforcement
-            ? [`Stream: ${stream || "All streams (one file per stream)"}`]
+            ? [`Stream: per-subject default (see each file)`]
             : []),
         ].join("\n"),
       );
@@ -762,9 +789,15 @@ export function SchoolGradeImportPage() {
       );
       return;
     }
-    if (streamEnforcement && scopedPayload.subjectStreamScoped !== false && !stream) {
+    if (
+      streamEnforcement &&
+      scopedPayload.subjectStreamScoped &&
+      stream &&
+      activeScopeStream &&
+      stream !== activeScopeStream
+    ) {
       setError(
-        "Choose a stream (Arts or Science) before uploading a single template, or upload the bundle ZIP instead."
+        `This subject is only available to ${activeScopeStream === "ARTS" ? "Arts" : "Science"} students.`,
       );
       return;
     }
@@ -1217,9 +1250,13 @@ export function SchoolGradeImportPage() {
                         }}
                         className={`${fieldControlClass.default} cursor-pointer font-medium`}
                       >
-                        <option value="">All streams</option>
-                        <option value="ARTS">Arts</option>
-                        <option value="SCIENCE">Science</option>
+                        <option value="">{activeScopeStream ? "Subject stream" : "All streams"}</option>
+                        {(!activeScopeStream || activeScopeStream === "ARTS") && (
+                          <option value="ARTS">Arts</option>
+                        )}
+                        {(!activeScopeStream || activeScopeStream === "SCIENCE") && (
+                          <option value="SCIENCE">Science</option>
+                        )}
                       </select>
                       <p className="mt-1.5 text-[11px] font-medium text-slate-500">
                         Streams apply only to Arts- or Science-scoped subjects. An
