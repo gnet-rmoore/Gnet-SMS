@@ -47,7 +47,8 @@ export function ListPagination({
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 border-t border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-3 border-t border-slate-100 px-4 py-3 sm:flex-row sm:items-center",
+        hideRange ? "sm:justify-end" : "sm:justify-between",
         className
       )}
     >
@@ -62,15 +63,7 @@ export function ListPagination({
               })
             : t("pages:listFilters.showing", { count: 0 })}
         </p>
-      ) : (
-        <p className="text-sm font-medium text-slate-500">
-          {t("pages:listFilters.pageOf", {
-            page,
-            pages,
-            defaultValue: `Page ${page} of ${pages}`,
-          })}
-        </p>
-      )}
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         {onPageSizeChange ? (
           <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-500">

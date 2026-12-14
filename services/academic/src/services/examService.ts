@@ -878,7 +878,8 @@ export const examService = {
   ) {
     const page = Math.max(1, opts?.page || 1);
     // One page = one set of subject submissions, not individual marks.
-    const limit = Math.min(50, Math.max(1, opts?.limit || 10));
+    // Matches the pager's largest page-size option.
+    const limit = Math.min(100, Math.max(1, opts?.limit || 10));
     const skip = (page - 1) * limit;
     const defaultStatusFilter = {
       OR: [
@@ -1014,12 +1015,23 @@ export const examService = {
             AND: [
               where,
               {
-                OR: pageGroups.map((group) => ({
-                  examId: group.examId,
-                  examComponentId: group.examComponentId,
-                  classId: group.classId,
-                  subjectId: group.subjectId,
-                })),
+                // Mirror the group key exactly: an entry with an examId is
+                // grouped by examId alone (its component may vary), one
+                // without is grouped by component.
+                OR: pageGroups.map((group) =>
+                  group.examId
+                    ? {
+                        examId: group.examId,
+                        classId: group.classId,
+                        subjectId: group.subjectId,
+                      }
+                    : {
+                        examId: null,
+                        examComponentId: group.examComponentId,
+                        classId: group.classId,
+                        subjectId: group.subjectId,
+                      }
+                ),
               },
             ],
           },
