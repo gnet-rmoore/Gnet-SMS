@@ -789,6 +789,10 @@ model SubjectClassStreamScope {
   classGroupId String?
   /// ALL | ARTS | SCIENCE (explicit; absence is the inherit state)
   streamScope String   @default("ALL")
+  /// Rare exception: keep the Arts/Science label but include every student.
+  allowAllStudents Boolean @default(false)
+  /// Why the exception was granted (shown in the UI and audit).
+  exceptionReason  String?
   /// QUICK_ASSIGN | CURRICULUM | MIGRATION
   source      String   @default("QUICK_ASSIGN")
   createdById String?

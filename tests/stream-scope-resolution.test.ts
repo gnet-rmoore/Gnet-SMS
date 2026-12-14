@@ -1,4 +1,5 @@
 import {
+  isGradebookStreamScoped,
   isStreamAllowedByScope,
   resolveAssignedSubjectScope as resolveSpa,
   suggestAssignmentScope as suggestSpa,
@@ -25,6 +26,9 @@ const resolveCases = [
   { assignmentScope: "ARTS", classroomStream: "ARTS", classroomPolicy: "INHERIT", schoolEnforcement: false },
   { assignmentScope: "ALL", classroomStream: "SCIENCE", classroomPolicy: "INHERIT", schoolEnforcement: true },
   { assignmentScope: "inherit", classroomStream: "SCIENCE", classroomPolicy: "INHERIT", schoolEnforcement: true },
+  { assignmentScope: "ARTS", allowAllStudents: true, classroomStream: null, classroomPolicy: "INHERIT", schoolEnforcement: true },
+  { assignmentScope: "SCIENCE", allowAllStudents: true, classroomStream: "ARTS", classroomPolicy: "INHERIT", schoolEnforcement: true },
+  { assignmentScope: "ALL", allowAllStudents: true, classroomStream: null, classroomPolicy: "INHERIT", schoolEnforcement: true },
 ];
 
 for (const input of resolveCases) {
@@ -105,6 +109,34 @@ const disabled = resolveSpa({
   schoolEnforcement: false,
 });
 assert(!disabled.applies && disabled.reason === "STREAMS_OFF", "streams disabled means no filtering");
+
+// --- Stream exception -------------------------------------------------------
+const exception = resolveSpa({
+  assignmentScope: "ARTS",
+  allowAllStudents: true,
+  classroomStream: null,
+  classroomPolicy: "INHERIT",
+  schoolEnforcement: true,
+});
+assert(
+  exception.scope === "ARTS" && exception.exception,
+  "the exception keeps the Arts label"
+);
+assert(
+  isStreamAllowedByScope(exception, "SCIENCE") && isStreamAllowedByScope(exception, null),
+  "the exception includes the other stream and unassigned students"
+);
+assert(!isGradebookStreamScoped(exception), "the exception does not split the gradebook");
+assert(isGradebookStreamScoped(arts), "a normal Arts subject still splits the gradebook");
+
+const allWithException = resolveSpa({
+  assignmentScope: "ALL",
+  allowAllStudents: true,
+  classroomStream: null,
+  classroomPolicy: "INHERIT",
+  schoolEnforcement: true,
+});
+assert(!allWithException.exception, "ALL has nothing to except from");
 
 // --- Suggestions ------------------------------------------------------------
 assert(suggestSpa({ subjectDefault: "SCIENCE" }).scope === "ALL", "a class without a stream seeds ALL");

@@ -13,8 +13,11 @@ export function isStreamScopedGradebook(input: {
   subjectStreamScope?: string | null;
   /** False when there is no assignment, streams are off, or the class opted out. */
   subjectStreamScopeApplies?: boolean;
+  /** Explicit exception: the subject keeps its label but includes everyone. */
+  subjectStreamException?: boolean;
 }): boolean {
   if (!input.streamEnforcement || !input.subjectStreamScopeApplies) return false;
+  if (input.subjectStreamException) return false;
   const scope = String(input.subjectStreamScope ?? "").trim().toUpperCase();
   return scope === "ARTS" || scope === "SCIENCE";
 }

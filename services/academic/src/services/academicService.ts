@@ -592,6 +592,8 @@ export const academicService = {
       classGroupId?: string | null;
       scope: string;
       source?: string;
+      allowAllStudents?: boolean;
+      exceptionReason?: string | null;
     }>,
     actorId?: string | null
   ) {
@@ -614,7 +616,24 @@ export const academicService = {
           code: "SUBJECT_STREAM_SCOPE_INVALID",
         });
       }
-      return { ...item, scope };
+      const exceptionReason = String(item.exceptionReason ?? "").trim();
+      if (item.allowAllStudents && scope === "ALL") {
+        throw Object.assign(
+          new Error("An all-students exception requires an Arts or Science scope"),
+          { status: 400, code: "SUBJECT_STREAM_EXCEPTION_INVALID" }
+        );
+      }
+      if (item.allowAllStudents && !exceptionReason) {
+        throw Object.assign(
+          new Error("A reason is required for an all-students exception"),
+          { status: 400, code: "SUBJECT_STREAM_EXCEPTION_REASON_REQUIRED" }
+        );
+      }
+      return {
+        ...item,
+        scope,
+        exceptionReason: exceptionReason || null,
+      };
     });
     await prisma.$transaction(
       normalized.map((item) =>
@@ -630,6 +649,14 @@ export const academicService = {
             classGroupId: item.classGroupId || null,
             source: item.source || "QUICK_ASSIGN",
             updatedById: actorId || null,
+            // Omitted fields preserve the stored exception; an explicit
+            // false clears it.
+            ...(item.allowAllStudents !== undefined
+              ? {
+                  allowAllStudents: item.allowAllStudents,
+                  exceptionReason: item.allowAllStudents ? item.exceptionReason : null,
+                }
+              : {}),
           },
           create: {
             schoolId,
@@ -637,6 +664,8 @@ export const academicService = {
             classroomId: item.classroomId,
             classGroupId: item.classGroupId || null,
             streamScope: item.scope,
+            allowAllStudents: item.allowAllStudents ?? false,
+            exceptionReason: item.allowAllStudents ? item.exceptionReason : null,
             source: item.source || "QUICK_ASSIGN",
             createdById: actorId || null,
             updatedById: actorId || null,

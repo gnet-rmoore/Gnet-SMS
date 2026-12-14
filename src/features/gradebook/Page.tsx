@@ -1231,6 +1231,7 @@ export const Gradebook = () => {
           }
           subjectStreamScope={assessmentMeta?.subjectStreamScope}
           subjectStreamScopeApplies={assessmentMeta?.subjectStreamScopeApplies}
+          subjectStreamException={assessmentMeta?.subjectStreamException}
           excludedStudents={assessmentMeta?.excludedStudents}
           initialStream={searchParams.get("stream")}
           onStreamChange={(stream) => {

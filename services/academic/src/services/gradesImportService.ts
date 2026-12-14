@@ -15,7 +15,7 @@ import {
 import { assertScopeNotReleased, assertTeacherClassAccess } from "../lib/gradeAccess";
 import { createStreamStructureCache } from "../lib/streamStructure";
 import { resolveClassroomSubjectScope } from "../lib/subjectEligibility";
-import { isStreamAllowedByScope } from "../lib/subjectStreamScope";
+import { isGradebookStreamScoped, isStreamAllowedByScope } from "../lib/subjectStreamScope";
 import { gradeEditGrantService } from "./gradeEditGrantService";
 import { examService } from "./examService";
 import {
@@ -312,8 +312,7 @@ async function resolveSubjectScope(
   // A stream filter only applies to a subject that is actually scoped to a
   // stream. An All-students subject keeps the whole roster, even when the
   // school enforces streams.
-  const subjectStreamScoped =
-    subjectScope.applies && subjectScope.allowedStreams !== "BOTH";
+  const subjectStreamScoped = isGradebookStreamScoped(subjectScope);
   const streamFilter =
     streamSettings.enforcement && subjectStreamScoped ? requestedStream : "";
   // A contradictory request (e.g. Science for an Arts-only subject) would

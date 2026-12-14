@@ -21,7 +21,7 @@ import {
   type IdentityUserRef,
 } from "../lib/identityClient";
 import { resolveClassroomSubjectScope } from "../lib/subjectEligibility";
-import { isStreamAllowedByScope } from "../lib/subjectStreamScope";
+import { isGradebookStreamScoped, isStreamAllowedByScope } from "../lib/subjectStreamScope";
 import { createStreamStructureCache } from "../lib/streamStructure";
 import { structureStreamForRow } from "../lib/gradebookStreamScope";
 import {
@@ -599,8 +599,7 @@ async function loadContext(
       );
       if (!members.length) continue;
       const subjectScope = subjectScopeByRoom.get(room.id)!;
-      const streamScoped =
-        subjectScope.applies && subjectScope.allowedStreams !== "BOTH";
+      const streamScoped = isGradebookStreamScoped(subjectScope);
       for (const studentId of members) {
         const studentStream = studentStreams.get(studentId) || null;
         // Same exclusion as the gradebook read path: a student who belongs to
@@ -612,7 +611,12 @@ async function loadContext(
         ) {
           continue;
         }
-        const streamForRow = structureStreamForRow({ streamScoped, studentStream });
+        // An exception includes every student but keeps each student's own
+        // structure when computing what they are expected to have.
+        const streamForRow = structureStreamForRow({
+          streamScoped: streamScoped || subjectScope.exception,
+          studentStream,
+        });
         const structure = structureFor(component, streamForRow);
         const homeroomId = dimensions.get(studentId)?.homeroomId || null;
         for (const column of structure.columns.filter((item) => item.isActive !== false)) {

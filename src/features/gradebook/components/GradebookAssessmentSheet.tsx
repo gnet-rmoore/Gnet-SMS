@@ -55,6 +55,7 @@ export type GradebookAssessmentSheetProps = {
   /** Effective subject scope for this class-subject pair. */
   subjectStreamScope?: string;
   subjectStreamScopeApplies?: boolean;
+  subjectStreamException?: boolean;
   excludedStudents?: { count: number; byStream: Record<string, number> };
   showLetterPreview?: boolean;
   onChangeGrade: (
@@ -136,6 +137,7 @@ export function GradebookAssessmentSheet({
   classStream,
   subjectStreamScope,
   subjectStreamScopeApplies,
+  subjectStreamException,
   excludedStudents,
   showLetterPreview = true,
   onChangeGrade,
@@ -168,6 +170,7 @@ export function GradebookAssessmentSheet({
     streamEnforcement,
     subjectStreamScope,
     subjectStreamScopeApplies,
+    subjectStreamException,
   });
   type StreamTab = "ARTS" | "SCIENCE";
   const normalizeTab = (value?: string | null): StreamTab | null => {
@@ -597,11 +600,16 @@ export function GradebookAssessmentSheet({
               {t("gradebook.subjectScope", { defaultValue: "Subject" })}:{" "}
               {!subjectStreamScopeApplies
                 ? t("gradebook.subjectScopeAll", { defaultValue: "All students" })
-                : subjectStreamScope === "ARTS"
-                  ? t("gradebook.subjectScopeArts", { defaultValue: "Arts only" })
-                  : subjectStreamScope === "SCIENCE"
-                    ? t("gradebook.subjectScopeScience", { defaultValue: "Science only" })
-                    : t("gradebook.subjectScopeAll", { defaultValue: "All students" })}
+                : subjectStreamException
+                  ? t("gradebook.subjectScopeException", {
+                      scope: subjectStreamScope === "SCIENCE" ? "Science" : "Arts",
+                      defaultValue: "{{scope}} · All students (exception)",
+                    })
+                  : subjectStreamScope === "ARTS"
+                    ? t("gradebook.subjectScopeArts", { defaultValue: "Arts only" })
+                    : subjectStreamScope === "SCIENCE"
+                      ? t("gradebook.subjectScopeScience", { defaultValue: "Science only" })
+                      : t("gradebook.subjectScopeAll", { defaultValue: "All students" })}
             </span>
             {streamScoped && excludedStudents?.count ? (
               <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-bold">

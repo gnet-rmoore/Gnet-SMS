@@ -29,6 +29,8 @@ export type ResolvedSubjectScope = {
   scope: SubjectStreamScope;
   applies: boolean;
   allowedStreams: "BOTH" | "ARTS" | "SCIENCE";
+  /** Explicit class-subject exception: keep the label but include everyone. */
+  exception: boolean;
   reason:
     | "NO_ASSIGNMENT"
     | "STREAMS_OFF"
@@ -39,33 +41,68 @@ export type ResolvedSubjectScope = {
 
 export function resolveAssignedSubjectScope(input: {
   assignmentScope?: unknown;
+  /** SubjectClassStreamScope.allowAllStudents (rare exception). */
+  allowAllStudents?: unknown;
   classroomStream?: unknown;
   classroomPolicy?: unknown;
   schoolEnforcement: boolean;
 }): ResolvedSubjectScope {
   if (!input.schoolEnforcement) {
-    return { scope: "ALL", applies: false, allowedStreams: "BOTH", reason: "STREAMS_OFF" };
+    return {
+      scope: "ALL",
+      applies: false,
+      allowedStreams: "BOTH",
+      exception: false,
+      reason: "STREAMS_OFF",
+    };
   }
   if (String(input.classroomPolicy ?? "INHERIT").trim().toUpperCase() === "OFF") {
-    return { scope: "ALL", applies: false, allowedStreams: "BOTH", reason: "CLASS_OPTED_OUT" };
+    return {
+      scope: "ALL",
+      applies: false,
+      allowedStreams: "BOTH",
+      exception: false,
+      reason: "CLASS_OPTED_OUT",
+    };
   }
   const assignment = normalizeSubjectScope(input.assignmentScope);
   if (!assignment) {
-    return { scope: "ALL", applies: false, allowedStreams: "BOTH", reason: "NO_ASSIGNMENT" };
+    return {
+      scope: "ALL",
+      applies: false,
+      allowedStreams: "BOTH",
+      exception: false,
+      reason: "NO_ASSIGNMENT",
+    };
   }
   if (assignment === "ALL") {
-    return { scope: "ALL", applies: true, allowedStreams: "BOTH", reason: "ASSIGNED" };
+    return {
+      scope: "ALL",
+      applies: true,
+      allowedStreams: "BOTH",
+      exception: false,
+      reason: "ASSIGNED",
+    };
   }
+  // Only an explicit Arts/Science assignment can carry the exception.
+  const exception = Boolean(input.allowAllStudents);
   const classStream = normalizeStream(input.classroomStream);
   if (classStream && classStream !== assignment) {
     return {
       scope: assignment,
       applies: true,
       allowedStreams: assignment,
+      exception,
       reason: "CLASS_STREAM_MISMATCH",
     };
   }
-  return { scope: assignment, applies: true, allowedStreams: assignment, reason: "ASSIGNED" };
+  return {
+    scope: assignment,
+    applies: true,
+    allowedStreams: assignment,
+    exception,
+    reason: "ASSIGNED",
+  };
 }
 
 export function suggestAssignmentScope(input: {
@@ -84,9 +121,21 @@ export function suggestAssignmentScope(input: {
 
 /** Is a student with this stream eligible under a resolved scope? */
 export function isStreamAllowedByScope(
-  resolved: Pick<ResolvedSubjectScope, "applies" | "allowedStreams">,
+  resolved: Pick<ResolvedSubjectScope, "applies" | "allowedStreams" | "exception">,
   studentStream: unknown
 ): boolean {
-  if (!resolved.applies || resolved.allowedStreams === "BOTH") return true;
+  if (!resolved.applies || resolved.allowedStreams === "BOTH" || resolved.exception) {
+    return true;
+  }
   return normalizeStream(studentStream) === resolved.allowedStreams;
+}
+
+/**
+ * Should the gradebook split by stream? An exception keeps the Arts/Science
+ * label but includes everyone, so it does not split.
+ */
+export function isGradebookStreamScoped(
+  resolved: Pick<ResolvedSubjectScope, "applies" | "allowedStreams" | "exception">
+): boolean {
+  return resolved.applies && resolved.allowedStreams !== "BOTH" && !resolved.exception;
 }

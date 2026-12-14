@@ -35,7 +35,7 @@ import {
   assertStudentEligibleForSubject,
   resolveClassroomSubjectScope,
 } from "../lib/subjectEligibility";
-import { isStreamAllowedByScope, resolveAssignedSubjectScope } from "../lib/subjectStreamScope";
+import { isGradebookStreamScoped, isStreamAllowedByScope, resolveAssignedSubjectScope } from "../lib/subjectStreamScope";
 import { planForkEntries, type ForkGradeRow } from "../lib/columnFork";
 import { resolveActiveCalendarPattern } from "../lib/activeCalendar";
 import { buildSubmissionSummary } from "../lib/submissionSummary";
@@ -228,7 +228,7 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
   // shows Stream only for subjects that are actually scoped to a stream.
   const subjectScopeByPair = new Map<
     string,
-    { scope: string; applies: boolean; scoped: boolean }
+    { scope: string; applies: boolean; exception: boolean; scoped: boolean }
   >();
   if (streamSettings) {
     const pairs = new Map<
@@ -266,6 +266,7 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
           classroomId: true,
           classGroupId: true,
           streamScope: true,
+          allowAllStudents: true,
         },
       });
       for (const [key, pair] of pairs) {
@@ -284,9 +285,15 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
           : undefined;
         const assignmentScope =
           exact?.streamScope ?? parentRoom?.streamScope ?? parentGroup?.streamScope ?? null;
+        const allowAllStudents =
+          exact?.allowAllStudents ??
+          parentRoom?.allowAllStudents ??
+          parentGroup?.allowAllStudents ??
+          false;
         const classroom = classroomMap.get(pair.classroomId);
         const resolved = resolveAssignedSubjectScope({
           assignmentScope,
+          allowAllStudents,
           classroomStream: classroom?.stream ?? null,
           classroomPolicy: classroom?.streamPolicy ?? null,
           schoolEnforcement: Boolean(streamSettings.enforcement),
@@ -294,7 +301,8 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
         subjectScopeByPair.set(key, {
           scope: resolved.scope,
           applies: resolved.applies,
-          scoped: resolved.applies && resolved.allowedStreams !== "BOTH",
+          exception: resolved.exception,
+          scoped: isGradebookStreamScoped(resolved),
         });
       }
     }
@@ -373,6 +381,7 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
       ...row,
       subjectStreamScope: subjectScopeInfo?.scope ?? "ALL",
       subjectStreamScopeApplies: subjectScopeInfo?.applies ?? false,
+      subjectStreamException: subjectScopeInfo?.exception ?? false,
       subjectStreamScoped: subjectScopeInfo?.scoped ?? false,
       exam,
       examComponent: component,
@@ -2635,16 +2644,18 @@ export const examService = {
       classroomPolicy: (classroom as any)?.streamPolicy ?? null,
     });
     // Only an Arts- or Science-scoped subject is split by stream. A subject
-    // assigned to "All students" is neither Arts nor Science, so every student
-    // in the class (Arts, Science, or unassigned) uses the Default structure.
-    const streamScoped = subjectScope.applies && subjectScope.allowedStreams !== "BOTH";
+    // assigned to "All students" - or an Arts/Science subject with the
+    // all-students exception - shows everyone. An exception still keeps each
+    // student's own structure so their existing marks stay visible.
+    const streamScoped = isGradebookStreamScoped(subjectScope);
+    const useStudentStructure = streamScoped || subjectScope.exception;
     const excludedByStream: Record<string, number> = {};
 
     const rows = members.map((m) => {
       const user = users.get(m.userId);
       const rowStream = streamOf(m.userId);
       const rowStructure = structureFor(
-        structureStreamForRow({ streamScoped, studentStream: rowStream })
+        structureStreamForRow({ streamScoped: useStudentStructure, studentStream: rowStream })
       );
       const needsStream = streamScoped && !rowStream;
       if (
@@ -2749,8 +2760,12 @@ export const examService = {
         periodLabel: component.period.label,
         periodShortCode: component.period.shortCode,
         gradebookStructure: mergeStructureColumns(
-          streamScoped && Object.keys(streamStructures).length
-            ? Object.values(streamStructures)
+          useStudentStructure && Object.keys(streamStructures).length
+            ? subjectScope.exception
+              // Exception: keep both tracks and the default header so no
+              // student's existing columns disappear.
+              ? [...Object.values(streamStructures), structure.columns]
+              : Object.values(streamStructures)
             : [structure.columns]
         ),
         gradebookStructureCustom: component.gradebookStructureCustom,
@@ -2759,6 +2774,7 @@ export const examService = {
         streamStructures,
         subjectStreamScope: subjectScope.scope,
         subjectStreamScopeApplies: subjectScope.applies,
+        subjectStreamException: subjectScope.exception,
         subjectStreamScopeReason: subjectScope.reason,
         classStream: classroom?.stream ?? null,
         classStreamPolicy: (classroom as any)?.streamPolicy ?? null,
@@ -2937,9 +2953,7 @@ export const examService = {
       // student's stream (or lack of one) must not reject the column.
       // When there is no subject on the entry we cannot prove that, so keep
       // the stream check.
-      streamScoped: subjectId
-        ? subjectScope.applies && subjectScope.allowedStreams !== "BOTH"
-        : true,
+      streamScoped: subjectId ? isGradebookStreamScoped(subjectScope) : true,
     });
 
     const requestedYearId = schoolYearId ? String(schoolYearId) : null;

@@ -29,8 +29,11 @@ export type StreamStructureCache = {
   settings?: Awaited<ReturnType<typeof getSchoolStreamSettings>>;
   studentStreams: Map<string, StudentStream | null>;
   structures: Map<string, AssessmentStructureColumn[]>;
-  /** key: `${subjectId}|${classroomId}` -> stored assignment scope (null = none) */
-  subjectAssignments: Map<string, string | null>;
+  /** key: `${subjectId}|${classroomId}` -> stored assignment (scope + exception) */
+  subjectAssignments: Map<
+    string,
+    { streamScope: string | null; allowAllStudents: boolean }
+  >;
 };
 
 export function createStreamStructureCache(): StreamStructureCache {

@@ -50,6 +50,7 @@ export type AssessmentGradesPayload = {
     /** Effective subject scope for this class-subject pair. */
     subjectStreamScope?: string;
     subjectStreamScopeApplies?: boolean;
+    subjectStreamException?: boolean;
     subjectStreamScopeReason?: string;
     classStream?: string | null;
     classStreamPolicy?: string | null;

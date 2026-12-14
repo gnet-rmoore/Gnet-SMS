@@ -18,6 +18,11 @@ function httpError(message: string, status: number, code: string) {
   return Object.assign(new Error(message), { status, code });
 }
 
+export type SubjectAssignment = {
+  streamScope: string | null;
+  allowAllStudents: boolean;
+};
+
 /** Stored assignment for a subject room (exact) or its class group (parent). */
 export async function findAssignmentScope(input: {
   schoolId: string;
@@ -25,11 +30,10 @@ export async function findAssignmentScope(input: {
   classroomId: string;
   classGroupId?: string | null;
   cache?: StreamStructureCache;
-}): Promise<string | null> {
+}): Promise<SubjectAssignment> {
   const cacheKey = `${input.subjectId}|${input.classroomId}`;
-  if (input.cache?.subjectAssignments.has(cacheKey)) {
-    return input.cache.subjectAssignments.get(cacheKey) ?? null;
-  }
+  const cached = input.cache?.subjectAssignments.get(cacheKey);
+  if (cached) return cached;
   const ids = [...new Set([input.classroomId, input.classGroupId].filter(Boolean))] as string[];
   const rows = await prisma.subjectClassStreamScope.findMany({
     where: {
@@ -40,7 +44,12 @@ export async function findAssignmentScope(input: {
         ...(input.classGroupId ? [{ classGroupId: input.classGroupId }] : []),
       ],
     },
-    select: { classroomId: true, classGroupId: true, streamScope: true },
+    select: {
+      classroomId: true,
+      classGroupId: true,
+      streamScope: true,
+      allowAllStudents: true,
+    },
   });
   const exact =
     rows.find((row) => row.classroomId === input.classroomId) ??
@@ -50,7 +59,11 @@ export async function findAssignmentScope(input: {
   const parent = input.classGroupId
     ? rows.find((row) => row.classroomId === input.classGroupId)
     : undefined;
-  const value = exact?.streamScope ?? parent?.streamScope ?? null;
+  const chosen = exact ?? parent ?? null;
+  const value: SubjectAssignment = {
+    streamScope: chosen?.streamScope ?? null,
+    allowAllStudents: Boolean(chosen?.allowAllStudents),
+  };
   input.cache?.subjectAssignments.set(cacheKey, value);
   return value;
 }
@@ -69,7 +82,7 @@ export async function resolveClassroomSubjectScope(input: {
     input.cache?.settings ?? (await getSchoolStreamSettings(input.schoolId));
   if (input.cache && !input.cache.settings) input.cache.settings = settings;
 
-  const assignmentScope =
+  const assignment =
     settings.enforcement && input.subjectId && input.classroomId
       ? await findAssignmentScope({
           schoolId: input.schoolId,
@@ -81,7 +94,8 @@ export async function resolveClassroomSubjectScope(input: {
       : null;
 
   return resolveAssignedSubjectScope({
-    assignmentScope,
+    assignmentScope: assignment?.streamScope ?? null,
+    allowAllStudents: assignment?.allowAllStudents ?? false,
     classroomStream: input.classroomStream,
     classroomPolicy: input.classroomPolicy,
     schoolEnforcement: settings.enforcement,
@@ -104,7 +118,9 @@ export async function assertStudentEligibleForSubject(input: {
   cache?: StreamStructureCache;
 }): Promise<ResolvedSubjectScope> {
   const resolved = await resolveClassroomSubjectScope(input);
-  if (!resolved.applies || resolved.allowedStreams === "BOTH") return resolved;
+  if (!resolved.applies || resolved.allowedStreams === "BOTH" || resolved.exception) {
+    return resolved;
+  }
 
   const stream = await studentStreamFor(input.studentId, input.cache);
   if (!stream) {

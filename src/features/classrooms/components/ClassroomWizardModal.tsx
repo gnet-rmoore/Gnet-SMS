@@ -46,6 +46,15 @@ export type ClassroomWizardModalProps = {
   setWizardStreamScopes: (
     v: Record<string, string> | ((p: Record<string, string>) => Record<string, string>)
   ) => void;
+  /** key `${classGroupId}:${subjectId}` -> all-students exception */
+  wizardStreamExceptions: Record<string, boolean>;
+  setWizardStreamExceptions: (
+    v: Record<string, boolean> | ((p: Record<string, boolean>) => Record<string, boolean>)
+  ) => void;
+  wizardStreamExceptionReasons: Record<string, string>;
+  setWizardStreamExceptionReasons: (
+    v: Record<string, string> | ((p: Record<string, string>) => Record<string, string>)
+  ) => void;
 };
 
 export function ClassroomWizardModal({
@@ -71,6 +80,10 @@ export function ClassroomWizardModal({
   wizardSubjectTeachers,
   wizardStreamScopes,
   setWizardStreamScopes,
+  wizardStreamExceptions,
+  setWizardStreamExceptions,
+  wizardStreamExceptionReasons,
+  setWizardStreamExceptionReasons,
 }: ClassroomWizardModalProps) {
   const { t } = useTranslation(["pages", "common"]);
   const { slug } = useParams();
@@ -121,6 +134,8 @@ export function ClassroomWizardModal({
     suggested: string;
     needsReview: boolean;
     scope: string;
+    exception: boolean;
+    reason: string;
   };
   const scopePairs: ScopePair[] = (() => {
     if (!streamEnforcement) return [];
@@ -145,6 +160,8 @@ export function ClassroomWizardModal({
           suggested: suggestion.scope,
           needsReview: suggestion.needsReview,
           scope: wizardStreamScopes[key] || suggestion.scope,
+          exception: Boolean(wizardStreamExceptions[key]),
+          reason: wizardStreamExceptionReasons[key] || "",
         };
       });
     }
@@ -166,6 +183,8 @@ export function ClassroomWizardModal({
         suggested: suggestion.scope,
         needsReview: suggestion.needsReview,
         scope: wizardStreamScopes[key] || suggestion.scope,
+        exception: Boolean(wizardStreamExceptions[key]),
+        reason: wizardStreamExceptionReasons[key] || "",
       };
     });
   })();
@@ -211,6 +230,29 @@ export function ClassroomWizardModal({
                 {label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() =>
+                setWizardStreamExceptions((prev) => {
+                  const next = { ...prev };
+                  for (const pair of scopePairs) if (pair.scope !== "ALL") next[pair.key] = true;
+                  return next;
+                })
+              }
+              className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 hover:border-amber-300"
+            >
+              {t("classrooms.wizard.streamExceptionShort", { defaultValue: "Exception" })}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setWizardStreamExceptions({});
+                setWizardStreamExceptionReasons({});
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 hover:border-violet-300"
+            >
+              {t("classrooms.wizard.streamExceptionClear", { defaultValue: "Clear exceptions" })}
+            </button>
           </div>
         </div>
         {scopePairs.map((pair) => (
@@ -229,19 +271,67 @@ export function ClassroomWizardModal({
                   : ""}
               </p>
             </div>
-            <select
-              value={pair.scope}
-              onChange={(e) =>
-                setWizardStreamScopes((prev) => ({ ...prev, [pair.key]: e.target.value }))
-              }
-              className="sm:w-48 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-violet-500"
-            >
-              <option value="ALL">
-                {t("classrooms.wizard.streamAll", { defaultValue: "All students" })}
-              </option>
-              <option value="ARTS">Arts</option>
-              <option value="SCIENCE">Science</option>
-            </select>
+            <div className="flex flex-col gap-1.5 sm:w-64">
+              <select
+                value={pair.scope}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setWizardStreamScopes((prev) => ({ ...prev, [pair.key]: value }));
+                  if (value === "ALL") {
+                    setWizardStreamExceptions((prev) => ({ ...prev, [pair.key]: false }));
+                    setWizardStreamExceptionReasons((prev) => ({ ...prev, [pair.key]: "" }));
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-violet-500"
+              >
+                <option value="ALL">
+                  {t("classrooms.wizard.streamAll", { defaultValue: "All students" })}
+                </option>
+                <option value="ARTS">Arts</option>
+                <option value="SCIENCE">Science</option>
+              </select>
+              {pair.scope !== "ALL" ? (
+                <label className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={pair.exception}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setWizardStreamExceptions((prev) => ({
+                        ...prev,
+                        [pair.key]: checked,
+                      }));
+                      if (!checked) {
+                        setWizardStreamExceptionReasons((prev) => ({
+                          ...prev,
+                          [pair.key]: "",
+                        }));
+                      }
+                    }}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+                  />
+                  {t("classrooms.wizard.streamException", {
+                    defaultValue: "Include all students (exception)",
+                  })}
+                </label>
+              ) : null}
+              {pair.scope !== "ALL" && pair.exception ? (
+                <input
+                  value={pair.reason}
+                  maxLength={500}
+                  onChange={(e) =>
+                    setWizardStreamExceptionReasons((prev) => ({
+                      ...prev,
+                      [pair.key]: e.target.value,
+                    }))
+                  }
+                  placeholder={t("classrooms.wizard.streamExceptionReason", {
+                    defaultValue: "Reason (required)",
+                  })}
+                  className="w-full rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 outline-none focus:ring-2 focus:ring-amber-400"
+                />
+              ) : null}
+            </div>
           </div>
         ))}
         {scopePairs.some(

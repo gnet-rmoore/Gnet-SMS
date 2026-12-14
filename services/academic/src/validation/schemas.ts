@@ -238,10 +238,29 @@ export const subjectClassScopeBatchSchema = z.object({
         classGroupId: z.string().min(1).optional(),
         scope: z.enum(["ALL", "ARTS", "SCIENCE"]),
         source: z.string().max(40).optional(),
+        allowAllStudents: z.boolean().optional(),
+        exceptionReason: z.string().trim().max(500).optional(),
       })
     )
     .min(1)
     .max(200),
+}).superRefine((value, ctx) => {
+  for (const item of value.assignments) {
+    if (item.allowAllStudents && item.scope === "ALL") {
+      ctx.addIssue({
+        code: "custom",
+        message: "An all-students exception requires an Arts or Science scope",
+        path: ["assignments"],
+      });
+    }
+    if (item.allowAllStudents && !item.exceptionReason?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        message: "A reason is required for an all-students exception",
+        path: ["assignments"],
+      });
+    }
+  }
 });
 
 export const examVenueCreateSchema = z.object({
