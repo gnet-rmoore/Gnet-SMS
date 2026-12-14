@@ -1204,6 +1204,7 @@ export const Settings = () => {
               streamSummaryLoading={streamSummaryLoading}
               calendar={calendar}
               onAssignMissing={() => navigate(`/${slug}/students?stream=UNASSIGNED`)}
+              onRefresh={refetchSettings}
               schoolId={school?.id}
               setSchool={setSchool}
               saving={saving}

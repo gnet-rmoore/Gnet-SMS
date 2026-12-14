@@ -2451,12 +2451,13 @@ export const examService = {
    */
   async syncGradebookStructureTemplate(
     schoolId: string,
-    opts?: { force?: boolean }
+    opts?: { force?: boolean; componentId?: string | null }
   ) {
     const streamSettings = await getSchoolStreamSettings(schoolId);
     const force = opts?.force === true;
+    const componentId = opts?.componentId ? String(opts.componentId) : null;
     const components = await prisma.examComponent.findMany({
-      where: { schoolId },
+      where: { schoolId, ...(componentId ? { id: componentId } : {}) },
       select: {
         id: true,
         componentType: true,
@@ -2479,7 +2480,11 @@ export const examService = {
       // Clearing an override is safe with streams: each stream then resolves
       // the school's own track again.
       const cleared = await prisma.examComponent.updateMany({
-        where: { schoolId, gradebookStructureCustom: true },
+        where: {
+          schoolId,
+          gradebookStructureCustom: true,
+          ...(componentId ? { id: componentId } : {}),
+        },
         data: { gradebookStructureCustom: false },
       });
       return { updated: 0, cleared: cleared.count, skippedCustom: 0, skippedEmpty: 0 };

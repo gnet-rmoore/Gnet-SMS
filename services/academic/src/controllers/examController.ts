@@ -358,6 +358,7 @@ export const examController = {
     try {
       const result = await examService.syncGradebookStructureTemplate(schoolId, {
         force: req.body?.force === true,
+        componentId: req.body?.componentId ? String(req.body.componentId) : null,
       });
       res.json(result);
     } catch (err: any) {
