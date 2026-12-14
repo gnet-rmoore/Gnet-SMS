@@ -72,10 +72,6 @@ export const Classrooms = () => {
   const [wizardSelectedSubjectIds, setWizardSelectedSubjectIds] = useState<string[]>([]);
   const [wizardSubjectTeachers, setWizardSubjectTeachers] = useState<Record<string, string>>({});
   const [wizardStreamScopes, setWizardStreamScopes] = useState<Record<string, string>>({});
-  const [wizardStreamExceptions, setWizardStreamExceptions] = useState<Record<string, boolean>>({});
-  const [wizardStreamExceptionReasons, setWizardStreamExceptionReasons] = useState<
-    Record<string, string>
-  >({});
 
   const [formData, setFormData] = useState<CreateClassroomFormData>({
     name: "",
@@ -143,8 +139,6 @@ export const Classrooms = () => {
       subjectId: string;
       classroomId: string;
       scope: string;
-      allowAllStudents?: boolean;
-      exceptionReason?: string;
     }>
   ) => {
     if (!school?.id || assignments.length === 0) return;
@@ -176,23 +170,6 @@ export const Classrooms = () => {
   const handleWizardSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!school?.id) return;
-    const relevantKeys =
-      wizardMode === "SUBJECT_TO_CLASSES"
-        ? wizardSelectedClassIds.map((classId) => `${classId}:${wizardSubjectId}`)
-        : wizardSelectedSubjectIds.map((subjectId) => `${wizardClassGroupId}:${subjectId}`);
-    if (
-      relevantKeys.some(
-        (key) => wizardStreamExceptions[key] && !(wizardStreamExceptionReasons[key] || "").trim()
-      )
-    ) {
-      showToast(
-        t("classrooms.toast.streamExceptionReason", {
-          defaultValue: "Add a reason for the all-students exception.",
-        }),
-        "error"
-      );
-      return;
-    }
     setSubmitting(true);
     try {
       if (wizardMode === "SUBJECT_TO_CLASSES") {
@@ -306,14 +283,6 @@ export const Classrooms = () => {
                   classroomId: result.roomId!,
                   classGroupId: result.classId,
                   scope,
-                  ...(wizardStreamExceptions[key] && scope !== "ALL"
-                    ? {
-                        allowAllStudents: true,
-                        exceptionReason: (
-                          wizardStreamExceptionReasons[key] || ""
-                        ).trim(),
-                      }
-                    : {}),
                 };
               })
           );
@@ -322,8 +291,6 @@ export const Classrooms = () => {
           setWizardSelectedClassIds([]);
           setWizardClassTeachers({});
           setWizardStreamScopes({});
-          setWizardStreamExceptions({});
-          setWizardStreamExceptionReasons({});
           showToast(t("classrooms.toast.subjectsAssignedGroups"));
         }
         fetchData();
@@ -427,14 +394,6 @@ export const Classrooms = () => {
                   classroomId: result.roomId!,
                   classGroupId: wizardClassGroupId,
                   scope,
-                  ...(wizardStreamExceptions[key] && scope !== "ALL"
-                    ? {
-                        allowAllStudents: true,
-                        exceptionReason: (
-                          wizardStreamExceptionReasons[key] || ""
-                        ).trim(),
-                      }
-                    : {}),
                 };
               })
           );
@@ -443,8 +402,6 @@ export const Classrooms = () => {
           setWizardSelectedSubjectIds([]);
           setWizardSubjectTeachers({});
           setWizardStreamScopes({});
-          setWizardStreamExceptions({});
-          setWizardStreamExceptionReasons({});
           showToast(t("classrooms.toast.subjectsAssignedGroup"));
         }
         fetchData();
@@ -867,8 +824,6 @@ export const Classrooms = () => {
               type="button"
               onClick={() => {
                 setWizardStreamScopes({});
-          setWizardStreamExceptions({});
-          setWizardStreamExceptionReasons({});
                 setShowWizardModal(true);
                 const defaultClassGroup = classrooms.find((c) => !c.subjectId);
                 if (defaultClassGroup) setWizardClassGroupId(defaultClassGroup.id);
@@ -1001,10 +956,6 @@ export const Classrooms = () => {
             wizardSubjectTeachers={wizardSubjectTeachers}
             wizardStreamScopes={wizardStreamScopes}
             setWizardStreamScopes={setWizardStreamScopes}
-            wizardStreamExceptions={wizardStreamExceptions}
-            setWizardStreamExceptions={setWizardStreamExceptions}
-            wizardStreamExceptionReasons={wizardStreamExceptionReasons}
-            setWizardStreamExceptionReasons={setWizardStreamExceptionReasons}
           />
         )}
       </AnimatePresence>
