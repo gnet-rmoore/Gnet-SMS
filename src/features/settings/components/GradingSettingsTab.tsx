@@ -620,20 +620,50 @@ export function GradingSettingsTab({
         updatedSchool = await save(true);
       }
       setSchool(updatedSchool);
-      if (streamEnforcement) {
-        showToast(
-          g("toastStructureSavedSyncDisabled", {
-            defaultValue:
-              "Structures saved. Syncing to existing assessments is disabled while streams are enforced.",
+      let syncResult: Awaited<
+        ReturnType<typeof settingsApi.syncGradebookStructureTemplate>
+      > | null = null;
+      let syncError: any = null;
+      try {
+        syncResult = await settingsApi.syncGradebookStructureTemplate(schoolId);
+      } catch (err) {
+        syncError = err;
+      }
+
+      if (syncError?.code === "SYNC_DISABLED_WITH_STREAMS") {
+        const reset = await confirmAction({
+          title: g("clearOverridesTitle", {
+            defaultValue: "Clear assessment structure overrides?",
           }),
-          "success"
-        );
+          text: g("clearOverridesText", {
+            defaultValue:
+              "Arts/Science streams are enforced. Assessments with a custom structure will keep ignoring the school structure unless those overrides are cleared.",
+          }),
+          confirmText: g("clearOverridesConfirm", { defaultValue: "Clear overrides" }),
+          danger: true,
+        });
+        if (reset) {
+          const forced = await settingsApi.syncGradebookStructureTemplate(schoolId, true);
+          showToast(
+            g("toastOverridesCleared", {
+              defaultValue: "Structures saved and {{count}} assessment override(s) cleared.",
+              count: forced.cleared ?? 0,
+            }),
+            "success"
+          );
+        } else {
+          showToast(
+            g("toastStructureSavedStreams", {
+              defaultValue:
+                "Structures saved. Stream tracks apply; custom assessment structures were kept.",
+            }),
+            "success"
+          );
+        }
         return;
       }
-      try {
-        await settingsApi.syncGradebookStructureTemplate(schoolId);
-      } catch (syncErr) {
-        console.warn("Gradebook structure sync to assessments failed:", syncErr);
+      if (syncError) {
+        console.warn("Gradebook structure sync to assessments failed:", syncError);
         showToast(
           g("toastStructureSyncFailed", {
             defaultValue:
@@ -641,6 +671,39 @@ export function GradingSettingsTab({
           }),
           "error"
         );
+        return;
+      }
+      if ((syncResult?.skippedCustom ?? 0) > 0) {
+        const reset = await confirmAction({
+          title: g("clearOverridesTitle", {
+            defaultValue: "Clear assessment structure overrides?",
+          }),
+          text: g("clearOverridesTextCount", {
+            defaultValue:
+              "{{count}} assessment(s) use a custom structure and will not show this change. Clear those overrides so they use the school structure?",
+            count: syncResult?.skippedCustom ?? 0,
+          }),
+          confirmText: g("clearOverridesConfirm", { defaultValue: "Clear overrides" }),
+          danger: true,
+        });
+        if (reset) {
+          const forced = await settingsApi.syncGradebookStructureTemplate(schoolId, true);
+          showToast(
+            g("toastOverridesCleared", {
+              defaultValue: "Structures saved and {{count}} assessment override(s) cleared.",
+              count: forced.cleared ?? 0,
+            }),
+            "success"
+          );
+        } else {
+          showToast(
+            g("toastStructureSavedCustomKept", {
+              defaultValue: "Structure saved. {{count}} assessment(s) keep their custom structure.",
+              count: syncResult?.skippedCustom ?? 0,
+            }),
+            "info"
+          );
+        }
         return;
       }
       showToast(g("toastStructureSaved"));

@@ -2430,16 +2430,12 @@ export const examService = {
   },
 
   /** Push Settings → Gradebook Structure template to assessments following the school template. */
-  async syncGradebookStructureTemplate(schoolId: string) {
+  async syncGradebookStructureTemplate(
+    schoolId: string,
+    opts?: { force?: boolean }
+  ) {
     const streamSettings = await getSchoolStreamSettings(schoolId);
-    if (streamSettings.enforcement) {
-      throw Object.assign(
-        new Error(
-          "Structure sync is not available while Arts/Science streams are enforced. Edit each stream structure instead."
-        ),
-        { status: 409, code: "SYNC_DISABLED_WITH_STREAMS" }
-      );
-    }
+    const force = opts?.force === true;
     const components = await prisma.examComponent.findMany({
       where: { schoolId },
       select: {
@@ -2449,34 +2445,63 @@ export const examService = {
         gradebookStructureCustom: true,
       },
     });
+    const customCount = components.filter((component) => component.gradebookStructureCustom).length;
+    const skippedCustom = force ? 0 : customCount;
 
-    const updates = components
-      .filter((component) => !component.gradebookStructureCustom)
-      .map((component) => {
-        const { columns } = resolveEffectiveAssessmentStructure({
-          schoolGradebookConfigRaw: streamSettings.gradebookConfig,
-          structureCustom: false,
-          componentId: component.id,
-          componentType: component.componentType,
-          componentShortCode: component.shortCode,
-        });
-        return columns.length
-          ? prisma.examComponent.update({
-              where: { id: component.id },
-              data: {
-                gradebookStructure: serializeAssessmentStructure(columns),
-                gradebookStructureCustom: false,
-              },
-            })
-          : null;
-      })
-      .filter(Boolean) as Array<ReturnType<typeof prisma.examComponent.update>>;
+    if (streamSettings.enforcement) {
+      if (!force) {
+        throw Object.assign(
+          new Error(
+            "Structure sync is not available while Arts/Science streams are enforced. Edit each stream structure instead."
+          ),
+          { status: 409, code: "SYNC_DISABLED_WITH_STREAMS" }
+        );
+      }
+      // Clearing an override is safe with streams: each stream then resolves
+      // the school's own track again.
+      const cleared = await prisma.examComponent.updateMany({
+        where: { schoolId, gradebookStructureCustom: true },
+        data: { gradebookStructureCustom: false },
+      });
+      return { updated: 0, cleared: cleared.count, skippedCustom: 0, skippedEmpty: 0 };
+    }
 
-    if (updates.length === 0) return { updated: 0 };
+    const targets = force
+      ? components
+      : components.filter((component) => !component.gradebookStructureCustom);
+    const updates: Array<ReturnType<typeof prisma.examComponent.update>> = [];
+    let skippedEmpty = 0;
+    for (const component of targets) {
+      const { columns } = resolveEffectiveAssessmentStructure({
+        schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+        structureCustom: false,
+        componentId: component.id,
+        componentType: component.componentType,
+        componentShortCode: component.shortCode,
+      });
+      if (!columns.length) {
+        skippedEmpty++;
+        continue;
+      }
+      updates.push(
+        prisma.examComponent.update({
+          where: { id: component.id },
+          data: {
+            gradebookStructure: serializeAssessmentStructure(columns),
+            gradebookStructureCustom: false,
+          },
+        })
+      );
+    }
 
-    await prisma.$transaction(updates);
+    if (updates.length) await prisma.$transaction(updates);
 
-    return { updated: updates.length };
+    return {
+      updated: updates.length,
+      cleared: force ? Math.max(0, customCount - skippedEmpty) : 0,
+      skippedCustom,
+      skippedEmpty,
+    };
   },
 
   /** GradeEntry counts per structure column (removal / fork warnings). */

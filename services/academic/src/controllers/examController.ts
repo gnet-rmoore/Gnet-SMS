@@ -349,11 +349,14 @@ export const examController = {
   async syncGradebookStructureTemplate(req: Request, res: Response) {
     const { schoolId } = req.params;
     try {
-      const result = await examService.syncGradebookStructureTemplate(schoolId);
+      const result = await examService.syncGradebookStructureTemplate(schoolId, {
+        force: req.body?.force === true,
+      });
       res.json(result);
     } catch (err: any) {
       res.status(err.status || 500).json({
         error: err.message || "Failed to sync gradebook structure template",
+        ...(err.code ? { code: err.code } : {}),
       });
     }
   },

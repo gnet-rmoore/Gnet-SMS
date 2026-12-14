@@ -58,8 +58,15 @@ export const settingsApi = {
     api.get(`/api/schools/${schoolId}/subscription`),
   fetchStreamSummary: (schoolId: string) =>
     api.get(`/api/schools/${schoolId}/stream-summary`),
-  syncGradebookStructureTemplate: (schoolId: string) =>
-    api.post(`/api/schools/${schoolId}/gradebook/sync-structure-template`, {}),
+  syncGradebookStructureTemplate: (schoolId: string, force = false) =>
+    api.post(`/api/schools/${schoolId}/gradebook/sync-structure-template`, {
+      force,
+    }) as Promise<{
+      updated: number;
+      cleared?: number;
+      skippedCustom?: number;
+      skippedEmpty?: number;
+    }>,
   getStructureColumnUsage: (schoolId: string, columnIds: string[]) =>
     api.get(
       `/api/schools/${schoolId}/gradebook/column-usage?columnIds=${encodeURIComponent(
