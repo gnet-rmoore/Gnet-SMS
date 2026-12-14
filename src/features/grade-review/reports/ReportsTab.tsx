@@ -877,7 +877,7 @@ export function ReportsTab() {
                 onChange={(event) => update({ auditFilter: event.target.value || null })}
               >
                 <option value="">{r("allAuditRows", "All audit rows")}</option>
-                {["NO_GRADES", "ZERO_ONLY", "HAS_ZERO", "PARTIAL", "COMPLETE", "DRAFT_ONLY", "INVALID", "ORPHAN_COLUMN", "INVALID_SCORE", "DUPLICATE_SLOT"].map((filter) => (
+                {["NO_GRADES", "ZERO_ONLY", "HAS_ZERO", "PARTIAL", "COMPLETE", "DRAFT_ONLY", "INVALID", "ORPHAN_COLUMN", "OUT_OF_SCOPE_COLUMN", "INVALID_SCORE", "DUPLICATE_SLOT"].map((filter) => (
                   <option key={filter} value={filter}>{filter.replaceAll("_", " ")}</option>
                 ))}
               </select>

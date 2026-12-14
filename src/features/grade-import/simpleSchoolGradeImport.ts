@@ -56,8 +56,9 @@ export function usesStreamColumn(payload: GradeImportTemplatePayload): boolean {
     return Boolean(payload.streamEnforcement);
   }
   if (payload.subjectStreamScopeApplies === false || scope === "ALL") return false;
-  // Older payloads without scope info: keep the previous behavior.
-  return Boolean(payload.streamEnforcement);
+  // Older payloads without scope info: a resolved subject stream is the only
+  // safe evidence. School-wide enforcement alone must not add the column.
+  return Boolean(payload.stream);
 }
 
 export type ParsedSimpleGradeTemplate = {

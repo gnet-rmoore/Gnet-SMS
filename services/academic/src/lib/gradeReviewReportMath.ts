@@ -208,10 +208,12 @@ export function classifyAudit(input: {
   hasIncomplete?: boolean;
   hasLateDraft?: boolean;
   hasEmptySubject?: boolean;
+  hasOutOfScope?: boolean;
 }): AuditClassResult {
   const flags: string[] = [];
   if (input.hasInvalid) flags.push("INVALID_SCORE");
   if (input.hasOrphan) flags.push("ORPHAN_COLUMN");
+  if (input.hasOutOfScope) flags.push("OUT_OF_SCOPE_COLUMN");
   if (input.hasDuplicate) flags.push("DUPLICATE_SLOT");
   if (input.hasIncomplete) flags.push("INCOMPLETE");
   if (input.hasLateDraft) flags.push("LATE_DRAFT");

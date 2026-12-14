@@ -273,9 +273,24 @@ export function ReviewerQueue({
           feedback,
         });
         if (result?.failed?.length) {
+          const reasons = [...new Set(
+            result.failed
+              .map((failure: any) => failure?.error)
+              .filter((message: unknown): message is string => Boolean(message))
+          )];
+          const detail = reasons.slice(0, 3).join(" · ");
           showToast(
-            `${result.reviewed} updated, ${result.failed.length} failed`,
+            `${result.reviewed} updated, ${result.failed.length} failed${detail ? `: ${detail}` : ""}`,
             "error"
+          );
+          // Keep the failed rows selected (and the return dialog open) so the
+          // reviewer can act on the reasons instead of starting over.
+          setSelected(
+            new Set(
+              result.failed
+                .map((failure: any) => failure?.id)
+                .filter((value: unknown): value is string => Boolean(value))
+            )
           );
         } else {
           showToast(
@@ -284,9 +299,9 @@ export function ReviewerQueue({
               : `Returned ${result?.reviewed ?? ids.length} grades`,
             "success"
           );
+          setSelected(new Set());
+          setRejectModal(null);
         }
-        setSelected(new Set());
-        setRejectModal(null);
         await onRefresh();
         return;
       }

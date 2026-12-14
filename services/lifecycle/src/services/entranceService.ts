@@ -225,7 +225,7 @@ export const entranceService = {
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${
         "entrance-slot:" + preliminary.schoolId + ":" + slot.id
       }))`;
       const app = await tx.admissionApplication.findUnique({

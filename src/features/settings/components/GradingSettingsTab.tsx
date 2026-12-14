@@ -1,6 +1,7 @@
 import React from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
+import { confirmAction } from "../../../lib/swal";
 import {
   Award,
   Plus,
@@ -26,8 +27,10 @@ import {
 } from "../../../lib/gradeLegend";
 import {
   GRADEBOOK_STREAMS,
+  filterColumnsForAssessment,
   gradebookColumnFingerprint,
   independentColumnsForTrack,
+  normalizeScopeKey,
   serializeGradebookDocument,
   sharedGradebookIdConflicts,
   type GradebookCategory,
@@ -86,6 +89,20 @@ export type GradingSettingsTabProps = {
   savedStreamEnforcement?: boolean;
   streamSummary?: StreamSummary | null;
   streamSummaryLoading?: boolean;
+  /** Academic calendar periods/components (assessment scope chips). */
+  calendar?: {
+    periods?: Array<{
+      id: string;
+      label?: string;
+      shortCode?: string;
+      examComponents?: Array<{
+        id: string;
+        label?: string;
+        shortCode?: string;
+        componentType?: string;
+      }>;
+    }>;
+  } | null;
   onAssignMissing?: () => void;
   schoolId?: string;
   setSchool: (s: any) => void;
@@ -181,6 +198,7 @@ export function GradingSettingsTab({
   savedStreamEnforcement = streamEnforcement,
   streamSummary,
   streamSummaryLoading,
+  calendar,
   onAssignMissing,
   schoolId,
   setSchool,
@@ -225,6 +243,73 @@ export function GradingSettingsTab({
   const maxPointsAreValid = totalMaxPoints <= 100;
   const conflicts = crossTrackConflicts(gradebookDocument);
   const forkableIds = sharedGradebookIdConflicts(gradebookDocument, activeTrack);
+
+  /**
+   * Assessment type chips from the Academic Calendar.
+   * A chip stores the short code when present (MID, FIN), else the type, because
+   * Mid-Term and Final often share componentType "EXAM".
+   */
+  const assessmentTypes = React.useMemo(() => {
+    const map = new Map<string, { key: string; labels: Set<string> }>();
+    for (const period of (calendar?.periods || []) as any[]) {
+      for (const component of period.examComponents || []) {
+        const key = normalizeScopeKey(component.shortCode || component.componentType);
+        if (!key) continue;
+        const label = String(
+          component.label || component.shortCode || component.componentType || key
+        ).trim();
+        const row = map.get(key) || { key, labels: new Set<string>() };
+        row.labels.add(label);
+        map.set(key, row);
+      }
+    }
+    return [...map.values()].map((row) => ({
+      key: row.key,
+      label: [...row.labels].join(" / "),
+      ambiguous: row.labels.size > 1,
+    }));
+  }, [calendar]);
+  const [previewAssessment, setPreviewAssessment] = React.useState("");
+
+  const hasScopedColumns = trackColumns.some(
+    (column) => (column.appliesTo || []).length > 0
+  );
+  /** Totals per assessment scope, so two 100% assessments do not read as 200%. */
+  const scopeTotals = React.useMemo(() => {
+    const active = trackColumns.filter((column) => column.isActive !== false);
+    const keys = new Set<string>();
+    for (const column of active) {
+      for (const scope of column.appliesTo || []) {
+        const key = normalizeScopeKey(scope);
+        if (key && key !== "ALL") keys.add(key);
+      }
+    }
+    return ["ALL", ...keys].map((bucket) => {
+      const columns = active.filter((column) => {
+        const scope = (column.appliesTo || []).map(normalizeScopeKey).filter(Boolean);
+        if (!scope.length || scope.includes("ALL")) return true;
+        return bucket === "ALL" ? false : scope.includes(bucket);
+      });
+      return {
+        bucket,
+        columns: columns.length,
+        weight: columnsWeightTotal(columns),
+        maxPoints: columnsMaxPointsTotal(columns),
+      };
+    });
+  }, [trackColumns]);
+
+  const toggleColumnScope = (index: number, key: string) => {
+    const next = [...trackColumns];
+    const scope = (next[index].appliesTo || [])
+      .map(normalizeScopeKey)
+      .filter(Boolean);
+    const updated = scope.includes(key)
+      ? scope.filter((item) => item !== key)
+      : [...scope, key];
+    next[index] = { ...next[index], appliesTo: updated.length ? updated : undefined };
+    setTrackColumns(next);
+  };
 
   const copyFrom = (source: "DEFAULT" | GradebookStream) => {
     const sourceColumns =
@@ -414,28 +499,50 @@ export function GradingSettingsTab({
       ),
     ] as [string, GradebookCategory[]][]) {
       if (!columns.length) continue;
-      const weight = columnsWeightTotal(columns);
-      const maxPoints = columnsMaxPointsTotal(columns);
-      if (weight > 100.01) {
-        showToast(
-          g("toastWeightOff", {
-            total: Math.round(weight * 100) / 100,
-            defaultValue: `${track}: active weights total ${Math.round(weight * 100) / 100}%; they must not exceed 100%.`,
-          }),
-          "error"
-        );
-        return false;
+      const active = columns.filter((column) => column.isActive !== false);
+
+      // Validate each assessment scope on its own: Mid-Term 100% and Final
+      // 100% is valid even though the combined list is 200%.
+      const scopeKeys = new Set<string>();
+      for (const column of active) {
+        for (const scope of column.appliesTo || []) {
+          const key = normalizeScopeKey(scope);
+          if (key && key !== "ALL") scopeKeys.add(key);
+        }
       }
-      if (maxPoints > 100) {
-        showToast(
-          g("toastMaxPointsOff", {
-            total: maxPoints,
-            max: 100,
-            defaultValue: `${track}: active Max pts total ${maxPoints}; they must not exceed 100.`,
-          }),
-          "error"
-        );
-        return false;
+      for (const bucket of ["ALL", ...scopeKeys]) {
+        const bucketColumns = active.filter((column) => {
+          const scope = (column.appliesTo || [])
+            .map(normalizeScopeKey)
+            .filter(Boolean);
+          if (!scope.length || scope.includes("ALL")) return true;
+          return bucket === "ALL" ? false : scope.includes(bucket);
+        });
+        if (!bucketColumns.length) continue;
+        const label = bucket === "ALL" ? track : `${track} · ${bucket}`;
+        const weight = columnsWeightTotal(bucketColumns);
+        const maxPoints = columnsMaxPointsTotal(bucketColumns);
+        if (weight > 100.01) {
+          showToast(
+            g("toastWeightOff", {
+              total: Math.round(weight * 100) / 100,
+              defaultValue: `${label}: active weights total ${Math.round(weight * 100) / 100}%; they must not exceed 100%.`,
+            }),
+            "error"
+          );
+          return false;
+        }
+        if (maxPoints > 100) {
+          showToast(
+            g("toastMaxPointsOff", {
+              total: maxPoints,
+              max: 100,
+              defaultValue: `${label}: active Max pts total ${maxPoints}; they must not exceed 100.`,
+            }),
+            "error"
+          );
+          return false;
+        }
       }
     }
     return true;
@@ -461,25 +568,102 @@ export function GradingSettingsTab({
 
     setSaving(true);
     try {
-      const updatedSchool = await settingsApi.updateSchool(schoolId, {
+      const payload = {
         gradebookConfig: serializeGradebookDocument(gradebookDocument),
         ...(updatedEnforcementChanged ? { streamEnforcement } : {}),
-      });
-      setSchool(updatedSchool);
-      if (streamEnforcement) {
-        showToast(
-          g("toastStructureSavedSyncDisabled", {
-            defaultValue:
-              "Structures saved. Syncing to existing assessments is disabled while streams are enforced.",
+      };
+      const save = async (confirmScopedOutColumns = false) =>
+        settingsApi.updateSchool(schoolId, {
+          ...payload,
+          ...(confirmScopedOutColumns ? { confirmScopedOutColumns: true } : {}),
+        });
+
+      let updatedSchool;
+      try {
+        updatedSchool = await save();
+      } catch (firstError: any) {
+        if (firstError?.code !== "SCOPED_OUT_GRADES_EXIST") throw firstError;
+        const detail = firstError?.response?.data?.details;
+        const escapeHtml = (value: unknown) =>
+          String(value ?? "").replace(/[&<>"']/g, (char) =>
+            ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] as string
+          );
+        const items = Array.isArray(detail?.items) ? detail.items.slice(0, 8) : [];
+        const lines = items
+          .map(
+            (item: any) =>
+              `<li style="margin-bottom:4px">${escapeHtml(item.assessmentLabel || item.scope)} · ${escapeHtml(item.columnId)}: <strong>${Number(item.entries) || 0}</strong> grade(s), ${Number(item.students) || 0} student(s)${item.released ? `, <strong>${Number(item.released)} released</strong>` : ""}</li>`
+          )
+          .join("");
+        const proceed = await confirmAction({
+          title: g("scopeGuardTitle", {
+            defaultValue: "Stored grades would be hidden",
           }),
-          "success"
-        );
+          html: `<p>${escapeHtml(
+            g("scopeGuardIntro", {
+              defaultValue:
+                "{{count}} stored grade(s) belong to assessments that would no longer show these columns.",
+              count: detail?.total ?? 0,
+            })
+          )}</p>
+          <ul style="text-align:left;margin:12px 0;padding-left:20px">${lines}</ul>
+          <p>${escapeHtml(
+            g("scopeGuardHint", {
+              defaultValue:
+                "Cancel and migrate them first with the assessment migration tool, or proceed and they stay archived under the old columns.",
+            })
+          )}</p>`,
+          confirmText: g("scopeGuardConfirm", { defaultValue: "Proceed anyway" }),
+          danger: true,
+        });
+        if (!proceed) return;
+        updatedSchool = await save(true);
+      }
+      setSchool(updatedSchool);
+      let syncResult: Awaited<
+        ReturnType<typeof settingsApi.syncGradebookStructureTemplate>
+      > | null = null;
+      let syncError: any = null;
+      try {
+        syncResult = await settingsApi.syncGradebookStructureTemplate(schoolId);
+      } catch (err) {
+        syncError = err;
+      }
+
+      if (syncError?.code === "SYNC_DISABLED_WITH_STREAMS") {
+        const reset = await confirmAction({
+          title: g("clearOverridesTitle", {
+            defaultValue: "Clear assessment structure overrides?",
+          }),
+          text: g("clearOverridesText", {
+            defaultValue:
+              "Arts/Science streams are enforced. Assessments with a custom structure will keep ignoring the school structure unless those overrides are cleared.",
+          }),
+          confirmText: g("clearOverridesConfirm", { defaultValue: "Clear overrides" }),
+          danger: true,
+        });
+        if (reset) {
+          const forced = await settingsApi.syncGradebookStructureTemplate(schoolId, true);
+          showToast(
+            g("toastOverridesCleared", {
+              defaultValue: "Structures saved and {{count}} assessment override(s) cleared.",
+              count: forced.cleared ?? 0,
+            }),
+            "success"
+          );
+        } else {
+          showToast(
+            g("toastStructureSavedStreams", {
+              defaultValue:
+                "Structures saved. Stream tracks apply; custom assessment structures were kept.",
+            }),
+            "success"
+          );
+        }
         return;
       }
-      try {
-        await settingsApi.syncGradebookStructureTemplate(schoolId);
-      } catch (syncErr) {
-        console.warn("Gradebook structure sync to assessments failed:", syncErr);
+      if (syncError) {
+        console.warn("Gradebook structure sync to assessments failed:", syncError);
         showToast(
           g("toastStructureSyncFailed", {
             defaultValue:
@@ -487,6 +671,39 @@ export function GradingSettingsTab({
           }),
           "error"
         );
+        return;
+      }
+      if ((syncResult?.skippedCustom ?? 0) > 0) {
+        const reset = await confirmAction({
+          title: g("clearOverridesTitle", {
+            defaultValue: "Clear assessment structure overrides?",
+          }),
+          text: g("clearOverridesTextCount", {
+            defaultValue:
+              "{{count}} assessment(s) use a custom structure and will not show this change. Clear those overrides so they use the school structure?",
+            count: syncResult?.skippedCustom ?? 0,
+          }),
+          confirmText: g("clearOverridesConfirm", { defaultValue: "Clear overrides" }),
+          danger: true,
+        });
+        if (reset) {
+          const forced = await settingsApi.syncGradebookStructureTemplate(schoolId, true);
+          showToast(
+            g("toastOverridesCleared", {
+              defaultValue: "Structures saved and {{count}} assessment override(s) cleared.",
+              count: forced.cleared ?? 0,
+            }),
+            "success"
+          );
+        } else {
+          showToast(
+            g("toastStructureSavedCustomKept", {
+              defaultValue: "Structure saved. {{count}} assessment(s) keep their custom structure.",
+              count: syncResult?.skippedCustom ?? 0,
+            }),
+            "info"
+          );
+        }
         return;
       }
       showToast(g("toastStructureSaved"));
@@ -872,6 +1089,9 @@ export function GradingSettingsTab({
                       <th className={dataTableClass.th}>{g("maxPoints", { defaultValue: "Max pts" })}</th>
                       <th className={dataTableClass.th}>{g("weight")}</th>
                       <th className={`${dataTableClass.th} w-20 text-center`}>{g("active")}</th>
+                      <th className={`${dataTableClass.th} min-w-[11rem]`}>
+                        {g("appliesTo", { defaultValue: "Applies to" })}
+                      </th>
                       <th className={`${dataTableClass.th} w-12`} />
                     </tr>
                   </thead>
@@ -983,6 +1203,51 @@ export function GradingSettingsTab({
                             className="w-4 h-4 text-indigo-600 accent-indigo-600 rounded"
                           />
                         </td>
+                        <td className={dataTableClass.td}>
+                          {(() => {
+                            const scope = (col.appliesTo || [])
+                              .map(normalizeScopeKey)
+                              .filter(Boolean);
+                            const chip = (active: boolean) =>
+                              `rounded-lg border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                                active
+                                  ? "border-indigo-600 bg-indigo-600 text-white"
+                                  : "border-slate-200 bg-white text-slate-600 hover:border-indigo-300"
+                              }`;
+                            return (
+                              <div className="flex flex-wrap gap-1">
+                                <button
+                                  type="button"
+                                  aria-pressed={scope.length === 0}
+                                  onClick={() => {
+                                    const next = [...trackColumns];
+                                    next[idx] = { ...next[idx], appliesTo: undefined };
+                                    setTrackColumns(next);
+                                  }}
+                                  className={chip(scope.length === 0)}
+                                >
+                                  All
+                                </button>
+                                {assessmentTypes.map((type) => (
+                                  <button
+                                    key={type.key}
+                                    type="button"
+                                    aria-pressed={scope.includes(type.key)}
+                                    title={
+                                      type.ambiguous
+                                        ? "Two assessments share this code; check the Academic Calendar labels."
+                                        : undefined
+                                    }
+                                    onClick={() => toggleColumnScope(idx, type.key)}
+                                    className={chip(scope.includes(type.key))}
+                                  >
+                                    {type.label}
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
+                        </td>
                         <td className={`${dataTableClass.td} text-center whitespace-nowrap`}>
                           {activeTrack !== "DEFAULT" &&
                             forkableIds.has(
@@ -1018,6 +1283,30 @@ export function GradingSettingsTab({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex flex-wrap items-center gap-3 text-sm">
                     <span className="text-slate-500 font-medium">{g("activeTotal")}</span>
+                    {hasScopedColumns ? (
+                      scopeTotals.map((item) => {
+                        const valid = item.weight <= 100.01 && item.maxPoints <= 100;
+                        const label =
+                          item.bucket === "ALL"
+                            ? g("scopeAllAssessments", { defaultValue: "All assessments" })
+                            : assessmentTypes.find((type) => type.key === item.bucket)?.label ||
+                              item.bucket;
+                        return (
+                          <span
+                            key={item.bucket}
+                            title={`${item.columns} active column(s)`}
+                            className={`px-3 py-1 rounded-lg font-mono font-extrabold text-xs ${
+                              valid
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-rose-50 text-rose-700"
+                            }`}
+                          >
+                            {label}: {Math.round(item.weight * 100) / 100}% · {item.maxPoints} pts
+                          </span>
+                        );
+                      })
+                    ) : (
+                      <>
                     <span
                       className={`px-3 py-1 rounded-lg font-mono font-extrabold text-sm ${
                         weightIsValid ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
@@ -1032,6 +1321,8 @@ export function GradingSettingsTab({
                     >
                       {g("activeMaxPoints", { defaultValue: "Max pts total" })}: {totalMaxPoints} / 100
                     </span>
+                      </>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -1043,6 +1334,47 @@ export function GradingSettingsTab({
                     {saving ? g("saving") : g("saveStructure")}
                   </button>
                 </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-bold uppercase tracking-wider text-slate-400">
+                    {g("previewAs", { defaultValue: "Preview as" })}
+                  </span>
+                  <select
+                    value={previewAssessment}
+                    onChange={(event) => setPreviewAssessment(event.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-700"
+                  >
+                    <option value="">
+                      {g("previewAllAssessments", { defaultValue: "All assessments" })}
+                    </option>
+                    {assessmentTypes.map((type) => (
+                      <option key={type.key} value={type.key}>
+                        {type.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-slate-500">
+                    {filterColumnsForAssessment(
+                      trackColumns.filter((column) => column.isActive !== false),
+                      previewAssessment
+                        ? {
+                            componentType: previewAssessment,
+                            shortCode: previewAssessment,
+                          }
+                        : null
+                    )
+                      .map((column) => column.shortCode || column.code || column.label || column.name)
+                      .join(" · ") || "—"}
+                  </span>
+                </div>
+                {assessmentTypes.some((type) => type.ambiguous) ? (
+                  <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                    {g("scopeAmbiguousCodes", {
+                      defaultValue:
+                        "Two assessments share the same code in the Academic Calendar. Give them distinct short codes so columns can be scoped apart.",
+                    })}
+                  </p>
+                ) : null}
 
                 {conflicts.length > 0 ? (
                   <div className="rounded-xl bg-amber-50 px-3 py-2 space-y-1">

@@ -203,6 +203,7 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
             id: true,
             label: true,
             shortCode: true,
+            componentType: true,
             periodId: true,
             gradebookStructure: true,
             gradebookStructureCustom: true,
@@ -322,6 +323,9 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
         schoolGradebookConfigRaw: streamSettings?.gradebookConfig ?? null,
         structureCustom: component?.gradebookStructureCustom === true,
         stream: streamSettings?.enforcement ? stream : null,
+        componentId: component?.id ?? null,
+        componentType: component?.componentType ?? null,
+        componentShortCode: component?.shortCode ?? null,
       });
       structureCache.set(key, resolved);
     }
@@ -1091,7 +1095,7 @@ export const examService = {
 
   async bulkReviewGradeEntries(
     schoolId: string,
-    reviewerId: string,
+    reviewer: { id: string; role: string; capabilities?: string[] },
     data: { ids: string[]; status: string; feedback?: string | null }
   ) {
     const status = String(data.status || "").toUpperCase();
@@ -1112,11 +1116,11 @@ export const examService = {
       });
     }
 
-    const results: { id: string; ok: boolean; error?: string }[] = [];
+    const results: { id: string; ok: boolean; error?: string; code?: string }[] = [];
     const notified = new Set<string>();
     for (const id of ids) {
       try {
-        await this.updateGradeEntryStatus(id, reviewerId, {
+        await this.updateGradeEntryStatus(id, reviewer, {
           status,
           feedback: data.feedback,
           schoolId,
@@ -1124,7 +1128,12 @@ export const examService = {
         });
         results.push({ id, ok: true });
       } catch (err: any) {
-        results.push({ id, ok: false, error: err.message || "Failed" });
+        results.push({
+          id,
+          ok: false,
+          error: err.message || "Failed",
+          ...(err.code ? { code: err.code } : {}),
+        });
       }
     }
 
@@ -2434,48 +2443,84 @@ export const examService = {
     };
   },
 
-  /** Push Settings → Gradebook Structure template to assessments following the school template. */
-  async syncGradebookStructureTemplate(schoolId: string) {
+  /**
+   * Push Settings → Gradebook Structure template to assessments.
+   *
+   * `force` also clears assessment-level custom structures (after an explicit
+   * admin confirmation) so a school-wide change is not silently ignored.
+   */
+  async syncGradebookStructureTemplate(
+    schoolId: string,
+    opts?: { force?: boolean }
+  ) {
     const streamSettings = await getSchoolStreamSettings(schoolId);
-    if (streamSettings.enforcement) {
-      throw Object.assign(
-        new Error(
-          "Structure sync is not available while Arts/Science streams are enforced. Edit each stream structure instead."
-        ),
-        { status: 409, code: "SYNC_DISABLED_WITH_STREAMS" }
-      );
-    }
-    const { columns } = resolveEffectiveAssessmentStructure({
-      schoolGradebookConfigRaw: streamSettings.gradebookConfig,
-      structureCustom: false,
-    });
-    if (!columns.length) return { updated: 0 };
-
-    const serialized = serializeAssessmentStructure(columns);
+    const force = opts?.force === true;
     const components = await prisma.examComponent.findMany({
       where: { schoolId },
-      select: { id: true, gradebookStructureCustom: true },
+      select: {
+        id: true,
+        componentType: true,
+        shortCode: true,
+        gradebookStructureCustom: true,
+      },
     });
+    const customCount = components.filter((component) => component.gradebookStructureCustom).length;
+    const skippedCustom = force ? 0 : customCount;
 
-    const ids = components
-      .filter((c) => !c.gradebookStructureCustom)
-      .map((c) => c.id);
+    if (streamSettings.enforcement) {
+      if (!force) {
+        throw Object.assign(
+          new Error(
+            "Structure sync is not available while Arts/Science streams are enforced. Edit each stream structure instead."
+          ),
+          { status: 409, code: "SYNC_DISABLED_WITH_STREAMS" }
+        );
+      }
+      // Clearing an override is safe with streams: each stream then resolves
+      // the school's own track again.
+      const cleared = await prisma.examComponent.updateMany({
+        where: { schoolId, gradebookStructureCustom: true },
+        data: { gradebookStructureCustom: false },
+      });
+      return { updated: 0, cleared: cleared.count, skippedCustom: 0, skippedEmpty: 0 };
+    }
 
-    if (ids.length === 0) return { updated: 0 };
-
-    await prisma.$transaction(
-      ids.map((id) =>
+    const targets = force
+      ? components
+      : components.filter((component) => !component.gradebookStructureCustom);
+    const updates: Array<ReturnType<typeof prisma.examComponent.update>> = [];
+    let skippedEmpty = 0;
+    for (const component of targets) {
+      const { columns } = resolveEffectiveAssessmentStructure({
+        schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+        structureCustom: false,
+        componentId: component.id,
+        componentType: component.componentType,
+        componentShortCode: component.shortCode,
+      });
+      if (!columns.length) {
+        skippedEmpty++;
+        continue;
+      }
+      updates.push(
         prisma.examComponent.update({
-          where: { id },
+          where: { id: component.id },
           data: {
-            gradebookStructure: serialized,
+            gradebookStructure: serializeAssessmentStructure(columns),
             gradebookStructureCustom: false,
           },
         })
-      )
-    );
+      );
+    }
 
-    return { updated: ids.length };
+    if (updates.length) await prisma.$transaction(updates);
+
+    return {
+      updated: updates.length,
+      cleared: force ? Math.max(0, customCount - skippedEmpty) : 0,
+      skippedCustom,
+      skippedEmpty,
+    };
   },
 
   /** GradeEntry counts per structure column (removal / fork warnings). */
@@ -2595,6 +2640,9 @@ export const examService = {
           schoolGradebookConfigRaw: streamSettings.gradebookConfig,
           structureCustom: component.gradebookStructureCustom,
           stream: streamSettings.enforcement ? stream : null,
+          componentId: component.id,
+          componentType: component.componentType,
+          componentShortCode: component.shortCode,
         });
         structureCache.set(key, resolved);
       }
@@ -3407,7 +3455,12 @@ export const examService = {
     }));
   },
 
-  async updateGradeEntryStatus(id: string, userId: string, data: any) {
+  async updateGradeEntryStatus(
+    id: string,
+    reviewer: { id: string; role: string; capabilities?: string[] },
+    data: any
+  ) {
+    const userId = reviewer.id;
     const status = String(data.status || "").toUpperCase();
     if (!REVIEW_STATUSES.has(status)) {
       throw Object.assign(new Error("status must be ACCEPTED or REJECTED"), {
@@ -3436,7 +3489,15 @@ export const examService = {
       );
     }
 
-    if (existing.enteredBy && existing.enteredBy === userId) {
+    const selfReview = Boolean(existing.enteredBy && existing.enteredBy === userId);
+    // Segregation of duties: teachers may not decide their own marks. Staff who
+    // hold the review permission may, and the decision is flagged as a
+    // self-review in the audit trail.
+    const maySelfReview =
+      ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "SUPER_ADMIN"].includes(reviewer.role) ||
+      (Array.isArray(reviewer.capabilities) &&
+        reviewer.capabilities.includes("action.grade_review.decide"));
+    if (selfReview && !maySelfReview) {
       throw Object.assign(
         new Error("You cannot review your own grade entry. Another reviewer must approve or reject it."),
         { status: 403, code: "SELF_REVIEW_FORBIDDEN" }
@@ -3501,7 +3562,7 @@ export const examService = {
           entityType: "GradeEntry",
           entityId: id,
           before: { status: existing.status, score: existing.score },
-          after: { status, feedback },
+          after: { status, feedback, ...(selfReview ? { selfReview: true } : {}) },
           reason: feedback,
         },
       });
@@ -3509,7 +3570,16 @@ export const examService = {
       return row;
     });
 
-    await syncSubmissionBatchStatus(existing.submissionBatchId, userId);
+    try {
+      await syncSubmissionBatchStatus(existing.submissionBatchId, userId);
+    } catch (err: any) {
+      // The decision is already committed; a batch-status hiccup must not turn
+      // a successful approval/rejection into an error response.
+      console.warn(
+        "[academic] submission batch sync failed after review:",
+        err?.message || err
+      );
+    }
 
     if (!data.skipNotify && existing.enteredBy) {
       await notifyTeacherGradeDecision({
@@ -3611,7 +3681,14 @@ export const examService = {
       return row;
     });
 
-    await syncSubmissionBatchStatus(existing.submissionBatchId, reviewerId);
+    try {
+      await syncSubmissionBatchStatus(existing.submissionBatchId, reviewerId);
+    } catch (err: any) {
+      console.warn(
+        "[academic] submission batch sync failed after reopen:",
+        err?.message || err
+      );
+    }
 
     if (existing.enteredBy) {
       await notifyTeacherGradeDecision({

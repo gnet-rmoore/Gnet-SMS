@@ -431,7 +431,12 @@ async function expandClassroomScope(
   classroomIds: string[]
 ): Promise<string[]> {
   if (!classroomIds.length) return classroomIds;
-  const rooms = await listClassroomsBySchool(schoolId);
+  // A classroom-service outage must not hide a student's schedule: fall back
+  // to the direct memberships resolved by the caller.
+  const rooms = await listClassroomsBySchool(schoolId).catch(
+    () => [] as ClassroomRef[]
+  );
+  if (!rooms.length) return classroomIds;
   const byId = new Map(rooms.map((room) => [room.id, room]));
   const classGroupIds = new Set<string>();
   for (const id of classroomIds) {
@@ -1357,7 +1362,7 @@ export const scheduleService = {
     const created = await prisma.$transaction(async (tx) => {
       // Serialize saves for this school, then defer the exclusion constraints
       // so row swaps/re-creations inside the transaction do not fail midway.
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${user.schoolId}, 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${user.schoolId}, 0))`;
       await tx.$executeRawUnsafe("SET CONSTRAINTS ALL DEFERRED");
       if (staleIds.length > 0) {
         await tx.lessonPlan.updateMany({

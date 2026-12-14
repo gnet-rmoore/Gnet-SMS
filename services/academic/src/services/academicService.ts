@@ -246,6 +246,8 @@ export const academicService = {
         ? resolveEffectiveAssessmentStructure({
             schoolGradebookConfigRaw: streamSettings.gradebookConfig,
             structureCustom: false,
+            componentType,
+            componentShortCode: shortCode,
           }).columns
         : null;
 
@@ -356,6 +358,9 @@ export const academicService = {
           const { columns } = resolveEffectiveAssessmentStructure({
             schoolGradebookConfigRaw: streamSettings.gradebookConfig,
             structureCustom: false,
+            componentId: existing.id,
+            componentType: (existing as any).componentType ?? null,
+            componentShortCode: (existing as any).shortCode ?? null,
           });
           if (columns.length) {
             updateData.gradebookStructure = serializeAssessmentStructure(columns);

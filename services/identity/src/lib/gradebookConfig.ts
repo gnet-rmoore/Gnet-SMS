@@ -12,6 +12,8 @@ export const gradebookCategorySchema = z
     maxScore: z.number().nonnegative().optional(),
     id: z.string().optional(),
     isActive: z.boolean().optional(),
+    /** Assessment scope; absent = every assessment. */
+    appliesTo: z.array(z.string()).optional(),
   })
   .refine((c) => !!(c.shortCode || c.code), { message: "shortCode or code required" });
 
@@ -35,26 +37,64 @@ export function defaultMaxScoreForCategory(category: GradebookCategory): number 
   return 10;
 }
 
+function normalizeScope(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[-\s]+/g, "_");
+}
+
+/**
+ * Validate totals per assessment scope.
+ *
+ * A school may give Mid-Term and Final 100% each; a single global sum would
+ * wrongly reject that. Each assessment is checked on its own, and "ALL"
+ * covers columns that appear everywhere (the legacy behavior when no column
+ * is scoped).
+ */
 export function validateGradebookConfigTotals(config: GradebookConfig): string[] {
   const active = normalizeCategories(config.categories).filter(
     (category) => category.isActive !== false
   );
-  const weightTotal = active.reduce((sum, category) => sum + category.weightPct, 0);
-  const maxPointsTotal = active.reduce(
-    (sum, category) =>
-      sum +
-      (typeof category.maxScore === "number"
-        ? category.maxScore
-        : defaultMaxScoreForCategory(category)),
-    0
-  );
+  const scopeKeys = new Set<string>();
+  for (const category of active) {
+    for (const scope of category.appliesTo || []) {
+      const key = normalizeScope(scope);
+      if (key && key !== "ALL") scopeKeys.add(key);
+    }
+  }
+  const buckets = ["ALL", ...scopeKeys];
   const errors: string[] = [];
 
-  if (weightTotal > 100.01) {
-    errors.push(`Active weights total ${weightTotal}%; they must not exceed 100%.`);
-  }
-  if (maxPointsTotal > 100) {
-    errors.push(`Active Max pts total ${maxPointsTotal}; it must not exceed 100.`);
+  const columnsFor = (bucket: string) =>
+    active.filter((category) => {
+      const scope = (category.appliesTo || []).map(normalizeScope).filter(Boolean);
+      if (!scope.length || scope.includes("ALL")) return true;
+      return bucket === "ALL" ? false : scope.includes(bucket);
+    });
+
+  for (const bucket of buckets) {
+    const columns = columnsFor(bucket);
+    const label = bucket === "ALL" ? "Every assessment" : bucket;
+    const weightTotal = columns.reduce((sum, category) => sum + category.weightPct, 0);
+    const maxPointsTotal = columns.reduce(
+      (sum, category) =>
+        sum +
+        (typeof category.maxScore === "number"
+          ? category.maxScore
+          : defaultMaxScoreForCategory(category)),
+      0
+    );
+    if (weightTotal > 100.01) {
+      errors.push(
+        `${label}: active weights total ${Math.round(weightTotal * 100) / 100}%; they must not exceed 100%.`
+      );
+    }
+    if (maxPointsTotal > 100) {
+      errors.push(
+        `${label}: active Max pts total ${maxPointsTotal}; it must not exceed 100.`
+      );
+    }
   }
   return errors;
 }

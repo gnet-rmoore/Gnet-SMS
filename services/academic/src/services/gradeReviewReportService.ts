@@ -142,6 +142,8 @@ type ReportContext = {
   exams: Any[];
   closesAtByComponent: Map<string, string | null>;
   columnIdsByComponent: Map<string, Set<string>>;
+  /** Structure ids ignoring the assessment scope (to tell scoped-out from orphan). */
+  unscopedColumnIdsByComponent: Map<string, Set<string>>;
   outcomes: Map<string, StudentOutcome>;
   outcomeRows: Any[];
   scales: Array<ScoreScale & { gpaPoints?: number | null }>;
@@ -563,6 +565,9 @@ async function loadContext(
         schoolGradebookConfigRaw: streamSettings.gradebookConfig,
         structureCustom: component.gradebookStructureCustom,
         stream: streamSettings.enforcement ? stream : null,
+        componentId: component.id,
+        componentType: component.componentType,
+        componentShortCode: component.shortCode,
       });
       structureCache.set(key, resolved);
     }
@@ -711,12 +716,27 @@ async function loadContext(
   }
 
   const columnIdsByComponent = new Map<string, Set<string>>();
+  const unscopedColumnIdsByComponent = new Map<string, Set<string>>();
   for (const component of components) {
     const ids = new Set<string>();
     for (const stream of [null, "ARTS", "SCIENCE"] as const) {
       for (const column of structureFor(component, stream).columns) ids.add(column.id);
     }
     columnIdsByComponent.set(String(component.id), ids);
+
+    // Same structure without the assessment filter: a column here but not
+    // above is out of scope for this assessment, not a true orphan.
+    const unscoped = new Set<string>();
+    for (const stream of [null, "ARTS", "SCIENCE"] as const) {
+      const resolved = resolveEffectiveAssessmentStructure({
+        componentStructureRaw: component.gradebookStructure,
+        schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+        structureCustom: component.gradebookStructureCustom,
+        stream: streamSettings.enforcement ? stream : null,
+      });
+      for (const column of resolved.columns) unscoped.add(column.id);
+    }
+    unscopedColumnIdsByComponent.set(String(component.id), unscoped);
   }
 
   // Student summaries (official or provisional).
@@ -871,6 +891,7 @@ async function loadContext(
     exams,
     closesAtByComponent,
     columnIdsByComponent,
+    unscopedColumnIdsByComponent,
     outcomes,
     outcomeRows,
     scales,
@@ -1649,11 +1670,18 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
       const max = entryMaxScore(entry, cell?.maxScore ?? 10);
       return !Number.isFinite(score) || score < 0 || score > max;
     });
-    const hasOrphan = entries.some((entry) => {
-      if (!entry.resolvedComponentId || !entry.structureColumnId) return false;
+    let hasOrphan = false;
+    let hasOutOfScope = false;
+    for (const entry of entries) {
+      if (!entry.resolvedComponentId || !entry.structureColumnId) continue;
       const ids = context.columnIdsByComponent.get(String(entry.resolvedComponentId));
-      return ids ? !ids.has(entry.structureColumnId) : true;
-    });
+      if (!ids || ids.has(entry.structureColumnId)) continue;
+      const unscoped = context.unscopedColumnIdsByComponent.get(
+        String(entry.resolvedComponentId)
+      );
+      if (unscoped?.has(entry.structureColumnId)) hasOutOfScope = true;
+      else hasOrphan = true;
+    }
     const hasDuplicate = entries.some(
       (entry) =>
         (context.slotCounts.get(
@@ -1691,6 +1719,7 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
       hasIncomplete,
       hasLateDraft,
       hasEmptySubject,
+      hasOutOfScope,
     });
     const values = numericEntries.map((entry) => Number(entry.score));
     rows.push({
@@ -1759,6 +1788,7 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
       draftOnlyStudents: rows.filter((row) => row.classification === "DRAFT_ONLY").length,
       incompleteMarkedStudents: rows.filter((row) => row.flags.includes("INCOMPLETE")).length,
       orphanColumnEntries: rows.filter((row) => row.flags.includes("ORPHAN_COLUMN")).length,
+      outOfScopeColumnEntries: rows.filter((row) => row.flags.includes("OUT_OF_SCOPE_COLUMN")).length,
       invalidScoreEntries: rows.filter((row) => row.flags.includes("INVALID_SCORE")).length,
       duplicateSlotEntries: rows.filter((row) => row.flags.includes("DUPLICATE_SLOT")).length,
       lateDraftEntries: rows.filter((row) => row.flags.includes("LATE_DRAFT")).length,
@@ -1914,6 +1944,16 @@ export function buildRecommendations(context: ReportContext, sections: Any): Sch
       `${sections.audit.summary.orphanColumnEntries} student record(s) reference a column that no longer exists in the structure.`,
       { students: sections.audit.summary.orphanColumnEntries },
       `${reportBase}&section=audit&auditFilter=ORPHAN_COLUMN`
+    );
+  }
+  if ((sections.audit.summary.outOfScopeColumnEntries || 0) > 0) {
+    push(
+      "OUT_OF_SCOPE_COLUMNS",
+      "WARNING",
+      "Grades belong to another assessment's columns",
+      `${sections.audit.summary.outOfScopeColumnEntries} student record(s) have grades on columns scoped to a different assessment. Migrate them so the grades stay visible.`,
+      { students: sections.audit.summary.outOfScopeColumnEntries },
+      `${reportBase}&section=audit&auditFilter=OUT_OF_SCOPE_COLUMN`
     );
   }
   if (sections.audit.summary.duplicateSlotEntries > 0) {

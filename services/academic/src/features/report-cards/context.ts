@@ -151,6 +151,9 @@ function gradePercentFor(grade: any, school: any): number | null {
       componentStructureRaw: grade?.examComponent?.gradebookStructure ?? null,
       schoolGradebookConfigRaw: school?.gradebookConfig ?? null,
       structureCustom: grade?.examComponent?.gradebookStructureCustom === true,
+      componentId: grade?.examComponent?.id ?? null,
+      componentType: (grade?.examComponent as any)?.componentType ?? null,
+      componentShortCode: (grade?.examComponent as any)?.shortCode ?? null,
     });
     const column = structure.columns.find((c) => c.id === grade?.structureColumnId);
     const columnMax = column ? defaultMaxScoreForColumn(column) : 0;

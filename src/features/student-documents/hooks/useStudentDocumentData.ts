@@ -113,6 +113,7 @@ export function useStudentDocumentData(input: {
   const studentName =
     profile?.name ||
     profile?.fullName ||
+    grades[0]?.student?.name ||
     (isParent || viewingOtherStudent ? "" : user?.name) ||
     "";
 

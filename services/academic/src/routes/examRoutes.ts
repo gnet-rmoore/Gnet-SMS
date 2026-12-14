@@ -1,11 +1,12 @@
 import express from "express";
-import { authenticate, requireTenant, requireRoles, requireResourceTenant, requireSchoolMembership } from "../middleware/auth";
+import { authenticate, authenticateInternal, requireTenant, requireRoles, requireResourceTenant, requireSchoolMembership } from "../middleware/auth";
 import { validateBody, validateQuery } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { examController } from "../controllers/examController";
 import { gradeReviewReportController } from "../controllers/gradeReviewReportController";
 import { documentRosterController } from "../controllers/documentRosterController";
 import { documentBundleAuditController } from "../controllers/documentBundleAuditController";
+import { gradebookScopeController } from "../controllers/gradebookScopeController";
 import { requireExamCapability } from "../middleware/examAccess";
 import { SCHOOL_EXAM_CREATE_ROLES } from "../lib/examAuthorScope";
 import { GRADE_IMPORT_ROLES as DOMAIN_GRADE_IMPORT_ROLES } from "../domain/gradeImport";
@@ -56,7 +57,7 @@ router.get(
   "/api/schools/:schoolId/grades/pending",
   authenticate,
   requireTenant,
-  requireRoles(EXAM_ADMIN_ROLES),
+  requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
   examController.getPendingGrades
 );
 
@@ -72,7 +73,7 @@ router.post(
   "/api/schools/:schoolId/grades/review-batch",
   authenticate,
   requireTenant,
-  requireRoles(EXAM_ADMIN_ROLES),
+  requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
   examController.bulkReviewGradeEntries
 );
 
@@ -99,6 +100,35 @@ router.get(
   requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "REGISTRAR", "TEACHER"]),
   requireResourceTenant(resourceLoaders.exam),
   documentRosterController.getRoster
+);
+
+// Assessment-scoped structure: usage preview + grade migration.
+router.post(
+  "/api/schools/:schoolId/gradebook/column-scope/preview",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "IT_ADMIN", "PRINCIPAL", "VPI"]),
+  gradebookScopeController.preview
+);
+
+router.post(
+  "/api/schools/:schoolId/gradebook/column-scope/migrate",
+  authenticate,
+  requireTenant,
+  requireRoles(["SCHOOL_ADMIN", "IT_ADMIN"]),
+  gradebookScopeController.migrate
+);
+
+router.post(
+  "/api/internal/schools/:schoolId/gradebook/scope-removal-preview",
+  authenticateInternal,
+  gradebookScopeController.internalPreview
+);
+
+router.post(
+  "/api/internal/schools/:schoolId/gradebook/column-scope/migrate",
+  authenticateInternal,
+  gradebookScopeController.migrate
 );
 
 router.post(
@@ -512,7 +542,7 @@ router.post(
 router.patch(
   "/api/grade-entries/:id",
   authenticate,
-  requireRoles(EXAM_ADMIN_ROLES),
+  requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
   requireResourceTenant(resourceLoaders.gradeEntry),
   examController.updateGradeEntryStatus
 );
@@ -520,7 +550,7 @@ router.patch(
 router.post(
   "/api/grade-entries/:id/reopen",
   authenticate,
-  requireRoles(EXAM_ADMIN_ROLES),
+  requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
   requireResourceTenant(resourceLoaders.gradeEntry),
   examController.reopenGradeEntry
 );

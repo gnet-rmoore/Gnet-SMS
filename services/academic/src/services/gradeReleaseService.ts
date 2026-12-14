@@ -65,7 +65,7 @@ const scopeKey = (scopeType: string, scopeId: string) => `grade-release:${scopeT
 async function lockScopes(tx: any, scopes: Array<{ scopeType: string; scopeId: string }>) {
   const keys = [...new Set(scopes.map((scope) => scopeKey(scope.scopeType, scope.scopeId)))].sort();
   for (const key of keys) {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
   }
 }
 
@@ -302,6 +302,9 @@ async function computeReadiness(
             schoolGradebookConfigRaw: streamSettings.gradebookConfig,
             structureCustom: component?.gradebookStructureCustom === true,
             stream: streamSettings.enforcement ? stream : null,
+            componentId: component?.id ?? null,
+            componentType: component?.componentType ?? null,
+            componentShortCode: component?.shortCode ?? null,
           })
             .columns.filter((column) => column.isActive !== false)
             .map((column) => column.id);
