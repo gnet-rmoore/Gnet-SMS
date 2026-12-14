@@ -224,10 +224,10 @@ export function GradebookAssessmentSheet({
       columnsForStudentRow(
         row,
         activeColumns,
-        streamScoped ? streamStructures : undefined,
+        streamEnforcement ? streamStructures : undefined,
         Boolean(streamEnforcement)
       ),
-    [streamEnforcement, streamStructures, activeColumns, streamScoped]
+    [streamEnforcement, streamStructures, activeColumns]
   );
 
   const weightTotal = useMemo(() => {
