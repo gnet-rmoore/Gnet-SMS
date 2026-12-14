@@ -1,6 +1,7 @@
 import React from "react";
 import { RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../store/authStore";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { gradeReviewApi } from "./api";
@@ -19,16 +20,8 @@ export function GradeReviewPage() {
   const { t } = useTranslation("pages");
   const { school, user } = useAuthStore();
   const { toast, showToast } = usePageToast();
-  const [grades, setGrades] = React.useState<ReviewGrade[]>([]);
-  const [untouched, setUntouched] = React.useState<UntouchedAssessment[]>([]);
-  const [teacherStatusCounts, setTeacherStatusCounts] = React.useState<
-    Record<string, number> | null
-  >(null);
+  const queryClient = useQueryClient();
   const [teacherTab, setTeacherTab] = React.useState<TeacherViewTab>("RETURNED");
-  const [total, setTotal] = React.useState(0);
-  const [assessmentTotals, setAssessmentTotals] = React.useState<Record<string, number>>({});
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
   const [periods, setPeriods] = React.useState<
     Array<{ id: string; label?: string | null; shortCode?: string | null }>
   >([]);
@@ -69,16 +62,16 @@ export function GradeReviewPage() {
     syncUrl: true,
   });
 
-  const fetchData = React.useCallback(async () => {
-    if (!school?.id) {
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
-    try {
+  const tabKey = isReviewer ? "reviewer" : teacherTab;
+  const queueKey = (page: number) =>
+    ["grade-review", isReviewer ? "queue" : "mine", school?.id, tabKey, page, filters.pageSize] as const;
+
+  const fetchQueue = React.useCallback(
+    async (page: number) => {
+      if (!school?.id) throw new Error("Missing school");
       if (isReviewer) {
         const data = await gradeReviewApi.fetchPending(school.id, {
-          page: filters.page,
+          page,
           limit: filters.pageSize,
           compact: true,
           withTotals: true,
@@ -90,57 +83,86 @@ export function GradeReviewPage() {
             : Array.isArray(data)
               ? data
               : [];
-        setGrades(list);
-        setUntouched([]);
-        setAssessmentTotals(data?.assessmentTotals || {});
-        setTotal(
-          Number(data?.totalPending) || Number(data?.totalBatches) || list.length
-        );
-      } else {
-        const data = await gradeReviewApi.fetchMySubmissions(school.id, {
-          page: filters.page,
-          limit: filters.pageSize,
-          // The tab is a server filter so each tab paginates its own records.
-          ...(teacherTab !== "UNTOUCHED" ? { status: teacherTab } : {}),
-        });
-        const list = Array.isArray(data?.grades)
-          ? data.grades
-          : Array.isArray(data)
-            ? data
-            : [];
-        setGrades(list);
-        setUntouched(Array.isArray(data?.untouched) ? data.untouched : []);
-        setTeacherStatusCounts(
+        return {
+          grades: list as ReviewGrade[],
+          untouched: [] as UntouchedAssessment[],
+          statusCounts: null as Record<string, number> | null,
+          assessmentTotals: (data?.assessmentTotals || {}) as Record<string, number>,
+          total: Number(data?.totalPending) || Number(data?.totalBatches) || list.length,
+        };
+      }
+      const data = await gradeReviewApi.fetchMySubmissions(school.id, {
+        page,
+        limit: filters.pageSize,
+        // The tab is a server filter so each tab paginates its own records.
+        ...(teacherTab !== "UNTOUCHED" ? { status: teacherTab } : {}),
+      });
+      const list = Array.isArray(data?.grades)
+        ? data.grades
+        : Array.isArray(data)
+          ? data
+          : [];
+      return {
+        grades: list as ReviewGrade[],
+        untouched: (Array.isArray(data?.untouched)
+          ? data.untouched
+          : []) as UntouchedAssessment[],
+        statusCounts:
           data?.statusCounts && typeof data.statusCounts === "object"
             ? (data.statusCounts as Record<string, number>)
-            : null
-        );
-        setAssessmentTotals({});
-        setTotal(Number(data?.total) || list.length);
-      }
-    } catch (err: any) {
-      showToast(err?.message || "Failed to load grade review", "error");
-      setGrades([]);
-      setUntouched([]);
-      setTotal(0);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [school?.id, isReviewer, showToast, filters.page, filters.pageSize, teacherTab]);
+            : null,
+        assessmentTotals: {} as Record<string, number>,
+        total: Number(data?.total) || list.length,
+      };
+    },
+    [school?.id, isReviewer, filters.pageSize, teacherTab]
+  );
+
+  const queueQuery = useQuery({
+    queryKey: queueKey(filters.page),
+    enabled: Boolean(school?.id) && tab !== "reports",
+    staleTime: 30_000,
+    // Keep the current page on screen while the next one loads, but never show
+    // another tab's marks under the active tab.
+    placeholderData: (previous, previousQuery) =>
+      (previousQuery?.queryKey as readonly unknown[] | undefined)?.[3] === tabKey
+        ? previous
+        : undefined,
+    queryFn: () => fetchQueue(filters.page),
+  });
+
+  const queue = queueQuery.data;
+  const grades = queue?.grades ?? [];
+  const untouched = queue?.untouched ?? [];
+  const teacherStatusCounts = queue?.statusCounts ?? null;
+  const assessmentTotals = queue?.assessmentTotals ?? {};
+  const total = queue?.total ?? 0;
+  const loading = queueQuery.isLoading;
+  const refreshing = queueQuery.isFetching && !queueQuery.isLoading;
 
   React.useEffect(() => {
-    if (tab === "reports") {
-      setLoading(false);
-      return;
+    if (queueQuery.error) {
+      showToast(
+        (queueQuery.error as Error)?.message || "Failed to load grade review",
+        "error"
+      );
     }
-    setLoading(true);
-    fetchData();
-  }, [fetchData, tab]);
+  }, [queueQuery.error, showToast]);
+
+  // Warm the next page while the user is reading this one.
+  React.useEffect(() => {
+    if (tab === "reports" || !school?.id) return;
+    if (total <= filters.page * filters.pageSize) return;
+    void queryClient.prefetchQuery({
+      queryKey: queueKey(filters.page + 1),
+      staleTime: 30_000,
+      queryFn: () => fetchQueue(filters.page + 1),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [total, filters.page, filters.pageSize, tabKey, school?.id, tab]);
 
   const onRefresh = async () => {
-    setRefreshing(true);
-    await fetchData();
+    await queueQuery.refetch();
   };
 
   return (

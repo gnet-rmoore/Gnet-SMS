@@ -576,6 +576,32 @@ const reviewEntrySelect = {
   submissionBatchId: true,
 } as const;
 
+/** Small bounded TTL cache for read-heavy, slowly changing data. */
+function cachedFor<T>(
+  cache: Map<string, { at: number; value: T }>,
+  key: string,
+  ttlMs: number,
+  maxEntries: number,
+  load: () => Promise<T>
+): Promise<T> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.value);
+  return load().then((value) => {
+    if (!cache.has(key) && cache.size >= maxEntries) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(key, { at: Date.now(), value });
+    return value;
+  });
+}
+
+type CachedUntouchedEntry = { subjectId: string } & Record<string, unknown>;
+const untouchedAssessmentsCache = new Map<
+  string,
+  { at: number; value: CachedUntouchedEntry[] }
+>();
+
 export const examService = {
   async getPendingGrades(
     schoolId: string,
@@ -856,7 +882,8 @@ export const examService = {
     const skip = (page - 1) * limit;
     const defaultStatusFilter = {
       OR: [
-        { status: { in: ["SUBMITTED", "REJECTED", "ACCEPTED"] } },
+        // RELEASED is an approved mark that was published to families.
+        { status: { in: ["SUBMITTED", "REJECTED", "ACCEPTED", "RELEASED"] } },
         // A reopened grade is unlocked back to DRAFT with a reviewer set.
         // It needs teacher action, so it must stay in this list.
         { status: "DRAFT", reviewedBy: { not: null } },
@@ -908,20 +935,45 @@ export const examService = {
       ...statusFilter,
     };
 
+    // One scan serves both the grouped page and the exact tab counts.
+    // The pre-filter keeps empty autosaved cells out of the result.
+    const scanRows = await prisma.gradeEntry.findMany({
+      where: {
+        schoolId,
+        enteredBy: teacherId,
+        OR: [...defaultStatusFilter.OR],
+      },
+      select: {
+        status: true,
+        subjectId: true,
+        reviewedBy: true,
+        score: true,
+        isIncomplete: true,
+        examId: true,
+        examComponentId: true,
+        classId: true,
+        updatedAt: true,
+      },
+    });
+    const categoryOf = (entry: (typeof scanRows)[number]) => {
+      const status = String(entry.status || "").toUpperCase();
+      if (status === "SUBMITTED") return "IN_REVIEW";
+      if (status === "REJECTED") return "RETURNED";
+      if (status === "ACCEPTED" || status === "RELEASED") return "APPROVED";
+      return entry.reviewedBy ? "RETURNED" : "UNSUBMITTED";
+    };
+    const activeCategory = String(opts?.status || "").toUpperCase();
+    const scopeRows =
+      opts?.status === "ATTENTION"
+        ? scanRows.filter((entry) => categoryOf(entry) === "RETURNED")
+        : ["IN_REVIEW", "RETURNED", "UNSUBMITTED", "APPROVED"].includes(activeCategory)
+          ? scanRows.filter((entry) => categoryOf(entry) === activeCategory)
+          : scanRows;
+
     // Group the teacher's entries the same way the UI bundles them
     // (assessment, class, subject). The page limit applies to these
     // submissions, so a teacher with many marks in one subject still sees
     // every subject, and every mark of a shown subject is returned.
-    const scopeRows = await prisma.gradeEntry.findMany({
-      where,
-      select: {
-        examId: true,
-        examComponentId: true,
-        classId: true,
-        subjectId: true,
-        updatedAt: true,
-      },
-    });
     const groupMap = new Map<
       string,
       {
@@ -956,32 +1008,24 @@ export const examService = {
     );
     const pageGroups = orderedGroups.slice(skip, skip + limit);
 
-    const [rows, countRows] = await Promise.all([
-      pageGroups.length
-        ? prisma.gradeEntry.findMany({
-            where: {
-              AND: [
-                where,
-                {
-                  OR: pageGroups.map((group) => ({
-                    examId: group.examId,
-                    examComponentId: group.examComponentId,
-                    classId: group.classId,
-                    subjectId: group.subjectId,
-                  })),
-                },
-              ],
-            },
-            orderBy: { updatedAt: "desc" },
-          })
-        : Promise.resolve([]),
-      // Exact per-category subject counts: the page above is capped at
-      // `limit` rows, so counting the loaded list would be wrong.
-      prisma.gradeEntry.findMany({
-        where: { schoolId, enteredBy: teacherId, ...defaultStatusFilter },
-        select: { status: true, subjectId: true, reviewedBy: true },
-      }),
-    ]);
+    const rows = pageGroups.length
+      ? await prisma.gradeEntry.findMany({
+          where: {
+            AND: [
+              where,
+              {
+                OR: pageGroups.map((group) => ({
+                  examId: group.examId,
+                  examComponentId: group.examComponentId,
+                  classId: group.classId,
+                  subjectId: group.subjectId,
+                })),
+              },
+            ],
+          },
+          orderBy: { updatedAt: "desc" },
+        })
+      : [];
 
     const subjectsByCategory: Record<string, Set<string>> = {
       RETURNED: new Set(),
@@ -989,19 +1033,8 @@ export const examService = {
       UNSUBMITTED: new Set(),
       APPROVED: new Set(),
     };
-    for (const entry of countRows) {
-      const status = String(entry.status || "").toUpperCase();
-      const category =
-        status === "SUBMITTED"
-          ? "IN_REVIEW"
-          : status === "REJECTED"
-            ? "RETURNED"
-            : status === "ACCEPTED" || status === "RELEASED"
-              ? "APPROVED"
-              : entry.reviewedBy
-                ? "RETURNED"
-                : "UNSUBMITTED";
-      subjectsByCategory[category].add(entry.subjectId);
+    for (const entry of scanRows) {
+      subjectsByCategory[categoryOf(entry)].add(entry.subjectId);
     }
     const statusCounts = Object.fromEntries(
       Object.entries(subjectsByCategory).map(([key, subjects]) => [key, subjects.size])
@@ -1009,7 +1042,17 @@ export const examService = {
 
     const [grades, untouched] = await Promise.all([
       enrichGradeRows(rows, { streamSettings: await getSchoolStreamSettings(schoolId) }),
-      this.listUntouchedAssessments(schoolId, teacherId),
+      // Expensive cross-check; reuse it briefly across tab/page changes.
+      cachedFor(
+        untouchedAssessmentsCache,
+        `${schoolId}|${teacherId}`,
+        60_000,
+        500,
+        () =>
+          this.listUntouchedAssessments(schoolId, teacherId) as Promise<
+            CachedUntouchedEntry[]
+          >
+      ),
     ]);
     const untouchedSubjects = new Set(untouched.map((item) => item.subjectId)).size;
     return {
