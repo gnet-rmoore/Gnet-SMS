@@ -582,7 +582,17 @@ export function DocumentCenter({
                 admissionNo: student.studentNumber,
                 gradeLevelLabel: null,
               },
-              grades: sheetGrades,
+              grades: sheetGrades.map((g: any) =>
+                g?.classroom && (selectedClass?.name || firstPage?.class?.name)
+                  ? {
+                      ...g,
+                      classroom: {
+                        ...g.classroom,
+                        name: selectedClass?.name || firstPage?.class?.name,
+                      },
+                    }
+                  : g
+              ),
               exam,
               school,
               templateId: school.gradeSheetTemplate || "TEMPLATE_1",
@@ -641,7 +651,17 @@ export function DocumentCenter({
                 sex: student.gender,
                 gradeLevelLabel: null,
               },
-              grades: reportGrades,
+              grades: reportGrades.map((g: any) =>
+                g?.classroom && (selectedClass?.name || firstPage?.class?.name)
+                  ? {
+                      ...g,
+                      classroom: {
+                        ...g.classroom,
+                        name: selectedClass?.name || firstPage?.class?.name,
+                      },
+                    }
+                  : g
+              ),
               exam,
               school,
               templateId: reportTemplate,
