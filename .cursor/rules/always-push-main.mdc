@@ -1,0 +1,14 @@
+---
+description: Always push completed work to the main branch
+alwaysApply: true
+---
+
+# Always push to main
+
+When code is ready to publish (the user asks to push, or the task workflow includes it):
+
+- Push to the **`main`** branch: `git push origin main`. Never push to a side branch.
+- If `main` has moved, rebase onto `origin/main` first, preserving any uncommitted work, then push.
+- Never force-push `main`.
+- Stage only the files you changed. Leave other workstreams' uncommitted changes untouched.
+- Confirm the push output shows `main -> main` before reporting completion.

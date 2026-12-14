@@ -89,6 +89,8 @@ export type GradingSettingsTabProps = {
   savedStreamEnforcement?: boolean;
   streamSummary?: StreamSummary | null;
   streamSummaryLoading?: boolean;
+  /** Refresh the settings query after clearing assessment overrides. */
+  onRefresh?: () => void;
   /** Academic calendar periods/components (assessment scope chips). */
   calendar?: {
     periods?: Array<{
@@ -100,6 +102,7 @@ export type GradingSettingsTabProps = {
         label?: string;
         shortCode?: string;
         componentType?: string;
+        gradebookStructureCustom?: boolean;
       }>;
     }>;
   } | null;
@@ -199,6 +202,7 @@ export function GradingSettingsTab({
   streamSummary,
   streamSummaryLoading,
   calendar,
+  onRefresh,
   onAssignMissing,
   schoolId,
   setSchool,
@@ -309,6 +313,82 @@ export function GradingSettingsTab({
       : [...scope, key];
     next[index] = { ...next[index], appliesTo: updated.length ? updated : undefined };
     setTrackColumns(next);
+  };
+
+  /** Assessments that ignore the school structure with their own columns. */
+  const assessmentOverrides = React.useMemo(() => {
+    const rows: Array<{ id: string; label: string; periodLabel: string; code: string }> = [];
+    const seen = new Set<string>();
+    for (const period of (calendar?.periods || []) as any[]) {
+      for (const component of period.examComponents || []) {
+        if (!component.gradebookStructureCustom || seen.has(component.id)) continue;
+        seen.add(component.id);
+        rows.push({
+          id: component.id,
+          label: component.label || component.shortCode || component.id,
+          periodLabel: period.label || "",
+          code: component.shortCode || component.componentType || "",
+        });
+      }
+    }
+    return rows;
+  }, [calendar]);
+
+  const clearAssessmentOverrides = async (componentId?: string) => {
+    if (!schoolId) return;
+    const one = componentId
+      ? assessmentOverrides.find((item) => item.id === componentId)
+      : null;
+    const ok = await confirmAction({
+      title: one
+        ? g("overrideClearOneTitle", { defaultValue: "Use the school structure here?" })
+        : g("overrideClearAllTitle", { defaultValue: "Use the school structure everywhere?" }),
+      text: one
+        ? g("overrideClearOneText", {
+            defaultValue:
+              "{{label}} will stop using its custom columns. Saved grades are kept; nothing is deleted.",
+            label: one.label,
+          })
+        : g("overrideClearAllText", {
+            defaultValue:
+              "Every assessment with custom columns will use the school Default/Arts/Science structure. Saved grades are kept; nothing is deleted.",
+          }),
+      confirmText: g("overrideClearConfirm", { defaultValue: "Use school structure" }),
+    });
+    if (!ok) return;
+    try {
+      const result = await settingsApi.syncGradebookStructureTemplate(
+        schoolId,
+        true,
+        componentId ?? null
+      );
+      if ((result.skippedEmpty ?? 0) > 0) {
+        showToast(
+          g("overrideClearEmpty", {
+            defaultValue:
+              "The school structure has no columns for this stream yet. Add columns first.",
+          }),
+          "error"
+        );
+        return;
+      }
+      showToast(
+        g("overrideCleared", {
+          count: result.cleared ?? 0,
+          defaultValue: "Done. {{count}} assessment(s) now use the school structure.",
+        }),
+        "success"
+      );
+      onRefresh?.();
+    } catch (err: any) {
+      showToast(
+        err?.message ||
+          g("overrideClearFailed", {
+            defaultValue: "Could not update the assessment structures.",
+          }),
+        "error"
+      );
+    }
   };
 
   const copyFrom = (source: "DEFAULT" | GradebookStream) => {
@@ -978,6 +1058,72 @@ export function GradingSettingsTab({
               ) : null}
             </div>
           </div>
+
+          {assessmentOverrides.length ? (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-amber-900">
+                    {g("overridesTitle", {
+                      count: assessmentOverrides.length,
+                      defaultValue:
+                        "{{count}} assessment(s) use custom columns instead of the school structure",
+                    })}
+                  </p>
+                  <p className="mt-1 text-xs font-medium leading-relaxed text-amber-800">
+                    {g("overridesHint", {
+                      defaultValue:
+                        "Their teachers will keep seeing the old columns. Switch them to the school structure when you are ready.",
+                    })}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void clearAssessmentOverrides()}
+                  className="shrink-0 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-amber-700"
+                >
+                  {g("overridesUseAll", { defaultValue: "Use school structure for all" })}
+                </button>
+              </div>
+              <details className="mt-3">
+                <summary className="cursor-pointer text-xs font-bold text-amber-900">
+                  {g("overridesReview", { defaultValue: "Review each assessment" })}
+                </summary>
+                <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {assessmentOverrides.slice(0, 20).map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-amber-100 bg-white px-3 py-2"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-bold text-slate-800">
+                          {[item.periodLabel, item.label].filter(Boolean).join(" · ")}
+                        </span>
+                        {item.code ? (
+                          <span className="text-[11px] font-medium text-slate-400">{item.code}</span>
+                        ) : null}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void clearAssessmentOverrides(item.id)}
+                        className="shrink-0 rounded-lg border border-amber-200 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-50"
+                      >
+                        {g("overridesUseOne", { defaultValue: "Use school" })}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {assessmentOverrides.length > 20 ? (
+                  <p className="mt-2 text-xs font-medium text-amber-800">
+                    {g("overridesMore", {
+                      count: assessmentOverrides.length - 20,
+                      defaultValue: "+{{count}} more — use the button above to switch them all.",
+                    })}
+                  </p>
+                ) : null}
+              </details>
+            </div>
+          ) : null}
 
           <div>
             <h3 className="text-sm font-extrabold tracking-tight text-slate-900 flex items-center gap-2">

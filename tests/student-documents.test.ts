@@ -107,6 +107,27 @@ check(
   read("services/academic/src/routes/pdfRoutes.ts").includes("DOCUMENT_RENDERER_MOVED"),
   "legacy server PDF routes explain the move instead of diverging"
 );
+const gradingSource = read(
+  "src/features/settings/components/GradingSettingsTab.tsx"
+);
+const examServiceSource = read("services/academic/src/services/examService.ts");
+const gradebookSheetSource = read(
+  "src/features/gradebook/components/GradebookAssessmentSheet.tsx"
+);
+check(
+  gradingSource.includes("clearAssessmentOverrides") &&
+    gradingSource.includes("overridesUseAll"),
+  "Settings can clear assessment structure overrides"
+);
+check(
+  examServiceSource.includes("skippedCustom") &&
+    examServiceSource.includes("componentId"),
+  "structure sync targets one assessment and reports skipped ones"
+);
+check(
+  gradebookSheetSource.includes("structureFallback"),
+  "Gradebook badge distinguishes a fallback from a custom structure"
+);
 const examRoutes = read("services/academic/src/routes/examRoutes.ts");
 check(
   examRoutes.includes("/document-roster") &&

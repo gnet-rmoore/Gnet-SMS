@@ -58,9 +58,14 @@ export const settingsApi = {
     api.get(`/api/schools/${schoolId}/subscription`),
   fetchStreamSummary: (schoolId: string) =>
     api.get(`/api/schools/${schoolId}/stream-summary`),
-  syncGradebookStructureTemplate: (schoolId: string, force = false) =>
+  syncGradebookStructureTemplate: (
+    schoolId: string,
+    force = false,
+    componentId?: string | null
+  ) =>
     api.post(`/api/schools/${schoolId}/gradebook/sync-structure-template`, {
       force,
+      ...(componentId ? { componentId } : {}),
     }) as Promise<{
       updated: number;
       cleared?: number;

@@ -44,6 +44,8 @@ export type GradebookAssessmentSheetProps = {
   rows: AssessmentGradeRow[];
   legends?: GradeLegendLike[];
   structureSource?: AssessmentStructureSource;
+  /** True only when the assessment has its own structure override. */
+  structureCustom?: boolean;
   /** When true the school has Arts/Science streams enabled. */
   streamEnforcement?: boolean;
   /** Column set per stream (from the assessment payload). */
@@ -108,25 +110,32 @@ function letterTone(letter: string): string {
 
 function StructureSourceBadge({
   source,
+  custom,
   t,
 }: {
   source?: AssessmentStructureSource;
+  custom?: boolean;
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
   if (!source) return null;
-  const isCustom = source === "assessment";
+  const isCustom = source === "assessment" && custom !== false;
+  const isFallback = source === "assessment" && custom === false;
   return (
     <span
       className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg ${
         isCustom
           ? "bg-indigo-100 text-indigo-800"
-          : "bg-white/10 text-white border border-white/20"
+          : isFallback
+            ? "bg-amber-100 text-amber-800"
+            : "bg-white/10 text-white border border-white/20"
       }`}
     >
       {isCustom ? <Sparkles className="w-3 h-3" /> : <Link2 className="w-3 h-3" />}
       {isCustom
         ? t("gradebook.structureCustom", { defaultValue: "Custom structure" })
-        : t("gradebook.structureSchool", { defaultValue: "School template" })}
+        : isFallback
+          ? t("gradebook.structureFallback", { defaultValue: "Assessment columns" })
+          : t("gradebook.structureSchool", { defaultValue: "School template" })}
     </span>
   );
 }
@@ -140,6 +149,7 @@ export function GradebookAssessmentSheet({
   rows,
   legends,
   structureSource,
+  structureCustom,
   streamEnforcement,
   streamStructures,
   onAssignMissing,
@@ -732,7 +742,7 @@ export function GradebookAssessmentSheet({
                   {assessmentLabel}
                 </h3>
                 <div className="flex flex-wrap items-center gap-2 mt-2">
-                  <StructureSourceBadge source={structureSource} t={t} />
+                  <StructureSourceBadge source={structureSource} custom={structureCustom} t={t} />
                   <span className="text-xs font-medium text-slate-400">
                     {activeColumns.length}{" "}
                     {t("gradebook.activityColumnsShort", { defaultValue: "columns" })}
