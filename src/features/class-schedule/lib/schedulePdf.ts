@@ -147,10 +147,14 @@ const PDF_CHAR_REPLACEMENTS: Record<string, string> = {
 };
 
 function pdfSafe(value: unknown): string {
-  return String(value ?? "").replace(
-    /[\u2192\u2013\u2014\u2018\u2019\u201C\u201D\u2026\u00A0]/g,
-    (ch) => PDF_CHAR_REPLACEMENTS[ch] || ch
-  );
+  return String(value ?? "")
+    .replace(
+      /[\u2192\u2013\u2014\u2018\u2019\u201C\u201D\u2026\u00A0]/g,
+      (ch) => PDF_CHAR_REPLACEMENTS[ch] || ch
+    )
+    // Anything outside Latin-1 makes jsPDF encode the whole run as UTF-16,
+    // which the standard fonts cannot render.
+    .replace(/[^\u0000-\u00FF]/g, "?");
 }
 
 function generatedLabel(): string {

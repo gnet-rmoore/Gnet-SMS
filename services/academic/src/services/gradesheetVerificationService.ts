@@ -46,7 +46,7 @@ export const gradesheetVerificationService = {
 
     const lockKey = `gradesheet-verification:${opts.schoolId}:${opts.studentId}:${examId || ""}:${assessmentKey}`;
     return prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
       const existing = await tx.gradeSheetVerification.findFirst({
         where: {
           schoolId: opts.schoolId,
@@ -124,7 +124,7 @@ export const gradesheetVerificationService = {
           // Two concurrent bulk requests must not create two codes for the
           // same stable snapshot.
           const lockKey = `gradesheet-verification:${opts.schoolId}:${studentId}:${examId || ""}:${assessmentKey}`;
-          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
           const current = await tx.gradeSheetVerification.findFirst({
             where: {
               schoolId: opts.schoolId,

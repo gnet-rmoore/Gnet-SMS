@@ -65,7 +65,7 @@ const scopeKey = (scopeType: string, scopeId: string) => `grade-release:${scopeT
 async function lockScopes(tx: any, scopes: Array<{ scopeType: string; scopeId: string }>) {
   const keys = [...new Set(scopes.map((scope) => scopeKey(scope.scopeType, scope.scopeId)))].sort();
   for (const key of keys) {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
   }
 }
 

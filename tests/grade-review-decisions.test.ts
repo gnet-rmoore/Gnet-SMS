@@ -58,5 +58,27 @@ assert(
   queue.includes("result.failed") && queue.includes("failure?.error"),
   "batch review surfaces the failure reasons instead of only a count"
 );
+// PostgreSQL advisory locks return `void`, which Prisma's $queryRaw cannot
+// deserialize: every review/save/release transaction would fail. Scan all
+// service sources so a new lock cannot silently reintroduce it.
+function walkTs(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === "dist") continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkTs(full, out);
+    else if (entry.name.endsWith(".ts")) out.push(full);
+  }
+  return out;
+}
+const advisorySources = walkTs(path.join(root, "services"))
+  .map((file) => ({ file, source: fs.readFileSync(file, "utf8") }))
+  .filter((entry) => entry.source.includes("pg_advisory_xact_lock"));
+assert(advisorySources.length >= 6, "advisory locks are used across the services");
+for (const { file, source } of advisorySources) {
+  assert(
+    !source.includes("$queryRaw`SELECT pg_advisory"),
+    `${path.relative(root, file)} takes advisory locks with $executeRaw`
+  );
+}
 
 summary("grade-review-decisions");
