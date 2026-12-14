@@ -281,17 +281,18 @@ export const Classrooms = () => {
               .filter((result) => result.roomId)
               .map((result) => {
                 const key = `${result.classId}:${wizardSubjectId}`;
+                const scope =
+                  wizardStreamScopes[key] ||
+                  suggestAssignmentScope({
+                    subjectDefault: (subject as any)?.streamScope,
+                    classroomStream: result.classStream,
+                  }).scope;
                 return {
                   subjectId: wizardSubjectId,
                   classroomId: result.roomId!,
                   classGroupId: result.classId,
-                  scope:
-                    wizardStreamScopes[key] ||
-                    suggestAssignmentScope({
-                      subjectDefault: (subject as any)?.streamScope,
-                      classroomStream: result.classStream,
-                    }).scope,
-                  ...(wizardStreamExceptions[key]
+                  scope,
+                  ...(wizardStreamExceptions[key] && scope !== "ALL"
                     ? {
                         allowAllStudents: true,
                         exceptionReason: (
@@ -392,17 +393,18 @@ export const Classrooms = () => {
               .map((result) => {
                 const key = `${wizardClassGroupId}:${result.subjectId}`;
                 const subject = subjects.find((s) => s.id === result.subjectId);
+                const scope =
+                  wizardStreamScopes[key] ||
+                  suggestAssignmentScope({
+                    subjectDefault: (subject as any)?.streamScope,
+                    classroomStream: classGroup.stream,
+                  }).scope;
                 return {
                   subjectId: result.subjectId,
                   classroomId: result.roomId!,
                   classGroupId: wizardClassGroupId,
-                  scope:
-                    wizardStreamScopes[key] ||
-                    suggestAssignmentScope({
-                      subjectDefault: (subject as any)?.streamScope,
-                      classroomStream: classGroup.stream,
-                    }).scope,
-                  ...(wizardStreamExceptions[key]
+                  scope,
+                  ...(wizardStreamExceptions[key] && scope !== "ALL"
                     ? {
                         allowAllStudents: true,
                         exceptionReason: (

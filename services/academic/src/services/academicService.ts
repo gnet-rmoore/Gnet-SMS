@@ -651,12 +651,15 @@ export const academicService = {
             updatedById: actorId || null,
             // Omitted fields preserve the stored exception; an explicit
             // false clears it.
-            ...(item.allowAllStudents !== undefined
-              ? {
-                  allowAllStudents: item.allowAllStudents,
-                  exceptionReason: item.allowAllStudents ? item.exceptionReason : null,
-                }
-              : {}),
+            ...(item.scope === "ALL"
+              ? // The CHECK constraint forbids an exception on an ALL scope.
+                { allowAllStudents: false, exceptionReason: null }
+              : item.allowAllStudents !== undefined
+                ? {
+                    allowAllStudents: item.allowAllStudents,
+                    exceptionReason: item.allowAllStudents ? item.exceptionReason : null,
+                  }
+                : {}),
           },
           create: {
             schoolId,

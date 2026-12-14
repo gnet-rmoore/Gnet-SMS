@@ -189,12 +189,26 @@ export function ClassroomWizardModal({
     });
   })();
 
-  const setAllScopes = (scope: string) =>
+  const setAllScopes = (scope: string) => {
     setWizardStreamScopes((prev) => {
       const next = { ...prev };
       for (const pair of scopePairs) next[pair.key] = scope;
       return next;
     });
+    // An exception only exists for Arts/Science scopes.
+    if (scope === "ALL") {
+      setWizardStreamExceptions((prev) => {
+        const next = { ...prev };
+        for (const pair of scopePairs) next[pair.key] = false;
+        return next;
+      });
+      setWizardStreamExceptionReasons((prev) => {
+        const next = { ...prev };
+        for (const pair of scopePairs) next[pair.key] = "";
+        return next;
+      });
+    }
+  };
 
   const streamScopeSection =
     streamEnforcement && scopePairs.length > 0 ? (
