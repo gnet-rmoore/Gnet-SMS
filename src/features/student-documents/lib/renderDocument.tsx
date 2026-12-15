@@ -55,6 +55,8 @@ export type StudentDocumentInput = {
   shape?: import("../../academics-shared/calendar/academicShape").AcademicShape | null;
   /** Stored assessment-column setting for grade sheets. */
   periodSettings?: import("../../gradesheets/assessments").GradeSheetPeriodSettings | null;
+  /** Pre-assembled sheet (already ranked); skips re-assembly in the template. */
+  gradeSheetData?: import("../../gradesheets/types").GradeSheetData | null;
   academicYearLabel?: string;
   verification?: { code: string; url: string; qrDataUrl?: string | null } | null;
   officialSignatures?: any;
@@ -111,6 +113,7 @@ async function renderStudentDocument(
           shape={input.shape || null}
           calendar={input.calendar || null}
           periodSettings={input.periodSettings || null}
+          data={input.gradeSheetData || undefined}
           admissionNo={input.student.admissionNo || null}
           classLabel={input.grades[0]?.classroom?.name || input.student.gradeLevelLabel || null}
           dob={input.student.dob || null}

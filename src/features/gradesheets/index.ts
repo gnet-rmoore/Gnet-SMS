@@ -24,6 +24,25 @@ export {
 } from "./assembleGradeSheet";
 export { sampleGradeSheetData, type SampleGradeSheetOverrides } from "./sampleData";
 export {
+  classRankLabel,
+  computeClassRanking,
+  normalizeRankAverage,
+  type ClassRank,
+  type ClassRanking,
+  type ClassRankingEntry,
+  type RankedStudent,
+  type TieMode,
+} from "./classRanking";
+export {
+  applyClassRank,
+  buildRosterGradeSheets,
+  buildStudentGradeSheetData,
+  type RankedGradeSheet,
+  type RankingRosterStudent,
+  type RosterRankingResult,
+  type StudentGradeSheetSource,
+} from "./documentSheet";
+export {
   DEFAULT_GRADE_SHEET_PERIOD_SETTINGS,
   MAX_GRADE_SHEET_ASSESSMENTS,
   deriveGradeSheetPeriodSettings,

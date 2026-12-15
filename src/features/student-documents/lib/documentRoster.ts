@@ -1,0 +1,87 @@
+/**
+ * One paginated read of the document roster.
+ *
+ * Used by bulk generation and by the single grade-sheet page for class rank.
+ * Retries transient failures, never loops on a repeated cursor, and reports a
+ * truncated roster instead of silently stopping.
+ */
+import { api } from "../../../services/api";
+import { examsApi } from "../../exams/api";
+import { collectRosterPages } from "./rosterCollection";
+
+export type DocumentRosterStudent = {
+  id: string;
+  name?: string | null;
+  studentNumber?: string | null;
+  stream?: string | null;
+  gender?: string | null;
+  gradeLevelId?: string | null;
+  grades?: any[];
+  released?: boolean;
+};
+
+export type DocumentRosterResult = {
+  students: DocumentRosterStudent[];
+  exam: any;
+  classRoom: any;
+  assessments: any[];
+  legends: any[];
+  truncated: boolean;
+  pages: number;
+};
+
+export async function fetchDocumentRoster(input: {
+  examId: string;
+  classId: string;
+  types?: string[];
+  pageSize?: number;
+  maxPages?: number;
+}): Promise<DocumentRosterResult> {
+  const pageSize = Math.min(50, Math.max(1, input.pageSize || 25));
+  const types = (input.types || []).filter(Boolean).join(",");
+  const maxPages = Math.max(1, input.maxPages || 100);
+  const url = (cursor: string | null) =>
+    `/api/exams/${input.examId}/classes/${input.classId}/document-roster?pageSize=${pageSize}${
+      types ? `&types=${types}` : ""
+    }${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+
+  const fetchPage = async (cursor: string | null) => {
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        return await api.get(url(cursor));
+      } catch (error) {
+        lastError = error;
+        const status = (error as any)?.status;
+        if (status && status < 500) throw error;
+        if (attempt < 3) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+        }
+      }
+    }
+    throw lastError;
+  };
+
+  let firstPage: any = null;
+  const collected = await collectRosterPages<DocumentRosterStudent>({
+    fetchPage,
+    maxPages,
+    onPage: (page, index) => {
+      if (index === 0) firstPage = page;
+    },
+  });
+  const students = collected.items;
+
+  const exam =
+    firstPage?.exam || (await examsApi.get(input.examId).catch(() => null));
+
+  return {
+    students,
+    exam,
+    classRoom: firstPage?.class || null,
+    assessments: Array.isArray(firstPage?.assessments) ? firstPage.assessments : [],
+    legends: Array.isArray(firstPage?.legends) ? firstPage.legends : [],
+    truncated: collected.truncated,
+    pages: collected.pages,
+  };
+}

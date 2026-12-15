@@ -626,7 +626,29 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     }
   }
   const computedGpa = input.gpa != null ? input.gpa : gpaCount > 0 ? Math.round((gpaPointsSum / gpaCount) * 10) / 10 : null;
-  const rankNum = input.classPosition != null && /^\d+$/.test(String(input.classPosition).trim()) ? Number(String(input.classPosition).trim()) : null;
+  // Accept both a plain rank ("3") and a label ("3 of 40") so every surface
+  // feeds the same summary fields.
+  const positionText = input.classPosition?.trim() || "";
+  const positionMatch = /^(\d+)\s*(?:of|\/)\s*(\d+)$/i.exec(positionText);
+  const parsedRank = positionMatch
+    ? Number(positionMatch[1])
+    : /^\d+$/.test(positionText)
+      ? Number(positionText)
+      : null;
+  // A zero (or negative) position is not a rank; never print it.
+  const rankNum = parsedRank != null && parsedRank > 0 ? parsedRank : null;
+  // The printed label is authoritative for its own denominator.
+  const parsedSize = positionMatch
+    ? Number(positionMatch[2])
+    : input.classSize ?? null;
+  const classSize =
+    parsedSize != null && parsedSize > 0 ? parsedSize : null;
+  const rankLabel =
+    rankNum == null
+      ? "—"
+      : classSize != null
+        ? `${rankNum} of ${classSize}`
+        : String(rankNum);
 
   // Hide assessment columns that printed no mark at all, unless every column
   // is empty (a blank sheet still needs its headings).
@@ -665,10 +687,10 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     warnings,
     legend, gradeColors, passThreshold, subjects,
     summary: {
-      average, rank: rankNum, classSize: input.classSize ?? null, gpa: computedGpa,
+      average, rank: rankNum, classSize, gpa: computedGpa,
       promotionStatus: input.promotionStatus?.trim() || null,
       maxTotal: gradedCount * 100, obtainedTotal: Math.round(obtainedSum * 10) / 10,
-      percentage: average, overallGrade, rankLabel: dash(input.classPosition), conduct: dash(input.conduct),
+      percentage: average, overallGrade, rankLabel, conduct: dash(input.conduct),
     },
     attendance: (present == null && totalDays == null) ? null : { present, total: totalDays, absent, percentage: attPct },
     remarks: { educator: input.teacherComment?.trim() || null, principal: input.principalComment?.trim() || null, teacher: input.teacherComment?.trim() || "" },

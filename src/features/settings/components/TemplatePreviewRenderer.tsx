@@ -807,6 +807,7 @@ export function renderTemplatePreview({
         admissionNo={PREVIEW_STUDENT.id}
         classLabel={PREVIEW_STUDENT.classLabel}
         section={PREVIEW_STUDENT.section}
+        classPosition="4 of 38"
         academicYearLabel={academic.yearLabel}
         shape={academic.shape}
         calendar={{

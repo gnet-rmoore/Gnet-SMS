@@ -12,9 +12,7 @@ import { classroomsApi } from "../classrooms/api";
 import { workspaceApi } from "../classroom-workspace/api";
 import { examsApi } from "../exams/api";
 import {
-  gradeAssessmentKey,
   parseGradeSheetPeriodSettings,
-  resolveGradeSheetAssessments,
 } from "../gradesheets";
 import { useAcademicCalendarQuery } from "../academics-shared/calendar/useAcademicCalendar";
 import { academicYearLabel } from "../academics-shared/calendar/selectors";
@@ -35,6 +33,8 @@ import {
   buildBundleManifest,
   resolveStudentRowStatus,
 } from "../student-documents/lib/bundleManifest";
+import { fetchDocumentRoster } from "../student-documents/lib/documentRoster";
+import { buildRosterGradeSheets } from "../gradesheets/documentSheet";
 import {
   collectStudentDocumentPages,
   type DocumentKind,
@@ -448,58 +448,39 @@ export function DocumentCenter({
         });
 
         try {
-      const rosterUrl = (cursor?: string | null) =>
-        `/api/exams/${examId}/classes/${classId}/document-roster?pageSize=25&types=${
-          [wantGradeSheet ? "GRADE_SHEET" : "", wantReportCard ? "REPORT_CARD" : ""]
-            .filter(Boolean)
-            .join(",")
-        }${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}${
-          stream ? `&stream=${encodeURIComponent(stream)}` : ""
-        }`;
-      const fetchRosterPage = async (cursor: string | null) => {
-        let lastError: unknown = null;
-        for (let attempt = 1; attempt <= 3; attempt++) {
-          try {
-            return await api.get(rosterUrl(cursor));
-          } catch (error) {
-            lastError = error;
-            const status = (error as any)?.status;
-            if (status && status < 500) throw error;
-            if (attempt < 3) {
-              await new Promise((resolve) => setTimeout(resolve, attempt * 500));
-            }
-          }
-        }
-        throw lastError;
-      };
-      const students: any[] = [];
-      let cursor: string | null = null;
-      let firstPage: any = null;
-      let pageGuard = 0;
-      do {
-        const page = await fetchRosterPage(cursor);
-        if (!firstPage) firstPage = page;
-        students.push(...(Array.isArray(page?.items) ? page.items : []));
-        const next = page?.page?.nextCursor || null;
-        if (next && next === cursor) break;
-        cursor = next;
-        pageGuard++;
-      } while (cursor && pageGuard < 100);
-      if (cursor && pageGuard >= 100) {
+      const roster = await fetchDocumentRoster({
+        examId,
+        classId,
+        types: [
+          ...(wantGradeSheet ? ["GRADE_SHEET"] : []),
+          ...(wantReportCard ? ["REPORT_CARD"] : []),
+        ],
+      });
+      if (roster.truncated) {
         // Never truncate a roster silently.
         failures.push(
-          `${selectedClass?.name || classId} · ${selectedExam?.title || examId}: roster truncated after ${pageGuard} pages; narrow the scope.`
+          `${selectedClass?.name || classId} · ${selectedExam?.title || examId}: roster truncated after ${roster.pages} pages; narrow the scope.`
         );
       }
+      // Rank against the whole class, not just the stream being generated.
+      const classRoster: any[] = roster.students;
+      const students: any[] = stream
+        ? classRoster.filter(
+            (student) =>
+              String(student.stream || "").toUpperCase() === stream.toUpperCase()
+          )
+        : classRoster;
       if (!students.length) {
         failures.push(
-          `${selectedClass?.name || classId} · ${selectedExam?.title || examId}: no student members`
+          `${selectedClass?.name || classId} · ${selectedExam?.title || examId}: no student members${
+            stream ? ` for the ${stream} stream` : ""
+          }`
         );
         continue;
       }
 
-      const exam = firstPage?.exam || (await examsApi.get(examId));
-      const legends = firstPage?.legends || [];
+      const exam = roster.exam;
+      const legends = roster.legends;
       const periodSettings = gradeShapeEnabled
         ? documentContext.periodSettings
         : parseGradeSheetPeriodSettings(school.gradeSheetPeriodSettings);
@@ -539,7 +520,34 @@ export function DocumentCenter({
         }
       }
 
-      const classFolder = safeSegment(selectedClass?.name || firstPage?.class?.name || "Class");
+      const resolvedClassName = selectedClass?.name || roster.classRoom?.name || "";
+
+      // One assembly per learner feeds both the class rank and the PDF, so the
+      // printed average can never disagree with the printed position.
+      const rankingResult = wantGradeSheet
+        ? buildRosterGradeSheets({
+            roster: classRoster,
+            examId,
+            exam,
+            school,
+            legends,
+            shape: gradeShapeEnabled ? academicShape : null,
+            calendar: {
+              patternType: calendar?.patternType ?? null,
+              periods: calendar?.periods || null,
+            },
+            periodSettings,
+            currentAssessmentId: exam?.examComponentId || examId,
+            academicYearLabel: academicYearLabel(calendar) || undefined,
+            signatures: { principal: officialSignatures.principal },
+            classroomName: resolvedClassName,
+          })
+        : null;
+      const preparedSheets = rankingResult?.sheets ?? null;
+
+      const classFolder = safeSegment(
+        selectedClass?.name || roster.classRoom?.name || "Class"
+      );
       const examFolder = safeSegment(exam?.title || "Exam");
 
       for (let index = 0; index < students.length; index++) {
@@ -559,7 +567,7 @@ export function DocumentCenter({
           studentId: student.id,
           studentName: student.name,
           studentNumber: student.studentNumber || "",
-          class: selectedClass?.name || firstPage?.class?.name || "",
+          class: resolvedClassName,
           stream: student.stream || "",
           gradeSheet: "",
           reportCard: "",
@@ -576,23 +584,13 @@ export function DocumentCenter({
                   grade.examId === examId
               )
             : gradeList.filter((grade: any) => grade.examId === examId);
-          const assessments = resolveGradeSheetAssessments({
-            settings: periodSettings,
-            calendar: { periods: calendar?.periods || [] },
-            shape: documentContext.shape,
-            currentAssessmentId: exam?.examComponentId || examId,
-            grades: gradeList,
-            includeCurrent: periodSettings.mode !== "MULTIPLE",
-          });
-          const assessmentIds = new Set(assessments.map((item) => item.id));
-          const sheetGrades = gradeList.filter(
-            (grade: any) =>
-              assessmentIds.has(gradeAssessmentKey(grade)) || grade.examId === examId
-          );
-
           if (wantGradeSheet) {
-            if (!sheetGrades.length) {
-              studentErrors.push("Grade Sheet: no grades for this exam");
+            const prepared = preparedSheets?.get(student.id);
+            if (!prepared) {
+              const failure = rankingResult?.failures.get(student.id);
+              studentErrors.push(
+                `Grade Sheet: ${failure || "no grades for this exam"}`
+              );
             } else {
             try {
             setProgress({ done: index, total: students.length, name: student.name, kind: "Grade Sheet" });
@@ -606,28 +604,19 @@ export function DocumentCenter({
                 admissionNo: student.studentNumber,
                 gradeLevelLabel: null,
               },
-              grades: sheetGrades.map((g: any) =>
-                g?.classroom && (selectedClass?.name || firstPage?.class?.name)
-                  ? {
-                      ...g,
-                      classroom: {
-                        ...g.classroom,
-                        name: selectedClass?.name || firstPage?.class?.name,
-                      },
-                    }
-                  : g
-              ),
+              grades: prepared.grades,
               exam,
               school,
               templateId: school.gradeSheetTemplate || "TEMPLATE_1",
-              assessments,
+              assessments: prepared.assessments,
+              gradeSheetData: prepared.data,
               gradeLegends: Array.isArray(legends) ? legends : [],
               calendar: {
                 patternType: calendar?.patternType ?? null,
                 periods: calendar?.periods || null,
               },
               shape: gradeShapeEnabled ? academicShape : null,
-              periodSettings: gradeShapeEnabled ? periodSettings : null,
+              periodSettings,
               academicYearLabel: academicYearLabel(calendar) || undefined,
               verification: verificationByStudent.get(student.id) || null,
               officialSignatures,
@@ -676,12 +665,12 @@ export function DocumentCenter({
                 gradeLevelLabel: null,
               },
               grades: reportGrades.map((g: any) =>
-                g?.classroom && (selectedClass?.name || firstPage?.class?.name)
+                g?.classroom && resolvedClassName
                   ? {
                       ...g,
                       classroom: {
                         ...g.classroom,
-                        name: selectedClass?.name || firstPage?.class?.name,
+                        name: resolvedClassName,
                       },
                     }
                   : g

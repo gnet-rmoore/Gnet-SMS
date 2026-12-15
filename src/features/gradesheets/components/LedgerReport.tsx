@@ -23,7 +23,7 @@ export function LedgerReport({ data, compact }: Props) {
     return s.scores?.[id] ?? null; // fallback when assessments were derived from columns
   };
   const density = gradeSheetDensityClass(subjects.length);
-  const hasPos = subjects.some((s) => s.position != null) || summary.rank != null;
+  const hasPos = subjects.some((s) => s.position != null);
   const avg = summary.average ?? summary.percentage;
   const key = legend.map((b) => `${b.letter} ${b.min}–${b.max}`).join("  •  ");
   const attText = attendance && (attendance.present != null || attendance.total != null)

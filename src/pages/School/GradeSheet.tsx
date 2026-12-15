@@ -4,13 +4,17 @@ import { useAuthStore } from "../../store/authStore";
 import { ChildSwitcher } from "../../components/ChildSwitcher";
 import { GradeSheetTemplate } from "../../components/GradeSheetTemplates";
 import { useStudentDocumentData } from "../../features/student-documents/hooks/useStudentDocumentData";
+import { fetchDocumentRoster } from "../../features/student-documents/lib/documentRoster";
 import {
   getGradeSheetTemplateDef,
   gradeAssessmentKey,
   parseGradeSheetPeriodSettings,
   resolveGradeSheetAssessmentPlan,
   resolveGradeSheetTemplateKey,
+  type GradeSheetData,
 } from "../../features/gradesheets";
+import { classRankLabel } from "../../features/gradesheets/classRanking";
+import { buildRosterGradeSheets } from "../../features/gradesheets/documentSheet";
 import { useDocumentOfficialSignatures } from "../../hooks/useDocumentOfficialSignatures";
 import { useAcademicCalendarQuery } from "../../features/academics-shared/calendar/useAcademicCalendar";
 import { academicYearLabel } from "../../features/academics-shared/calendar/selectors";
@@ -24,7 +28,7 @@ import { motion } from "motion/react";
 export const GradeSheet = () => {
   const { examId, studentId: paramStudentId } = useParams();
   const navigate = useNavigate();
-  const { accessToken, school } = useAuthStore();
+  const { accessToken, school, user } = useAuthStore();
   const {
     studentId,
     studentName,
@@ -80,9 +84,17 @@ export const GradeSheet = () => {
     accessToken
   );
 
-  const periodSettings = documentContext.familyEnabled
-    ? documentContext.periodSettings
-    : parseGradeSheetPeriodSettings(school?.gradeSheetPeriodSettings);
+  const periodSettings = React.useMemo(
+    () =>
+      documentContext.familyEnabled
+        ? documentContext.periodSettings
+        : parseGradeSheetPeriodSettings(school?.gradeSheetPeriodSettings),
+    [
+      documentContext.familyEnabled,
+      documentContext.periodSettings,
+      school?.gradeSheetPeriodSettings,
+    ]
+  );
   const currentAssessmentId = examData?.examComponentId || examId || null;
   const assessmentPlan = React.useMemo(
     () =>
@@ -113,6 +125,119 @@ export const GradeSheet = () => {
       ),
     [grades, assessmentIds, examId]
   );
+
+  // Class rank needs the whole class. Staff can read the document roster;
+  // family viewers never see classmates' grades, so their rank stays blank.
+  const canReadRoster = [
+    "SCHOOL_ADMIN",
+    "PRINCIPAL",
+    "VPI",
+    "REGISTRAR",
+    "TEACHER",
+  ].includes(user?.role || "");
+  const classId = React.useMemo(() => {
+    // A learner can have grades from several rooms (subject rooms, electives).
+    // The homeroom is the one carrying most of their grades.
+    const counts = new Map<string, number>();
+    for (const grade of grades as any[]) {
+      const id = grade?.classId || grade?.classroom?.id;
+      if (id) counts.set(String(id), (counts.get(String(id)) || 0) + 1);
+    }
+    return (
+      [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null
+    );
+  }, [grades]);
+  const [classRank, setClassRank] = React.useState<{
+    rank: number;
+    size: number;
+  } | null>(null);
+  const [rankedSheet, setRankedSheet] = React.useState<GradeSheetData | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    setClassRank(null);
+    setRankedSheet(null);
+    if (!canReadRoster || !examId || !classId || !studentId) return;
+    (async () => {
+      try {
+        const roster = await fetchDocumentRoster({
+          examId,
+          classId,
+          types: ["GRADE_SHEET"],
+        });
+        // Same assembly, same average, same rank as bulk generation.
+        const { ranking, sheets } = buildRosterGradeSheets({
+          roster: roster.students,
+          examId,
+          exam: roster.exam,
+          school,
+          legends: roster.legends,
+          shape: documentContext.familyEnabled ? academicShape : null,
+          calendar: {
+            patternType: calendar?.patternType ?? null,
+            periods: calendar?.periods || null,
+          },
+          periodSettings,
+          currentAssessmentId,
+          academicYearLabel: yearLabel || undefined,
+          signatures: { principal: officialSignatures.principal },
+        });
+        const rank = ranking.byStudent.get(studentId);
+        if (!cancelled) {
+          setClassRank(rank ? { rank: rank.rank, size: rank.size } : null);
+          // Render the same sheet the rank came from, so the two can never
+          // disagree on the single-sheet page either.
+          setRankedSheet(sheets.get(studentId)?.data ?? null);
+        }
+      } catch {
+        // A rank is optional: never block the sheet when the roster fails.
+        if (!cancelled) {
+          setClassRank(null);
+          setRankedSheet(null);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    canReadRoster,
+    examId,
+    classId,
+    studentId,
+    school,
+    documentContext.familyEnabled,
+    academicShape,
+    calendar,
+    periodSettings,
+    currentAssessmentId,
+    yearLabel,
+    officialSignatures.principal,
+  ]);
+  // Keep the profile's identity fields on the roster-built sheet.
+  const rankedData = React.useMemo(() => {
+    if (!rankedSheet) return undefined;
+    const admissionNo =
+      studentProfile?.admissionNo ||
+      studentProfile?.admissionNumber ||
+      studentProfile?.studentId;
+    const dob = studentProfile?.dob || studentProfile?.dateOfBirth;
+    const guardian =
+      studentProfile?.parentName ||
+      studentProfile?.guardianName ||
+      studentProfile?.guardian;
+    const section = studentProfile?.section;
+    if (!admissionNo && !dob && !guardian && !section) return rankedSheet;
+    return {
+      ...rankedSheet,
+      student: {
+        ...rankedSheet.student,
+        admissionNo: admissionNo || rankedSheet.student.admissionNo,
+        dob: dob || rankedSheet.student.dob,
+        guardian: guardian || rankedSheet.student.guardian,
+        section: section || rankedSheet.student.section,
+      },
+    };
+  }, [rankedSheet, studentProfile]);
   const examTitle =
     examData?.examComponent?.label ||
     examData?.title ||
@@ -330,12 +455,14 @@ export const GradeSheet = () => {
             templateId={templateKey}
             gradeLegends={legends}
             studentStream={studentStream}
+            classPosition={classRankLabel(classRank)}
             shape={documentContext.familyEnabled ? academicShape : null}
             calendar={{
               patternType: calendar?.patternType ?? null,
               periods: calendar?.periods ?? null,
             }}
             periodSettings={periodSettings}
+            data={rankedData}
             academicYearLabel={yearLabel || undefined}
             admissionNo={
               studentProfile?.admissionNo ||
