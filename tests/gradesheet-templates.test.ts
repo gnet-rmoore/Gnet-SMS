@@ -265,8 +265,9 @@ const resolvedSingle = resolveGradeSheetAssessments({
 });
 assert(
   resolvedSingle.length === 1 &&
-    resolvedSingle[0].shortLabel === "Term 1 · Midterm",
-  "SINGLE resolves the viewed assessment with its full label (not the short code)"
+    resolvedSingle[0].shortLabel === "Midterm" &&
+    resolvedSingle[0].periodLabel === "Term 1",
+  "SINGLE resolves the viewed assessment by its own label, with the term kept separately"
 );
 
 const twoComponentCalendar = {
@@ -313,7 +314,7 @@ const resolvedMulti = resolveGradeSheetAssessments({
   grades: [],
 });
 assert(resolvedMulti.map((a) => a.id).join(",") === "comp-2,comp-1", "MULTIPLE appends the current assessment when missing");
-assert(resolvedMulti[1].label === "Term 1 · Midterm", "calendar label wins for known components");
+assert(resolvedMulti[1].label === "Midterm", "calendar label wins for known components");
 assert(resolvedMulti[0].label === "Assessment", "unknown assessment degrades gracefully");
 
 console.log("\n=========================================");

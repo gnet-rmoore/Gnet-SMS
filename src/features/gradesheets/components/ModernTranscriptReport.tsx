@@ -1,6 +1,12 @@
 import React from "react";
 import type { GradeSheetData } from "../types";
-import { DASH, has, prepareSheet, sheetDensityClass } from "../templateHelpers";
+import {
+  DASH,
+  assessmentPeriodLabels,
+  has,
+  prepareSheet,
+  sheetDensityClass,
+} from "../templateHelpers";
 import {
   Kpis, Legend, MarksTable, SchoolMark, SignatureLine, TableNote, VerifyBlock,
 } from "./TemplateParts";
@@ -14,13 +20,7 @@ type Props = { data: GradeSheetData; compact?: boolean };
  * custom calendar never prints an invented term number.
  */
 function reportHeading(data: GradeSheetData): string {
-  const periodLabels = [
-    ...new Set(
-      (data.assessments ?? [])
-        .map((assessment) => (assessment.periodLabel || "").trim())
-        .filter((label) => has(label))
-    ),
-  ];
+  const periodLabels = assessmentPeriodLabels(data.assessments ?? []);
   const shapeNoun =
     data.shape?.kind === "SEMESTER" ? "Semester" : data.shape?.kind === "TERM" ? "Term" : "";
   const period = periodLabels.length === 1 ? periodLabels[0] : shapeNoun;

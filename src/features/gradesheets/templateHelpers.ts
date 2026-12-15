@@ -72,6 +72,19 @@ export function assessmentScore(
   return isNum(fromScores) ? fromScores : null;
 }
 
+/** Unique term labels of the printed assessment columns, in calendar order. */
+export function assessmentPeriodLabels(
+  assessments: GradeSheetAssessment[],
+): string[] {
+  return [
+    ...new Set(
+      assessments
+        .map((assessment) => (assessment.periodLabel || "").trim())
+        .filter((label) => has(label)),
+    ),
+  ];
+}
+
 /** Prefer `total`; otherwise a weighted average over graded columns only. */
 export function subjectTotal(
   subject: GradeSheetSubject,
@@ -128,6 +141,8 @@ export interface PreparedSheet {
 export function prepareSheet(data: GradeSheetData): PreparedSheet {
   const { summary, legend, subjects, columns, gradeColors, passThreshold } = data;
   const assessments = resolveAssessments(data);
+  // The masthead names the term(s), never the assessment being printed.
+  const periodLabels = assessmentPeriodLabels(assessments);
   // Ignore malformed bands: they can never match a score and would print "NaN".
   const sortedLegend = legend
     .filter((band) => isNum(band.min) && isNum(band.max))
@@ -213,7 +228,9 @@ export function prepareSheet(data: GradeSheetData): PreparedSheet {
       : has(data.student.id)
         ? data.student.id
         : DASH,
-    periodTitle: data.term.periodLabel || data.term.examName || data.term.label || DASH,
+    periodTitle: periodLabels.length
+      ? periodLabels.join(" · ")
+      : data.term.periodLabel || data.term.examName || data.term.label || DASH,
     yearLabel: data.term.schoolYear || data.term.academicYear || DASH,
     educatorRemark: has(educator) ? educator : null,
     principalRemark: has(data.remarks.principal) ? data.remarks.principal : null,

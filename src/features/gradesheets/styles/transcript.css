@@ -124,8 +124,9 @@
 .gs-transcript.gs-dense .foot-row { padding-top: 2.5mm; }
 .gs-transcript.gs-dense .sig-box { height: 10mm; }
 
-/* Wide tables: 5-6 assessment columns */
-.gs-transcript .marks th.c-as { overflow: hidden; text-overflow: ellipsis; }
+/* Wide tables: 5-6 assessment columns. Headers wrap instead of clipping so a
+   full assessment name ("End-of-Term") always stays readable on paper. */
+.gs-transcript .marks th.c-as { white-space: normal; overflow-wrap: break-word; overflow: visible; text-overflow: clip; }
 .gs-transcript .verify { flex: 0 1 auto; min-width: 0; }
 .gs-transcript .verify > div, .gs-transcript .verify > div > div { min-width: 0; }
 .gs-transcript.gs-wide .marks th { padding: 1mm .7mm; font-size: 6.6pt; letter-spacing: .05em; }

@@ -5,8 +5,8 @@ const NAMES = ["Mathematics","English Language","General Science","Social Studie
 const CODES = ["MTH","ENG","SCI","SOC","CIV","FRN","ICT","PE","BIO","CHM","PHY","GEO","HIS","LIT","REL","ART","MUS"];
 const COLS = [{code:"HW",name:"Homework",weightPct:20},{code:"QZ",name:"Quiz",weightPct:20},{code:"CW",name:"Classwork",weightPct:10},{code:"MID",name:"Midterm",weightPct:20},{code:"FIN",name:"Final",weightPct:30}];
 const SAMPLE_ASSESSMENTS = [
-  { id: "sample-midterm", label: "Term 1 · Midterm", shortLabel: "T1·MID", periodLabel: "Term 1" },
-  { id: "sample-final", label: "Term 1 · Final", shortLabel: "T1·FIN", periodLabel: "Term 1" },
+  { id: "sample-midterm", label: "Midterm", shortLabel: "Midterm", periodLabel: "Term 1" },
+  { id: "sample-final", label: "Final", shortLabel: "Final", periodLabel: "Term 1" },
 ];
 const LEGEND = [{min:90,max:100,letter:"A",remark:"Excellent"},{min:80,max:89,letter:"B",remark:"Very good"},{min:70,max:79,letter:"C",remark:"Good"},{min:60,max:69,letter:"D",remark:"Satisfactory"},{min:0,max:59,letter:"F",remark:"Needs improvement"}];
 

@@ -126,11 +126,11 @@ function fromCalendar(
   for (const period of calendar?.periods || []) {
     for (const component of period.examComponents || []) {
       if (component.id !== id) continue;
-      const fallback = String(
-        component.label || component.shortCode || period.shortCode || "Assessment"
+      // The column is the assessment's own name ("Midterm"). The term is
+      // printed once in the sheet masthead, never repeated in every header.
+      const label = String(
+        component.label || component.shortCode || period.label || "Assessment"
       ).trim();
-      const label =
-        [period.label, component.label].filter(Boolean).join(" · ") || fallback;
       return {
         id,
         label,

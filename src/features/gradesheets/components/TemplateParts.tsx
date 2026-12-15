@@ -38,7 +38,8 @@ export function Score({
 }
 
 export function MarksTable({ p, serial }: { p: PreparedSheet; serial?: boolean }) {
-  const aw = p.assessments.length > 4 ? 12 : p.assessments.length > 2 ? 14 : 17;
+  // Wider assessment columns so a real label ("Midterm", "End-of-Term") fits.
+  const aw = p.assessments.length > 4 ? 14 : p.assessments.length > 2 ? 22 : 30;
   const lead = (serial ? 1 : 0) + 1 + p.assessments.length;
   const cols =
     lead + 2 + (p.hasPosition ? 1 : 0) + (p.hasRemark ? 1 : 0);
