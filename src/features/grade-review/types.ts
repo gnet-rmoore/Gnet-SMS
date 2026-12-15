@@ -531,3 +531,16 @@ export function groupUntouchedBySubject(
     a.subjectName.localeCompare(b.subjectName, undefined, { sensitivity: "base" })
   );
 }
+
+/**
+ * Drop marks that were just approved or rejected so the queue updates
+ * immediately instead of waiting for a refetch.
+ */
+export function withoutReviewedGrades<T extends { id: string }>(
+  grades: T[],
+  reviewed: Iterable<string>
+): T[] {
+  const reviewedIds = new Set(reviewed);
+  if (!reviewedIds.size) return grades;
+  return grades.filter((grade) => !reviewedIds.has(grade.id));
+}

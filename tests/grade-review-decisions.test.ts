@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createAssert } from "./helpers/assert.ts";
+import { withoutReviewedGrades } from "../src/features/grade-review/types.ts";
 
 const { assert, summary } = createAssert();
 
@@ -57,6 +58,28 @@ assert(
 assert(
   queue.includes("result.failed") && queue.includes("failure?.error"),
   "batch review surfaces the failure reasons instead of only a count"
+);
+
+// ── Optimistic queue removal ─────────────────────────────────
+assert(
+  withoutReviewedGrades([{ id: "a" }, { id: "b" }, { id: "c" }], ["b"])
+    .map((grade) => grade.id)
+    .join(",") === "a,c",
+  "decided marks are removed from the queue locally"
+);
+assert(
+  withoutReviewedGrades([{ id: "a" }], []).length === 1,
+  "an empty decision list leaves the queue untouched"
+);
+assert(
+  queue.includes("markReviewed") &&
+    queue.includes("withoutReviewedGrades") &&
+    queue.includes("void onRefresh()"),
+  "the reviewer queue updates optimistically and reconciles in the background"
+);
+assert(
+  queue.includes("reviewedStamps") && queue.includes("now !== stamp"),
+  "optimistically hidden marks reappear when the server row changed"
 );
 // PostgreSQL advisory locks return `void`, which Prisma's $queryRaw cannot
 // deserialize: every review/save/release transaction would fail. Scan all

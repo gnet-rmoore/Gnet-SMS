@@ -33,6 +33,7 @@ import {
   groupIntoBundles,
   gradebookHref,
   reviewStreamTabs,
+  withoutReviewedGrades,
   type ReviewGrade,
   type SubmissionBundle,
 } from "../types";
@@ -40,6 +41,7 @@ import { ListFilterBar } from "../../../components/ui";
 import { useListFilters, type FilterFieldDef } from "../../list-filters";
 import { ReviewFilters, type ReviewPeriodRef } from "./ReviewFilters";
 import { GradeReviewLoading } from "./GradeReviewLoading";
+import { notifyGradeDataChanged } from "../../../lib/queryInvalidation";
 
 type Props = {
   schoolId: string;
@@ -49,6 +51,11 @@ type Props = {
   periods: ReviewPeriodRef[];
   /** School-wide submission totals per assessment key. */
   assessmentTotals: Record<string, number>;
+  /** Whole-queue filter options (all teachers/classes), not just this page. */
+  facets?: {
+    teachers: Array<{ id: string; name: string }>;
+    classrooms: Array<{ id: string; name: string }>;
+  };
   onRefresh: () => Promise<void>;
   showToast: (msg: string, type?: "success" | "error" | "info") => void;
 };
@@ -91,6 +98,7 @@ export function ReviewerQueue({
   loading,
   periods,
   assessmentTotals,
+  facets,
   onRefresh,
   showToast,
 }: Props) {
@@ -107,23 +115,73 @@ export function ReviewerQueue({
     feedback: string;
     label: string;
   } | null>(null);
+  /**
+   * Marks just decided, keyed by the `updatedAt` they had when decided. They
+   * are hidden immediately while the queue refetches. A row that comes back
+   * with a different timestamp (reopened, resubmitted or edited) is shown
+   * again instead of staying hidden forever.
+   */
+  const [reviewedStamps, setReviewedStamps] = React.useState<Map<string, string>>(
+    () => new Map()
+  );
+  const queueGrades = React.useMemo(
+    () => withoutReviewedGrades(grades, reviewedStamps.keys()),
+    [grades, reviewedStamps]
+  );
+  React.useEffect(() => {
+    setReviewedStamps((previous) => {
+      if (!previous.size) return previous;
+      const current = new Map(
+        grades.map((grade) => [grade.id, grade.updatedAt || grade.enteredAt || ""])
+      );
+      let changed = false;
+      const next = new Map(previous);
+      for (const [id, stamp] of previous) {
+        const now = current.get(id);
+        if (now === undefined || now !== stamp) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, [grades]);
+  const markReviewed = (ids: string[]) => {
+    if (!ids.length) return;
+    const stamps = new Map(
+      queueGrades.map((grade) => [grade.id, grade.updatedAt || grade.enteredAt || ""])
+    );
+    setReviewedStamps((previous) => {
+      const next = new Map(previous);
+      for (const id of ids) next.set(id, stamps.get(id) || "");
+      return next;
+    });
+  };
 
+  // Filter options come from the whole queue when the server provides facets;
+  // the loaded page is only a fallback.
   const teachers = React.useMemo(() => {
+    if (facets?.teachers?.length) {
+      return facets.teachers.map((item) => [item.id, item.name] as [string, string]);
+    }
     const map = new Map<string, string>();
-    for (const g of grades) {
+    for (const g of queueGrades) {
       const id = g.enteredBy || g.teacher?.id;
       if (id) map.set(id, g.teacher?.name || "Teacher");
     }
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [grades]);
+  }, [queueGrades, facets]);
 
   const classrooms = React.useMemo(() => {
+    if (facets?.classrooms?.length) {
+      return facets.classrooms.map((item) => [item.id, item.name] as [string, string]);
+    }
     const map = new Map<string, string>();
-    for (const g of grades) {
+    for (const g of queueGrades) {
       if (g.classId) map.set(g.classId, g.classroom?.name || "Classroom");
     }
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [grades]);
+  }, [queueGrades, facets]);
 
   const filterFields: FilterFieldDef[] = React.useMemo(
     () => [
@@ -151,7 +209,7 @@ export function ReviewerQueue({
 
   const filtered = React.useMemo(() => {
     const q = filters.committedQ.toLowerCase().trim();
-    return grades.filter((g) => {
+    return queueGrades.filter((g) => {
       if (
         filters.values.teacherId &&
         (g.enteredBy || g.teacher?.id) !== filters.values.teacherId
@@ -169,7 +227,7 @@ export function ReviewerQueue({
         (g.subject?.name || "").toLowerCase().includes(q)
       );
     });
-  }, [grades, filters.committedQ, filters.values.teacherId, filters.values.classId]);
+  }, [queueGrades, filters.committedQ, filters.values.teacherId, filters.values.classId]);
 
   const bundles = React.useMemo(() => groupIntoBundles(filtered), [filtered]);
   const assessmentGroups = React.useMemo(
@@ -273,6 +331,14 @@ export function ReviewerQueue({
           status,
           feedback,
         });
+        const failedIds = new Set<string>(
+          (result?.failed || [])
+            .map((failure: any) => String(failure?.id || ""))
+            .filter(Boolean)
+        );
+        // Hide the decided marks right away; the background refetch only
+        // reconciles totals and pulls the next items into the page.
+        markReviewed(ids.filter((id) => !failedIds.has(id)));
         if (result?.failed?.length) {
           const reasons = [...new Set(
             result.failed
@@ -286,12 +352,9 @@ export function ReviewerQueue({
           );
           // Keep the failed rows selected (and the return dialog open) so the
           // reviewer can act on the reasons instead of starting over.
-          setSelected(
-            new Set(
-              result.failed
-                .map((failure: any) => failure?.id)
-                .filter((value: unknown): value is string => Boolean(value))
-            )
+          setSelected(failedIds);
+          setRejectModal((previous) =>
+            previous ? { ...previous, ids: [...failedIds] } : previous
           );
         } else {
           showToast(
@@ -303,9 +366,13 @@ export function ReviewerQueue({
           setSelected(new Set());
           setRejectModal(null);
         }
-        await onRefresh();
+        // A decision changed marks: refresh the queue, the teacher's
+        // submissions, reports and badges together.
+        notifyGradeDataChanged();
+        void onRefresh();
         return;
       }
+      markReviewed(ids);
       showToast(
         status === "ACCEPTED" ? "Grade approved" : "Grade returned to teacher",
         "success"
@@ -316,7 +383,8 @@ export function ReviewerQueue({
         return next;
       });
       setRejectModal(null);
-      await onRefresh();
+      notifyGradeDataChanged();
+      void onRefresh();
     } catch (err: any) {
       showToast(err?.message || "Failed to update grade", "error");
     } finally {
@@ -370,8 +438,8 @@ export function ReviewerQueue({
           </p>
           <p className="text-xs text-slate-500 mt-1">
             {pendingSubmissionTotal === 1 ? "submission" : "submissions"} in queue ·{" "}
-            {uniqueStudentCount(grades)} student
-            {uniqueStudentCount(grades) === 1 ? "" : "s"} on this page ·{" "}
+            {uniqueStudentCount(queueGrades)} student
+            {uniqueStudentCount(queueGrades) === 1 ? "" : "s"} on this page ·{" "}
             {assessmentGroups.length} assessment{assessmentGroups.length === 1 ? "" : "s"}
           </p>
         </div>
