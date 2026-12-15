@@ -65,12 +65,15 @@ export async function runWarmers(opts: {
     }
   };
 
+  let stopped = false;
   const worker = async () => {
     while (true) {
-      if (opts.shouldStop?.()) {
+      if (!stopped && opts.shouldStop?.()) {
+        // Set once so concurrent workers do not each count the remainder.
+        stopped = true;
         result.skipped += opts.targets.length - cursor;
-        return;
       }
+      if (stopped) return;
       const index = cursor;
       cursor += 1;
       if (index >= opts.targets.length) return;

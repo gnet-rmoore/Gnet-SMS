@@ -49,6 +49,15 @@ export function hashString(value: string): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+/**
+ * 64-bit-ish hash (two independent 32-bit passes). A 32-bit collision in a
+ * cache key could serve another page's or another version's data, so keys use
+ * this instead of the plain hash.
+ */
+export function hash128(value: string): string {
+  return `${hashString(value)}${hashString(`salt:${value}`)}`;
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -147,7 +156,7 @@ export function versionOf(
   tagVersions: Record<string, number>
 ): string {
   if (!tags.length) return "0";
-  return hashString(
+  return hash128(
     [...tags]
       .sort()
       .map((tag) => `${tag}:${tagVersions[tag] || 0}`)
@@ -186,8 +195,8 @@ export function buildPerfKey(input: {
     input.service,
     input.schoolId || "public",
     input.scopeHash,
-    hashString(input.policy.route),
-    hashString(params),
+    hash128(input.policy.route),
+    hash128(params),
     versionOf(input.policy.tags, input.tagVersions),
   ].join(":");
 }
@@ -259,6 +268,13 @@ export function parseEntry(raw: string | null | undefined): CacheEntry | null {
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || parsed.v !== 1 || typeof parsed.scope !== "string") return null;
+    // A truncated/corrupt entry must be a miss, never "fresh with no payload".
+    for (const field of ["storedAt", "staleAt", "expiresAt"] as const) {
+      if (typeof parsed[field] !== "number" || !Number.isFinite(parsed[field])) {
+        return null;
+      }
+    }
+    if (!("payload" in parsed)) return null;
     return parsed as CacheEntry;
   } catch {
     return null;

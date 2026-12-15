@@ -151,6 +151,12 @@ check("serialization enforces the size cap and rejects non-JSON payloads", () =>
 check("corrupt or foreign payloads parse as a miss", () => {
   assert.equal(parseEntry("{not json"), null);
   assert.equal(parseEntry(JSON.stringify({ hello: 1 })), null);
+  // Correct version + scope but missing timestamps must still be a miss.
+  assert.equal(parseEntry(JSON.stringify({ v: 1, scope: "s", payload: 1 })), null);
+  assert.equal(
+    parseEntry(JSON.stringify({ v: 1, scope: "s", storedAt: 0, staleAt: "x", expiresAt: 1, payload: 1 })),
+    null
+  );
   const entry = makeEntry({ scope: "s", payload: [1, 2], now: 0, ttlSeconds: 60 });
   assert.deepEqual(parseEntry(JSON.stringify(entry))?.payload, [1, 2]);
 });
