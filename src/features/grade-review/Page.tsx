@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../store/authStore";
 import { hasCapabilityOrRole } from "../../lib/capabilities";
+import { STALE_TIME } from "../../lib/queryClient";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { gradeReviewApi } from "./api";
 import { academicCalendarApi } from "../academics-shared/calendar/api";
@@ -69,13 +70,34 @@ export function GradeReviewPage() {
 
   const filters = useListFilters({
     fields: [],
-    defaultPageSize: isReviewer ? 20 : 10,
+    defaultPageSize: isReviewer ? 20 : 25,
     syncUrl: true,
   });
 
+  // Filters the reviewer queue writes to the URL. The server paginates the
+  // filtered set and returns facets for the whole queue.
+  const teacherIdParam = searchParams.get("teacherId") || "";
+  const classIdParam = searchParams.get("classId") || "";
+  const filterKey = `${teacherIdParam}|${classIdParam}`;
+  const previousFilterKey = React.useRef(filterKey);
+  React.useEffect(() => {
+    if (previousFilterKey.current === filterKey) return;
+    previousFilterKey.current = filterKey;
+    filters.setPage(1);
+  }, [filterKey, filters.setPage]);
+
   const tabKey = isReviewer ? "reviewer" : teacherTab;
   const queueKey = (page: number) =>
-    ["grade-review", isReviewer ? "queue" : "mine", school?.id, tabKey, page, filters.pageSize] as const;
+    [
+      "grade-review",
+      isReviewer ? "queue" : "mine",
+      school?.id,
+      tabKey,
+      page,
+      filters.pageSize,
+      teacherIdParam,
+      classIdParam,
+    ] as const;
 
   const fetchQueue = React.useCallback(
     async (page: number) => {
@@ -86,6 +108,9 @@ export function GradeReviewPage() {
           limit: filters.pageSize,
           compact: true,
           withTotals: true,
+          withFacets: true,
+          teacherId: teacherIdParam || null,
+          classId: classIdParam || null,
         });
         const list = Array.isArray(data?.grades) && data.grades.length
           ? data.grades
@@ -99,6 +124,10 @@ export function GradeReviewPage() {
           untouched: [] as UntouchedAssessment[],
           statusCounts: null as Record<string, number> | null,
           assessmentTotals: (data?.assessmentTotals || {}) as Record<string, number>,
+          facets: (data?.facets || { teachers: [], classrooms: [] }) as {
+            teachers: Array<{ id: string; name: string }>;
+            classrooms: Array<{ id: string; name: string }>;
+          },
           total: Number(data?.totalPending) || Number(data?.totalBatches) || list.length,
         };
       }
@@ -123,6 +152,7 @@ export function GradeReviewPage() {
             ? (data.statusCounts as Record<string, number>)
             : null,
         assessmentTotals: {} as Record<string, number>,
+        facets: { teachers: [], classrooms: [] },
         total: Number(data?.total) || list.length,
       };
     },
@@ -132,7 +162,7 @@ export function GradeReviewPage() {
   const queueQuery = useQuery({
     queryKey: queueKey(filters.page),
     enabled: Boolean(school?.id) && tab !== "reports",
-    staleTime: 30_000,
+    staleTime: STALE_TIME.reviewQueue,
     // Keep the current page on screen while the next one loads, but never show
     // another tab's marks under the active tab.
     placeholderData: (previous, previousQuery) =>
@@ -147,6 +177,7 @@ export function GradeReviewPage() {
   const untouched = queue?.untouched ?? [];
   const teacherStatusCounts = queue?.statusCounts ?? null;
   const assessmentTotals = queue?.assessmentTotals ?? {};
+  const facets = queue?.facets ?? { teachers: [], classrooms: [] };
   const total = queue?.total ?? 0;
   const loading = queueQuery.isLoading;
   const refreshing = queueQuery.isFetching && !queueQuery.isLoading;
@@ -166,7 +197,7 @@ export function GradeReviewPage() {
     if (total <= filters.page * filters.pageSize) return;
     void queryClient.prefetchQuery({
       queryKey: queueKey(filters.page + 1),
-      staleTime: 30_000,
+      staleTime: STALE_TIME.reviewQueue,
       queryFn: () => fetchQueue(filters.page + 1),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -251,6 +282,7 @@ export function GradeReviewPage() {
           loading={loading}
           periods={periods}
           assessmentTotals={assessmentTotals}
+          facets={facets}
           onRefresh={onRefresh}
           showToast={showToast}
         />

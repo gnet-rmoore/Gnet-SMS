@@ -43,6 +43,10 @@ import { structureStreamForRow } from "../lib/gradebookStreamScope";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
 
+/** Short TTL cache for the untouched-assessment scan (per school + teacher). */
+const UNTOUCHED_TTL_MS = 60_000;
+const untouchedCache = new Map<string, { at: number; value: any[] }>();
+
 /** Timeline status for list/detail UI (does not replace stored COMPLETED). */
 function deriveExamDisplayStatus(exam: {
   status?: string | null;
@@ -624,6 +628,14 @@ export const examService = {
       compact?: boolean;
       /** Also return school-wide submission totals per assessment. */
       includeAssessmentTotals?: boolean;
+      /**
+       * Filter options for the whole pending queue (teachers/classes), not
+       * just the current page. Off by default so polling stays cheap.
+       */
+      includeFacets?: boolean;
+      /** Server-side filters: pagination applies after filtering. */
+      teacherId?: string | null;
+      classId?: string | null;
     }
   ) {
     const page = Math.max(1, opts?.page || 1);
@@ -636,12 +648,16 @@ export const examService = {
     // hide an entry that is still waiting for review.
     const pendingBatchWhere = {
       schoolId,
+      ...(opts?.teacherId ? { teacherId: opts.teacherId } : {}),
+      ...(opts?.classId ? { classId: opts.classId } : {}),
       entries: { some: { status: "SUBMITTED" } },
     };
     const orphanWhere = {
       schoolId,
       status: "SUBMITTED",
       submissionBatchId: null,
+      ...(opts?.teacherId ? { enteredBy: opts.teacherId } : {}),
+      ...(opts?.classId ? { classId: opts.classId } : {}),
     };
 
     const [batchCount, batches, orphanCount] = await Promise.all([
@@ -781,6 +797,66 @@ export const examService = {
       assessmentTotals = totals;
     }
 
+    // Complete filter options for the review queue (all pending teachers and
+    // classes), independent of the active page. Requested only by the review
+    // page so the notification poll stays cheap.
+    let facets:
+      | {
+          teachers: Array<{ id: string; name: string }>;
+          classrooms: Array<{ id: string; name: string }>;
+        }
+      | undefined;
+    if (opts?.includeFacets) {
+      try {
+      const allBatchWhere = {
+        schoolId,
+        entries: { some: { status: "SUBMITTED" } },
+      };
+      const allOrphanWhere = {
+        schoolId,
+        status: "SUBMITTED",
+        submissionBatchId: null,
+      };
+      const [batchTeachers, batchClasses, orphanTeachers, orphanClasses] =
+        await Promise.all([
+          prisma.gradeSubmissionBatch.groupBy({ by: ["teacherId"], where: allBatchWhere }),
+          prisma.gradeSubmissionBatch.groupBy({ by: ["classId"], where: allBatchWhere }),
+          prisma.gradeEntry.groupBy({ by: ["enteredBy"], where: allOrphanWhere }),
+          prisma.gradeEntry.groupBy({ by: ["classId"], where: allOrphanWhere }),
+        ]);
+      const teacherIds = [
+        ...new Set([
+          ...batchTeachers.map((row) => row.teacherId),
+          ...orphanTeachers.map((row) => row.enteredBy),
+        ]),
+      ];
+      const classIds = [
+        ...new Set([
+          ...batchClasses.map((row) => row.classId),
+          ...orphanClasses.map((row) => row.classId),
+        ]),
+      ];
+      const [users, schoolRooms] = await Promise.all([
+        getIdentityUsersByIds(teacherIds),
+        // One listing beats one HTTP call per class (a big school can have many).
+        listClassroomsBySchool(schoolId),
+      ]);
+      const roomById = new Map(schoolRooms.map((room) => [room.id, room]));
+      facets = {
+        teachers: teacherIds
+          .map((id) => ({ id, name: users.get(id)?.name || "Teacher" }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+        classrooms: classIds
+          .map((id) => ({ id, name: roomById.get(id)?.name || "Classroom" }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      };
+      } catch (err: any) {
+        // Filter options are best effort: never fail the review queue on them.
+        console.warn("[grades] review facets unavailable:", err?.message || err);
+        facets = undefined;
+      }
+    }
+
     const totalGrades = enrichedBatches.reduce(
       (sum, batch) => sum + batch.grades.length,
       0
@@ -796,6 +872,7 @@ export const examService = {
       totalPending: batchCount + orphanCount,
       totalGrades,
       ...(assessmentTotals ? { assessmentTotals } : {}),
+      ...(facets ? { facets } : {}),
       batches: enrichedBatches,
       /** @deprecated flat list for older clients; omit with ?compact=1 */
       grades: flatGrades,
@@ -806,8 +883,18 @@ export const examService = {
    * Assessments the teacher is assigned to (a subject room they teach) but has
    * not touched yet - no grade entry at all for that class + assessment.
    * Derived from the active calendar, so "not created" assessments never appear.
+   *
+   * Cached in-process for a minute: it fans out to Classroom, the calendar and
+   * grade entries, and it is re-read on every pagination/tab request.
    */
   async listUntouchedAssessments(schoolId: string, teacherId: string) {
+    const cacheKey = `${schoolId}:${teacherId}`;
+    const cached = untouchedCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < UNTOUCHED_TTL_MS) {
+      // Copy on read: callers must never be able to mutate the cached value.
+      return cached.value.map((item) => ({ ...item }));
+    }
+
     const [pattern, rooms] = await Promise.all([
       resolveActiveCalendarPattern(schoolId),
       getClassroomsByMember(teacherId, ["TEACHER", "CO_TEACHER", "ASSISTANT"], schoolId),
@@ -877,9 +964,23 @@ export const examService = {
           subjectCode: subject?.code || null,
           studentCount: room._count?.members ?? null,
         });
-        if (untouched.length >= 500) return untouched;
+        if (untouched.length >= 500) {
+          untouchedCache.set(cacheKey, {
+            at: Date.now(),
+            value: untouched.map((item) => ({ ...item })),
+          });
+          return untouched;
+        }
       }
     }
+    if (untouchedCache.size > 500) {
+      const oldest = untouchedCache.keys().next().value;
+      if (oldest) untouchedCache.delete(oldest);
+    }
+    untouchedCache.set(cacheKey, {
+      at: Date.now(),
+      value: untouched.map((item) => ({ ...item })),
+    });
     return untouched;
   },
 
