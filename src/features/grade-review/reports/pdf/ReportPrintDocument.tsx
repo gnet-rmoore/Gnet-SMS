@@ -27,6 +27,7 @@ const palette = {
   indigo: "#4f46e5",
   indigoSoft: "#eef2ff",
   indigoInk: "#3730a3",
+  yellow: "#facc15",
   emerald: "#059669",
   emeraldSoft: "#ecfdf5",
   amber: "#b45309",
@@ -1397,7 +1398,7 @@ export function ReportPrintDocument({
               >
                 GNET SMS · Academic
               </div>
-              <div style={{ fontSize: 12, color: "#e2e8f0", fontWeight: 700, marginTop: 2 }}>
+              <div style={{ fontSize: 12, color: palette.yellow, fontWeight: 700, marginTop: 2 }}>
                 {scope?.schoolName || "School"}
               </div>
             </div>
@@ -1406,7 +1407,8 @@ export function ReportPrintDocument({
             Grade Review Report
           </h1>
           <p style={{ fontSize: 15, color: "#c7d2fe", margin: 0 }}>
-            {scope?.schoolName || "School"} · {scope?.schoolYearLabel || scope?.schoolYearKey || "Active year"}
+            <span style={{ color: palette.yellow }}>{scope?.schoolName || "School"}</span> ·{" "}
+            {scope?.schoolYearLabel || scope?.schoolYearKey || "Active year"}
           </p>
           <p style={{ fontSize: 12, color: "#a5b4fc", margin: "6px 0 0" }}>
             {scopeLabel(scope)} · Pass mark {threshold}% ·{" "}
@@ -1450,7 +1452,7 @@ export function ReportPrintDocument({
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {page.title}
                 </span>
-                <span style={{ color: "#818cf8", fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ color: palette.yellow, fontVariantNumeric: "tabular-nums" }}>
                   {number}
                 </span>
               </div>
