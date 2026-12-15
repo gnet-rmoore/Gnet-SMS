@@ -9,6 +9,7 @@ import { gradeChangeController } from "../controllers/gradeChangeController";
 import {
   gradeChangeRequestCreateSchema,
   gradeChangeRequestDecisionSchema,
+  gradeChangeRequestListQuerySchema,
   gradeRecordsQuerySchema,
   gradeScoreOverrideSchema,
 } from "../validation/schemas";
@@ -95,6 +96,7 @@ router.get(
     ["action.grade_change.request", "action.grade_change.confirm"],
     GRADE_RECORDS_ROLES
   ),
+  validateQuery(gradeChangeRequestListQuerySchema),
   gradeChangeController.listRequests
 );
 
@@ -120,6 +122,7 @@ router.post(
   authenticate,
   requireResourceTenant(resourceLoaders.gradeChangeRequest),
   requireExamCapability("action.grade_change.confirm", GRADE_RECORDS_ROLES),
+  validateBody(gradeChangeRequestDecisionSchema),
   gradeChangeController.confirmRequest
 );
 

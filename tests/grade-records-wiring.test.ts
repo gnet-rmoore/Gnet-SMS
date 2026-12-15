@@ -173,6 +173,19 @@ check(
   approvalsTab.includes("item.current?.teacher?.name"),
   "approvals group before/after by teacher and subject (10.3)"
 );
+check(
+  recordsService.includes("listGradebooks") &&
+    recordsService.includes("submissionBatchId") &&
+    requestService.includes("submissionBatchIds"),
+  "approved gradebooks are listed per submission batch and returned whole"
+);
+check(
+  recordsTab.includes("GradebookCardView") &&
+    recordsTab.includes("gradebooks") &&
+    recordsTab.includes("GradeReviewLoading") &&
+    read("src/features/grade-review/components/GradeReviewLoading.tsx").includes('"records"'),
+  "the gradebook view and its loading animation are wired"
+);
 
 function requestSchemaHasIndexes() {
   const model = schema.slice(schema.indexOf("model GradeChangeRequest "));

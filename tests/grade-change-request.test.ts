@@ -282,6 +282,14 @@ check("release stays a separate dimension from status", () => {
   assert.equal(normalizeRecordsFilter({ released: "yes" }).released, null);
 });
 
+check("records can be grouped by gradebook and scoped to unbatched entries", () => {
+  const grouped = normalizeRecordsFilter({ groupBy: "batch", unbatched: "1" });
+  assert.equal(grouped.groupBy, "batch");
+  assert.equal(grouped.unbatched, "1");
+  assert.equal(normalizeRecordsFilter({ groupBy: "nope" }).groupBy, "record");
+  assert.equal(normalizeRecordsFilter({ unbatched: "0" }).unbatched, "0");
+});
+
 console.log(`\n=====================================`);
 console.log(`grade-change-request: ${passed} passed, 0 failed`);
 console.log(`=====================================`);

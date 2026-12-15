@@ -19,8 +19,14 @@ import { hasCapabilityOrRole } from "../../../lib/capabilities";
 import { STALE_TIME } from "../../../lib/queryClient";
 import { formatDate } from "../../../i18n/format";
 import { gradeReviewApi, type RecordsQuery } from "../api";
-import type { GradeRecord, RecordsResponse, ReturnTarget } from "../types";
+import type {
+  GradebookCard,
+  GradeRecord,
+  RecordsResponse,
+  ReturnTarget,
+} from "../types";
 import { RecordDrawer, StatusPill } from "./RecordDrawer";
+import { GradeReviewLoading } from "./GradeReviewLoading";
 import {
   EditScoreModal,
   RejectGradesModal,
@@ -28,6 +34,7 @@ import {
 } from "./RecordActionModals";
 
 const PAGE_SIZE = 25;
+const GRADEBOOK_PAGE_SIZE = 12;
 const RETURN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
 
 type Props = {
@@ -68,6 +75,8 @@ export function RecordsTab({
   const schoolYearId = param("schoolYearId");
   const q = param("q");
   const page = Math.max(1, Number(param("page")) || 1);
+  const groupBy = param("groupBy") === "batch" ? "batch" : "record";
+  const pageSizeForMode = groupBy === "batch" ? GRADEBOOK_PAGE_SIZE : PAGE_SIZE;
 
   const canRequest = hasCapabilityOrRole(
     capabilities,
@@ -98,13 +107,19 @@ export function RecordsTab({
   }, [qInput]);
 
   const patch = (next: Record<string, string | null>) => {
-    const params = new URLSearchParams(searchParams);
-    for (const [key, value] of Object.entries(next)) {
-      if (value == null || value === "") params.delete(key);
-      else params.set(key, value);
-    }
-    if (!("page" in next)) params.delete("page");
-    setSearchParams(params, { replace: true });
+    // Functional update: the debounced search must not write stale params.
+    setSearchParams(
+      (current) => {
+        const params = new URLSearchParams(current);
+        for (const [key, value] of Object.entries(next)) {
+          if (value == null || value === "") params.delete(key);
+          else params.set(key, value);
+        }
+        if (!("page" in next)) params.delete("page");
+        return params;
+      },
+      { replace: true }
+    );
   };
 
   const filter: RecordsQuery = {
@@ -118,6 +133,7 @@ export function RecordsTab({
     examId,
     schoolYearId,
     q,
+    groupBy,
   };
 
   const queryKey = [
@@ -133,6 +149,7 @@ export function RecordsTab({
     examId,
     schoolYearId,
     q,
+    groupBy,
     page,
   ] as const;
 
@@ -142,7 +159,7 @@ export function RecordsTab({
       gradeReviewApi.fetchRecords(schoolId, {
         ...filter,
         page,
-        limit: PAGE_SIZE,
+        limit: pageSizeForMode,
       }) as Promise<RecordsResponse>,
     placeholderData: keepPreviousData,
     staleTime: STALE_TIME.reviewQueue,
@@ -177,6 +194,13 @@ export function RecordsTab({
   }, [filterSignature]);
 
   const selectedRows = rows.filter((row) => selected.has(row.id));
+  const returnableRows = selectedRows.filter(
+    (row) => String(row.status).toUpperCase() === "ACCEPTED"
+  );
+  // In "all matching" mode the server resolves to approved rows; a Submitted
+  // or Rejected filter can never produce any, so the action is hidden.
+  const filterReturnable = selectAllMatching && (!status || status === "ACCEPTED");
+  const canReturnSelection = canRequest && (filterReturnable || returnableRows.length > 0);
   const allOnPage = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const isRowSelected = (id: string) => selectAllMatching || selected.has(id);
 
@@ -222,10 +246,13 @@ export function RecordsTab({
       setReturnTarget({
         mode: "filter",
         filter: compactFilter,
-        count: total,
+        // The server resolves the selection to approved rows only; the chip
+        // counts are per status, so use the approved count when unfiltered.
+        count:
+          status === "ACCEPTED" ? total : facets?.summary.approved ?? total,
       });
-    } else if (selectedRows.length) {
-      setReturnTarget({ mode: "ids", records: selectedRows });
+    } else if (returnableRows.length) {
+      setReturnTarget({ mode: "ids", records: returnableRows });
     }
   };
 
@@ -242,7 +269,9 @@ export function RecordsTab({
         reason,
         ...(returnTarget.mode === "ids"
           ? { items: returnTarget.records.map((record) => ({ gradeEntryId: record.id })) }
-          : { filter: returnTarget.filter }),
+          : returnTarget.mode === "filter"
+            ? { filter: returnTarget.filter }
+            : { submissionBatchIds: returnTarget.batches.map((batch) => batch.id) }),
         groupKey,
       });
       setReturnTarget(null);
@@ -338,8 +367,47 @@ export function RecordsTab({
     recordsToReturn: GradeRecord[],
     action: "RETURN" | "REJECT_APPROVED" = "RETURN"
   ) => {
+    const eligible = recordsToReturn.filter(
+      (record) => String(record.status).toUpperCase() === "ACCEPTED"
+    );
+    if (!eligible.length) return;
     setReturnAction(action);
-    setReturnTarget({ mode: "ids", records: recordsToReturn });
+    setReturnTarget({ mode: "ids", records: eligible });
+  };
+
+  /** Whole-gradebook actions from a gradebook card. */
+  const openGradebookAction = (
+    card: GradebookCard,
+    action: "RETURN" | "REJECT_APPROVED"
+  ) => {
+    setReturnAction(action);
+    const label = `${card.subject.name} · ${card.assessmentTitle}`;
+    if (card.batchId) {
+      setReturnTarget({
+        mode: "batches",
+        batches: [{ id: card.batchId, label, count: card.approvedCount }],
+      });
+    } else if (card.selection.filter) {
+      setReturnTarget({
+        mode: "filter",
+        filter: card.selection.filter,
+        count: card.approvedCount,
+        label,
+      });
+    }
+  };
+
+  /** Open the flat list pre-filtered to one gradebook. */
+  const viewGradebookRecords = (card: GradebookCard) => {
+    patch({
+      groupBy: null,
+      status: null,
+      examId: card.filters.examId,
+      examComponentId: card.filters.examComponentId,
+      classId: card.filters.classId,
+      subjectId: card.filters.subjectId,
+      teacherId: card.filters.teacherId,
+    });
   };
   const startApprove = (targets: GradeRecord[]) =>
     void submitReview(
@@ -367,6 +435,30 @@ export function RecordsTab({
       {/* Sticky filter bar */}
       <div className="sticky top-0 z-10 space-y-3 rounded-2xl border border-slate-200 bg-white/95 p-4 backdrop-blur">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="flex w-fit items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => patch({ groupBy: null })}
+              className={`rounded-lg px-3 py-1.5 ${
+                groupBy === "record"
+                  ? "bg-white text-indigo-700"
+                  : "text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              {t("gradeReview.records.viewRecords", { defaultValue: "Records" })}
+            </button>
+            <button
+              type="button"
+              onClick={() => patch({ groupBy: "batch" })}
+              className={`rounded-lg px-3 py-1.5 ${
+                groupBy === "batch"
+                  ? "bg-white text-indigo-700"
+                  : "text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              {t("gradeReview.records.viewGradebooks", { defaultValue: "Gradebooks" })}
+            </button>
+          </div>
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -389,26 +481,28 @@ export function RecordsTab({
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {STATUS_CHIPS.map((chip) => (
-              <button
-                key={chip.key}
-                type="button"
-                onClick={() => patch({ status: chip.key || null })}
-                className={`rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${
-                  status === chip.key
-                    ? "bg-indigo-600 text-white"
-                    : "border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700"
-                }`}
-              >
-                {chip.key === ""
-                  ? t("gradeReview.records.all", { defaultValue: "All" })
-                  : chip.key === "ACCEPTED"
-                    ? t("gradeReview.records.approved", { defaultValue: "Approved" })
-                    : chip.key === "SUBMITTED"
-                      ? t("gradeReview.records.submitted", { defaultValue: "Submitted" })
-                      : t("gradeReview.records.rejected", { defaultValue: "Rejected" })}
-              </button>
-            ))}
+            {groupBy === "record"
+              ? STATUS_CHIPS.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={() => patch({ status: chip.key || null })}
+                    className={`rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${
+                      status === chip.key
+                        ? "bg-indigo-600 text-white"
+                        : "border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700"
+                    }`}
+                  >
+                    {chip.key === ""
+                      ? t("gradeReview.records.all", { defaultValue: "All" })
+                      : chip.key === "ACCEPTED"
+                        ? t("gradeReview.records.approved", { defaultValue: "Approved" })
+                        : chip.key === "SUBMITTED"
+                          ? t("gradeReview.records.submitted", { defaultValue: "Submitted" })
+                          : t("gradeReview.records.rejected", { defaultValue: "Rejected" })}
+                  </button>
+                ))
+              : null}
             <button
               type="button"
               onClick={() => patch({ released: released ? null : "1" })}
@@ -581,9 +675,7 @@ export function RecordsTab({
                   count: selected.size,
                 })}
           </span>
-          {canRequest &&
-          (selectAllMatching ||
-            selectedRows.some((row) => String(row.status).toUpperCase() === "ACCEPTED")) ? (
+          {canReturnSelection ? (
             <button
               type="button"
               onClick={() => openReturn("RETURN")}
@@ -593,9 +685,7 @@ export function RecordsTab({
               {t("gradeReview.records.returnToTeacher", { defaultValue: "Return to teacher" })}
             </button>
           ) : null}
-          {canRequest &&
-          (selectAllMatching ||
-            selectedRows.some((row) => String(row.status).toUpperCase() === "ACCEPTED")) ? (
+          {canReturnSelection ? (
             <button
               type="button"
               onClick={() => openReturn("REJECT_APPROVED")}
@@ -605,7 +695,7 @@ export function RecordsTab({
               {t("gradeReview.records.unapprove", { defaultValue: "Un-approve" })}
             </button>
           ) : null}
-          {canEdit && selectedRows.length === 1 ? (
+          {canEdit && selectedRows.length === 1 && selectedRows[0].canEdit ? (
             <button
               type="button"
               onClick={() => setEditTarget(selectedRows[0])}
@@ -681,8 +771,8 @@ export function RecordsTab({
       ) : null}
 
       {/* Table / cards */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        {recordsQuery.isError ? (
+      {recordsQuery.isError ? (
+        <div className="rounded-2xl border border-slate-200 bg-white">
           <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
             <AlertCircle className="h-8 w-8 text-rose-500" />
             <p className="text-sm font-semibold text-slate-600">
@@ -696,32 +786,57 @@ export function RecordsTab({
               {t("gradeReview.records.retry", { defaultValue: "Retry" })}
             </button>
           </div>
-        ) : recordsQuery.isLoading ? (
-          <div className="divide-y divide-slate-100">
-            {Array.from({ length: 6 }).map((_, index) => (
-              <div key={index} className="flex items-center gap-4 px-4 py-4">
-                <div className="h-4 w-4 animate-pulse rounded bg-slate-200" />
-                <div className="h-4 flex-1 animate-pulse rounded bg-slate-200" />
-                <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
-                <div className="h-4 w-16 animate-pulse rounded bg-slate-200" />
-              </div>
-            ))}
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="px-6 py-16 text-center">
-            <p className="text-sm font-semibold text-slate-500">
-              {status
-                ? t("gradeReview.records.emptyStatus", {
-                    defaultValue: "No {{status}} records match these filters.",
-                    status,
-                  })
-                : t("gradeReview.records.empty", {
-                    defaultValue: "No grade records match these filters yet.",
-                  })}
-            </p>
-          </div>
-        ) : (
-          <>
+        </div>
+      ) : recordsQuery.isLoading ? (
+        <GradeReviewLoading
+          variant={groupBy === "batch" ? "gradebooks" : "records"}
+          cards={3}
+        />
+      ) : groupBy === "batch" ? (
+        <div className="space-y-3">
+          {(data?.gradebooks ?? []).length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
+              <p className="text-sm font-semibold text-slate-500">
+                {t("gradeReview.records.emptyGradebooks", {
+                  defaultValue: "No approved gradebooks match these filters yet.",
+                })}
+              </p>
+              <p className="mt-1 text-xs text-slate-400">
+                {t("gradeReview.records.emptyGradebooksHint", {
+                  defaultValue:
+                    "Rejected grades are already back with the teacher - they are listed in the Records view.",
+                })}
+              </p>
+            </div>
+          ) : (
+            (data?.gradebooks ?? []).map((card) => (
+              <GradebookCardView
+                key={card.key}
+                card={card}
+                onViewRecords={() => viewGradebookRecords(card)}
+                onReturn={() => openGradebookAction(card, "RETURN")}
+                onUnapprove={() => openGradebookAction(card, "REJECT_APPROVED")}
+              />
+            ))
+          )}
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          {rows.length === 0 ? (
+            <div className="px-6 py-16 text-center">
+              <p className="text-sm font-semibold text-slate-500">
+                {status
+                  ? t("gradeReview.records.emptyStatus", {
+                      defaultValue: "No {{status}} records match these filters.",
+                      status,
+                    })
+                  : t("gradeReview.records.empty", {
+                      defaultValue: "No grade records match these filters yet.",
+                    })}
+              </p>
+            </div>
+          ) : (
+            <>
             {/* Desktop table */}
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-left text-sm">
@@ -888,17 +1003,18 @@ export function RecordsTab({
               ))}
             </ul>
           </>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* Pagination */}
-      {total > PAGE_SIZE ? (
+      {total > pageSizeForMode ? (
         <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3">
           <p className="text-xs font-semibold text-slate-500">
             {t("gradeReview.records.pageOf", {
               defaultValue: "Page {{page}} of {{pages}}",
               page,
-              pages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+              pages: Math.max(1, Math.ceil(total / pageSizeForMode)),
             })}
           </p>
           <div className="flex items-center gap-2">
@@ -913,7 +1029,7 @@ export function RecordsTab({
             </button>
             <button
               type="button"
-              disabled={page * PAGE_SIZE >= total}
+              disabled={page * pageSizeForMode >= total}
               onClick={() => patch({ page: String(page + 1) })}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
             >
@@ -985,6 +1101,101 @@ export function RecordsTab({
   );
 }
 
+/** One approved gradebook card - same visual language as the review queue. */
+function GradebookCardView({
+  card,
+  onViewRecords,
+  onReturn,
+  onUnapprove,
+}: {
+  card: GradebookCard;
+  onViewRecords: () => void;
+  onReturn: () => void;
+  onUnapprove: () => void;
+}) {
+  const { t } = useTranslation("pages");
+  return (
+    <article className="rounded-[24px] border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(15,23,42,0.04)] sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="truncate text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
+              {card.assessmentTitle}
+            </h3>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+              {card.subject.name}
+            </span>
+            {card.pendingRequest ? (
+              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-600">
+                {t("gradeReview.records.awaiting", { defaultValue: "Awaiting confirmation" })}
+              </span>
+            ) : null}
+            {card.isReleased ? (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-600">
+                {t("gradeReview.records.released", { defaultValue: "Released" })}
+              </span>
+            ) : null}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-slate-500">
+            <span>{card.classroom.name}</span>
+            <span>{card.teacher.name}</span>
+            <span>
+              {t("gradeReview.records.approvedMarks", {
+                defaultValue: "{{count}} approved marks",
+                count: card.approvedCount,
+              })}
+            </span>
+            {card.updatedAt ? <span>{formatDate(card.updatedAt)}</span> : null}
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onViewRecords}
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+          >
+            {t("gradeReview.records.viewRecordsAction", { defaultValue: "View records" })}
+          </button>
+          {card.canRequest ? (
+            <>
+              <button
+                type="button"
+                onClick={onReturn}
+                className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+              >
+                {t("gradeReview.records.returnGradebook", { defaultValue: "Return gradebook" })}
+              </button>
+              <button
+                type="button"
+                onClick={onUnapprove}
+                className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700"
+              >
+                {t("gradeReview.records.unapprove", { defaultValue: "Un-approve" })}
+              </button>
+            </>
+          ) : null}
+        </div>
+      </div>
+      {card.tooLarge ? (
+        <p className="mt-3 text-xs font-semibold text-amber-600">
+          {t("gradeReview.records.gradebookTooLarge", {
+            defaultValue:
+              "This gradebook has more than 500 approved marks; return part of it from the records view.",
+          })}
+        </p>
+      ) : null}
+      {card.isReleased && !card.tooLarge ? (
+        <p className="mt-3 text-xs font-semibold text-slate-400">
+          {t("gradeReview.records.gradebookReleased", {
+            defaultValue:
+              "Released to families - revoke the release in Exam Details before returning it.",
+          })}
+        </p>
+      ) : null}
+    </article>
+  );
+}
+
 function Select({
   value,
   onChange,
@@ -1038,6 +1249,38 @@ function RowMenu({
 }) {
   const { t } = useTranslation("pages");
   const [open, setOpen] = React.useState(false);
+  const [position, setPosition] = React.useState<{ top: number; left: number } | null>(null);
+  const buttonRef = React.useRef<HTMLButtonElement>(null);
+  const MENU_WIDTH = 192;
+
+  const openMenu = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    // Fixed coordinates: the table wrapper scrolls, so an absolutely
+    // positioned menu would be clipped for the last rows.
+    setPosition({
+      top: Math.min(rect.bottom + 4, Math.max(8, window.innerHeight - 260)),
+      left: Math.max(8, rect.right - MENU_WIDTH),
+    });
+    setOpen(true);
+  };
+
+  React.useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [open]);
+
   const actions = [
     record.canRequest
       ? {
@@ -1079,12 +1322,14 @@ function RowMenu({
   ].filter(Boolean) as Array<{ key: string; label: string; run: () => void }>;
 
   return (
-    <div className="relative">
+    <div>
       <button
+        ref={buttonRef}
         type="button"
         onClick={(e) => {
           e.stopPropagation();
-          setOpen((value) => !value);
+          if (open) setOpen(false);
+          else openMenu();
         }}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -1093,7 +1338,7 @@ function RowMenu({
       >
         <MoreHorizontal className="h-4 w-4" />
       </button>
-      {open ? (
+      {open && position ? (
         <>
           <button
             type="button"
@@ -1107,7 +1352,13 @@ function RowMenu({
           />
           <div
             role="menu"
-            className="absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+            style={{
+              position: "fixed",
+              top: position.top,
+              left: position.left,
+              width: MENU_WIDTH,
+            }}
+            className="z-20 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
           >
             <button
               type="button"

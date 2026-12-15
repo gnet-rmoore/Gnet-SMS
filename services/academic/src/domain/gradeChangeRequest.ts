@@ -383,6 +383,9 @@ export function canReviewGrades(actor: {
   );
 }
 
+/** Hard cap for one change request (D4); shared by the API and the UI. */
+export const MAX_CHANGE_REQUEST_ITEMS = 500;
+
 
 export type RecordsFilter = {
   status: string[];
@@ -398,6 +401,10 @@ export type RecordsFilter = {
   q: string | null;
   from: string | null;
   to: string | null;
+  /** Internal: only entries without a submission batch (legacy groups). */
+  unbatched: "0" | "1" | null;
+  /** "record" = one row per mark; "batch" = one card per submission batch. */
+  groupBy: "record" | "batch";
   page: number;
   limit: number;
 };
@@ -428,6 +435,13 @@ export function normalizeRecordsFilter(input: Record<string, unknown>): RecordsF
     q: text(input.q),
     from: text(input.from),
     to: text(input.to),
+    unbatched:
+      String(input.unbatched ?? "") === "1"
+        ? "1"
+        : String(input.unbatched ?? "") === "0"
+          ? "0"
+          : null,
+    groupBy: String(input.groupBy ?? "").toLowerCase() === "batch" ? "batch" : "record",
     page: Math.max(1, Math.floor(Number(input.page) || 1)),
     limit: Math.min(100, Math.max(1, Math.floor(Number(input.limit) || 25))),
   };

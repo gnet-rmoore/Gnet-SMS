@@ -21,12 +21,14 @@ import {
   canRequestGradeChange,
   canReviewGrades,
   normalizeRecordsFilter,
+  MAX_CHANGE_REQUEST_ITEMS,
   type RecordsFilter,
 } from "../domain/gradeChangeRequest";
 import {
   activeReleasesForSchool,
   isEntryReleased,
   releasedWhere,
+  scopeHasRelease,
 } from "../lib/gradeReleaseFilters";
 import { enrichGradeRows } from "./examService";
 
@@ -99,10 +101,16 @@ type WhereOptions = {
   forceStatus?: string[];
 };
 
+type WhereContext = {
+  releases?: Awaited<ReturnType<typeof activeReleasesForSchool>>;
+  yearId?: string | null;
+};
+
 async function buildWhere(
   schoolId: string,
   filter: RecordsFilter,
-  opts: WhereOptions = {}
+  opts: WhereOptions = {},
+  context: WhereContext = {}
 ): Promise<{ where: Record<string, unknown>; releases: Awaited<ReturnType<typeof activeReleasesForSchool>> }> {
   const where: Record<string, any> = { schoolId };
 
@@ -119,8 +127,11 @@ async function buildWhere(
   if (filter.examId) where.examId = filter.examId;
   if (filter.periodId) where.examComponent = { periodId: filter.periodId };
   if (filter.studentId) where.studentId = filter.studentId;
+  if (filter.unbatched === "1") where.submissionBatchId = null;
+  else if (filter.unbatched === "0") where.submissionBatchId = { not: null };
 
-  const yearId = await resolveYear(schoolId, filter.schoolYearId);
+  const yearId =
+    "yearId" in context ? context.yearId : await resolveYear(schoolId, filter.schoolYearId);
   if (yearId) where.schoolYearId = yearId;
 
   if (filter.from || filter.to) {
@@ -146,7 +157,7 @@ async function buildWhere(
     where.OR = or;
   }
 
-  const releases = await activeReleasesForSchool(schoolId);
+  const releases = context.releases ?? (await activeReleasesForSchool(schoolId));
   const released = releasedWhere(filter.released, releases);
   if (released) {
     if (where.OR && (released as any).OR) {
@@ -163,12 +174,18 @@ async function buildWhere(
 async function facets(
   schoolId: string,
   filter: RecordsFilter,
-  opts: WhereOptions
+  opts: WhereOptions,
+  context: WhereContext = {}
 ) {
-  const { where } = await buildWhere(schoolId, filter, {
-    ...opts,
-    ignoreStatus: true,
-  });
+  const { where } = await buildWhere(
+    schoolId,
+    filter,
+    {
+      ...opts,
+      ignoreStatus: true,
+    },
+    context
+  );
   const statusWhere = { ...where, status: { in: DEFAULT_STATUSES } };
   const componentFacetWhere = { ...where } as any;
   if (!componentFacetWhere.examComponentId) componentFacetWhere.examComponentId = { not: null };
@@ -292,6 +309,307 @@ async function facets(
   };
 }
 
+/** Summary chips shared by both listing modes. */
+function withSummary(facetPayload: Awaited<ReturnType<typeof facets>>) {
+  return {
+    ...facetPayload,
+    summary: {
+      approved: facetPayload.statusCounts.ACCEPTED || 0,
+      rejected: facetPayload.statusCounts.REJECTED || 0,
+      submitted: facetPayload.statusCounts.SUBMITTED || 0,
+      released: facetPayload.statusCounts.RELEASED || 0,
+    },
+  };
+}
+
+export type GradebookCard = {
+  batchId: string | null;
+  key: string;
+  assessmentTitle: string;
+  classroom: { id: string; name: string };
+  subject: { id: string; name: string };
+  teacher: { id: string; name: string };
+  approvedCount: number;
+  updatedAt: Date | null;
+  isReleased: boolean;
+  pendingRequest: { id: string; action: string; requestedBy: string } | null;
+  canRequest: boolean;
+  tooLarge: boolean;
+  /** How the card's whole gradebook is selected for a return. */
+  selection: { batchId?: string; filter?: Record<string, unknown> };
+  /** Exact filters to reopen the flat records view for this gradebook. */
+  filters: {
+    examId: string | null;
+    examComponentId: string | null;
+    classId: string | null;
+    subjectId: string | null;
+    teacherId: string | null;
+  };
+};
+
+/**
+ * Approved gradebooks: one card per submission batch (the queue's review
+ * unit), plus legacy approved entries without a batch grouped by the same
+ * bundle identity. Cards carry no marks - the return resolves the whole
+ * gradebook server-side - so the listing stays one small set of queries.
+ */
+async function listGradebooks(
+  schoolId: string,
+  filter: RecordsFilter,
+  opts: WhereOptions,
+  queryTruncated: boolean
+) {
+  const whereContext: WhereContext = {
+    releases: await activeReleasesForSchool(schoolId),
+    yearId: await resolveYear(schoolId, filter.schoolYearId),
+  };
+  const { where, releases } = await buildWhere(
+    schoolId,
+    filter,
+    // A legacy RELEASED row is still an approved grade; it is listed (and
+    // blocked) rather than silently vanishing from the gradebook view.
+    { ...opts, forceStatus: ["ACCEPTED", "RELEASED"] },
+    whereContext
+  );
+
+  const [batchGroups, orphanGroups, facetPayload] = await Promise.all([
+    prisma.gradeEntry.groupBy({
+      by: ["submissionBatchId"],
+      where: { ...where, submissionBatchId: { not: null } },
+      _count: { _all: true },
+      _max: { updatedAt: true },
+    }),
+    prisma.gradeEntry.groupBy({
+      by: ["examId", "examComponentId", "classId", "subjectId", "enteredBy"],
+      // Legacy groups stay approved-only: a RELEASED orphan has no batch to
+      // release or return against and is visible in the flat records list.
+      where: { ...where, submissionBatchId: null, status: "ACCEPTED" },
+      _count: { _all: true },
+      _max: { updatedAt: true },
+    }),
+    facets(
+      schoolId,
+      filter,
+      { ...opts, forceStatus: ["ACCEPTED", "RELEASED"] },
+      whereContext
+    ),
+  ]);
+
+  type Group = {
+    batchId: string | null;
+    count: number;
+    updatedAt: Date | null;
+    orphan?: (typeof orphanGroups)[number];
+  };
+  const groups: Group[] = [
+    ...batchGroups
+      .filter((group) => group.submissionBatchId)
+      .map((group) => ({
+        batchId: group.submissionBatchId as string,
+        count: group._count._all,
+        updatedAt: group._max.updatedAt,
+      })),
+    ...orphanGroups.map((group) => ({
+      batchId: null,
+      count: group._count._all,
+      updatedAt: group._max.updatedAt,
+      orphan: group,
+    })),
+  ].sort((a, b) => (b.updatedAt?.getTime() || 0) - (a.updatedAt?.getTime() || 0));
+
+  const total = groups.length;
+  const pageGroups = groups.slice(
+    (filter.page - 1) * filter.limit,
+    filter.page * filter.limit
+  );
+  const batchIds = pageGroups.map((group) => group.batchId).filter(Boolean) as string[];
+
+  const [batches, releasedStatusGroups] = await Promise.all([
+    batchIds.length
+      ? prisma.gradeSubmissionBatch.findMany({
+          where: { id: { in: batchIds }, schoolId },
+          select: {
+            id: true,
+            classId: true,
+            examId: true,
+            examComponentId: true,
+            subjectId: true,
+            teacherId: true,
+          },
+        })
+      : Promise.resolve([]),
+    // Legacy RELEASED rows are approved-but-published; their card is blocked.
+    batchIds.length
+      ? prisma.gradeEntry.groupBy({
+          by: ["submissionBatchId"],
+          where: { submissionBatchId: { in: batchIds }, status: "RELEASED" },
+          _count: { _all: true },
+        })
+      : Promise.resolve([] as Array<{ submissionBatchId: string | null }>),
+  ]);
+  const releasedStatusBatches = new Set(
+    releasedStatusGroups.map((group) => group.submissionBatchId).filter(Boolean)
+  );
+  const batchMap = new Map(batches.map((batch) => [batch.id, batch]));
+
+  const examIds = new Set<string>();
+  const componentIds = new Set<string>();
+  const subjectIds = new Set<string>();
+  const classIds = new Set<string>();
+  const teacherIds = new Set<string>();
+  for (const group of pageGroups) {
+    const batch = group.batchId ? batchMap.get(group.batchId) : null;
+    const examId = batch?.examId ?? group.orphan?.examId ?? null;
+    const componentId = batch?.examComponentId ?? group.orphan?.examComponentId ?? null;
+    const subjectId = batch?.subjectId ?? group.orphan?.subjectId ?? null;
+    const classId = batch?.classId ?? group.orphan?.classId ?? null;
+    const teacherId = batch?.teacherId ?? group.orphan?.enteredBy ?? null;
+    if (examId) examIds.add(examId);
+    if (componentId) componentIds.add(componentId);
+    if (subjectId) subjectIds.add(subjectId);
+    if (classId) classIds.add(classId);
+    if (teacherId) teacherIds.add(teacherId);
+  }
+
+  const [components, exams, subjects, classrooms, users, pendingItems] = await Promise.all([
+    componentIds.size
+      ? prisma.examComponent.findMany({
+          where: { id: { in: [...componentIds] }, schoolId },
+          select: { id: true, label: true, shortCode: true, periodId: true },
+        })
+      : Promise.resolve([] as Array<{ id: string; label: string; shortCode: string | null; periodId: string }>),
+    examIds.size
+      ? prisma.exam.findMany({
+          where: { id: { in: [...examIds] }, schoolId },
+          select: { id: true, title: true },
+        })
+      : Promise.resolve([] as Array<{ id: string; title: string }>),
+    subjectIds.size
+      ? prisma.subject.findMany({
+          where: { id: { in: [...subjectIds] }, schoolId },
+          select: { id: true, name: true },
+        })
+      : Promise.resolve([] as Array<{ id: string; name: string }>),
+    classIds.size
+      ? listClassroomsBySchool(schoolId).catch(() => [] as Array<{ id: string; name: string }>)
+      : Promise.resolve([] as Array<{ id: string; name: string }>),
+    teacherIds.size
+      ? getIdentityUsersByIds([...teacherIds])
+      : Promise.resolve(new Map<string, IdentityUserRef>()),
+    batchIds.length
+      ? prisma.gradeChangeRequestItem.findMany({
+          where: {
+            request: { status: "PENDING_SECOND" },
+            gradeEntry: { submissionBatchId: { in: batchIds } },
+          },
+          select: {
+            requestId: true,
+            request: { select: { id: true, action: true, requestedBy: true } },
+            gradeEntry: { select: { submissionBatchId: true } },
+          },
+        })
+      : Promise.resolve(
+          [] as Array<{
+            requestId: string;
+            request: { id: string; action: string; requestedBy: string };
+            gradeEntry: { submissionBatchId: string | null } | null;
+          }>
+        ),
+  ]);
+
+  const componentMap = new Map(components.map((row) => [row.id, row]));
+  const examMap = new Map(exams.map((row) => [row.id, row]));
+  const subjectMap = new Map(subjects.map((row) => [row.id, row]));
+  const classroomMap = new Map<string, { id: string; name: string }>();
+  for (const classroom of classrooms) classroomMap.set(classroom.id, classroom);
+  const userMap = users as Map<string, IdentityUserRef>;
+  const pendingByBatch = new Map<
+    string,
+    { id: string; action: string; requestedBy: string }
+  >();
+  for (const item of pendingItems) {
+    const batchId = item.gradeEntry?.submissionBatchId;
+    if (batchId) pendingByBatch.set(batchId, item.request);
+  }
+
+  const gradebooks: GradebookCard[] = pageGroups.map((group) => {
+    const batch = group.batchId ? batchMap.get(group.batchId) : null;
+    const examId = batch?.examId ?? group.orphan?.examId ?? null;
+    const componentId = batch?.examComponentId ?? group.orphan?.examComponentId ?? null;
+    const subjectId = batch?.subjectId ?? group.orphan?.subjectId ?? null;
+    const classId = batch?.classId ?? group.orphan?.classId ?? null;
+    const teacherId = batch?.teacherId ?? group.orphan?.enteredBy ?? null;
+    const component = componentId ? componentMap.get(componentId) : null;
+    const exam = examId ? examMap.get(examId) : null;
+    const subject = subjectId ? subjectMap.get(subjectId) : null;
+    const classroom = classId ? classroomMap.get(classId) : null;
+    const teacher = teacherId ? userMap.get(teacherId) : null;
+    const periodId = component?.periodId ?? null;
+    const isReleased =
+      scopeHasRelease(releases, {
+        examId,
+        examComponentId: componentId,
+        periodId,
+        classId,
+        subjectId,
+      }) ||
+      (group.batchId ? releasedStatusBatches.has(group.batchId) : false);
+    const pendingRequest = group.batchId
+      ? pendingByBatch.get(group.batchId) || null
+      : null;
+    const tooLarge = group.count > MAX_CHANGE_REQUEST_ITEMS;
+    return {
+      batchId: group.batchId,
+      key: group.batchId
+        ? `batch:${group.batchId}`
+        : `orphan:${examId || ""}:${componentId || ""}:${classId || ""}:${
+            subjectId || ""
+          }:${teacherId || ""}`,
+      assessmentTitle: exam?.title || component?.label || subject?.name || "Assessment",
+      classroom: { id: classId || "", name: classroom?.name || "Classroom" },
+      subject: { id: subjectId || "", name: subject?.name || "Subject" },
+      teacher: { id: teacherId || "", name: teacher?.name || "Teacher" },
+      approvedCount: group.count,
+      updatedAt: group.updatedAt,
+      isReleased,
+      pendingRequest,
+      canRequest: !isReleased && !pendingRequest && !tooLarge,
+      tooLarge,
+      selection: group.batchId
+        ? { batchId: group.batchId }
+        : {
+            filter: {
+              ...(examId ? { examId } : {}),
+              ...(componentId ? { examComponentId: componentId } : {}),
+              ...(classId ? { classId } : {}),
+              ...(subjectId ? { subjectId } : {}),
+              ...(teacherId ? { teacherId } : {}),
+              unbatched: "1",
+              status: "ACCEPTED",
+            },
+          },
+      filters: {
+        examId: examId ?? null,
+        examComponentId: componentId ?? null,
+        classId: classId ?? null,
+        subjectId: subjectId ?? null,
+        teacherId: teacherId ?? null,
+      },
+    };
+  });
+
+  return {
+    mode: "batch" as const,
+    rows: [],
+    gradebooks,
+    total,
+    page: filter.page,
+    limit: filter.limit,
+    queryTruncated,
+    facets: withSummary(facetPayload),
+  };
+}
+
 export type RecordsSelection = {
   filter: RecordsFilter;
   actor: RecordsActor;
@@ -324,7 +642,15 @@ export const gradeRecordsService = {
       actorId: actor.id,
       studentIds,
     };
-    const { where, releases } = await buildWhere(schoolId, filter, opts);
+    if (filter.groupBy === "batch") {
+      return listGradebooks(schoolId, filter, opts, queryTruncated);
+    }
+    // Resolve the tenant-wide context once per request (listing + facets).
+    const whereContext: WhereContext = {
+      releases: await activeReleasesForSchool(schoolId),
+      yearId: await resolveYear(schoolId, filter.schoolYearId),
+    };
+    const { where, releases } = await buildWhere(schoolId, filter, opts, whereContext);
     const skip = (filter.page - 1) * filter.limit;
 
     const [total, pageRows, facetPayload] = await Promise.all([
@@ -336,7 +662,7 @@ export const gradeRecordsService = {
         take: filter.limit,
         select: recordsSelect,
       }),
-      facets(schoolId, filter, opts),
+      facets(schoolId, filter, opts, whereContext),
     ]);
 
     // Enrichment (names, classrooms, structures) is page-bounded.
@@ -412,20 +738,13 @@ export const gradeRecordsService = {
     });
 
     return {
+      mode: "record" as const,
       rows,
       total,
       page: filter.page,
       limit: filter.limit,
       queryTruncated,
-      facets: {
-        ...facetPayload,
-        summary: {
-          approved: facetPayload.statusCounts.ACCEPTED || 0,
-          rejected: facetPayload.statusCounts.REJECTED || 0,
-          submitted: facetPayload.statusCounts.SUBMITTED || 0,
-          released: facetPayload.statusCounts.RELEASED || 0,
-        },
-      },
+      facets: withSummary(facetPayload),
     };
   },
 

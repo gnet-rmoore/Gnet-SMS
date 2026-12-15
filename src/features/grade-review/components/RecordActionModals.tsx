@@ -108,7 +108,12 @@ export function ReturnRecordsModal({
   const [reason, setReason] = React.useState("");
   const [showAll, setShowAll] = React.useState(false);
 
-  const count = target.mode === "ids" ? target.records.length : target.count;
+  const count =
+    target.mode === "ids"
+      ? target.records.length
+      : target.mode === "filter"
+        ? target.count
+        : target.batches.reduce((sum, batch) => sum + batch.count, 0);
   const groups = React.useMemo(() => {
     if (target.mode !== "ids") return [] as Array<{ key: string; records: GradeRecord[] }>;
     const map = new Map<string, GradeRecord[]>();
@@ -228,14 +233,39 @@ export function ReturnRecordsModal({
               );
             })}
           </div>
-        ) : (
+        ) : target.mode === "filter" ? (
           <p className="rounded-2xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-700">
             {t("gradeReview.records.returnFiltered", {
               defaultValue:
                 "Every approved record matching the current filters ({{count}}) will be returned.",
               count,
             })}
+            {target.label ? (
+              <span className="mt-1 block text-xs font-bold text-indigo-500">{target.label}</span>
+            ) : null}
           </p>
+        ) : (
+          <div className="space-y-2">
+            {target.batches.map((batch) => (
+              <div
+                key={batch.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 px-4 py-2.5"
+              >
+                <span className="min-w-0 truncate text-sm font-semibold text-slate-700">
+                  {batch.label}
+                </span>
+                <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-500">
+                  {batch.count}
+                </span>
+              </div>
+            ))}
+            <p className="text-xs font-semibold text-slate-400">
+              {t("gradeReview.records.returnWholeGradebook", {
+                defaultValue:
+                  "Every approved mark of the selected gradebook(s) is returned for editing.",
+              })}
+            </p>
+          </div>
         )}
 
         <div>

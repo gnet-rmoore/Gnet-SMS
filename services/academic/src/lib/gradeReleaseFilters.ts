@@ -81,6 +81,31 @@ export function isEntryReleased(
   return releases.some((release) => releaseCovers(release, entry));
 }
 
+/**
+ * Conservative scope-level check for list badges: a release narrowed to other
+ * students still counts as released here (fail closed). The write paths use
+ * `assertScopeNotReleased`, which is authoritative.
+ */
+export function scopeHasRelease(
+  releases: ActiveRelease[],
+  entry: Omit<ReleaseAwareEntry, "studentId">
+): boolean {
+  return releases.some((release) => {
+    if (release.scopeType === "EXAM") {
+      if (entry.examId !== release.scopeId) return false;
+    } else if (release.scopeType === "COMPONENT") {
+      if (entry.examComponentId !== release.scopeId) return false;
+    } else if (release.scopeType === "PERIOD") {
+      if (entry.periodId !== release.scopeId) return false;
+    } else {
+      return false;
+    }
+    if (release.classId && release.classId !== entry.classId) return false;
+    if (release.subjectId && release.subjectId !== entry.subjectId) return false;
+    return true;
+  });
+}
+
 /** One release as a Prisma where fragment on GradeEntry. */
 function releaseWhere(release: ActiveRelease): Record<string, unknown> {
   const where: Record<string, unknown> = {};

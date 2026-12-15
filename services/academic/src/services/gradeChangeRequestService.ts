@@ -25,6 +25,7 @@ import {
   requiresSecondConfirmation,
   snapshotHash,
   validateProposedScore,
+  MAX_CHANGE_REQUEST_ITEMS,
   type GradeChangeAction,
 } from "../domain/gradeChangeRequest";
 import {
@@ -45,7 +46,7 @@ import { gradeRecordsService } from "./gradeRecordsService";
 
 export const REQUEST_TTL_MS =
   (Number(process.env.GRADE_CHANGE_REQUEST_TTL_DAYS) || 7) * 24 * 60 * 60 * 1000;
-export const MAX_REQUEST_ITEMS = 500;
+export const MAX_REQUEST_ITEMS = MAX_CHANGE_REQUEST_ITEMS;
 /** 500 items x (history + audit) is a big transaction; give it room (G5/C16). */
 const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 };
 const CONFIRM_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
@@ -195,10 +196,12 @@ async function settleStatus(
     where: { id },
     select: { schoolId: true },
   });
-  await prisma.gradeChangeRequest.updateMany({
+  const updated = await prisma.gradeChangeRequest.updateMany({
     where: { id, status: "PENDING_SECOND" },
     data: { status },
   });
+  // A concurrent confirm may have moved it first: never write a wrong audit.
+  if (updated.count !== 1) return;
   await (prisma as any).gradeAudit.create({
     data: {
       schoolId: request?.schoolId || "",
@@ -298,6 +301,7 @@ export const gradeChangeRequestService = {
       reason: string;
       items?: Array<{ gradeEntryId: string }>;
       filter?: Record<string, unknown> | null;
+      submissionBatchIds?: string[];
       groupKey?: string | null;
     }
   ) {
@@ -332,6 +336,32 @@ export const gradeChangeRequestService = {
       matchCount = selection.matchCount;
     } else {
       entryIds = [...new Set((input.items || []).map((item) => String(item.gradeEntryId)))];
+      matchCount = entryIds.length;
+    }
+    if (input.submissionBatchIds?.length) {
+      if (!school) {
+        throw httpError(400, "SCHOOL_REQUIRED", "A school is required to resolve gradebooks.");
+      }
+      // A whole gradebook: every still-approved mark of these submission
+      // batches, resolved server-side (the client only sends batch ids).
+      const batchEntries = await prisma.gradeEntry.findMany({
+        where: {
+          schoolId: school,
+          submissionBatchId: { in: input.submissionBatchIds },
+          status: { in: ["ACCEPTED", "RELEASED"] },
+          ...(scope.ownOnly ? { enteredBy: actor.id } : {}),
+        },
+        select: { id: true, status: true },
+      });
+      if (batchEntries.some((entry) => entry.status === "RELEASED")) {
+        // Never silently drop a published mark: revoke the release first.
+        throw httpError(
+          409,
+          "GRADES_RELEASED",
+          "Part of this gradebook is released to families; revoke the release before returning it."
+        );
+      }
+      entryIds = batchEntries.map((entry) => entry.id);
       matchCount = entryIds.length;
     }
     if (!entryIds.length) {
@@ -1230,6 +1260,9 @@ export const gradeChangeRequestService = {
       select: entrySelect,
     })) as LoadedEntry | null;
     if (!existing) throw httpError(404, "NOT_FOUND", "Grade entry not found.");
+    if (actor.role !== "SUPER_ADMIN" && actor.schoolId !== existing.schoolId) {
+      throw httpError(403, "CROSS_TENANT", "This grade belongs to another school.");
+    }
     if (String(existing.status).toUpperCase() !== "ACCEPTED") {
       throw httpError(409, "NOT_ACCEPTED", "Only approved grades can be edited here.");
     }

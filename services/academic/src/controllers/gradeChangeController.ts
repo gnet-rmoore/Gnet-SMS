@@ -56,6 +56,7 @@ export const gradeChangeController = {
           reason: req.body.reason,
           items: req.body.items,
           filter: req.body.filter || null,
+          submissionBatchIds: req.body.submissionBatchIds,
           groupKey: req.body.groupKey || null,
         }
       );

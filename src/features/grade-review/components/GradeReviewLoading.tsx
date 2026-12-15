@@ -2,7 +2,7 @@ import React from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ClipboardCheck } from "lucide-react";
 
-type Variant = "queue" | "submissions";
+type Variant = "queue" | "submissions" | "records" | "gradebooks";
 
 type Props = {
   /** Which screen the skeleton mirrors: reviewer queue or teacher submissions. */
@@ -205,12 +205,24 @@ function SubmissionBundle() {
  * indeterminate bar communicate progress. Respects reduced-motion users.
  */
 export function GradeReviewLoading({ variant, cards }: Props) {
-  const isQueue = variant === "queue";
+  const isQueue = variant === "queue" || variant === "gradebooks";
   const cardCount = cards ?? (isQueue ? 3 : 2);
-  const label = isQueue ? "Loading review queue" : "Loading your submissions";
-  const hint = isQueue
-    ? "Gathering submissions waiting for review…"
-    : "Gathering your marks and feedback…";
+  const label =
+    variant === "records"
+      ? "Loading grade records"
+      : variant === "gradebooks"
+        ? "Loading approved gradebooks"
+        : isQueue
+          ? "Loading review queue"
+          : "Loading your submissions";
+  const hint =
+    variant === "records"
+      ? "Collecting submitted, approved and rejected marks…"
+      : variant === "gradebooks"
+        ? "Gathering approved subjects and their teachers…"
+        : isQueue
+          ? "Gathering submissions waiting for review…"
+          : "Gathering your marks and feedback…";
 
   return (
     <div role="status" aria-live="polite" aria-busy="true" className="space-y-4">
@@ -220,17 +232,37 @@ export function GradeReviewLoading({ variant, cards }: Props) {
         <IndeterminateBar />
       </div>
 
-      <div className="space-y-4">
+      {variant === "records" ? (
         <SkeletonCard index={0} className="p-4 sm:p-5">
-          <AssessmentHeader />
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-3">
+              <Block className="h-9 flex-1 rounded-xl" />
+              <Block className="h-9 w-28 rounded-xl" />
+              <Block className="h-9 w-28 rounded-xl" />
+            </div>
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 border-t border-slate-100 pt-3">
+                <Block className="h-4 w-4 rounded" />
+                <Block className="h-3 flex-1 rounded-full" />
+                <Block className="h-3 w-24 rounded-full" />
+                <Block className="h-3 w-16 rounded-full" />
+              </div>
+            ))}
+          </div>
         </SkeletonCard>
-
-        {Array.from({ length: cardCount }).map((_, i) => (
-          <SkeletonCard key={i} index={i + 1} className="p-4 sm:p-5">
-            {isQueue ? <QueueBundle /> : <SubmissionBundle />}
+      ) : (
+        <div className="space-y-4">
+          <SkeletonCard index={0} className="p-4 sm:p-5">
+            <AssessmentHeader />
           </SkeletonCard>
-        ))}
-      </div>
+
+          {Array.from({ length: cardCount }).map((_, i) => (
+            <SkeletonCard key={i} index={i + 1} className="p-4 sm:p-5">
+              {isQueue ? <QueueBundle /> : <SubmissionBundle />}
+            </SkeletonCard>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

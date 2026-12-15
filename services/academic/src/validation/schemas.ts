@@ -89,6 +89,8 @@ export const gradeRecordsQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   from: z.string().max(40).optional(),
   to: z.string().max(40).optional(),
+  unbatched: z.enum(["0", "1"]).optional(),
+  groupBy: z.enum(["record", "batch"]).optional(),
   page: z.coerce.number().int().min(1).max(100000).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
@@ -105,13 +107,17 @@ export const gradeChangeRequestCreateSchema = z
       .max(500)
       .optional(),
     /** ... or a server-side selection: the server resolves and caps it (C4). */
-    filter: gradeRecordsQuerySchema.omit({ page: true, limit: true }).optional(),
+    filter: gradeRecordsQuerySchema.omit({ page: true, limit: true, groupBy: true }).optional(),
+    /** ... or whole gradebooks: every approved entry of these submission batches. */
+    submissionBatchIds: z.array(z.string().min(1)).min(1).max(50).optional(),
     /** Idempotency key so a retried bulk create does not duplicate the request. */
     groupKey: z.string().trim().min(1).max(120).optional(),
   })
   .refine(
     (value) =>
-      (value.items?.length ?? 0) > 0 || Object.keys(value.filter || {}).length > 0,
+      (value.items?.length ?? 0) > 0 ||
+      Object.keys(value.filter || {}).length > 0 ||
+      (value.submissionBatchIds?.length ?? 0) > 0,
     {
       message: "Select grade records to return",
       path: ["items"],
@@ -120,6 +126,14 @@ export const gradeChangeRequestCreateSchema = z
 
 export const gradeChangeRequestDecisionSchema = z.object({
   note: z.string().trim().max(1000).optional(),
+});
+
+/** Requests list: view is an enum so an unknown value cannot widen the query. */
+export const gradeChangeRequestListQuerySchema = z.object({
+  view: z.enum(["mine", "awaiting", "history"]).optional(),
+  status: z.string().trim().max(40).optional(),
+  page: z.coerce.number().int().min(1).max(100000).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
 });
 
 /** Direct, audited edit of an approved score (no second staff, see D1). */

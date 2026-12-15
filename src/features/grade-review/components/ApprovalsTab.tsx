@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { formatDate, formatRelative } from "../../../i18n/format";
 import { STALE_TIME } from "../../../lib/queryClient";
 import { gradeReviewApi } from "../api";
+import { GradeReviewLoading } from "./GradeReviewLoading";
 import type {
   GradeChangeRequest,
   GradeChangeRequestDetail,
@@ -395,11 +396,7 @@ export function ApprovalsTab({
           {(listQuery.error as Error)?.message || "Failed to load requests"}
         </div>
       ) : listQuery.isLoading ? (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, index) => (
-            <div key={index} className="h-28 animate-pulse rounded-2xl bg-slate-100" />
-          ))}
-        </div>
+        <GradeReviewLoading variant="queue" cards={2} />
       ) : requests.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center">
           <p className="text-sm font-semibold text-slate-500">

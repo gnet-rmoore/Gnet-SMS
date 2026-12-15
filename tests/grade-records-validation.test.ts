@@ -98,6 +98,31 @@ check("a server-side selection can replace ids (C4)", () => {
   );
 });
 
+check("a whole gradebook can be selected by submission batch", () => {
+  assert.equal(
+    gradeChangeRequestCreateSchema.safeParse({
+      action: "RETURN",
+      reason: "Valid reason here",
+      submissionBatchIds: ["batch-1", "batch-2"],
+    }).success,
+    true
+  );
+  assert.equal(
+    gradeChangeRequestCreateSchema.safeParse({
+      action: "RETURN",
+      reason: "Valid reason here",
+      submissionBatchIds: [],
+    }).success,
+    false
+  );
+});
+
+check("records query supports the gradebook grouping", () => {
+  assert.equal(gradeRecordsQuerySchema.safeParse({ groupBy: "batch" }).success, true);
+  assert.equal(gradeRecordsQuerySchema.safeParse({ groupBy: "nope" }).success, false);
+  assert.equal(gradeRecordsQuerySchema.safeParse({ unbatched: "1" }).success, true);
+});
+
 check("decision note is optional and bounded", () => {
   assert.equal(gradeChangeRequestDecisionSchema.safeParse({}).success, true);
   assert.equal(

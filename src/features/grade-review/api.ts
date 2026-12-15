@@ -34,6 +34,8 @@ export type RecordsQuery = {
   q?: string | null;
   from?: string | null;
   to?: string | null;
+  unbatched?: "0" | "1" | null;
+  groupBy?: "record" | "batch" | null;
   page?: number;
   limit?: number;
 };
@@ -62,6 +64,8 @@ function recordsQuery(opts?: RecordsQuery): string {
     "q",
     "from",
     "to",
+    "unbatched",
+    "groupBy",
   ] as const) {
     const value = opts[key];
     if (value != null && value !== "") q.set(key, String(value));
@@ -147,7 +151,8 @@ export const gradeReviewApi = {
       action: "RETURN" | "REJECT_APPROVED";
       reason: string;
       items?: Array<{ gradeEntryId: string }>;
-      filter?: Omit<RecordsQuery, "page" | "limit">;
+      filter?: Omit<RecordsQuery, "page" | "limit" | "groupBy">;
+      submissionBatchIds?: string[];
       groupKey?: string;
     }
   ) => api.post(`/api/schools/${schoolId}/grade-change-requests`, body),

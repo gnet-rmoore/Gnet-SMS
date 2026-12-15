@@ -590,13 +590,39 @@ export type RecordsFacets = {
 };
 
 export type RecordsResponse = {
+  mode: "record" | "batch";
   rows: GradeRecord[];
+  /** Present when mode === "batch": one card per approved gradebook. */
+  gradebooks?: GradebookCard[];
   total: number;
   page: number;
   limit: number;
   /** Identity student search hit its cap: the UI must say so (G3). */
   queryTruncated: boolean;
   facets: RecordsFacets;
+};
+
+export type GradebookCard = {
+  batchId: string | null;
+  key: string;
+  assessmentTitle: string;
+  classroom: { id: string; name: string };
+  subject: { id: string; name: string };
+  teacher: { id: string; name: string };
+  approvedCount: number;
+  updatedAt: string | null;
+  isReleased: boolean;
+  pendingRequest: { id: string; action: string; requestedBy: string } | null;
+  canRequest: boolean;
+  tooLarge: boolean;
+  selection: { batchId?: string; filter?: Record<string, unknown> };
+  filters: {
+    examId: string | null;
+    examComponentId: string | null;
+    classId: string | null;
+    subjectId: string | null;
+    teacherId: string | null;
+  };
 };
 
 export type GradeChangeRequestStatus =
@@ -673,7 +699,8 @@ export type GradeChangeRequestDetail = {
   isRequester: boolean;
 };
 
-/** What a return action covers: explicit rows or the whole server-side filter. */
+/** What a return action covers: explicit rows, the whole filter, or whole gradebooks. */
 export type ReturnTarget =
   | { mode: "ids"; records: GradeRecord[] }
-  | { mode: "filter"; filter: Record<string, unknown>; count: number };
+  | { mode: "filter"; filter: Record<string, unknown>; count: number; label?: string }
+  | { mode: "batches"; batches: Array<{ id: string; label: string; count: number }> };
