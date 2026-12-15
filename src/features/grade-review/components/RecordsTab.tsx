@@ -3,14 +3,21 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  ArrowRight,
+  BookOpen,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Filter,
   MoreHorizontal,
   Pencil,
+  RefreshCw,
   RotateCcw,
+  School,
   Search,
+  User,
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -812,6 +819,7 @@ export function RecordsTab({
             (data?.gradebooks ?? []).map((card) => (
               <GradebookCardView
                 key={card.key}
+                schoolId={schoolId}
                 card={card}
                 onViewRecords={() => viewGradebookRecords(card)}
                 onReturn={() => openGradebookAction(card, "RETURN")}
@@ -1101,96 +1109,283 @@ export function RecordsTab({
   );
 }
 
+/** Icon + label + value meta row, same recipe as the review queue card. */
+function CardMeta({
+  icon: Icon,
+  label,
+  value,
+  muted = false,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  value: string;
+  muted?: boolean;
+}) {
+  return (
+    <span
+      className={`inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold ${
+        muted ? "text-slate-400" : "text-slate-500"
+      }`}
+    >
+      <Icon className="h-3.5 w-3.5 shrink-0" />
+      <span className="truncate">
+        <span className="font-bold text-slate-400">{label}:</span> {value}
+      </span>
+    </span>
+  );
+}
+
 /** One approved gradebook card - same visual language as the review queue. */
 function GradebookCardView({
+  schoolId,
   card,
   onViewRecords,
   onReturn,
   onUnapprove,
 }: {
+  schoolId: string;
   card: GradebookCard;
   onViewRecords: () => void;
   onReturn: () => void;
   onUnapprove: () => void;
 }) {
   const { t } = useTranslation("pages");
+  const [open, setOpen] = React.useState(false);
+  const entriesQuery = useQuery({
+    queryKey: ["gradebook-entries", schoolId, card.key],
+    enabled: open,
+    staleTime: STALE_TIME.reviewQueue,
+    queryFn: () =>
+      gradeReviewApi.fetchRecords(schoolId, {
+        ...(card.batchId
+          ? { submissionBatchId: card.batchId }
+          : (card.selection.filter as RecordsQuery)),
+        status: "ACCEPTED,RELEASED",
+        page: 1,
+        limit: 100,
+      }) as Promise<RecordsResponse>,
+  });
+  const entries = entriesQuery.data?.rows ?? [];
+
   return (
-    <article className="rounded-[24px] border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(15,23,42,0.04)] sm:p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
-              {card.assessmentTitle}
-            </h3>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-              {card.subject.name}
-            </span>
-            {card.pendingRequest ? (
-              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-600">
-                {t("gradeReview.records.awaiting", { defaultValue: "Awaiting confirmation" })}
+    <article
+      className={`overflow-hidden rounded-[24px] border bg-white transition-shadow ${
+        open
+          ? "border-indigo-200 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.08)]"
+          : "border-slate-200 shadow-[0_1px_2px_rgb(15,23,42,0.04)]"
+      }`}
+    >
+      <div className="p-4 sm:p-5">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setOpen((value) => !value)}
+              aria-expanded={open}
+              className="group flex max-w-full items-center gap-2 text-left"
+            >
+              <h3 className="truncate text-base font-extrabold tracking-tight text-slate-900 transition-colors group-hover:text-indigo-700 sm:text-lg">
+                {card.assessmentTitle}
+              </h3>
+              <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                {card.subject.name}
               </span>
-            ) : null}
-            {card.isReleased ? (
-              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-600">
-                {t("gradeReview.records.released", { defaultValue: "Released" })}
-              </span>
-            ) : null}
+              {card.pendingRequest ? (
+                <span className="shrink-0 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-600 ring-1 ring-indigo-100">
+                  {t("gradeReview.records.awaiting", { defaultValue: "Awaiting confirmation" })}
+                </span>
+              ) : null}
+              {card.isReleased ? (
+                <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-600 ring-1 ring-emerald-100">
+                  {t("gradeReview.records.released", { defaultValue: "Released" })}
+                </span>
+              ) : null}
+              {open ? (
+                <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+              ) : (
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+              )}
+            </button>
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2">
+              <CardMeta
+                icon={BookOpen}
+                label={t("gradeReview.records.subject", { defaultValue: "Subject" })}
+                value={card.subject.name}
+              />
+              <CardMeta
+                icon={School}
+                label={t("gradeReview.records.class", { defaultValue: "Class" })}
+                value={card.classroom.name}
+              />
+              <CardMeta
+                icon={User}
+                label={t("gradeReview.records.teacher", { defaultValue: "Teacher" })}
+                value={card.teacher.name}
+              />
+              <CardMeta
+                icon={Clock}
+                label={t("gradeReview.records.updated", { defaultValue: "Updated" })}
+                value={card.updatedAt ? formatDate(card.updatedAt) : "—"}
+                muted
+              />
+            </div>
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-slate-500">
-            <span>{card.classroom.name}</span>
-            <span>{card.teacher.name}</span>
-            <span>
-              {t("gradeReview.records.approvedMarks", {
-                defaultValue: "{{count}} approved marks",
+          <div className="hidden shrink-0 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-right sm:block">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+              {t("gradeReview.records.studentsLabel", { defaultValue: "Students" })}
+            </p>
+            <p className="font-mono text-xl font-extrabold leading-tight text-slate-900">
+              {card.studentCount || "—"}
+            </p>
+            <p className="text-[11px] font-bold text-slate-500">
+              {t("gradeReview.records.marksCount", {
+                defaultValue: "{{count}} marks",
                 count: card.approvedCount,
               })}
-            </span>
-            {card.updatedAt ? <span>{formatDate(card.updatedAt)}</span> : null}
+            </p>
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition-colors hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
+          >
+            {open ? (
+              <ChevronDown className="h-4 w-4" />
+            ) : (
+              <ChevronRight className="h-4 w-4" />
+            )}
+            {open
+              ? t("gradeReview.records.hideGrades", { defaultValue: "Hide grades" })
+              : t("gradeReview.records.viewGrades", { defaultValue: "View grades" })}
+          </button>
           <button
             type="button"
             onClick={onViewRecords}
-            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-indigo-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50/50"
           >
+            <ArrowRight className="h-3.5 w-3.5" />
             {t("gradeReview.records.viewRecordsAction", { defaultValue: "View records" })}
           </button>
-          {card.canRequest ? (
-            <>
-              <button
-                type="button"
-                onClick={onReturn}
-                className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
-              >
-                {t("gradeReview.records.returnGradebook", { defaultValue: "Return gradebook" })}
-              </button>
-              <button
-                type="button"
-                onClick={onUnapprove}
-                className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-rose-700"
-              >
-                {t("gradeReview.records.unapprove", { defaultValue: "Un-approve" })}
-              </button>
-            </>
-          ) : null}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {card.canRequest ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onReturn}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-indigo-700"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  {t("gradeReview.records.returnGradebook", { defaultValue: "Return gradebook" })}
+                </button>
+                <button
+                  type="button"
+                  onClick={onUnapprove}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100"
+                >
+                  <X className="h-4 w-4" />
+                  {t("gradeReview.records.unapprove", { defaultValue: "Un-approve" })}
+                </button>
+              </>
+            ) : null}
+          </div>
         </div>
+
+        {card.tooLarge ? (
+          <p className="mt-3 text-xs font-semibold text-amber-600">
+            {t("gradeReview.records.gradebookTooLarge", {
+              defaultValue:
+                "This gradebook has more than 500 approved marks; return part of it from the records view.",
+            })}
+          </p>
+        ) : null}
+        {card.isReleased && !card.tooLarge ? (
+          <p className="mt-3 text-xs font-semibold text-slate-400">
+            {t("gradeReview.records.gradebookReleased", {
+              defaultValue:
+                "Released to families - revoke the release in Exam Details before returning it.",
+            })}
+          </p>
+        ) : null}
       </div>
-      {card.tooLarge ? (
-        <p className="mt-3 text-xs font-semibold text-amber-600">
-          {t("gradeReview.records.gradebookTooLarge", {
-            defaultValue:
-              "This gradebook has more than 500 approved marks; return part of it from the records view.",
-          })}
-        </p>
-      ) : null}
-      {card.isReleased && !card.tooLarge ? (
-        <p className="mt-3 text-xs font-semibold text-slate-400">
-          {t("gradeReview.records.gradebookReleased", {
-            defaultValue:
-              "Released to families - revoke the release in Exam Details before returning it.",
-          })}
-        </p>
+
+      {open ? (
+        <div className="border-t border-slate-100 bg-slate-50/40 px-4 py-4 sm:px-5">
+          {entriesQuery.isLoading ? (
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              {t("gradeReview.records.loadingMarks", { defaultValue: "Loading marks…" })}
+            </div>
+          ) : entriesQuery.isError ? (
+            <p className="flex items-center gap-2 text-sm font-semibold text-rose-600">
+              <AlertCircle className="h-4 w-4" />
+              {(entriesQuery.error as Error)?.message || "Failed to load the marks"}
+            </p>
+          ) : entries.length === 0 ? (
+            <p className="text-sm font-semibold text-slate-500">
+              {t("gradeReview.records.noMarks", { defaultValue: "No marks in this gradebook." })}
+            </p>
+          ) : (
+            <>
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                <table className="w-full min-w-[520px] text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    <tr>
+                      <th className="px-3 py-2.5">
+                        {t("gradeReview.records.student", { defaultValue: "Student" })}
+                      </th>
+                      <th className="px-3 py-2.5">
+                        {t("gradeReview.records.column", { defaultValue: "Column" })}
+                      </th>
+                      <th className="px-3 py-2.5">
+                        {t("gradeReview.records.score", { defaultValue: "Score" })}
+                      </th>
+                      <th className="px-3 py-2.5">
+                        {t("gradeReview.records.status", { defaultValue: "Status" })}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {entries.map((entry) => {
+                      const max = entry.structureColumn?.maxScore ?? entry.maxScore ?? null;
+                      return (
+                        <tr key={entry.id}>
+                          <td className="max-w-[200px] truncate px-3 py-2.5 font-semibold text-slate-800">
+                            {entry.student?.name || "Student"}
+                          </td>
+                          <td className="max-w-[160px] truncate px-3 py-2.5 text-slate-500">
+                            {entry.structureColumn?.label ||
+                              entry.structureColumn?.shortCode ||
+                              "—"}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-slate-700">
+                            {entry.score ?? "—"}
+                            {max ? ` / ${max}` : ""}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <StatusPill status={entry.status} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {card.approvedCount > entries.length ? (
+                <p className="mt-2 text-xs font-semibold text-slate-400">
+                  {t("gradeReview.records.previewCapped", {
+                    defaultValue:
+                      "Showing {{shown}} of {{count}} marks - the return covers all of them.",
+                    shown: entries.length,
+                    count: card.approvedCount,
+                  })}
+                </p>
+              ) : null}
+            </>
+          )}
+        </div>
       ) : null}
     </article>
   );

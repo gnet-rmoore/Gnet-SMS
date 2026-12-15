@@ -396,6 +396,8 @@ export type RecordsFilter = {
   examComponentId: string | null;
   examId: string | null;
   studentId: string | null;
+  /** Exact gradebook selection (internal/grouped views). */
+  submissionBatchId: string | null;
   schoolYearId: string | null;
   released: "0" | "1" | null;
   q: string | null;
@@ -430,6 +432,7 @@ export function normalizeRecordsFilter(input: Record<string, unknown>): RecordsF
     examComponentId: text(input.examComponentId),
     examId: text(input.examId),
     studentId: text(input.studentId),
+    submissionBatchId: text(input.submissionBatchId),
     schoolYearId: text(input.schoolYearId),
     released,
     q: text(input.q),

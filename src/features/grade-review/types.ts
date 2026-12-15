@@ -610,6 +610,7 @@ export type GradebookCard = {
   subject: { id: string; name: string };
   teacher: { id: string; name: string };
   approvedCount: number;
+  studentCount: number;
   updatedAt: string | null;
   isReleased: boolean;
   pendingRequest: { id: string; action: string; requestedBy: string } | null;

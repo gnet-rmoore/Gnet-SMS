@@ -127,6 +127,7 @@ async function buildWhere(
   if (filter.examId) where.examId = filter.examId;
   if (filter.periodId) where.examComponent = { periodId: filter.periodId };
   if (filter.studentId) where.studentId = filter.studentId;
+  if (filter.submissionBatchId) where.submissionBatchId = filter.submissionBatchId;
   if (filter.unbatched === "1") where.submissionBatchId = null;
   else if (filter.unbatched === "0") where.submissionBatchId = { not: null };
 
@@ -330,6 +331,7 @@ export type GradebookCard = {
   subject: { id: string; name: string };
   teacher: { id: string; name: string };
   approvedCount: number;
+  studentCount: number;
   updatedAt: Date | null;
   isReleased: boolean;
   pendingRequest: { id: string; action: string; requestedBy: string } | null;
@@ -424,7 +426,7 @@ async function listGradebooks(
   );
   const batchIds = pageGroups.map((group) => group.batchId).filter(Boolean) as string[];
 
-  const [batches, releasedStatusGroups] = await Promise.all([
+  const [batches, releasedStatusGroups, studentGroups] = await Promise.all([
     batchIds.length
       ? prisma.gradeSubmissionBatch.findMany({
           where: { id: { in: batchIds }, schoolId },
@@ -446,10 +448,28 @@ async function listGradebooks(
           _count: { _all: true },
         })
       : Promise.resolve([] as Array<{ submissionBatchId: string | null }>),
+    // Distinct students per card for the queue-style stats block.
+    batchIds.length
+      ? prisma.gradeEntry.groupBy({
+          by: ["submissionBatchId", "studentId"],
+          where: { submissionBatchId: { in: batchIds }, status: { in: ["ACCEPTED", "RELEASED"] } },
+          _count: { _all: true },
+        })
+      : Promise.resolve([] as Array<{ submissionBatchId: string | null; studentId: string }>),
   ]);
   const releasedStatusBatches = new Set(
     releasedStatusGroups.map((group) => group.submissionBatchId).filter(Boolean)
   );
+  const studentsByBatch = new Map<string, Set<string>>();
+  for (const group of studentGroups) {
+    if (!group.submissionBatchId) continue;
+    let set = studentsByBatch.get(group.submissionBatchId);
+    if (!set) {
+      set = new Set();
+      studentsByBatch.set(group.submissionBatchId, set);
+    }
+    set.add(group.studentId);
+  }
   const batchMap = new Map(batches.map((batch) => [batch.id, batch]));
 
   const examIds = new Set<string>();
@@ -570,6 +590,7 @@ async function listGradebooks(
       subject: { id: subjectId || "", name: subject?.name || "Subject" },
       teacher: { id: teacherId || "", name: teacher?.name || "Teacher" },
       approvedCount: group.count,
+      studentCount: group.batchId ? studentsByBatch.get(group.batchId)?.size ?? 0 : 0,
       updatedAt: group.updatedAt,
       isReleased,
       pendingRequest,

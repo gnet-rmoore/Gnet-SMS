@@ -29,6 +29,7 @@ export type RecordsQuery = {
   examComponentId?: string | null;
   examId?: string | null;
   studentId?: string | null;
+  submissionBatchId?: string | null;
   schoolYearId?: string | null;
   released?: "0" | "1" | null;
   q?: string | null;
@@ -59,6 +60,7 @@ function recordsQuery(opts?: RecordsQuery): string {
     "examComponentId",
     "examId",
     "studentId",
+    "submissionBatchId",
     "schoolYearId",
     "released",
     "q",

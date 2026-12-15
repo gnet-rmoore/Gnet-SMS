@@ -84,6 +84,7 @@ export const gradeRecordsQuerySchema = z.object({
   examComponentId: z.string().min(1).optional(),
   examId: z.string().min(1).optional(),
   studentId: z.string().min(1).optional(),
+  submissionBatchId: z.string().min(1).optional(),
   schoolYearId: z.string().min(1).optional(),
   released: z.enum(["0", "1"]).optional(),
   q: z.string().trim().max(120).optional(),
