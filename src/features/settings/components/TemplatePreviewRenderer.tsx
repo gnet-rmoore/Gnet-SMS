@@ -39,7 +39,7 @@ import type {
   AcademicPatternKind,
   AcademicShape,
 } from "../../academics-shared/calendar/academicShape";
-import { deriveGradeSheetPeriodSettings } from "../../gradesheets/assessments";
+import { deriveGradeSheetPeriodSettings, parseGradeSheetPeriodSettings, resolveGradeSheetAssessments } from "../../gradesheets/assessments";
 import {
   SAMPLE_TRANSCRIPT_RECORDS,
   TranscriptPreview,
@@ -100,6 +100,8 @@ export type TemplatePreviewOptions = {
   gradebookConfig?: string | null;
   /** ARTS | SCIENCE preview stream, when streams are enforced. */
   stream?: string | null;
+  /** Stored assessment-column choice; null means "follow the calendar". */
+  periodSettings?: import("../../gradesheets/assessments").GradeSheetPeriodSettings | null;
 };
 
 export type TemplatePreviewProps = {
@@ -673,7 +675,17 @@ export function renderTemplatePreview({
       present: periodKeys.length * 43,
       absent: periodKeys.length * 2,
       byPeriod: Object.fromEntries(
-        periodKeys.map((key) => [key, { total: 45, present: 43, absent: 2 }])
+        periods.flatMap((period) => {
+          const entry: [string, { total: number; present: number; absent: number }] = [
+            period.id,
+            { total: 45, present: 43, absent: 2 },
+          ];
+          // Wisteria indexes by column key (the period id); keep the short
+          // code as an alias for legacy callers.
+          return period.shortCode && period.shortCode !== period.id
+            ? [entry, [period.shortCode, entry[1]] as [string, { total: number; present: number; absent: number }]]
+            : [entry];
+        })
       ),
     };
     return (
@@ -721,12 +733,35 @@ export function renderTemplatePreview({
     key === "INTL_STANDARD_TERM" || key === "INTL_EXECUTIVE"
       ? "Term-based · single term"
       : null;
-  const assessments = components.slice(0, 6).map((component) => {
-    const period = academic.periods.find((item) => item.id === component.periodId);
-    const label =
-      [period?.label, component.label].filter(Boolean).join(" · ") || component.label;
-    return { id: component.id, label, shortLabel: label, periodLabel: period?.label };
-  });
+  const periodSettings =
+    opts?.periodSettings != null
+      ? parseGradeSheetPeriodSettings(opts.periodSettings)
+      : deriveGradeSheetPeriodSettings(components);
+  const calendarForAssessments = {
+    patternType: academic.shape.patternType,
+    periods: academic.periods.map((period) => ({
+      id: period.id,
+      label: period.label,
+      shortCode: period.shortCode,
+      orderIndex: period.orderIndex,
+      examComponents: period.examComponents,
+    })),
+  };
+  // Use the same resolver as generation so the preview shows exactly the
+  // columns the saved setting will print.
+  const assessments = resolveGradeSheetAssessments({
+    settings: periodSettings,
+    calendar: calendarForAssessments,
+    shape: academic.shape,
+    currentAssessmentId: components[0]?.id ?? null,
+    grades: [],
+    includeCurrent: periodSettings.mode !== "MULTIPLE",
+  }).map((assessment) => ({
+    id: assessment.id,
+    label: assessment.label,
+    shortLabel: assessment.shortLabel,
+    periodLabel: assessment.periodLabel,
+  }));
   const previewSubjects = [
     { id: "m", name: "Mathematics", code: "MTH" },
     { id: "e", name: "English Language", code: "ENG" },
@@ -746,7 +781,6 @@ export function renderTemplatePreview({
     components,
     PREVIEW_STUDENT.classLabel
   );
-  const periodSettings = deriveGradeSheetPeriodSettings(components);
 
   return (
     <div className="bg-slate-300/70 p-4 rounded-2xl inline-flex flex-col items-center min-w-min mx-auto">

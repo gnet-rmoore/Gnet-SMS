@@ -13,11 +13,13 @@ import { workspaceApi } from "../classroom-workspace/api";
 import { examsApi } from "../exams/api";
 import {
   gradeAssessmentKey,
+  parseGradeSheetPeriodSettings,
   resolveGradeSheetAssessments,
 } from "../gradesheets";
 import { useAcademicCalendarQuery } from "../academics-shared/calendar/useAcademicCalendar";
 import { academicYearLabel } from "../academics-shared/calendar/selectors";
 import { buildDocumentRenderContext } from "../academics-shared/documentTemplates/renderContext";
+import { isTemplateFamilyEnabled, templateFamilyFor } from "../academics-shared/documentTemplates/rolloutFlags";
 import {
   checkTemplateCompatibility,
   getTemplateManifest,
@@ -134,6 +136,10 @@ export function DocumentCenter({
     [calendar, school]
   );
   const academicShape = documentContext.shape;
+  const reportFamilyEnabled = isTemplateFamilyEnabled(
+    templateFamilyFor("REPORT_CARD", school?.reportCardTemplate)
+  );
+  const gradeShapeEnabled = documentContext.familyEnabled;
   const templateCompatibility = React.useMemo(() => {
     const checks = [
       { label: "Grade sheet", templateId: school?.gradeSheetTemplate, kind: "GRADE_SHEET" as const },
@@ -149,7 +155,9 @@ export function DocumentCenter({
       .filter((item): item is { label: string; reasons: string[] } => Boolean(item));
   }, [school?.gradeSheetTemplate, school?.reportCardTemplate, academicShape]);
   React.useEffect(() => {
-    if (groupId || !academicShape.groups.length) return;
+    if (!academicShape.groups.length) return;
+    // Keep the current choice while it still exists in the new calendar.
+    if (groupId && academicShape.groups.some((group) => group.id === groupId)) return;
     const now = Date.now();
     const current =
       academicShape.groups.find((group) =>
@@ -165,7 +173,8 @@ export function DocumentCenter({
     setGroupId(current.id);
   }, [academicShape, groupId, periods]);
   React.useEffect(() => {
-    if (periodId || !periods.length) return;
+    if (!periods.length) return;
+    if (periodId && periods.some((p: any) => p.id === periodId)) return;
     const now = Date.now();
     const current =
       periods.find(
@@ -363,7 +372,13 @@ export function DocumentCenter({
     }
 
     const scopeLabel =
-      scopeMode === "ASSESSMENT" ? "Assessment" : scopeMode === "TERM" ? "Term" : "Year";
+      scopeMode === "ASSESSMENT"
+        ? "Assessment"
+        : scopeMode === "TERM"
+          ? "Term"
+          : scopeMode === "GROUP"
+            ? "Semester"
+            : "Year";
     // Prefer streaming the ZIP straight to disk where the browser supports it.
     // The picker must run while the click still counts as a user gesture.
     const bundleFileName = `GNET_${scopeLabel}_${safeSegment(
@@ -470,6 +485,12 @@ export function DocumentCenter({
         cursor = next;
         pageGuard++;
       } while (cursor && pageGuard < 100);
+      if (cursor && pageGuard >= 100) {
+        // Never truncate a roster silently.
+        failures.push(
+          `${selectedClass?.name || classId} · ${selectedExam?.title || examId}: roster truncated after ${pageGuard} pages; narrow the scope.`
+        );
+      }
       if (!students.length) {
         failures.push(
           `${selectedClass?.name || classId} · ${selectedExam?.title || examId}: no student members`
@@ -479,7 +500,9 @@ export function DocumentCenter({
 
       const exam = firstPage?.exam || (await examsApi.get(examId));
       const legends = firstPage?.legends || [];
-      const periodSettings = documentContext.periodSettings;
+      const periodSettings = gradeShapeEnabled
+        ? documentContext.periodSettings
+        : parseGradeSheetPeriodSettings(school.gradeSheetPeriodSettings);
       const verificationByStudent = new Map<
         string,
         { code: string; url: string; qrDataUrl: string }
@@ -559,6 +582,7 @@ export function DocumentCenter({
             shape: documentContext.shape,
             currentAssessmentId: exam?.examComponentId || examId,
             grades: gradeList,
+            includeCurrent: periodSettings.mode !== "MULTIPLE",
           });
           const assessmentIds = new Set(assessments.map((item) => item.id));
           const sheetGrades = gradeList.filter(
@@ -602,8 +626,8 @@ export function DocumentCenter({
                 patternType: calendar?.patternType ?? null,
                 periods: calendar?.periods || null,
               },
-              shape: academicShape,
-              periodSettings,
+              shape: gradeShapeEnabled ? academicShape : null,
+              periodSettings: gradeShapeEnabled ? periodSettings : null,
               academicYearLabel: academicYearLabel(calendar) || undefined,
               verification: verificationByStudent.get(student.id) || null,
               officialSignatures,
@@ -671,7 +695,7 @@ export function DocumentCenter({
                 patternType: calendar?.patternType ?? null,
                 periods: calendar?.periods || null,
               },
-              shape: academicShape,
+              shape: reportFamilyEnabled ? academicShape : null,
               academicYearLabel: academicYearLabel(calendar) || undefined,
               officialSignatures,
             });
@@ -765,7 +789,9 @@ export function DocumentCenter({
             `Scope: ${scopeLabel}${
               scopeMode === "TERM"
                 ? ` · ${periods.find((p: any) => p.id === periodId)?.label || ""}`
-                : ""
+                : scopeMode === "GROUP"
+                  ? ` · ${academicShape.groups.find((group) => group.id === groupId)?.label || ""}`
+                  : ""
             }`,
             `Rosters: ${units.length}`,
             `Students: ${rows.length}`,

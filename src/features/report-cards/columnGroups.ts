@@ -33,17 +33,24 @@ export function groupsOf(
   return groups;
 }
 
-/** Drop columns with no mark; keep everything when the card is still blank. */
+/** A cell counts as content when it has a mark OR an "incomplete" marker. */
+function cellHasContent(
+  cell?: { score?: number | null; incomplete?: boolean } | null
+): boolean {
+  return Boolean(cell && (cell.score != null || cell.incomplete));
+}
+
+/** Drop columns with no content; keep everything when the card is still blank. */
 export function visibleColumns(
   columns: ReadonlyArray<ReportCardPayload["columns"][number]>,
   subjects: ReadonlyArray<ReportCardPayload["subjects"][number]>
 ): ReportCardPayload["columns"] {
   const hasAnyMark = columns.some((column) =>
-    subjects.some((subject) => subject.cells[column.key]?.score != null)
+    subjects.some((subject) => cellHasContent(subject.cells[column.key]))
   );
   if (!hasAnyMark) return [...columns];
   return columns.filter((column) =>
-    subjects.some((subject) => subject.cells[column.key]?.score != null)
+    subjects.some((subject) => cellHasContent(subject.cells[column.key]))
   );
 }
 

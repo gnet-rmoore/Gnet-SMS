@@ -285,17 +285,19 @@ export function TemplatePreviewModal({
           </div>
         ) : null}
         <div className="relative">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden"
-          >
-            <span
-              className="text-5xl font-black uppercase tracking-[0.35em] text-slate-900/[0.07] sm:text-7xl"
-              style={{ transform: "rotate(-30deg)" }}
+          {showShapeSwitcher ? (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden"
             >
-              Preview
-            </span>
-          </div>
+              <span
+                className="text-5xl font-black uppercase tracking-[0.35em] text-slate-900/[0.07] sm:text-7xl"
+                style={{ transform: "rotate(-30deg)" }}
+              >
+                Preview
+              </span>
+            </div>
+          ) : null}
           <div
             className={
               previewType === "RECEIPT"

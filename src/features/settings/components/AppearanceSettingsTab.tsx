@@ -7,6 +7,8 @@ import {
   Upload,
   Eye,
   Check,
+  CalendarDays,
+  AlertTriangle,
   School as SchoolIcon,
   FileText,
   Award,
@@ -87,6 +89,9 @@ export type AppearanceSettingsTabProps = {
   gradeSheetPeriodSettings: GradeSheetPeriodSettings;
   /** Assessment columns derived from the Academic Calendar shape. */
   derivedGradeSheetPeriodSettings: GradeSheetPeriodSettings;
+  /** True while the grade sheet follows the calendar (no explicit choice). */
+  periodSettingsAuto: boolean;
+  setPeriodSettingsAuto: (auto: boolean) => void;
   /** Link to Settings → Academic Calendar. */
   academicCalendarHref: string;
   calendar?: GradeSheetCalendarLike;
@@ -192,112 +197,463 @@ function GradeSheetPick({
 
 const MAX_SHEET_ASSESSMENTS = MAX_GRADE_SHEET_ASSESSMENTS;
 
+type AssessmentColumnOption = {
+  id: string;
+  label: string;
+  periodId: string;
+  periodLabel: string;
+};
+
 /**
- * Phase 7: the Academic Calendar owns the assessment columns. This is a
- * read-only summary of the derived setting, plus a deprecation notice for
- * stored legacy ids that no longer resolve.
+ * Assessment columns printed on the grade sheet.
+ *
+ * Three states: follow the Academic Calendar (default), the assessment
+ * currently open only, or a hand-picked list (max 6). The list comes from the
+ * real calendar periods, so it can never point at another year's assessments.
  */
 function GradeSheetAssessmentsPick({
   settings,
   derived,
   calendar,
   href,
+  auto,
+  onAutoChange,
+  onChange,
 }: {
   settings: GradeSheetPeriodSettings;
   derived: GradeSheetPeriodSettings;
   calendar?: GradeSheetCalendarLike;
   href: string;
+  auto: boolean;
+  onAutoChange: (auto: boolean) => void;
+  onChange: (next: GradeSheetPeriodSettings) => void;
 }) {
   const { t } = useTranslation(["pages", "common"]);
   const periods = calendar?.periods || [];
-  const known = new Set(
-    periods.flatMap((period) =>
-      (period.examComponents || []).map((component) => component.id)
-    )
+
+  // Flatten the calendar into unique, selectable assessment columns.
+  const options: AssessmentColumnOption[] = [];
+  const seen = new Set<string>();
+  let duplicateCount = 0;
+  let missingIdCount = 0;
+  periods.forEach((period, periodIndex) => {
+    for (const component of period.examComponents || []) {
+      const id = String(component.id || "").trim();
+      if (!id) {
+        missingIdCount += 1;
+        continue;
+      }
+      if (seen.has(id)) {
+        duplicateCount += 1;
+        continue;
+      }
+      seen.add(id);
+      options.push({
+        id,
+        label: String(component.label || component.shortCode || "Assessment").trim(),
+        periodId: String(period.id || `period-${periodIndex + 1}`),
+        periodLabel: String(
+          period.label || period.shortCode || `Period ${periodIndex + 1}`
+        ).trim(),
+      });
+    }
+  });
+  const optionById = new Map(options.map((option) => [option.id, option]));
+
+  const storedIds = settings.mode === "MULTIPLE" ? settings.assessmentIds : [];
+  const selectedIds = auto ? derived.assessmentIds : storedIds;
+  const selectedSet = new Set(selectedIds);
+  const staleIds = auto ? [] : storedIds.filter((id) => !seen.has(id));
+  const atCap = selectedIds.length >= MAX_SHEET_ASSESSMENTS;
+  const mode: "CALENDAR" | "CURRENT" | "CUSTOM" = auto
+    ? "CALENDAR"
+    : settings.mode === "MULTIPLE"
+      ? "CUSTOM"
+      : "CURRENT";
+
+  const positionOf = new Map(options.map((option, index) => [option.id, index]));
+  const commit = (nextIds: string[]) => {
+    // Keep the printed order identical to the calendar order; unknown ids last.
+    const ordered = [...nextIds].sort(
+      (a, b) =>
+        (positionOf.get(a) ?? Number.MAX_SAFE_INTEGER) -
+        (positionOf.get(b) ?? Number.MAX_SAFE_INTEGER)
+    );
+    onAutoChange(false);
+    onChange(
+      ordered.length
+        ? { mode: "MULTIPLE", assessmentIds: ordered }
+        : { mode: "SINGLE", assessmentIds: [] }
+    );
+  };
+  const toggle = (id: string) => {
+    if (selectedSet.has(id)) commit(selectedIds.filter((x) => x !== id));
+    else if (!atCap) commit([...selectedIds, id]);
+  };
+  const setMode = (next: "CALENDAR" | "CURRENT" | "CUSTOM") => {
+    if (next === "CALENDAR") {
+      onAutoChange(true);
+      return;
+    }
+    if (next === "CURRENT") {
+      onAutoChange(false);
+      onChange({ mode: "SINGLE", assessmentIds: [] });
+      return;
+    }
+    onAutoChange(false);
+    if (settings.mode !== "MULTIPLE" || !settings.assessmentIds.length) {
+      onChange({
+        mode: "MULTIPLE",
+        assessmentIds: options.slice(0, MAX_SHEET_ASSESSMENTS).map((option) => option.id),
+      });
+    }
+  };
+
+  const modeButton = (
+    id: "CALENDAR" | "CURRENT" | "CUSTOM",
+    label: string
+  ) => (
+    <button
+      key={id}
+      type="button"
+      aria-pressed={mode === id}
+      onClick={() => setMode(id)}
+      className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+        mode === id
+          ? "bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200"
+          : "text-slate-500 hover:text-slate-700"
+      }`}
+    >
+      {label}
+    </button>
   );
-  const staleIds =
-    settings.mode === "MULTIPLE"
-      ? settings.assessmentIds.filter((id) => !known.has(id))
-      : [];
-  const selected = new Set(derived.assessmentIds);
+
+  const chip = (option: AssessmentColumnOption) => {
+    const active = selectedSet.has(option.id);
+    const order = selectedIds.indexOf(option.id) + 1;
+    const disabled = !active && atCap;
+    return (
+      <button
+        key={option.id}
+        type="button"
+        aria-pressed={active}
+        disabled={disabled}
+        title={
+          disabled
+            ? t("pages:settings.gradeSheetAssessmentsAtCap", {
+                defaultValue: "Column limit reached - deselect one first.",
+              })
+            : option.label
+        }
+        onClick={() => toggle(option.id)}
+        className={`group inline-flex max-w-full items-center gap-2 rounded-xl border px-2.5 py-2 text-xs font-bold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+          active
+            ? "border-indigo-200 bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-100"
+            : "border-slate-200 bg-white text-slate-500 hover:border-indigo-200 hover:text-slate-700"
+        } disabled:cursor-not-allowed disabled:opacity-40`}
+      >
+        <span
+          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-md border transition-colors ${
+            active
+              ? "border-indigo-500 bg-indigo-600 text-white"
+              : "border-slate-300 bg-white text-transparent group-hover:border-indigo-300"
+          }`}
+        >
+          <Check className="h-3 w-3" aria-hidden />
+        </span>
+        <span className="truncate">{option.label}</span>
+        {active ? (
+          <span className="shrink-0 rounded-md bg-indigo-50 px-1 text-[10px] font-extrabold text-indigo-600">
+            {order}
+          </span>
+        ) : null}
+      </button>
+    );
+  };
 
   return (
-    <div className="space-y-3">
-      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            {t("pages:settings.gradeSheetAssessmentsDerived", {
-              defaultValue: "Columns follow the Academic Calendar",
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3">
+        <div>
+          <p className="text-sm font-extrabold tracking-tight text-slate-900">
+            {t("pages:settings.gradeSheetAssessments", {
+              defaultValue: "Assessments on the grade sheet",
             })}
           </p>
-          <Link
-            to={href}
-            className="text-xs font-bold text-indigo-600 hover:underline"
-          >
-            {t("pages:settings.openAcademicCalendar", {
-              defaultValue: "Open Academic Calendar",
-            })}
-          </Link>
-        </div>
-        {periods.length === 0 ? (
-          <p className="text-sm text-slate-500">
-            {t("pages:settings.gradeSheetAssessmentsNoCalendar")}
-          </p>
-        ) : (
-          periods.map((period) => {
-            const components = period.examComponents || [];
-            if (!components.length) return null;
-            return (
-              <div key={period.id} className="space-y-1.5">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                  {period.label || period.shortCode}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {components.map((component) => {
-                    const active = selected.has(component.id);
-                    return (
-                      <span
-                        key={component.id}
-                        className={`rounded-lg border px-3 py-1.5 text-sm font-bold ${
-                          active
-                            ? "border-indigo-300 bg-indigo-50 text-indigo-700"
-                            : "border-slate-200 bg-white text-slate-400"
-                        }`}
-                      >
-                        {[period.shortCode || period.label, component.shortCode || component.label]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })
-        )}
-        <p className="text-xs text-slate-500">
-          {t("pages:settings.gradeSheetAssessmentsSelected", {
-            count: derived.assessmentIds.length,
-            max: MAX_SHEET_ASSESSMENTS,
-          })}
-        </p>
-      </div>
-      {staleIds.length ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium leading-relaxed text-amber-900">
-          <p className="font-extrabold">
-            {t("pages:settings.gradeSheetAssessmentsStaleTitle", {
-              defaultValue: "Stored assessments no longer exist in this year",
-            })}
-          </p>
-          <p className="mt-1">
-            {t("pages:settings.gradeSheetAssessmentsStaleHint", {
+          <p className="mt-0.5 text-xs text-slate-500">
+            {t("pages:settings.gradeSheetAssessmentColumnsHint", {
               defaultValue:
-                "They are honoured for one release with a deprecation warning, then dropped the next time these settings are saved.",
+                "Pick what prints on the grade sheet. Report cards always print every period.",
             })}
           </p>
-          <p className="mt-1 font-mono text-[11px]">{staleIds.join(", ")}</p>
         </div>
-      ) : null}
+        <Link
+          to={href}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 transition-colors hover:border-indigo-200 hover:text-indigo-700"
+        >
+          <CalendarDays className="h-3.5 w-3.5" aria-hidden />
+          {t("pages:settings.openAcademicCalendar", {
+            defaultValue: "Academic Calendar",
+          })}
+        </Link>
+      </div>
+
+      <div className="space-y-4 p-4">
+        <div
+          role="group"
+          aria-label={t("pages:settings.gradeSheetAssessments", {
+            defaultValue: "Assessments on the grade sheet",
+          })}
+          className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1"
+        >
+          {modeButton(
+            "CALENDAR",
+            t("pages:settings.gradeSheetAssessmentsCalendar", {
+              defaultValue: "Follow calendar",
+            })
+          )}
+          {modeButton(
+            "CURRENT",
+            t("pages:settings.gradeSheetAssessmentsCurrent", {
+              defaultValue: "Current only",
+            })
+          )}
+          {modeButton(
+            "CUSTOM",
+            t("pages:settings.gradeSheetAssessmentsCustom", {
+              defaultValue: "Choose manually",
+            })
+          )}
+        </div>
+
+        {periods.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center">
+            <p className="text-sm font-bold text-slate-700">
+              {t("pages:settings.gradeSheetAssessmentsNoCalendarTitle", {
+                defaultValue: "No periods configured yet",
+              })}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {t("pages:settings.gradeSheetAssessmentsNoCalendarHint", {
+                defaultValue:
+                  "The assessments you can print come from the Academic Calendar. Set up its periods first.",
+              })}
+            </p>
+            <Link
+              to={href}
+              className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline"
+            >
+              <CalendarDays className="h-3.5 w-3.5" aria-hidden />
+              {t("pages:settings.openAcademicCalendar", {
+                defaultValue: "Academic Calendar",
+              })}
+            </Link>
+          </div>
+        ) : mode === "CUSTOM" ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                {t("pages:settings.gradeSheetAssessmentsByPeriod", {
+                  defaultValue: "Assessments by period",
+                })}
+              </p>
+              <div className="flex items-center gap-3 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() =>
+                    commit(
+                      options.slice(0, MAX_SHEET_ASSESSMENTS).map((option) => option.id)
+                    )
+                  }
+                  className="text-indigo-600 hover:underline"
+                >
+                  {t("pages:settings.gradeSheetAssessmentsSelectAll", {
+                    defaultValue: "Select all",
+                  })}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("CALENDAR")}
+                  className="text-slate-400 hover:text-slate-600 hover:underline"
+                >
+                  {t("pages:settings.gradeSheetAssessmentsReset", {
+                    defaultValue: "Reset",
+                  })}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {periods.map((period, periodIndex) => {
+                const components = (period.examComponents || []).filter(
+                  (component) => String(component.id || "").trim()
+                );
+                return (
+                  <div
+                    key={period.id || `period-${periodIndex}`}
+                    className="rounded-xl border border-slate-100 bg-slate-50/60 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                        {period.label || period.shortCode || `Period ${periodIndex + 1}`}
+                      </p>
+                      <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-slate-400 ring-1 ring-slate-200">
+                        {components.length}
+                      </span>
+                    </div>
+                    {components.length ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {components.map((component) => {
+                          const option = optionById.get(String(component.id));
+                          return option ? chip(option) : null;
+                        })}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-[11px] font-medium text-slate-400">
+                        {t("pages:settings.gradeSheetAssessmentsNoComponents", {
+                          defaultValue: "No assessments in this period.",
+                        })}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 text-sm text-slate-600">
+            {mode === "CALENDAR"
+              ? t("pages:settings.gradeSheetAssessmentsCalendarHint", {
+                  defaultValue:
+                    "Every assessment from the Academic Calendar is included, in period order (up to six columns).",
+                })
+              : t("pages:settings.gradeSheetAssessmentsCurrentHint", {
+                  defaultValue:
+                    "Only the assessment currently open when the sheet is generated is included.",
+                })}
+          </div>
+        )}
+
+        <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">
+              {t("pages:settings.gradeSheetAssessmentColumnsPreview", {
+                defaultValue: "Columns on the grade sheet",
+              })}
+            </p>
+            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-indigo-700 ring-1 ring-indigo-100">
+              {selectedIds.length} / {MAX_SHEET_ASSESSMENTS}
+            </span>
+          </div>
+          {mode === "CURRENT" ? (
+            <p className="mt-1 text-xs font-medium text-indigo-900/70">
+              {t("pages:settings.gradeSheetAssessmentsCurrentHint", {
+                defaultValue:
+                  "Only the assessment currently open when the sheet is generated is included.",
+              })}
+            </p>
+          ) : selectedIds.length ? (
+            <ol className="mt-2 flex flex-wrap gap-1.5">
+              {selectedIds.map((id, index) => (
+                <li
+                  key={id}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-indigo-800 ring-1 ring-indigo-100"
+                >
+                  <span className="text-indigo-400">{index + 1}</span>
+                  <span className="truncate">
+                    {(optionById.get(id)?.periodLabel
+                      ? `${optionById.get(id)?.periodLabel} · `
+                      : "") + (optionById.get(id)?.label || id)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mt-1 text-xs font-medium text-indigo-900/70">
+              {t("pages:settings.gradeSheetAssessmentsNoneSelected", {
+                defaultValue:
+                  "No assessment selected - the sheet prints the assessment currently open only.",
+              })}
+            </p>
+          )}
+          {atCap && mode === "CUSTOM" ? (
+            <p className="mt-2 text-[11px] font-bold text-amber-700">
+              {t("pages:settings.gradeSheetAssessmentsAtCap", {
+                defaultValue: "Column limit reached - deselect one first.",
+              })}
+            </p>
+          ) : null}
+        </div>
+
+        {staleIds.length ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <div className="flex items-start gap-2">
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                aria-hidden
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-extrabold text-amber-900">
+                  {t("pages:settings.gradeSheetAssessmentsStaleTitle", {
+                    defaultValue: "Stored assessments no longer exist in this year",
+                  })}
+                </p>
+                <p className="mt-0.5 text-[11px] font-medium leading-relaxed text-amber-800">
+                  {t("pages:settings.gradeSheetAssessmentsStaleHint", {
+                    defaultValue:
+                      "They are honoured for one release with a deprecation warning, then dropped the next time these settings are saved.",
+                  })}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {staleIds.map((id) => (
+                    <span
+                      key={id}
+                      className="rounded-md bg-white px-2 py-1 font-mono text-[10px] font-bold text-amber-800 ring-1 ring-amber-200"
+                    >
+                      {id}
+                    </span>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const remaining = storedIds.filter((id) => seen.has(id));
+                    commit(remaining);
+                  }}
+                  className="mt-2 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-900 transition-colors hover:bg-amber-100"
+                >
+                  {t("pages:settings.gradeSheetAssessmentsRemoveStale", {
+                    defaultValue: "Remove them now",
+                  })}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {missingIdCount || duplicateCount ? (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-medium leading-relaxed text-rose-800">
+            {missingIdCount ? (
+              <p>
+                {t("pages:settings.gradeSheetAssessmentsMissingIds", {
+                  defaultValue:
+                    "{{count}} calendar assessment(s) have no id and cannot be printed. Re-save the Academic Calendar.",
+                  count: missingIdCount,
+                })}
+              </p>
+            ) : null}
+            {duplicateCount ? (
+              <p>
+                {t("pages:settings.gradeSheetAssessmentsDuplicateIds", {
+                  defaultValue:
+                    "{{count}} calendar assessment(s) reuse an id; selections affect every duplicate.",
+                  count: duplicateCount,
+                })}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -691,6 +1047,8 @@ export function AppearanceSettingsTab({
   gradeSheetTemplate,
   gradeSheetPeriodSettings,
   derivedGradeSheetPeriodSettings,
+  periodSettingsAuto,
+  setPeriodSettingsAuto,
   academicCalendarHref,
   calendar,
   reportCardTemplate,
@@ -936,20 +1294,15 @@ export function AppearanceSettingsTab({
             setPreviewTemplate(id);
           }}
         />
-        <div className="space-y-2">
-          <h4 className="text-sm font-extrabold tracking-tight text-slate-900">
-            {t("pages:settings.gradeSheetAssessments")}
-          </h4>
-          <p className="text-sm text-slate-500">
-            {t("pages:settings.gradeSheetAssessmentsHint")}
-          </p>
-          <GradeSheetAssessmentsPick
-            settings={gradeSheetPeriodSettings}
-            derived={derivedGradeSheetPeriodSettings}
-            calendar={calendar}
-            href={academicCalendarHref}
-          />
-        </div>
+        <GradeSheetAssessmentsPick
+          settings={gradeSheetPeriodSettings}
+          derived={derivedGradeSheetPeriodSettings}
+          calendar={calendar}
+          href={academicCalendarHref}
+          auto={periodSettingsAuto}
+          onAutoChange={setPeriodSettingsAuto}
+          onChange={setGradeSheetPeriodSettings}
+        />
       </section>
 
       <section className="space-y-4">

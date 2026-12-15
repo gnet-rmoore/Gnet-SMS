@@ -205,14 +205,21 @@ export function resolveGradeSheetAssessmentPlan(opts: {
   shape?: AcademicShape | null;
   currentAssessmentId?: string | null;
   grades: GradeSheetGradeRef[];
+  /**
+   * Append the assessment being viewed so a single sheet is never empty.
+   * Bulk generation turns this off for an explicit MULTIPLE selection so the
+   * school's choice is printed exactly.
+   */
+  includeCurrent?: boolean;
 }): GradeSheetAssessmentPlan {
   const { settings, calendar, shape, currentAssessmentId, grades } = opts;
+  const includeCurrent = opts.includeCurrent !== false;
   const warnings: GradeSheetAssessmentWarning[] = [];
   const ids: string[] = [];
   if (settings.mode === "MULTIPLE" && settings.assessmentIds.length) {
     ids.push(...settings.assessmentIds);
   }
-  if (currentAssessmentId && !ids.includes(currentAssessmentId)) {
+  if (includeCurrent && currentAssessmentId && !ids.includes(currentAssessmentId)) {
     if (ids.length) ids.push(currentAssessmentId);
     else ids.unshift(currentAssessmentId);
   }
@@ -247,16 +254,32 @@ export function resolveGradeSheetAssessmentPlan(opts: {
     }
   }
 
-  const capped = ids.slice(0, MAX_ASSESSMENTS);
+  let capped = ids.slice(0, MAX_ASSESSMENTS);
   if (ids.length > MAX_ASSESSMENTS) {
+    // Prefer assessments that still exist in this year's shape so stale
+    // stored ids cannot crowd out real ones; keep the original order.
+    const staleSet = new Set(
+      settings.mode === "MULTIPLE"
+        ? settings.assessmentIds.filter((id) => !knownOrder.includes(id))
+        : []
+    );
+    const chosen = new Set(
+      [...ids]
+        .sort(
+          (a, b) => Number(staleSet.has(a)) - Number(staleSet.has(b))
+        )
+        .slice(0, MAX_ASSESSMENTS)
+    );
+    capped = ids.filter((id) => chosen.has(id));
     warnings.push({
       code: "ASSESSMENT_CAP",
-      ids: ids.slice(MAX_ASSESSMENTS),
+      ids: ids.filter((id) => !chosen.has(id)),
       message: `Only ${MAX_ASSESSMENTS} assessment columns fit on a grade sheet; extra assessments were hidden.`,
     });
   }
   // Never drop the assessment being viewed when the list is full.
   if (
+    includeCurrent &&
     currentAssessmentId &&
     ids.includes(currentAssessmentId) &&
     !capped.includes(currentAssessmentId) &&
@@ -287,12 +310,8 @@ export function resolveGradeSheetAssessmentPlan(opts: {
 }
 
 /** Back-compat wrapper: the assessment list without the warnings. */
-export function resolveGradeSheetAssessments(opts: {
-  settings: GradeSheetPeriodSettings;
-  calendar?: GradeSheetCalendarLike;
-  shape?: AcademicShape | null;
-  currentAssessmentId?: string | null;
-  grades: GradeSheetGradeRef[];
-}): GradeSheetAssessment[] {
+export function resolveGradeSheetAssessments(
+  opts: Parameters<typeof resolveGradeSheetAssessmentPlan>[0]
+): GradeSheetAssessment[] {
   return resolveGradeSheetAssessmentPlan(opts).assessments;
 }

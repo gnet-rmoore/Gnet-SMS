@@ -103,8 +103,9 @@ export function dash(v: string | number | null | undefined): string {
 }
 
 export function formatIssued(examDate?: string): string {
+  if (!examDate) return "—";
   try {
-    return format(new Date(examDate || Date.now()), "d MMMM yyyy");
+    return format(new Date(examDate), "d MMMM yyyy");
   } catch {
     return "—";
   }

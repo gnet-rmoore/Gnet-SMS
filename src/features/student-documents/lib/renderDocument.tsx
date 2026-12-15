@@ -93,7 +93,7 @@ async function renderStudentDocument(
   // title/short code ("T1_MID") on every generated document.
   const examTitle =
     input.exam?.examComponent?.label || input.exam?.title || "—";
-  const examDate = input.exam?.startDate || new Date().toISOString();
+  const examDate = input.exam?.startDate || "";
 
   try {
     if (input.kind === "GRADE_SHEET") {

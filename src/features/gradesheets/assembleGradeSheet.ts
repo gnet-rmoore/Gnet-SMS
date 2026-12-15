@@ -357,6 +357,12 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
       "No gradebook structure is configured; default assessment columns are shown."
     );
   }
+  if (new Set(columns.map((column) => column.code)).size !== columns.length) {
+    warn(
+      "DUPLICATE_COLUMN_CODE",
+      "Two gradebook columns share a short code; their marks are combined in the sheet."
+    );
+  }
   const columnWeightTotal = columns.reduce((sum, c) => sum + (Number(c.weightPct) || 0), 0);
   if (columns.length && Math.abs(columnWeightTotal - 100) > 0.01) {
     warn(
@@ -500,6 +506,7 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
 
   const subjects: GradeSheetSubject[] = [];
   let obtainedSum = 0;
+  let gradedCount = 0;
   let gpaPointsSum = 0, gpaCount = 0;
 
   for (const acc of map.values()) {
@@ -534,8 +541,14 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
           else legacyUnmapped.push(entry.score);
         }
         const examCol =
-          structure.find((c) =>
-            String(c.componentType || "").toUpperCase().includes("EXAM")
+          structure.find(
+            (c) =>
+              deriveGradebookColumnRole({
+                id: c.id,
+                componentType: c.componentType,
+                categoryName: c.label || c.name,
+                shortCode: c.shortCode || c.code,
+              }).role === "EXAM"
           ) || structure[structure.length - 1];
         v = computeTotalWithLegacy(
           rawScores,
@@ -574,8 +587,9 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
 
     const b = bandFor(total, legend);
     const letter = b?.letter ?? (total != null ? letterFromScore(total, input.gradeLegends) : null);
-    const remark = b?.remark ?? (scaleFromScore(total ?? 0, input.gradeLegends)?.remark?.trim() || null);
-    const scale = scaleFromScore(total ?? 0, input.gradeLegends);
+    // Never derive a remark/GPA from a made-up 0 when no total exists.
+    const scale = total != null ? scaleFromScore(total, input.gradeLegends) : null;
+    const remark = b?.remark ?? (scale?.remark?.trim() || null);
     if (typeof scale?.gpaPoints === "number" && total != null) { gpaPointsSum += scale.gpaPoints; gpaCount++; }
 
     subjects.push({
@@ -584,10 +598,13 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
       ca: scoreForRole(scores, columns, "CA"),
       exam: scoreForRole(scores, columns, "EXAM"),
     });
-    if (total != null) obtainedSum += total;
+    if (total != null) { obtainedSum += total; gradedCount += 1; }
   }
 
-  const average = subjects.length ? Math.round((obtainedSum / subjects.length) * 10) / 10 : null;
+  // Missing totals are blank, never a zero that drags the average down.
+  const average = gradedCount
+    ? Math.round((obtainedSum / gradedCount) * 10) / 10
+    : null;
   const overallBand = bandFor(average, legend);
   const overallGrade = overallBand?.letter ?? (average != null ? letterFromScore(average, input.gradeLegends) : "—");
 
@@ -611,6 +628,13 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
   const computedGpa = input.gpa != null ? input.gpa : gpaCount > 0 ? Math.round((gpaPointsSum / gpaCount) * 10) / 10 : null;
   const rankNum = input.classPosition != null && /^\d+$/.test(String(input.classPosition).trim()) ? Number(String(input.classPosition).trim()) : null;
 
+  // Hide assessment columns that printed no mark at all, unless every column
+  // is empty (a blank sheet still needs its headings).
+  const printedAssessments = assessments.filter((assessment) =>
+    subjects.some((subject) => subject.assessmentTotals?.[assessment.id] != null)
+  );
+  const finalAssessments = printedAssessments.length ? printedAssessments : assessments;
+
   return {
     school: {
       name: schoolName, address: dash(input.school?.address), contact: contactParts.join(" · ") || "—",
@@ -628,7 +652,7 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
       classLabel: dash(classFromGrades), gradeLevel: dash(gradeLevelLabel), section: dash(input.section),
       dob: dash(input.dob), guardian: dash(input.guardian),
     },
-    columns, assessments,
+    columns, assessments: finalAssessments,
     shape: input.shape
       ? {
           kind: input.shape.kind,
@@ -643,7 +667,7 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     summary: {
       average, rank: rankNum, classSize: input.classSize ?? null, gpa: computedGpa,
       promotionStatus: input.promotionStatus?.trim() || null,
-      maxTotal: subjects.length * 100, obtainedTotal: Math.round(obtainedSum * 10) / 10,
+      maxTotal: gradedCount * 100, obtainedTotal: Math.round(obtainedSum * 10) / 10,
       percentage: average, overallGrade, rankLabel: dash(input.classPosition), conduct: dash(input.conduct),
     },
     attendance: (present == null && totalDays == null) ? null : { present, total: totalDays, absent, percentage: attPct },

@@ -7,7 +7,8 @@ import { useStudentDocumentData } from "../../features/student-documents/hooks/u
 import {
   getGradeSheetTemplateDef,
   gradeAssessmentKey,
-  resolveGradeSheetAssessments,
+  parseGradeSheetPeriodSettings,
+  resolveGradeSheetAssessmentPlan,
   resolveGradeSheetTemplateKey,
 } from "../../features/gradesheets";
 import { useDocumentOfficialSignatures } from "../../hooks/useDocumentOfficialSignatures";
@@ -79,19 +80,24 @@ export const GradeSheet = () => {
     accessToken
   );
 
-  const periodSettings = documentContext.periodSettings;
+  const periodSettings = documentContext.familyEnabled
+    ? documentContext.periodSettings
+    : parseGradeSheetPeriodSettings(school?.gradeSheetPeriodSettings);
   const currentAssessmentId = examData?.examComponentId || examId || null;
-  const assessments = React.useMemo(
+  const assessmentPlan = React.useMemo(
     () =>
-      resolveGradeSheetAssessments({
+      resolveGradeSheetAssessmentPlan({
         settings: periodSettings,
         calendar,
-        shape: academicShape,
+        shape: documentContext.familyEnabled ? academicShape : null,
         currentAssessmentId,
         grades,
+        // An explicit MULTIPLE selection prints exactly what the school chose.
+        includeCurrent: periodSettings.mode !== "MULTIPLE",
       }),
-    [periodSettings, calendar, academicShape, currentAssessmentId, grades]
+    [periodSettings, calendar, academicShape, documentContext.familyEnabled, currentAssessmentId, grades]
   );
+  const assessments = assessmentPlan.assessments;
   const assessmentIds = React.useMemo(
     () => new Set(assessments.map((a) => a.id)),
     [assessments]
@@ -114,7 +120,7 @@ export const GradeSheet = () => {
     grades[0]?.exam?.title ||
     "Examination";
   const examDate =
-    examData?.startDate || grades[0]?.exam?.startDate || new Date().toISOString();
+    examData?.startDate || grades[0]?.exam?.startDate || "";
 
   // QR verification: best effort, but the PDF/print actions wait for it so a
   // blank QR can never be captured.
@@ -295,6 +301,17 @@ export const GradeSheet = () => {
         </div>
       ) : null}
 
+      {assessmentPlan.warnings.length ? (
+        <div className="no-print rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-900">
+          <p className="font-extrabold">Assessment columns</p>
+          <ul className="mt-1 list-disc ps-5">
+            {assessmentPlan.warnings.map((warning) => (
+              <li key={`${warning.code}-${warning.message}`}>{warning.message}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
@@ -313,7 +330,7 @@ export const GradeSheet = () => {
             templateId={templateKey}
             gradeLegends={legends}
             studentStream={studentStream}
-            shape={academicShape}
+            shape={documentContext.familyEnabled ? academicShape : null}
             calendar={{
               patternType: calendar?.patternType ?? null,
               periods: calendar?.periods ?? null,

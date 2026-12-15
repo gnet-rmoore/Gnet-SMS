@@ -25,7 +25,7 @@ import {
 import { deriveGradebookColumnRole } from "../src/features/academics-shared/documentTemplates/columnRoles.ts";
 import { templateFamilyFor } from "../src/features/academics-shared/documentTemplates/rolloutFlags.ts";
 import { assembleGradeSheetData } from "../src/features/gradesheets/assembleGradeSheet.ts";
-import { deriveGradeSheetPeriodSettings } from "../src/features/gradesheets/assessments.ts";
+import { deriveGradeSheetPeriodSettings, resolveGradeSheetAssessmentPlan } from "../src/features/gradesheets/assessments.ts";
 import { assembleReportCardPayload } from "../src/features/report-cards/assembleClient.ts";
 import {
   buildBundleManifest,
@@ -342,26 +342,25 @@ check("assessment columns derive from the calendar shape", () => {
 });
 
 check("stored ids that no longer resolve are honoured but flagged", () => {
-  const components = [
-    {
-      id: "c1",
-      periodId: "p1",
-      periodIndex: 0,
-      groupId: null,
-      groupIndex: null,
-      label: "Midterm",
-      shortCode: "MID",
-      componentType: "EXAM",
-      maxScore: 100,
-      weightPct: 50,
-      isGraded: true,
-      startDate: null,
-      endDate: null,
-      deadline: null,
-      gradebookStructure: null,
-      gradebookStructureCustom: false,
-    },
-  ];
+  const shapeComponent = (id: string) => ({
+    id,
+    periodId: "p1",
+    periodIndex: 0,
+    groupId: null,
+    groupIndex: null,
+    label: "Midterm",
+    shortCode: "MID",
+    componentType: "EXAM",
+    maxScore: 100,
+    weightPct: 50,
+    isGraded: true,
+    startDate: null,
+    endDate: null,
+    deadline: null,
+    gradebookStructure: null,
+    gradebookStructureCustom: false,
+  });
+  const components = [shapeComponent("c1")];
   const plan = reconcilePeriodSettings(
     JSON.stringify({ mode: "MULTIPLE", assessmentIds: ["c1", "old-year-id"] }),
     components
@@ -369,6 +368,55 @@ check("stored ids that no longer resolve are honoured but flagged", () => {
   assert.deepEqual(plan.settings.assessmentIds, ["c1", "old-year-id"]);
   assert.deepEqual(plan.staleIds, ["old-year-id"]);
   assert.ok(plan.warnings.some((warning) => warning.code === "STALE_ASSESSMENT_ID"));
+});
+
+check("an explicit SINGLE choice is honoured; only an unset setting is derived", () => {
+  const components = [
+    { id: "c1" },
+    { id: "c2" },
+  ] as Parameters<typeof reconcilePeriodSettings>[1];
+  const unset = reconcilePeriodSettings(null, components);
+  assert.deepEqual(unset.settings, { mode: "MULTIPLE", assessmentIds: ["c1", "c2"] });
+  const explicitSingle = reconcilePeriodSettings(
+    JSON.stringify({ mode: "SINGLE", assessmentIds: [] }),
+    components
+  );
+  assert.equal(explicitSingle.settings.mode, "SINGLE");
+  assert.deepEqual(explicitSingle.settings.assessmentIds, []);
+});
+
+check("the six-column cap prefers assessments that still exist", () => {
+  const calendar = {
+    periods: [
+      { id: "p1", label: "Period 1", examComponents: [{ id: "c1", label: "One" }] },
+      { id: "p2", label: "Period 2", examComponents: [{ id: "c2", label: "Two" }] },
+    ],
+  };
+  const plan = resolveGradeSheetAssessmentPlan({
+    settings: {
+      mode: "MULTIPLE",
+      assessmentIds: ["stale1", "c1", "stale2", "c2", "stale3", "stale4", "stale5"],
+    },
+    calendar,
+    grades: [],
+  });
+  assert.equal(plan.assessments.length, 6);
+  const ids = plan.assessments.map((assessment) => assessment.id);
+  assert.ok(ids.includes("c1") && ids.includes("c2"), "real ids survive the cap");
+  assert.ok(plan.warnings.some((warning) => warning.code === "ASSESSMENT_CAP"));
+
+  // Bulk generation with an explicit selection prints exactly that selection.
+  const explicit = resolveGradeSheetAssessmentPlan({
+    settings: { mode: "MULTIPLE", assessmentIds: ["c2"] },
+    calendar,
+    currentAssessmentId: "c1",
+    grades: [],
+    includeCurrent: false,
+  });
+  assert.deepEqual(
+    explicit.assessments.map((assessment) => assessment.id),
+    ["c2"]
+  );
 });
 
 /* ------------------------------------------------------------------ */
@@ -441,6 +489,103 @@ check("missing fields render a dash with a warning, never a plausible fake", () 
   assert.equal(data.term.issueDate, "—");
   assert.ok(data.warnings?.some((warning) => warning.code === "MISSING_SCHOOL_NAME"));
   assert.ok(data.warnings?.some((warning) => warning.code === "MISSING_ASSESSMENT_LABEL"));
+});
+
+check("a subject with no marks stays blank: no zero average, no invented remark", () => {
+  const data = assembleGradeSheetData({
+    studentName: "ZZ_STUDENT_ZZ",
+    examTitle: "ZZ_EXAM_ZZ",
+    examDate: "2026-05-01T00:00:00.000Z",
+    school: { name: "ZZ_SCHOOL_ZZ" },
+    grades: [
+      {
+        score: null,
+        subject: { name: "ZZ_SUBJECT_ZZ", code: "ZZS" },
+      },
+    ],
+    gradeLegends: [
+      {
+        category: "CLASS",
+        scales: [{ minScore: 0, maxScore: 100, gradeLetter: "F", remark: "Failing" }],
+      },
+    ],
+  });
+  assert.equal(data.subjects[0].total, null);
+  assert.equal(data.subjects[0].remark, null, "no failing remark for a missing total");
+  assert.equal(data.summary.average, null, "missing totals never average as zero");
+  assert.equal(data.summary.maxTotal, 0);
+});
+
+check("a report-card period column averages its component marks", () => {
+  const shape = resolveAcademicShape({
+    patternType: "SEMESTER",
+    periods: [
+      { id: "p1", number: 1, label: "Period 1" },
+      { id: "p2", number: 2, label: "Period 2" },
+    ],
+  });
+  const payload = assembleReportCardPayload({
+    templateKey: "INTL_IPREP_PROGRESS_CLASSIC",
+    school: { name: "IPREP" },
+    student: { id: "s1", name: "Learner", classLabel: "10", gradeLevelLabel: "10" },
+    shape,
+    calendar: {
+      patternType: "SEMESTER",
+      periods: [
+        {
+          id: "p1",
+          label: "Period 1",
+          examComponents: [
+            { id: "c1", label: "CA" },
+            { id: "c2", label: "Exam" },
+          ],
+        },
+        { id: "p2", label: "Period 2", examComponents: [{ id: "c3", label: "CA" }] },
+      ],
+    },
+    grades: [
+      { id: "g1", score: 80, subject: { id: "m", name: "Math", code: "MTH" }, examComponent: { id: "c1" } },
+      { id: "g2", score: 90, subject: { id: "m", name: "Math", code: "MTH" }, examComponent: { id: "c2" } },
+      { id: "g3", score: 70, subject: { id: "m", name: "Math", code: "MTH" }, examComponent: { id: "c3" } },
+    ],
+  });
+  assert.equal(payload.subjects[0].cells.SEM1_P1.score, 85, "mean of 80 and 90");
+  assert.equal(payload.subjects[0].cells.SEM2_P2.score, 70);
+});
+
+check("stream structures are ignored when stream enforcement is off", () => {
+  const artsConfig = JSON.stringify({
+    version: 2,
+    default: [{ id: "def-cw", shortCode: "CW", label: "Coursework", weightPct: 100, componentType: "CLASSWORK" }],
+    tracks: {
+      ARTS: [{ id: "arts-ca", shortCode: "ACA", label: "Arts CA", weightPct: 100, componentType: "CLASSWORK" }],
+    },
+  });
+  const context = buildDocumentRenderContext({
+    shape: threeTerm,
+    templateKind: "GRADE_SHEET",
+    templateId: "TEMPLATE_1",
+    gradebookConfig: artsConfig,
+    streams: [null, "ARTS"],
+    streamEnforcement: false,
+  });
+  assert.equal(context.structureFor("ARTS").columns[0].id, "def-cw");
+});
+
+check("duplicate calendar component ids are reported", () => {
+  const context = buildDocumentRenderContext({
+    calendar: {
+      patternType: "SEMESTER",
+      periods: [
+        { id: "p1", periodNumber: 1, label: "P1", examComponents: [{ id: "dup", label: "A" }] },
+        { id: "p2", periodNumber: 2, label: "P2", examComponents: [{ id: "dup", label: "B" }] },
+      ],
+    },
+    templateKind: "GRADE_SHEET",
+    templateId: "TEMPLATE_1",
+    gradebookConfig: GRADEBOOK,
+  });
+  assert.ok(context.warnings.some((warning) => warning.code === "DUPLICATE_COMPONENT_ID"));
 });
 
 /* ------------------------------------------------------------------ */

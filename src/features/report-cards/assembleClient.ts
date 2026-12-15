@@ -88,12 +88,24 @@ export function shapeReportColumns(shape: AcademicShape): ReportCardColumn[] {
 }
 
 /** Component id -> period id, from the calendar payload. */
-function componentPeriodMap(input: AssembleReportCardInput): Map<string, string> {
+function componentPeriodMap(
+  input: AssembleReportCardInput,
+  warn: (code: string, message: string) => void
+): Map<string, string> {
   const map = new Map<string, string>();
   for (const period of input.calendar?.periods || []) {
     if (!period.id) continue;
     for (const component of period.examComponents || []) {
-      if (component.id) map.set(component.id, period.id);
+      if (!component.id) continue;
+      if (map.has(component.id)) {
+        warn(
+          "DUPLICATE_COMPONENT_ID",
+          `Assessment id ${component.id} appears in more than one period; only the last period receives its marks.`
+        );
+        map.set(component.id, period.id);
+      } else {
+        map.set(component.id, period.id);
+      }
     }
   }
   return map;
@@ -196,12 +208,25 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
     : legacyColumns;
 
   const bySubject = new Map<string, ReportCardSubjectRow>();
-  const componentToPeriod = shape ? componentPeriodMap(input) : new Map<string, string>();
+  const componentToPeriod = shape
+    ? componentPeriodMap(input, warn)
+    : new Map<string, string>();
   const columnByPeriod = new Map(
     columns
       .filter((column) => column.periodId)
       .map((column) => [column.periodId as string, column.key])
   );
+  // A period column can receive several component marks (e.g. CA + exam):
+  // collect them and write the period mean instead of letting the last win.
+  const shapeCells = new Map<
+    string,
+    {
+      row: ReportCardSubjectRow;
+      colKey: string;
+      scores: number[];
+      incomplete: boolean;
+    }
+  >();
 
   for (const g of input.grades) {
     const subjectId = g.subjectId || g.subject?.id || g.subject?.code || g.id;
@@ -250,11 +275,16 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
         }
       }
       if (colKey && row.cells[colKey]) {
-        row.cells[colKey] = {
-          score: incomplete ? null : score,
-          letter: incomplete ? "I" : score != null ? letterFromScore(score, legends) : null,
-          incomplete,
+        const bucketKey = `${subjectId}|${colKey}`;
+        const bucket = shapeCells.get(bucketKey) || {
+          row,
+          colKey,
+          scores: [],
+          incomplete: false,
         };
+        if (incomplete) bucket.incomplete = true;
+        else if (score != null) bucket.scores.push(score);
+        shapeCells.set(bucketKey, bucket);
       } else {
         warn(
           "UNMAPPED_GRADE",
@@ -317,6 +347,19 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
     }
   }
 
+  for (const bucket of shapeCells.values()) {
+    const value = avg(bucket.scores);
+    bucket.row.cells[bucket.colKey] = {
+      score: bucket.incomplete ? null : value,
+      letter: bucket.incomplete
+        ? "I"
+        : value != null
+          ? letterFromScore(value, legends)
+          : null,
+      incomplete: bucket.incomplete,
+    };
+  }
+
   const subjects = Array.from(bySubject.values()).map((row) => {
     // Averages follow the columns actually printed, not a hard-coded
     // SEM1/SEM2 key list: one average per reporting group, then the year.
@@ -348,7 +391,7 @@ export function assembleReportCardPayload(input: AssembleReportCardInput): Repor
     const yearlyAvg = avg(groupAvgs) ?? avg(allScores);
     const average = useLiberia
       ? yearlyAvg ?? sem1Avg ?? sem2Avg
-      : avg(allScores);
+      : yearlyAvg ?? avg(allScores);
     const scale = average != null ? scaleFromScore(average, legends) : null;
     return {
       ...row,

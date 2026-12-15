@@ -242,6 +242,9 @@ export const Settings = () => {
   const [gradeSheetTemplate, setGradeSheetTemplate] = React.useState("TEMPLATE_1");
   const [gradeSheetPeriodSettings, setGradeSheetPeriodSettings] =
     React.useState<GradeSheetPeriodSettings>(DEFAULT_GRADE_SHEET_PERIOD_SETTINGS);
+  // "Auto" = no explicit choice stored: columns follow the Academic Calendar.
+  const [periodSettingsAuto, setPeriodSettingsAuto] = React.useState(true);
+  const [periodSettingsDirty, setPeriodSettingsDirty] = React.useState(false);
   // The Academic Calendar owns the assessment columns now: derive the grade
   // sheet setting from the shape instead of keeping a competing setting.
   const derivedGradeSheetPeriodSettings = React.useMemo(() => {
@@ -317,6 +320,8 @@ export const Settings = () => {
     setLogoPreview(s.logoUrl || null);
     setGradeSheetTemplate(resolveGradeSheetTemplateKey(s.gradeSheetTemplate || "TEMPLATE_1"));
     setGradeSheetPeriodSettings(parseGradeSheetPeriodSettings(s.gradeSheetPeriodSettings));
+    setPeriodSettingsAuto(!s.gradeSheetPeriodSettings);
+    setPeriodSettingsDirty(false);
     setReportCardTemplate(s.reportCardTemplate || "TEMPLATE_1");
     setTranscriptTemplate(resolveSelectableTranscriptTemplateKey(s.transcriptTemplate));
     setCertificateTemplate(
@@ -730,9 +735,15 @@ export const Settings = () => {
         guideRequired,
         logoUrl: logoPreview,
         gradeSheetTemplate,
-        gradeSheetPeriodSettings: serializeGradeSheetPeriodSettings(
-          derivedGradeSheetPeriodSettings
-        ),
+        // Leave the stored choice untouched unless the user edited it; "auto"
+        // saves as null so future calendar changes keep flowing through.
+        ...(periodSettingsDirty
+          ? {
+              gradeSheetPeriodSettings: periodSettingsAuto
+                ? null
+                : serializeGradeSheetPeriodSettings(gradeSheetPeriodSettings),
+            }
+          : {}),
         reportCardTemplate,
         transcriptTemplate,
         certificateTemplate,
@@ -1144,7 +1155,15 @@ export const Settings = () => {
               onRemoveLogo={() => setLogoPreview(null)}
               setBrandColor={setBrandColor}
               setGradeSheetTemplate={setGradeSheetTemplate}
-              setGradeSheetPeriodSettings={setGradeSheetPeriodSettings}
+              setGradeSheetPeriodSettings={(next) => {
+                setGradeSheetPeriodSettings(next);
+                setPeriodSettingsDirty(true);
+              }}
+              periodSettingsAuto={periodSettingsAuto}
+              setPeriodSettingsAuto={(next) => {
+                setPeriodSettingsAuto(next);
+                setPeriodSettingsDirty(true);
+              }}
               setReportCardTemplate={setReportCardTemplate}
               setTranscriptTemplate={setTranscriptTemplate}
               setCertificateTemplate={setCertificateTemplate}
@@ -1331,6 +1350,7 @@ export const Settings = () => {
               certificateDefaults,
               gradeLegends: legends,
               gradebookConfig: school?.gradebookConfig ?? null,
+              periodSettings: periodSettingsAuto ? null : gradeSheetPeriodSettings,
             }}
             setGradeSheetTemplate={setGradeSheetTemplate}
             setPreviewTemplate={setPreviewTemplate}

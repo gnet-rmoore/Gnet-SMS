@@ -154,7 +154,7 @@ export const ReportCardTemplate: React.FC<ReportCardProps> = ({
       templateKey={resolvedTemplateKey}
       studentName={studentName}
       examTitle={examTitle}
-      examDate={examDate || new Date().toISOString()}
+      examDate={examDate}
       grades={grades}
       school={{
         name: school?.name,

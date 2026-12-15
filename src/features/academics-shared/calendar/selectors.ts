@@ -179,7 +179,12 @@ export function academicShapeFromCalendar(
   calendar: AcademicCalendar | CalendarLike | null | undefined,
   opts: { semesterSizes?: number[] | null; semesterCount?: number | null } = {}
 ): AcademicShape {
-  const periods = periodsOf(calendar).map((period, index) => ({
+  // Use the raw periods, not the display-normalized ones: missing weights must
+  // stay null (never an invented 0%) so the shape warns honestly.
+  const rawPeriods: CalendarPeriodLike[] = Array.isArray(calendar?.periods)
+    ? calendar.periods
+    : [];
+  const periods = rawPeriods.map((period, index) => ({
     id: String(period.id || `period-${index + 1}`),
     number: period.periodNumber ?? index + 1,
     orderIndex: period.orderIndex ?? index,

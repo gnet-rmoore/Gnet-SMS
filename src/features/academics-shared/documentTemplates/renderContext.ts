@@ -303,9 +303,15 @@ export function shapeForPreview(
 }
 
 function sumWeights(values: Array<number | null>): number | null {
-  const configured = values.filter((value): value is number => value != null);
-  if (!configured.length) return null;
-  return Math.round(configured.reduce((a, b) => a + b, 0) * 100) / 100;
+  if (!values.length) return null;
+  // A partial sum would print a misleading total: only report when every
+  // period has a configured weight.
+  if (values.some((value) => value == null)) return null;
+  return (
+    Math.round(
+      values.reduce((sum, value) => sum + (value as number), 0) * 100
+    ) / 100
+  );
 }
 
 /** Ordered period columns for the shape (label verbatim, never translated). */
@@ -451,7 +457,13 @@ function resolveStructure(input: {
         });
 
   const weightTotal = structureWeightTotal(effective.columns);
-  if (effective.columns.length && Math.abs(weightTotal - 100) > 0.01) {
+  // All-zero weights mean "not configured yet"; only warn when a real total
+  // is set and disagrees with 100.
+  if (
+    effective.columns.length &&
+    weightTotal > 0 &&
+    Math.abs(weightTotal - 100) > 0.01
+  ) {
     warnings.push({
       code: "WEIGHTS_NOT_100",
       message: `Gradebook column weights total ${weightTotal}% instead of 100%; showing them as configured.`,
@@ -541,6 +553,13 @@ export function reconcilePeriodSettings(
   staleIds: string[];
   warnings: DocumentContextWarning[];
 } {
+  const unset =
+    stored == null ||
+    (typeof stored === "string" && stored.trim() === "") ||
+    (typeof stored === "object" &&
+      !Array.isArray(stored) &&
+      stored.mode == null &&
+      !stored.assessmentIds?.length);
   const parsed = parseGradeSheetPeriodSettings(stored);
   const known = new Set(components.map((component) => component.id));
   const warnings: DocumentContextWarning[] = [];
@@ -556,7 +575,9 @@ export function reconcilePeriodSettings(
       scope: staleIds.join(","),
     });
   }
-  if (parsed.mode === "MULTIPLE" && parsed.assessmentIds.length) {
+  // An explicitly stored choice (even SINGLE) always wins over the calendar
+  // default; only an unset setting is derived from the shape.
+  if (!unset) {
     return { settings: parsed, staleIds, warnings };
   }
   if (components.length > MAX_GRADE_SHEET_ASSESSMENTS) {
@@ -573,10 +594,30 @@ export function reconcilePeriodSettings(
  * ------------------------------------------------------------------------ */
 
 const CACHE_TTL_MS = 60_000;
+const CACHE_MAX_ENTRIES = 50;
 const contextCache = new Map<
   string,
   { at: number; value: DocumentRenderContext }
 >();
+
+/** Drop expired entries and keep the cache bounded in long sessions. */
+function pruneContextCache(now = Date.now()): void {
+  for (const [key, entry] of contextCache) {
+    if (now - entry.at >= CACHE_TTL_MS) contextCache.delete(key);
+  }
+  while (contextCache.size >= CACHE_MAX_ENTRIES) {
+    let oldestKey: string | null = null;
+    let oldestAt = Number.POSITIVE_INFINITY;
+    for (const [key, entry] of contextCache) {
+      if (entry.at < oldestAt) {
+        oldestAt = entry.at;
+        oldestKey = key;
+      }
+    }
+    if (!oldestKey) break;
+    contextCache.delete(oldestKey);
+  }
+}
 
 export function documentContextCacheKey(
   input: DocumentRenderContextInput
@@ -643,6 +684,20 @@ export function buildDocumentRenderContext(
   const familyEnabled = isTemplateFamilyEnabled(templateFamily, flags);
 
   const warnings: DocumentContextWarning[] = [];
+  const componentIds = components.map((component) => component.id);
+  const duplicateComponentIds = [
+    ...new Set(
+      componentIds.filter((id, index) => componentIds.indexOf(id) !== index)
+    ),
+  ];
+  if (duplicateComponentIds.length) {
+    warnings.push({
+      code: "DUPLICATE_COMPONENT_ID",
+      message:
+        "The calendar reuses assessment ids; a grade can only map to one period. Re-save the Academic Calendar with unique ids.",
+      scope: duplicateComponentIds.join(","),
+    });
+  }
   if (!familyEnabled) {
     warnings.push({
       code: "TEMPLATE_FAMILY_DISABLED",
@@ -680,9 +735,16 @@ export function buildDocumentRenderContext(
   }
 
   const memo = new Map<string, StreamStructure>();
+  // Stream structures only apply when stream enforcement is on; an explicit
+  // `false` forces the default structure (undefined keeps legacy callers).
+  const streamAllowed = input.streamEnforcement !== false;
+  const effectiveStream = (stream?: string | null) =>
+    streamAllowed ? stream || null : null;
   const streamsToResolve = (
     input.streams?.length ? input.streams : [input.stream || null]
-  ).filter((stream, index, list) => list.indexOf(stream) === index);
+  )
+    .map(effectiveStream)
+    .filter((stream, index, list) => list.indexOf(stream) === index);
   const streams = streamsToResolve.map((stream) =>
     resolveStructure({
       gradebookConfig: input.gradebookConfig,
@@ -699,7 +761,7 @@ export function buildDocumentRenderContext(
   ): StreamStructure =>
     resolveStructure({
       gradebookConfig: input.gradebookConfig,
-      stream: stream || null,
+      stream: effectiveStream(stream),
       component: componentId
         ? components.find((component) => component.id === componentId) || null
         : null,
@@ -766,7 +828,10 @@ export function buildDocumentRenderContext(
     staleAssessmentIds: settingsPlan.staleIds,
     warnings,
   };
-  if (useCache) contextCache.set(cacheKey, { at: Date.now(), value: context });
+  if (useCache) {
+    pruneContextCache();
+    contextCache.set(cacheKey, { at: Date.now(), value: context });
+  }
   return context;
 }
 

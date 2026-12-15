@@ -229,7 +229,7 @@ export const ReportCard = () => {
               documentGrades[0]?.exam?.title ||
               templateDef.label
             }
-            examDate={documentGrades[0]?.exam?.startDate || new Date().toISOString()}
+            examDate={documentGrades[0]?.exam?.startDate || ""}
             grades={documentGrades}
             school={school}
             templateId={templateId}
@@ -242,7 +242,7 @@ export const ReportCard = () => {
               patternType: calendar?.patternType ?? null,
               periods: calendarPeriods,
             }}
-            shape={academicShape}
+            shape={documentContext.familyEnabled ? academicShape : null}
             officialSignatures={officialSignatures}
           />
         </div>

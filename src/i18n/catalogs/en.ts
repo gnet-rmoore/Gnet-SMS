@@ -4917,6 +4917,33 @@ export const enPages = {
     gradeSheetAssessmentsNoCalendar:
       "Set up your Academic Calendar first to select assessments.",
     gradeSheetAssessmentsSelected: "{{count}} of {{max}} assessments selected",
+    gradeSheetAssessmentColumns: "Assessment columns",
+    gradeSheetAssessmentColumnsHint:
+      "Pick what prints on the grade sheet. Report cards always print every period.",
+    gradeSheetAssessmentsCalendar: "Follow calendar",
+    gradeSheetAssessmentsCurrent: "Current only",
+    gradeSheetAssessmentsCustom: "Choose manually",
+    gradeSheetAssessmentsCalendarHint:
+      "Every assessment from the Academic Calendar is included, in period order (up to six columns).",
+    gradeSheetAssessmentsCurrentHint:
+      "Only the assessment currently open when the sheet is generated is included.",
+    gradeSheetAssessmentsNoCalendarTitle: "No periods configured yet",
+    gradeSheetAssessmentsNoCalendarHint:
+      "The assessments you can print come from the Academic Calendar. Set up its periods first.",
+    gradeSheetAssessmentsByPeriod: "Assessments by period",
+    gradeSheetAssessmentsSelectAll: "Select all",
+    gradeSheetAssessmentsReset: "Reset",
+    gradeSheetAssessmentColumnsPreview: "Columns on the grade sheet",
+    gradeSheetAssessmentsNoneSelected:
+      "No assessment selected - the sheet prints the assessment currently open only.",
+    gradeSheetAssessmentsAtCap: "Column limit reached - deselect one first.",
+    gradeSheetAssessmentsRemoveStale: "Remove them now",
+    gradeSheetAssessmentsMissingIds:
+      "{{count}} calendar assessment(s) have no id and cannot be printed. Re-save the Academic Calendar.",
+    gradeSheetAssessmentsDuplicateIds:
+      "{{count}} calendar assessment(s) reuse an id; selections affect every duplicate.",
+    gradeSheetAssessmentsNoComponents: "No assessments in this period.",
+    openAcademicCalendar: "Academic Calendar",
     reportCardTemplate: "Report card template",
     reportCardTemplateHint:
       "One polished single-page A4 layout (Green academic quarterly) for all classes and levels.",

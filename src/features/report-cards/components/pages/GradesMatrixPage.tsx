@@ -88,9 +88,13 @@ function visibleGroups(
   groups: ReportCardGroup[],
   subjects: ReportCardSubjectRow[]
 ): ReportCardGroup[] {
+  const hasContent = (subject: ReportCardSubjectRow, key: string) => {
+    const cell = subject.cells[key];
+    return Boolean(cell && (cell.score != null || cell.incomplete));
+  };
   const hasAnyMark = groups.some((group) =>
     group.columns.some((column) =>
-      subjects.some((subject) => subject.cells[column.key]?.score != null)
+      subjects.some((subject) => hasContent(subject, column.key))
     )
   );
   if (!hasAnyMark) return groups;
@@ -98,7 +102,7 @@ function visibleGroups(
     .map((group) => ({
       ...group,
       columns: group.columns.filter((column) =>
-        subjects.some((subject) => subject.cells[column.key]?.score != null)
+        subjects.some((subject) => hasContent(subject, column.key))
       ),
     }))
     .filter((group) => group.columns.length > 0);
