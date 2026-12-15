@@ -9,13 +9,18 @@ import { gradeReviewApi } from "./api";
 import { academicCalendarApi } from "../academics-shared/calendar/api";
 import { ReviewerQueue } from "./components/ReviewerQueue";
 import { TeacherSubmissions } from "./components/TeacherSubmissions";
-import { ReportsTab } from "./reports/ReportsTab";
 import type { ReviewGrade, TeacherViewTab, UntouchedAssessment } from "./types";
 import { useTranslation } from "react-i18next";
 import { ListPagination } from "../../components/ui";
 import { useListFilters } from "../list-filters";
 
 const REVIEWER_ROLES = new Set(["SCHOOL_ADMIN", "PRINCIPAL", "VPI"]);
+
+// Reports pull in Recharts and the PDF engine: keep them out of the queue
+// chunk and load the tab only when a reviewer opens it.
+const ReportsTab = React.lazy(() =>
+  import("./reports/ReportsTab").then((module) => ({ default: module.ReportsTab }))
+);
 
 export function GradeReviewPage() {
   const { t } = useTranslation("pages");
@@ -225,7 +230,19 @@ export function GradeReviewPage() {
       ) : null}
 
       {tab === "reports" && isReviewer ? (
-        <ReportsTab />
+        <React.Suspense
+          fallback={
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                Loading reports…
+              </div>
+              <div className="mt-4 h-40 animate-pulse rounded-xl bg-slate-100" />
+            </div>
+          }
+        >
+          <ReportsTab />
+        </React.Suspense>
       ) : isReviewer ? (
         <ReviewerQueue
           schoolId={school?.id || ""}

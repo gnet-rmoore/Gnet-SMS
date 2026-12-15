@@ -11,6 +11,7 @@ import {
   rankGroups,
   summarizeStudentOutcomes,
 } from "../services/academic/src/lib/gradeReviewReportMath.ts";
+import { letterFromScales } from "../services/academic/src/lib/resultsSummaryMath.ts";
 
 let failed = 0;
 function check(cond: boolean, label: string) {
@@ -141,6 +142,42 @@ check(honorBandFor(92, 85) === "PRINCIPALS_LIST", "principal's list band");
 check(honorBandFor(86, 75) === "HONOR_ROLL", "honor roll band");
 check(honorBandFor(81, 70) === "MERIT", "merit band uses the lowest subject");
 check(honorBandFor(79, 79) === "NEAR_MISS", "near miss is separate");
+
+// Overlapping legend bands must resolve to the higher band on a boundary.
+const scales = [
+  { minScore: 0, maxScore: 60, gradeLetter: "F", remark: "Fail" },
+  { minScore: 60, maxScore: 70, gradeLetter: "D", remark: "Pass" },
+  { minScore: 70, maxScore: 80, gradeLetter: "C", remark: "Pass" },
+];
+check(letterFromScales(60, scales) === "D", "a boundary score resolves to the higher band");
+check(letterFromScales(59.9, scales) === "F", "below the boundary keeps the lower band");
+check(letterFromScales(80, scales) === "C", "the top boundary still resolves");
+
+const rankedTies = rankGroups(
+  [
+    { id: "b", name: "Bob", overallAverage: 90, subjectsGraded: 4 },
+    { id: "a", name: "Ada", overallAverage: 90, subjectsGraded: 4 },
+  ],
+  () => "all",
+  { tieBreak: (a, b) => a.name.localeCompare(b.name) }
+);
+check(rankedTies.get("all")?.[0]?.id === "a", "ties break deterministically by the comparator");
+
+const auditUnattached = classifyAudit({
+  expectedCells: 2,
+  scoredCells: 1,
+  missingCells: 1,
+  zeroCells: 0,
+  draftOnly: false,
+  hasInvalid: false,
+  hasOrphan: false,
+  hasDuplicate: false,
+  hasUnattached: true,
+});
+check(
+  auditUnattached.flags.includes("UNATTACHED_ENTRY"),
+  "entries without an assessment are flagged, not hidden"
+);
 
 console.log("");
 if (failed) {

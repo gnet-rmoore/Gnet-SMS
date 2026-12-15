@@ -60,6 +60,18 @@ const expected = [
     weightPct: 60,
     stream: null,
   },
+  {
+    studentId: "student-1",
+    subjectId: "subject-1",
+    classId: "room-1",
+    homeroomId: "homeroom-1",
+    examComponentId: "component-1",
+    periodId: "period-1",
+    structureColumnId: "quiz",
+    maxScore: 20,
+    weightPct: 0,
+    stream: null,
+  },
 ];
 const entry = {
   id: "entry-1",
@@ -79,6 +91,14 @@ const entry = {
   updatedAt: "2026-12-01T10:00:00.000Z",
   reviewedBy: null,
   isIncomplete: false,
+};
+
+const entryExam = {
+  ...entry,
+  id: "entry-2",
+  structureColumnId: "exam",
+  score: 25,
+  maxScore: 50,
 };
 
 const context: any = {
@@ -144,12 +164,16 @@ const context: any = {
   expectedBySlot: new Map([
     ["student-1|subject-1|room-1|component-1|hw", expected[0]],
     ["student-1|subject-1|room-1|component-1|exam", expected[1]],
+    ["student-1|subject-1|room-1|component-1|quiz", expected[2]],
   ]),
   expectedByStudent: new Map([["student-1", expected]]),
-  entries: [entry],
-  latestEntries: new Map([["student-1|subject-1|room-1|component-1|hw", entry]]),
+  entries: [entry, entryExam],
+  latestEntries: new Map([
+    ["student-1|subject-1|room-1|component-1|hw", entry],
+    ["student-1|subject-1|room-1|component-1|exam", entryExam],
+  ]),
   slotCounts: new Map([["student-1|subject-1|room-1|component-1|hw", 1]]),
-  entriesByStudent: new Map([["student-1", [entry]]]),
+  entriesByStudent: new Map([["student-1", [entry, entryExam]]]),
   exams: [],
   closesAtByComponent: new Map([["component-1", "2026-12-15T23:59:00.000Z"]]),
   columnIdsByComponent: new Map([["component-1", new Set(["hw", "exam"])]]),
@@ -218,6 +242,10 @@ const input = {
 const audit = buildAudit(context, input);
 check(Boolean(audit.summary) && Array.isArray(audit.rows), "audit builds");
 check(audit.rows[0]?.classification === "PARTIAL", "audit classifies a half-filled student");
+check(
+  audit.rows[0]?.numericAverage === 65,
+  "audit average normalises each column by its own max score (80% and 50% → 65)"
+);
 
 const teachers = buildTeacherRows(context);
 check(teachers.length === 1 && teachers[0].teacherName === "Ms. Johnson", "teacher rows build");

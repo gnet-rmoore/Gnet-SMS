@@ -6,11 +6,12 @@ import type {
 } from "../reportTypes";
 import {
   AuditCompositionChart,
+  BreakdownBars,
   PassFailDonut,
   PeriodTrendChart,
   SubmissionCompositionChart,
+  TeacherScatter,
   TeacherStatusBars,
-  BreakdownBars,
 } from "../components/ReportCharts";
 
 const PAGE_WIDTH = 794; // A4 at 96 dpi
@@ -18,94 +19,163 @@ const PAGE_HEIGHT = 1123;
 
 const palette = {
   ink: "#0f172a",
+  body: "#334155",
   muted: "#64748b",
+  faint: "#94a3b8",
   line: "#e2e8f0",
+  hairline: "#f1f5f9",
   indigo: "#4f46e5",
+  indigoSoft: "#eef2ff",
+  indigoInk: "#3730a3",
   emerald: "#059669",
+  emeraldSoft: "#ecfdf5",
   amber: "#b45309",
+  amberSoft: "#fffbeb",
   rose: "#e11d48",
+  roseSoft: "#fff1f2",
   slate: "#f8fafc",
+  white: "#ffffff",
 };
 
+const font = "'Inter', 'Segoe UI', Arial, sans-serif";
+
+type Warning = { code: string; message: string; count?: number };
+type FilterLabels = Partial<
+  Record<"classId" | "divisionId" | "stream" | "gender" | "gradeLevelId", string>
+>;
+type ReportPage = { title: string; subtitle?: string; content: React.ReactNode };
+
+/* ------------------------------------------------------------------ */
+/* Formatting helpers                                                  */
+/* ------------------------------------------------------------------ */
+
 function formatNumber(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   return Number.isFinite(number) ? number.toLocaleString() : "—";
 }
 
-function PdfPage({
-  index,
-  total,
-  title,
-  scope,
-  children,
-}: {
-  index: number;
-  total: number;
-  title: string;
-  scope: ResolvedReportScope | undefined;
-  children: React.ReactNode;
-}) {
+function formatPct(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  const number = Number(value);
+  return Number.isFinite(number) ? `${number}%` : "—";
+}
+
+function isNumericCell(value: React.ReactNode): boolean {
+  if (typeof value === "number") return true;
+  return typeof value === "string" && /^-?[\d,]+(\.\d+)?%?$/.test(value.trim());
+}
+
+function scopeLabel(scope?: ResolvedReportScope): string {
+  if (!scope) return "Report";
+  if (scope.scopeType === "YEAR") return "Full year";
+  return scope.componentLabel || scope.periodLabel || scope.periodKindLabel || "Term";
+}
+
+/* ------------------------------------------------------------------ */
+/* Design primitives                                                   */
+/* ------------------------------------------------------------------ */
+
+function ModeBadge({ mode }: { mode: string }) {
+  const official = mode !== "PROVISIONAL";
   return (
-    <div
-      className="report-print-page"
+    <span
       style={{
-        width: PAGE_WIDTH,
-        minHeight: PAGE_HEIGHT,
-        background: "#ffffff",
-        color: palette.ink,
-        fontFamily: "'Segoe UI', Arial, sans-serif",
-        display: "flex",
-        flexDirection: "column",
-        padding: "42px 48px 32px",
-        boxSizing: "border-box",
+        display: "inline-block",
+        padding: "2px 8px",
+        borderRadius: 999,
+        fontSize: 8,
+        fontWeight: 800,
+        letterSpacing: 0.7,
+        textTransform: "uppercase",
+        background: official ? palette.emeraldSoft : palette.amberSoft,
+        color: official ? "#047857" : palette.amber,
+        border: `1px solid ${official ? "#a7f3d0" : "#fde68a"}`,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          gap: 12,
-          borderBottom: `1px solid ${palette.line}`,
-          paddingBottom: 10,
-          fontSize: 10,
-          fontWeight: 700,
-          color: palette.muted,
-          textTransform: "uppercase",
-          letterSpacing: 0.8,
-        }}
-      >
-        <span>{scope?.schoolName || "School"} · Grade Review Report</span>
-        <span>
-          {scope?.scopeType === "YEAR"
-            ? "Full year"
-            : scope?.componentLabel || scope?.periodLabel || scope?.periodKindLabel || "Term"}
-          {scope?.statusMode ? ` · ${scope.statusMode}` : ""}
-        </span>
-      </div>
+      {official ? "Official" : "Provisional"}
+    </span>
+  );
+}
 
-      <h2 style={{ margin: "22px 0 6px", fontSize: 22, lineHeight: 1.2, letterSpacing: -0.4 }}>
-        {title}
-      </h2>
-      <div style={{ flex: 1 }}>{children}</div>
+function Chip({ children }: { children: React.ReactNode }) {
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        padding: "3px 9px",
+        borderRadius: 999,
+        background: palette.indigoSoft,
+        color: palette.indigoInk,
+        fontSize: 8.5,
+        fontWeight: 700,
+      }}
+    >
+      {children}
+    </span>
+  );
+}
 
-      <div
-        style={{
-          marginTop: 24,
-          borderTop: `1px solid ${palette.line}`,
-          paddingTop: 8,
-          display: "flex",
-          justifyContent: "space-between",
-          fontSize: 9,
-          color: palette.muted,
-        }}
-      >
-        <span>Generated {new Date().toLocaleString()}</span>
-        <span>Staff confidential</span>
-        <span>
-          Page {index} / {total}
-        </span>
+function Callout({ children }: { children: React.ReactNode }) {
+  return (
+    <p
+      style={{
+        margin: "10px 0 14px",
+        padding: "10px 12px",
+        borderRadius: 10,
+        background: palette.indigoSoft,
+        color: palette.indigoInk,
+        fontSize: 10.5,
+        lineHeight: 1.5,
+        fontWeight: 600,
+      }}
+    >
+      {children}
+    </p>
+  );
+}
+
+function WarningCallout({ warnings }: { warnings: Warning[] }) {
+  if (!warnings.length) return null;
+  return (
+    <div
+      style={{
+        margin: "0 0 14px",
+        padding: "9px 12px",
+        borderRadius: 10,
+        background: palette.amberSoft,
+        border: "1px solid #fde68a",
+        color: "#92400e",
+        fontSize: 9,
+        lineHeight: 1.5,
+      }}
+    >
+      <div style={{ fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.6, fontSize: 8 }}>
+        Data notes
       </div>
+      {warnings.map((warning) => (
+        <div key={warning.code}>
+          {warning.message}
+          {warning.count ? ` (${warning.count})` : ""}
+        </div>
+      ))}
     </div>
+  );
+}
+
+function SubHeading({ children, first }: { children: React.ReactNode; first?: boolean }) {
+  return (
+    <h3
+      style={{
+        margin: first ? "0 0 8px" : "18px 0 8px",
+        fontSize: 12,
+        fontWeight: 800,
+        color: palette.ink,
+        letterSpacing: -0.1,
+      }}
+    >
+      {children}
+    </h3>
   );
 }
 
@@ -125,162 +195,427 @@ function Kpi({
       style={{
         border: `1px solid ${palette.line}`,
         borderRadius: 12,
-        padding: "12px 14px",
-        background: "#fff",
+        padding: "11px 13px",
+        background: palette.white,
       }}
     >
-      <div style={{ fontSize: 8, fontWeight: 800, textTransform: "uppercase", letterSpacing: 0.8, color: palette.muted }}>
+      <div
+        style={{
+          fontSize: 8.5,
+          fontWeight: 800,
+          textTransform: "uppercase",
+          letterSpacing: 0.7,
+          color: palette.muted,
+        }}
+      >
         {label}
       </div>
-      <div style={{ fontSize: 24, fontWeight: 800, marginTop: 4, color: tone }}>{value}</div>
-      {hint ? <div style={{ fontSize: 9, color: palette.muted, marginTop: 2 }}>{hint}</div> : null}
+      <div style={{ fontSize: 21, fontWeight: 800, marginTop: 3, color: tone, lineHeight: 1.15 }}>
+        {value}
+      </div>
+      {hint ? (
+        <div style={{ fontSize: 9, color: palette.muted, marginTop: 2 }}>{hint}</div>
+      ) : null}
     </div>
   );
 }
 
-function MiniTable({
+function PdfTable({
   headers,
   rows,
-  maxRows = 10,
+  maxRows,
+  note,
+  empty = "No records for this scope.",
 }: {
   headers: string[];
   rows: Array<Array<React.ReactNode>>;
   maxRows?: number;
+  note?: string;
+  empty?: string;
 }) {
-  const visible = rows.slice(0, maxRows);
+  const visible = typeof maxRows === "number" ? rows.slice(0, maxRows) : rows;
+  const numeric = headers.map(
+    (_, columnIndex) =>
+      rows.length > 0 &&
+      rows.every(
+        (row) =>
+          row[columnIndex] == null ||
+          row[columnIndex] === "" ||
+          isNumericCell(row[columnIndex])
+      )
+  );
+  const truncated = rows.length > visible.length;
   return (
-    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 9.5 }}>
-      <thead>
-        <tr style={{ background: palette.slate }}>
-          {headers.map((header) => (
-            <th
-              key={header}
-              style={{
-                textAlign: "left",
-                padding: "6px 7px",
-                borderBottom: `1px solid ${palette.line}`,
-                fontSize: 8,
-                textTransform: "uppercase",
-                letterSpacing: 0.5,
-                color: palette.muted,
-              }}
-            >
-              {header}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {visible.length === 0 ? (
-          <tr>
-            <td colSpan={headers.length} style={{ padding: 14, textAlign: "center", color: palette.muted }}>
-              No records for this scope.
-            </td>
+    <div>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 9.5 }}>
+        <thead>
+          <tr style={{ background: palette.slate }}>
+            {headers.map((header, columnIndex) => (
+              <th
+                key={`${header}-${columnIndex}`}
+                style={{
+                  textAlign: numeric[columnIndex] ? "right" : "left",
+                  padding: "6px 7px",
+                  borderBottom: `1px solid ${palette.line}`,
+                  fontSize: 8.5,
+                  textTransform: "uppercase",
+                  letterSpacing: 0.5,
+                  color: palette.muted,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {header}
+              </th>
+            ))}
           </tr>
-        ) : (
-          visible.map((row, index) => (
-            <tr key={index} style={{ background: index % 2 ? palette.slate : "#fff" }}>
-              {row.map((cell, cellIndex) => (
-                <td
-                  key={cellIndex}
-                  style={{
-                    padding: "5px 7px",
-                    borderBottom: `1px solid ${palette.line}`,
-                    verticalAlign: "top",
-                  }}
-                >
-                  {cell}
-                </td>
-              ))}
+        </thead>
+        <tbody>
+          {visible.length === 0 ? (
+            <tr>
+              <td
+                colSpan={headers.length}
+                style={{ padding: 14, textAlign: "center", color: palette.muted }}
+              >
+                {empty}
+              </td>
             </tr>
-          ))
-        )}
-      </tbody>
-    </table>
+          ) : (
+            visible.map((row, rowIndex) => (
+              <tr key={rowIndex} style={{ background: rowIndex % 2 ? palette.slate : palette.white }}>
+                {row.map((cell, cellIndex) => (
+                  <td
+                    key={cellIndex}
+                    style={{
+                      padding: "5px 7px",
+                      borderBottom: `1px solid ${palette.hairline}`,
+                      verticalAlign: "top",
+                      textAlign: numeric[cellIndex] ? "right" : "left",
+                      fontVariantNumeric: numeric[cellIndex] ? "tabular-nums" : undefined,
+                      color: palette.body,
+                    }}
+                  >
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+      {truncated ? (
+        <p style={{ margin: "4px 0 0", fontSize: 8.5, color: palette.muted }}>
+          Showing {visible.length} of {rows.length} rows · full data in the CSV export.
+        </p>
+      ) : note ? (
+        <p style={{ margin: "4px 0 0", fontSize: 8.5, color: palette.muted }}>{note}</p>
+      ) : null}
+    </div>
   );
 }
 
-function Takeaway({ children }: { children: React.ReactNode }) {
+function Figure({
+  title,
+  height,
+  caption,
+  children,
+}: {
+  title?: string;
+  height: number;
+  caption?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <p
-      style={{
-        margin: "10px 0 14px",
-        padding: "10px 12px",
-        borderRadius: 10,
-        background: "#eef2ff",
-        color: "#3730a3",
-        fontSize: 10.5,
-        lineHeight: 1.5,
-        fontWeight: 600,
-      }}
-    >
-      {children}
-    </p>
+    <div style={{ marginTop: 12 }}>
+      {title ? (
+        <div
+          style={{
+            fontSize: 8.5,
+            fontWeight: 800,
+            textTransform: "uppercase",
+            letterSpacing: 0.6,
+            color: palette.muted,
+            marginBottom: 4,
+          }}
+        >
+          {title}
+        </div>
+      ) : null}
+      <div style={{ height }}>{children}</div>
+      {caption ? (
+        <p style={{ margin: "5px 0 0", fontSize: 8.5, color: palette.muted }}>{caption}</p>
+      ) : null}
+    </div>
   );
 }
+
+function PdfPage({
+  index,
+  total,
+  title,
+  subtitle,
+  scope,
+  children,
+}: {
+  index: number;
+  total: number;
+  title: string;
+  subtitle?: string;
+  scope: ResolvedReportScope | undefined;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className="report-print-page"
+      style={{
+        width: PAGE_WIDTH,
+        minHeight: PAGE_HEIGHT,
+        background: palette.white,
+        color: palette.ink,
+        fontFamily: font,
+        display: "flex",
+        flexDirection: "column",
+        padding: "38px 44px 26px",
+        boxSizing: "border-box",
+      }}
+    >
+      <header
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 12,
+          borderBottom: `1px solid ${palette.line}`,
+          paddingBottom: 8,
+          fontSize: 9,
+          fontWeight: 700,
+          color: palette.muted,
+          textTransform: "uppercase",
+          letterSpacing: 0.7,
+        }}
+      >
+        <span
+          style={{
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {scope?.schoolName || "School"} · Grade Review Report
+        </span>
+        <span style={{ display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }}>
+          <span style={{ fontWeight: 600, textTransform: "none", letterSpacing: 0 }}>
+            {scopeLabel(scope)}
+          </span>
+          <ModeBadge mode={scope?.statusMode || "OFFICIAL"} />
+        </span>
+      </header>
+
+      <div style={{ marginTop: 16 }}>
+        <h2
+          style={{
+            margin: 0,
+            fontSize: 20,
+            lineHeight: 1.2,
+            letterSpacing: -0.4,
+            color: palette.ink,
+          }}
+        >
+          {title}
+        </h2>
+        {subtitle ? (
+          <p style={{ margin: "4px 0 0", fontSize: 10, color: palette.muted, lineHeight: 1.5 }}>
+            {subtitle}
+          </p>
+        ) : null}
+      </div>
+
+      <div style={{ flex: 1, marginTop: 12 }}>{children}</div>
+
+      <footer
+        style={{
+          marginTop: 18,
+          borderTop: `1px solid ${palette.line}`,
+          paddingTop: 7,
+          display: "flex",
+          justifyContent: "space-between",
+          gap: 12,
+          fontSize: 8.5,
+          color: palette.muted,
+        }}
+      >
+        <span>Generated {new Date().toLocaleString()}</span>
+        <span>Staff confidential · Contains student-level records</span>
+        <span>
+          Page {index} / {total}
+        </span>
+      </footer>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Document                                                            */
+/* ------------------------------------------------------------------ */
 
 export function ReportPrintDocument({
   scope,
   sections,
   recommendations,
+  filterLabels,
+  warnings = [],
 }: {
-  filters: unknown;
   scope: ResolvedReportScope | undefined;
   sections: Partial<GradeReviewReportSections>;
   recommendations: SchoolRecommendation[];
+  filterLabels?: FilterLabels;
+  warnings?: Warning[];
 }) {
   const submission = sections.submission;
   const passFail = sections.passFail;
   const teachers = sections.teachers || [];
   const audit = sections.audit;
-  const pages: Array<{ title: string; content: React.ReactNode }> = [];
+  const performers = sections.performers;
+  const honorRoll = sections.honorRoll || [];
+  const trend = sections.trend || [];
+  const demographics = sections.demographics;
+  const threshold = passFail?.threshold ?? scope?.threshold ?? 0;
 
+  const filterChips: string[] = [];
+  if (scope?.filters?.classId)
+    filterChips.push(`Class: ${filterLabels?.classId || "selected"}`);
+  if (scope?.filters?.divisionId)
+    filterChips.push(`Division: ${filterLabels?.divisionId || "selected"}`);
+  if (scope?.filters?.gradeLevelId)
+    filterChips.push(`Grade: ${filterLabels?.gradeLevelId || "selected"}`);
+  if (scope?.filters?.stream)
+    filterChips.push(`Stream: ${filterLabels?.stream || scope.filters.stream}`);
+  if (scope?.filters?.gender)
+    filterChips.push(`Gender: ${filterLabels?.gender || scope.filters.gender}`);
+
+  const pages: ReportPage[] = [];
+
+  /* 1 · Executive summary */
   pages.push({
     title: "Executive summary",
+    subtitle:
+      "The headline numbers for this scope, each with the denominator it was computed from.",
     content: (
       <>
-        <Takeaway>
-          {submission?.submittedPct ?? 0}% of expected grade cells were submitted.{" "}
-          {passFail?.passPctOfGraded ?? 0}% of graded students passed.{" "}
-          {audit?.summary?.noGradeStudents ?? 0} students have no grades and{" "}
+        <Callout>
+          {formatPct(submission?.submittedPct)} of expected grade cells were submitted.{" "}
+          {formatPct(passFail?.passPctOfGraded)} of graded students passed (pass mark{" "}
+          {threshold}%). {audit?.summary?.noGradeStudents ?? 0} students have no grades and{" "}
           {audit?.summary?.zeroOnlyStudents ?? 0} have only zero scores.
-        </Takeaway>
+        </Callout>
+        <WarningCallout warnings={warnings} />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-          <Kpi label="Submitted cells" value={`${submission?.submittedPct ?? 0}%`} hint={`${submission?.submittedCells ?? 0} / ${submission?.expectedCells ?? 0}`} />
-          <Kpi label="Pass rate" value={`${passFail?.passPctOfGraded ?? 0}%`} hint={`${passFail?.passed ?? 0} of ${passFail?.graded ?? 0} graded`} tone={palette.emerald} />
-          <Kpi label="Ungraded" value={formatNumber(passFail?.ungraded)} hint="Not counted as failures" tone={palette.amber} />
-          <Kpi label="Teachers complete" value={teachers.filter((row) => row.status === "COMPLETE").length} hint={`${teachers.length} with assignments`} />
-          <Kpi label="Audit flags" value={(audit?.summary?.noGradeStudents ?? 0) + (audit?.summary?.zeroOnlyStudents ?? 0)} hint="No grades or all-zero" tone={palette.rose} />
-          <Kpi label="Action items" value={recommendations.length} hint="Recommendations" />
+          <Kpi
+            label="Submitted cells"
+            value={formatPct(submission?.submittedPct)}
+            hint={`${formatNumber(submission?.submittedCells)} / ${formatNumber(submission?.expectedCells)} expected`}
+          />
+          <Kpi
+            label="Pass rate"
+            value={formatPct(passFail?.passPctOfGraded)}
+            hint={`${passFail?.passed ?? 0} of ${passFail?.graded ?? 0} graded`}
+            tone={palette.emerald}
+          />
+          <Kpi
+            label="Ungraded"
+            value={formatNumber(passFail?.ungraded)}
+            hint="Never counted as failures"
+            tone={palette.amber}
+          />
+          <Kpi
+            label="Teachers complete"
+            value={teachers.filter((row) => row.status === "COMPLETE").length}
+            hint={`${teachers.length} with assignments`}
+          />
+          <Kpi
+            label="Audit flags"
+            value={
+              (audit?.summary?.noGradeStudents ?? 0) + (audit?.summary?.zeroOnlyStudents ?? 0)
+            }
+            hint="No grades or all-zero"
+            tone={palette.rose}
+          />
+          <Kpi
+            label="Action items"
+            value={recommendations.length}
+            hint="For school review"
+            tone={palette.muted}
+          />
         </div>
-        <h3 style={{ margin: "24px 0 8px", fontSize: 13 }}>What needs attention</h3>
+        <SubHeading>What needs attention</SubHeading>
         <div style={{ display: "grid", gap: 8 }}>
           {recommendations.slice(0, 5).map((item) => (
-            <div key={item.id} style={{ border: `1px solid ${palette.line}`, borderLeft: `4px solid ${item.severity === "CRITICAL" ? palette.rose : item.severity === "WARNING" ? palette.amber : palette.indigo}`, borderRadius: 8, padding: "9px 12px" }}>
+            <div
+              key={item.id}
+              style={{
+                border: `1px solid ${palette.line}`,
+                borderLeft: `4px solid ${
+                  item.severity === "CRITICAL"
+                    ? palette.rose
+                    : item.severity === "WARNING"
+                      ? palette.amber
+                      : palette.indigo
+                }`,
+                borderRadius: 8,
+                padding: "8px 11px",
+              }}
+            >
               <div style={{ fontSize: 10.5, fontWeight: 800 }}>{item.title}</div>
               <div style={{ fontSize: 9, color: palette.muted, marginTop: 2 }}>{item.detail}</div>
             </div>
           ))}
+          {!recommendations.length ? (
+            <div style={{ fontSize: 9.5, color: palette.muted }}>
+              No action items for this scope.
+            </div>
+          ) : null}
         </div>
       </>
     ),
   });
 
+  /* 2 · Submission & teacher compliance */
   pages.push({
     title: "Submission & teacher compliance",
+    subtitle: "How much of the expected gradebook was submitted, and by whom.",
     content: (
       <>
-        <Takeaway>
+        <Callout>
           {submission?.missingCells ?? 0} expected cells are missing.{" "}
-          {teachers.filter((row) => row.status === "NOT_SUBMITTED").length} teachers have not submitted.
-        </Takeaway>
-        <div style={{ height: 210 }}>
+          {teachers.filter((row) => row.status === "NOT_SUBMITTED").length} teachers have not
+          submitted anything.
+        </Callout>
+        <Figure
+          title="Submission composition"
+          height={185}
+          caption={`Submitted includes SUBMITTED, ACCEPTED and RELEASED · n = ${submission?.expectedCells ?? 0} expected cells.`}
+        >
           <SubmissionCompositionChart data={submission} />
-        </div>
-        <div style={{ height: 210 }}>
+        </Figure>
+        <Figure
+          title="Teacher status"
+          height={185}
+          caption="One bar per status. Assistants are listed but never counted as submitters."
+        >
           <TeacherStatusBars rows={teachers} />
-        </div>
-        <MiniTable
+        </Figure>
+        <SubHeading>By assessment component</SubHeading>
+        <PdfTable
+          headers={["Assessment", "Expected", "Submitted", "%"]}
+          rows={(submission?.byComponent || []).map((row) => [
+            row.label,
+            row.expected,
+            row.submitted,
+            formatPct(row.pct),
+          ])}
+          maxRows={5}
+        />
+        <SubHeading>Teachers</SubHeading>
+        <PdfTable
           headers={["Teacher", "Expected", "Submitted", "Complete", "Pending", "Late", "Status"]}
           rows={teachers.map((row) => [
             row.teacherName,
@@ -291,206 +626,379 @@ export function ReportPrintDocument({
             row.lateAssignments,
             row.status.replaceAll("_", " "),
           ])}
-          maxRows={12}
+          maxRows={8}
         />
       </>
     ),
   });
 
+  /* 3 · Student outcomes */
   pages.push({
     title: "Student outcomes",
+    subtitle:
+      "Pass/fail uses each student's overall average against the school pass mark. Ungraded students are not failures.",
     content: (
       <>
-        <Takeaway>
+        <Callout>
           {passFail?.passed ?? 0} passed, {passFail?.failed ?? 0} failed, and{" "}
-          {passFail?.ungraded ?? 0} are ungraded. The pass mark is {passFail?.threshold ?? 0}%.
-        </Takeaway>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-          <div style={{ height: 230 }}>
+          {passFail?.ungraded ?? 0} are ungraded out of a roster of{" "}
+          {passFail?.roster ?? 0}. Pass mark: {threshold}%.{" "}
+          {passFail?.partiallyGraded ?? 0} graded students have under 3 subjects and
+          are still counted.
+        </Callout>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, alignItems: "start" }}>
+          <Figure height={200} caption="Share of graded and ungraded students.">
             <PassFailDonut data={passFail} />
-          </div>
-          <MiniTable
-            headers={["Outcome", "Students", "% graded"]}
+          </Figure>
+          <PdfTable
+            headers={["Outcome", "Students", "% graded", "% roster"]}
             rows={[
-              ["Passed", passFail?.passed ?? 0, `${passFail?.passPctOfGraded ?? 0}%`],
-              ["Failed", passFail?.failed ?? 0, `${passFail?.failPctOfGraded ?? 0}%`],
-              ["Ungraded", passFail?.ungraded ?? 0, "—"],
-              ["Incomplete only", passFail?.incompleteOnly ?? 0, "—"],
+              ["Passed", passFail?.passed ?? 0, formatPct(passFail?.passPctOfGraded), formatPct(passFail?.passPctOfRoster)],
+              ["Failed", passFail?.failed ?? 0, formatPct(passFail?.failPctOfGraded), formatPct(passFail?.failPctOfRoster)],
+              ["Ungraded", passFail?.ungraded ?? 0, "—", formatPct(passFail?.ungradedPctOfRoster)],
+              ["Incomplete only", passFail?.incompleteOnly ?? 0, "—", "—"],
             ]}
           />
         </div>
-        <h3 style={{ margin: "20px 0 8px", fontSize: 12 }}>Pass rate by division</h3>
-        <div style={{ height: 210 }}>
-          <BreakdownBars rows={sections.breakdowns?.DIVISION || []} limit={8} />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <div>
+            <SubHeading>Letter distribution</SubHeading>
+            <PdfTable
+              headers={["Letter", "Students", "%"]}
+              rows={(passFail?.letterDistribution || []).map((row) => [
+                row.letter,
+                row.count,
+                formatPct(row.pct),
+              ])}
+              maxRows={10}
+            />
+          </div>
+          <div>
+            <SubHeading>Score spread</SubHeading>
+            <PdfTable
+              headers={["Measure", "Score"]}
+              rows={[
+                ["Average", passFail?.averageScore ?? "—"],
+                ["Median", passFail?.medianScore ?? "—"],
+                ["Highest", passFail?.highestScore ?? "—"],
+                ["Lowest", passFail?.lowestScore ?? "—"],
+              ]}
+            />
+          </div>
         </div>
-        {(sections.trend || []).length > 1 ? (
-          <>
-            <h3 style={{ margin: "16px 0 8px", fontSize: 12 }}>Period trend</h3>
-            <div style={{ height: 190 }}>
-              <PeriodTrendChart rows={sections.trend || []} />
-            </div>
-          </>
-        ) : null}
+        <SubHeading>Pass rate by division</SubHeading>
+        <Figure height={180} caption="Lowest pass rate first. Groups with fewer than 5 graded students are flagged in the table.">
+          <BreakdownBars rows={sections.breakdowns?.DIVISION || []} />
+        </Figure>
       </>
     ),
   });
 
+  /* 4 · Period trend (only when there is more than one point) */
+  if (trend.length > 1) {
+    pages.push({
+      title: "Period trend",
+      subtitle: "Submission and pass rate per academic period across this school year.",
+      content: (
+        <>
+          <Callout>
+            Pass rate moves from {trend[0]?.passPct ?? 0}% in {trend[0]?.label} to{" "}
+            {trend[trend.length - 1]?.passPct ?? 0}% in {trend[trend.length - 1]?.label}.
+          </Callout>
+          <Figure height={240} caption="Both series share a 0–100% scale.">
+            <PeriodTrendChart rows={trend} />
+          </Figure>
+          <SubHeading>By period</SubHeading>
+          <PdfTable
+            headers={["Period", "Roster", "Graded", "Passed", "Ungraded", "Pass %", "Submitted %"]}
+            rows={trend.map((row) => [
+              row.label,
+              row.roster,
+              row.graded,
+              row.passed,
+              row.ungraded,
+              formatPct(row.passPct),
+              formatPct(row.submittedPct),
+            ])}
+          />
+        </>
+      ),
+    });
+  }
+
+  /* 5 · Demographics */
   pages.push({
     title: "School demographics",
+    subtitle: "Active student and staff population for the school profile.",
     content: (
       <>
-        <Takeaway>
-          {sections.demographics?.totals?.activeStudents ?? 0} active students across{" "}
-          {sections.demographics?.totals?.gradeLevels ?? 0} grade levels and{" "}
-          {sections.demographics?.totals?.divisions ?? 0} divisions.
-        </Takeaway>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 18 }}>
-          {[
-            ["Active students", sections.demographics?.totals?.activeStudents],
-            ["Teachers", sections.demographics?.totals?.teachers],
-            ["Classes", sections.demographics?.totals?.classes],
-            ["Subject rooms", sections.demographics?.totals?.subjectRooms],
-            ["Grade levels", sections.demographics?.totals?.gradeLevels],
-            ["Divisions", sections.demographics?.totals?.divisions],
-          ].map(([label, value]) => (
-            <Kpi key={String(label)} label={String(label)} value={formatNumber(value)} />
+        <Callout>
+          {demographics?.totals?.activeStudents ?? 0} active students across{" "}
+          {demographics?.totals?.gradeLevels ?? 0} grade levels and{" "}
+          {demographics?.totals?.divisions ?? 0} divisions.
+        </Callout>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginBottom: 16 }}>
+          {(
+            [
+              ["Active students", demographics?.totals?.activeStudents],
+              ["Teachers", demographics?.totals?.teachers],
+              ["Classes", demographics?.totals?.classes],
+              ["Subject rooms", demographics?.totals?.subjectRooms],
+              ["Grade levels", demographics?.totals?.gradeLevels],
+              ["Divisions", demographics?.totals?.divisions],
+            ] as Array<[string, unknown]>
+          ).map(([label, value]) => (
+            <Kpi key={label} label={label} value={formatNumber(value)} />
           ))}
         </div>
-        <MiniTable
-          headers={["Gender", "Students", "%"]}
-          rows={(sections.demographics?.studentsByGender || []).map((row: any) => [row.label, row.count, `${row.pct}%`])}
-        />
-        <div style={{ height: 10 }} />
-        <MiniTable
-          headers={["Division", "Students", "%"]}
-          rows={(sections.demographics?.studentsByDivision || []).map((row: any) => [row.label, row.count, `${row.pct}%`])}
-        />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <div>
+            <SubHeading first>Gender</SubHeading>
+            <PdfTable
+              headers={["Gender", "Students", "%"]}
+              rows={(demographics?.studentsByGender || []).map((row: any) => [
+                row.label,
+                row.count,
+                formatPct(row.pct),
+              ])}
+            />
+            <SubHeading>Stream</SubHeading>
+            <PdfTable
+              headers={["Stream", "Students", "%"]}
+              rows={(demographics?.studentsByStream || []).map((row: any) => [
+                row.label,
+                row.count,
+                formatPct(row.pct),
+              ])}
+            />
+            <SubHeading>Division</SubHeading>
+            <PdfTable
+              headers={["Division", "Students", "%"]}
+              rows={(demographics?.studentsByDivision || []).map((row: any) => [
+                row.label,
+                row.count,
+                formatPct(row.pct),
+              ])}
+            />
+          </div>
+          <div>
+            <SubHeading first>Grade level</SubHeading>
+            <PdfTable
+              headers={["Grade", "Students", "%"]}
+              rows={(demographics?.studentsByGradeLevel || []).map((row: any) => [
+                row.label,
+                row.count,
+                formatPct(row.pct),
+              ])}
+              maxRows={10}
+            />
+            <SubHeading>Class</SubHeading>
+            <PdfTable
+              headers={["Class", "Students", "%"]}
+              rows={(demographics?.studentsByClass || []).map((row: any) => [
+                row.label,
+                row.count,
+                formatPct(row.pct),
+              ])}
+              maxRows={10}
+            />
+          </div>
+        </div>
       </>
     ),
   });
 
+  /* 6 · Performers & honor roll */
+  const bandTone: Record<string, string> = {
+    PRINCIPALS_LIST: "#b45309",
+    HONOR_ROLL: palette.indigo,
+    MERIT: palette.emerald,
+    NEAR_MISS: palette.muted,
+  };
+  const bandCounts = ["PRINCIPALS_LIST", "HONOR_ROLL", "MERIT", "NEAR_MISS"].map((band) => [
+    band.replaceAll("_", " "),
+    honorRoll.filter((row) => row.band === band).length,
+  ] as [string, number]);
   pages.push({
     title: "Top performers & honor roll",
+    subtitle:
+      "Ranking requires at least three graded subjects. Honor bands use the overall average and the lowest subject.",
     content: (
       <>
-        <Takeaway>
-          Ranking requires at least {sections.performers?.qualifications?.minSubjects ?? 3} graded subjects.
-          Honor bands use the overall average and the lowest subject.
-        </Takeaway>
-        <h3 style={{ margin: "8px 0", fontSize: 12 }}>School-wide top students</h3>
-        <MiniTable
+        <Callout>
+          Honor roll:{" "}
+          {bandCounts
+            .filter(([band]) => band !== "NEAR MISS")
+            .map(([band, count]) => `${count} ${band.toLowerCase()}`)
+            .join(" · ")}{" "}
+          · {bandCounts[3][1]} near miss (not an award).
+        </Callout>
+        <SubHeading first>School-wide top students</SubHeading>
+        <PdfTable
           headers={["Rank", "Student", "Average", "Letter", "Class", "Division"]}
-          rows={(sections.performers?.schoolWide || []).map((row) => [
+          rows={(performers?.schoolWide || []).map((row) => [
             row.rank,
             row.name,
-            row.overallAverage.toFixed(2),
+            Number(row.overallAverage).toFixed(2),
             row.letter || "—",
             row.className,
             row.divisionName,
           ])}
-          maxRows={10}
+          maxRows={8}
         />
-        <h3 style={{ margin: "18px 0 8px", fontSize: 12 }}>Honor roll</h3>
-        <MiniTable
+        <SubHeading>Honor roll by band</SubHeading>
+        <PdfTable
           headers={["Band", "Student", "Average", "GPA", "Class"]}
-          rows={(sections.honorRoll || [])
+          rows={honorRoll
             .filter((row) => row.band !== "NEAR_MISS")
             .map((row) => [
               String(row.band || "").replaceAll("_", " "),
               row.name,
-              row.overallAverage.toFixed(1),
+              Number(row.overallAverage).toFixed(1),
               row.gpa ?? "—",
               row.className,
             ])}
-          maxRows={18}
+          maxRows={12}
         />
+        <SubHeading>Near miss (not an award)</SubHeading>
+        <PdfTable
+          headers={["Student", "Average", "Lowest subject", "Class", "Blockers"]}
+          rows={honorRoll
+            .filter((row) => row.band === "NEAR_MISS")
+            .map((row) => [
+              row.name,
+              Number(row.overallAverage).toFixed(1),
+              row.lowestSubjectAverage ?? "—",
+              row.className,
+              row.blockers.join(", ") || "—",
+            ])}
+          maxRows={4}
+        />
+        <div style={{ marginTop: 8, display: "flex", gap: 6 }}>
+          {bandCounts.map(([band, count]) => (
+            <span
+              key={band}
+              style={{
+                fontSize: 8,
+                fontWeight: 700,
+                padding: "3px 8px",
+                borderRadius: 999,
+                background: palette.slate,
+                border: `1px solid ${palette.line}`,
+                color: bandTone[band.replaceAll(" ", "_")] || palette.muted,
+              }}
+            >
+              {band} · {count}
+            </span>
+          ))}
+        </div>
       </>
     ),
   });
 
+  /* 7 · Double-promotion candidates */
+  const promotionRows = sections.doublePromotion || [];
   pages.push({
     title: "Double-promotion candidates",
+    subtitle:
+      "Advisory only: every criterion is shown, the Principal decides, and nothing is written to promotion records.",
     content: (
       <>
-        <Takeaway>
-          These are recommendations only. The Principal must review every criterion;
-          no promotion decision has been written.
-        </Takeaway>
+        <Callout>
+          {promotionRows.filter((row) => row.eligible).length} student(s) meet every default criterion;
+          the rest are shown with the criteria they miss. Suspended students are excluded.
+        </Callout>
         <div style={{ display: "grid", gap: 10 }}>
-          {(sections.doublePromotion || []).slice(0, 6).map((candidate) => (
-            <div key={candidate.studentId} style={{ border: `1px solid ${palette.line}`, borderRadius: 10, padding: 12 }}>
+          {promotionRows.slice(0, 6).map((candidate) => (
+            <div
+              key={candidate.studentId}
+              style={{
+                border: `1px solid ${palette.line}`,
+                borderLeft: `4px solid ${candidate.eligible ? palette.emerald : palette.amber}`,
+                borderRadius: 10,
+                padding: "10px 12px",
+              }}
+            >
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <div style={{ fontSize: 11, fontWeight: 800 }}>{candidate.name}</div>
-                <div style={{ fontSize: 9, fontWeight: 800, color: candidate.confidence === "HIGH" ? palette.emerald : palette.amber }}>
-                  {candidate.confidence}
+                <div style={{ fontSize: 11, fontWeight: 800 }}>
+                  {candidate.name}{" "}
+                  <span style={{ color: palette.muted, fontWeight: 600 }}>
+                    · {candidate.className}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    fontSize: 8.5,
+                    fontWeight: 800,
+                    color: candidate.eligible ? palette.emerald : palette.amber,
+                  }}
+                >
+                  {candidate.eligible ? "ELIGIBLE" : "BLOCKED"} · {candidate.confidence}
                 </div>
               </div>
               <div style={{ fontSize: 9.5, color: palette.muted, marginTop: 2 }}>
                 {candidate.currentGradeLevel} → {candidate.proposedGradeLevel} ·{" "}
-                {candidate.overallAverage.toFixed(2)}% · {candidate.className}
+                {Number(candidate.overallAverage).toFixed(2)}%
               </div>
-              <div style={{ fontSize: 8.5, color: candidate.blockers.length ? palette.rose : palette.emerald, marginTop: 4 }}>
+              <div
+                style={{
+                  fontSize: 8.5,
+                  color: candidate.blockers.length ? palette.rose : palette.emerald,
+                  marginTop: 4,
+                }}
+              >
                 {candidate.blockers.length
                   ? `Blocked by: ${candidate.blockers.join(", ")}`
                   : "All default criteria met"}
               </div>
             </div>
           ))}
-          {!(sections.doublePromotion || []).length ? (
-            <div style={{ fontSize: 10, color: palette.muted }}>No candidates in this scope.</div>
+          {promotionRows.length === 0 ? (
+            <div style={{ fontSize: 10, color: palette.muted }}>
+              No candidates in this scope.
+            </div>
+          ) : null}
+          {promotionRows.length > 6 ? (
+            <div style={{ fontSize: 8.5, color: palette.muted }}>
+              Showing 6 of {promotionRows.length} candidates · full list in the CSV export.
+            </div>
           ) : null}
         </div>
       </>
     ),
   });
 
+  /* 8 · Teacher performance */
   pages.push({
     title: "Teacher performance",
+    subtitle:
+      "Support and follow-up, not disciplinary action. Each metric is shown separately and the index is a weighted summary.",
     content: (
       <>
-        <Takeaway>
-          Completeness, timeliness, acceptance and data quality are shown separately.
-          This is for support and follow-up, not disciplinary action.
-        </Takeaway>
-        <MiniTable
-          headers={["Teacher", "Expected", "Complete", "Late", "Accept %", "Index", "Band"]}
+        <Callout>
+          Index = completeness 40% · timeliness 25% · acceptance 20% · data quality 15%
+          (missing metrics are re-weighted). Bands: STRONG ≥ 85, ON TRACK ≥ 70,
+          NEEDS FOLLOW-UP ≥ 50, AT RISK below.
+        </Callout>
+        <Figure
+          height={190}
+          title="Completeness vs index"
+          caption="X = share of expected assignments fully submitted · Y = performance index · bubble = entries submitted."
+        >
+          <TeacherScatter rows={sections.teacherPerformance || []} />
+        </Figure>
+        <SubHeading>Every metric</SubHeading>
+        <PdfTable
+          headers={["Teacher", "Expected", "Complete", "Late", "Accept %", "Median review", "Index", "Band"]}
           rows={(sections.teacherPerformance || []).map((row) => [
             row.teacherName,
             row.expectedAssignments,
             row.completeAssignments,
             row.lateAssignments,
             row.acceptanceRate ?? "—",
+            row.medianReviewHours != null ? `${row.medianReviewHours}h` : "—",
             row.indexScore ?? "—",
             row.indexBand ?? "—",
-          ])}
-          maxRows={18}
-        />
-      </>
-    ),
-  });
-
-  pages.push({
-    title: "Gradebook audit",
-    content: (
-      <>
-        <Takeaway>
-          {audit?.summary?.noGradeStudents ?? 0} students have no grades and{" "}
-          {audit?.summary?.zeroOnlyStudents ?? 0} have only zero scores. A zero is
-          a real grade; an empty cell is not.
-        </Takeaway>
-        <div style={{ height: 220 }}>
-          <AuditCompositionChart data={audit?.summary} />
-        </div>
-        <MiniTable
-          headers={["Student", "Class", "Expected", "Scored", "Zero", "Classification", "Flags"]}
-          rows={(audit?.rows || []).map((row) => [
-            row.name,
-            row.className,
-            row.expectedCells,
-            row.scoredCells,
-            row.zeroCells,
-            row.classification,
-            row.flags.join(", "),
           ])}
           maxRows={14}
         />
@@ -498,17 +1006,94 @@ export function ReportPrintDocument({
     ),
   });
 
+  /* 9 · Gradebook audit */
   pages.push({
-    title: "Recommendations for school review",
+    title: "Gradebook audit",
+    subtitle:
+      "A zero is a real grade; an empty cell is not. Students can be partial and have a zero at the same time.",
     content: (
       <>
-        <Takeaway>
+        <Callout>
+          {audit?.summary?.noGradeStudents ?? 0} students have no grades and{" "}
+          {audit?.summary?.zeroOnlyStudents ?? 0} have only zero scores.{" "}
+          {audit?.summary?.invalidScoreEntries ?? 0} records contain invalid scores.
+        </Callout>
+        <Figure height={170} caption="Mutually exclusive primary classes. Partial and complete describe the remaining students.">
+          <AuditCompositionChart data={audit?.summary} />
+        </Figure>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <div>
+            <SubHeading>Summary</SubHeading>
+            <PdfTable
+              headers={["Measure", "Value"]}
+              rows={[
+                ["Students audited", audit?.summary?.studentsAudited ?? 0],
+                ["Expected cells", audit?.summary?.expectedCells ?? 0],
+                ["No grades", audit?.summary?.noGradeStudents ?? 0],
+                ["All-zero", audit?.summary?.zeroOnlyStudents ?? 0],
+                ["Has a zero", audit?.summary?.hasZeroStudents ?? 0],
+                ["Partial", audit?.summary?.partialStudents ?? 0],
+                ["Complete", audit?.summary?.completeStudents ?? 0],
+                ["Invalid scores", audit?.summary?.invalidScoreEntries ?? 0],
+                ["Orphan columns", audit?.summary?.orphanColumnEntries ?? 0],
+                ["Duplicate slots", audit?.summary?.duplicateSlotEntries ?? 0],
+              ]}
+            />
+          </div>
+          <div>
+            <SubHeading>How to read the flags</SubHeading>
+            <div style={{ fontSize: 9, lineHeight: 1.6, color: palette.body }}>
+              <p style={{ margin: "0 0 4px" }}>
+                <strong>NO_GRADES:</strong> no numeric score at all.
+              </p>
+              <p style={{ margin: "0 0 4px" }}>
+                <strong>ZERO_ONLY:</strong> at least one score and every score is 0.
+              </p>
+              <p style={{ margin: "0 0 4px" }}>
+                <strong>INVALID:</strong> orphan column, duplicate slot or negative/over-max score.
+              </p>
+              <p style={{ margin: "0 0 4px" }}>
+                <strong>PARTIAL / COMPLETE:</strong> expected cells with vs without a score.
+              </p>
+              <p style={{ margin: 0 }}>
+                <strong>UNATTACHED:</strong> entry without an assessment component.
+              </p>
+            </div>
+          </div>
+        </div>
+        <SubHeading>Students</SubHeading>
+        <PdfTable
+          headers={["Student", "Class", "Expected", "Scored", "Zero", "Avg %", "Classification", "Flags"]}
+          rows={(audit?.rows || []).map((row) => [
+            row.name,
+            row.className,
+            row.expectedCells,
+            row.scoredCells,
+            row.zeroCells,
+            row.numericAverage ?? "—",
+            row.classification,
+            row.flags.join(", "),
+          ])}
+          maxRows={8}
+          note={`Page ${audit?.page ?? 1} of ${Math.max(1, Math.ceil((audit?.total ?? 0) / (audit?.pageSize || 25)))} · the full audit is in the CSV export.`}
+        />
+      </>
+    ),
+  });
+
+  /* 10 · Recommendations */
+  pages.push({
+    title: "Recommendations for school review",
+    subtitle: "Ordered by severity. Each item links back into the report or the module it came from.",
+    content: (
+      <>
+        <Callout>
           {recommendations.length
-            ? `${recommendations.length} item(s) need a decision or follow-up. Start with the critical items.`
+            ? `${recommendations.length} item(s) need a decision or follow-up. Start with the critical ones.`
             : "No action items for this scope."}
-        </Takeaway>
+        </Callout>
         <div style={{ display: "grid", gap: 8 }}>
-          {recommendations.map((item) => (
+          {recommendations.slice(0, 12).map((item) => (
             <div
               key={item.id}
               style={{
@@ -526,45 +1111,137 @@ export function ReportPrintDocument({
             >
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                 <div style={{ fontSize: 10.5, fontWeight: 800 }}>{item.title}</div>
-                <div style={{ fontSize: 8, fontWeight: 800, textTransform: "uppercase", color: palette.muted }}>
+                <div
+                  style={{
+                    fontSize: 8,
+                    fontWeight: 800,
+                    textTransform: "uppercase",
+                    color:
+                      item.severity === "CRITICAL"
+                        ? palette.rose
+                        : item.severity === "WARNING"
+                          ? palette.amber
+                          : palette.indigo,
+                  }}
+                >
                   {item.severity}
                 </div>
               </div>
               <div style={{ fontSize: 9, color: palette.muted, marginTop: 2 }}>{item.detail}</div>
-              <div style={{ fontSize: 8, color: palette.indigo, marginTop: 3 }}>
-                {item.action.label} → {item.action.href}
-              </div>
+              {Object.keys(item.evidence || {}).length ? (
+                <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", gap: 4 }}>
+                  {Object.entries(item.evidence).map(([key, value]) => (
+                    <span
+                      key={key}
+                      style={{
+                        fontSize: 8,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        background: palette.slate,
+                        border: `1px solid ${palette.line}`,
+                        color: palette.muted,
+                      }}
+                    >
+                      {key}: {String(value)}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ))}
+        </div>
+        {recommendations.length > 12 ? (
+          <p style={{ margin: "6px 0 0", fontSize: 8.5, color: palette.muted }}>
+            Showing 12 of {recommendations.length} items · full list in the CSV export.
+          </p>
+        ) : null}
+      </>
+    ),
+  });
+
+  /* 11 · Definitions & methodology */
+  pages.push({
+    title: "Methodology & Definitions",
+    subtitle: "How every number in this report was produced, and what it does not cover.",
+    content: (
+      <>
+        <SubHeading first>Scope</SubHeading>
+        <PdfTable
+          headers={["Field", "Value"]}
+          rows={[
+            ["School", scope?.schoolName || "School"],
+            ["Academic year", scope?.schoolYearLabel || scope?.schoolYearKey || "Active year"],
+            ["Report type", scope?.scopeType || "PERIOD"],
+            ["Period / assessment", scopeLabel(scope)],
+            ["Date range", `${scope?.dateFrom ? new Date(scope.dateFrom).toLocaleDateString() : "—"} → ${scope?.dateTo ? new Date(scope.dateTo).toLocaleDateString() : "—"}`],
+            ["Grade mode", scope?.statusMode || "OFFICIAL"],
+            ["Pass mark", `${threshold}%`],
+            ...filterChips.map((chip) => ["Filter", chip] as [string, string]),
+          ]}
+        />
+
+        <SubHeading>Terms</SubHeading>
+        <div style={{ fontSize: 9.3, lineHeight: 1.55, color: palette.body }}>
+          {(
+            [
+              ["Submitted", "SUBMITTED, ACCEPTED or RELEASED."],
+              ["Official", "ACCEPTED or RELEASED grades only."],
+              ["Provisional", "Also includes SUBMITTED grades that are not reviewed yet."],
+              ["Graded student", "At least one subject with a numeric score."],
+              ["Pass", `Overall average at or above the pass mark (${threshold}%).`],
+              ["Ungraded", "No gradable score. Never counted as a failure."],
+              ["All-zero", "At least one numeric score and every numeric score is 0."],
+              ["Expected cell", "One student × subject room × active structure column × graded component."],
+              ["Teacher complete", "Every expected cell for that room/component has a submitted status."],
+              ["Small group", "Fewer than 5 graded students; pass-rate cells are flagged."],
+              ["Honor band", "Overall average and lowest subject: Principal's List ≥ 90/80, Honor ≥ 85/75, Merit ≥ 80/70."],
+            ] as Array<[string, string]>
+          ).map(([term, definition]) => (
+            <p key={term} style={{ margin: "0 0 5px" }}>
+              <strong>{term}:</strong> {definition}
+            </p>
+          ))}
+        </div>
+
+        <SubHeading>Formulas & conventions</SubHeading>
+        <div style={{ fontSize: 9.3, lineHeight: 1.55, color: palette.body }}>
+          <p style={{ margin: "0 0 5px" }}>
+            <strong>Subject average:</strong> component percentages averaged within each component, then
+            weighted by assessment weight (equal weight when unset).
+          </p>
+          <p style={{ margin: "0 0 5px" }}>
+            <strong>Overall average:</strong> mean of the student's subject averages (each subject counts once).
+          </p>
+          <p style={{ margin: "0 0 5px" }}>
+            <strong>Percentages:</strong> one decimal, rounded half-up. Counts are exact; percentages may not
+            sum to 100 because of rounding.
+          </p>
+          <p style={{ margin: "0 0 5px" }}>
+            <strong>Letter grades:</strong> from the school's grade legend; when bands overlap, the highest
+            matching band wins.
+          </p>
+          <p style={{ margin: 0 }}>
+            <strong>Invalid scores:</strong> negative or above the column maximum are flagged in the audit and
+            excluded from averages.
+          </p>
+        </div>
+
+        <SubHeading>Limitations</SubHeading>
+        <div style={{ fontSize: 9.3, lineHeight: 1.55, color: palette.body }}>
+          <p style={{ margin: "0 0 5px" }}>
+            Rosters and expected cells are a snapshot of current membership and active structures; students
+            who joined mid-year are still counted for earlier assessments.
+          </p>
+          <p style={{ margin: 0 }}>
+            Provisional mode includes unreviewed marks and may change until leadership approves them.
+          </p>
         </div>
       </>
     ),
   });
 
-  pages.push({
-    title: "Definitions",
-    content: (
-      <div style={{ fontSize: 10, lineHeight: 1.6 }}>
-        {[
-          ["Submitted", "SUBMITTED, ACCEPTED or RELEASED."],
-          ["Official", "ACCEPTED or RELEASED grades only."],
-          ["Provisional", "Includes SUBMITTED but unreviewed grades."],
-          ["Pass", "Overall average at or above the school's passing band (default 60)."],
-          ["Ungraded", "No gradable score. Never counted as a failure."],
-          ["All-zero", "At least one numeric score and every numeric score is 0."],
-          ["Expected cell", "One student × subject room × active structure column × graded component."],
-          ["Teacher complete", "Every expected cell for that room/component has a submitted status."],
-          ["Small group", "Fewer than 5 graded students; the pass-rate cell is flagged."],
-        ].map(([term, definition]) => (
-          <p key={term} style={{ margin: "0 0 6px" }}>
-            <strong>{term}:</strong> {definition}
-          </p>
-        ))}
-      </div>
-    ),
-  });
-
   const total = pages.length + 1;
+
   return (
     <div
       aria-hidden="true"
@@ -577,51 +1254,134 @@ export function ReportPrintDocument({
         zIndex: -1,
       }}
     >
+      {/* Cover */}
       <div
         className="report-print-page"
         style={{
           width: PAGE_WIDTH,
           minHeight: PAGE_HEIGHT,
           boxSizing: "border-box",
-          padding: "64px 56px",
+          padding: "54px 50px 40px",
           background: "linear-gradient(160deg, #0f172a 0%, #1e1b4b 100%)",
           color: "#fff",
-          fontFamily: "'Segoe UI', Arial, sans-serif",
+          fontFamily: font,
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
         }}
       >
         <div>
-          <div style={{ fontSize: 11, letterSpacing: 2, textTransform: "uppercase", color: "#a5b4fc", fontWeight: 800 }}>
+          <div
+            style={{
+              fontSize: 11,
+              letterSpacing: 2,
+              textTransform: "uppercase",
+              color: "#a5b4fc",
+              fontWeight: 800,
+            }}
+          >
             GNET SMS · Academic
           </div>
-          <h1 style={{ fontSize: 40, lineHeight: 1.1, margin: "28px 0 12px", letterSpacing: -1 }}>
+          <h1 style={{ fontSize: 40, lineHeight: 1.1, margin: "26px 0 10px", letterSpacing: -1 }}>
             Grade Review Report
           </h1>
-          <p style={{ fontSize: 16, color: "#c7d2fe", maxWidth: 520 }}>
-            {scope?.schoolName || "School"} · {scope?.periodKindLabel || "Term"} ·{" "}
-            {scope?.scopeType === "YEAR"
-              ? "Full year"
-              : scope?.componentLabel || scope?.periodLabel}
+          <p style={{ fontSize: 15, color: "#c7d2fe", margin: 0 }}>
+            {scope?.schoolName || "School"} · {scope?.schoolYearLabel || scope?.schoolYearKey || "Active year"}
+          </p>
+          <p style={{ fontSize: 12, color: "#a5b4fc", margin: "6px 0 0" }}>
+            {scopeLabel(scope)} · Pass mark {threshold}% ·{" "}
+            {scope?.statusMode === "PROVISIONAL" ? "Provisional" : "Official"} grades
           </p>
         </div>
-        <div style={{ fontSize: 11, lineHeight: 1.8, color: "#cbd5e1" }}>
-          <div>Academic year: {scope?.schoolYearLabel || scope?.schoolYearKey || "Active year"}</div>
-          <div>Mode: {scope?.statusMode || "Official"}</div>
-          <div>Generated: {new Date().toLocaleString()}</div>
-          <div>Prepared for: School Leadership</div>
-          <div style={{ marginTop: 18, color: "#fda4af", fontWeight: 700 }}>
-            Staff confidential · Contains student-level records
+
+        <div
+          style={{
+            background: "rgba(255,255,255,0.06)",
+            border: "1px solid rgba(255,255,255,0.14)",
+            borderRadius: 16,
+            padding: "18px 20px",
+            margin: "26px 0",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 9,
+              letterSpacing: 1.4,
+              textTransform: "uppercase",
+              color: "#a5b4fc",
+              fontWeight: 800,
+              marginBottom: 8,
+            }}
+          >
+            Contents
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 24, rowGap: 4 }}>
+            {pages.map((page, index) => (
+              <div
+                key={page.title}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  fontSize: 9.5,
+                  color: "#e2e8f0",
+                }}
+              >
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {page.title}
+                </span>
+                <span style={{ color: "#818cf8", fontVariantNumeric: "tabular-nums" }}>
+                  {index + 2}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
-        <div style={{ fontSize: 10, color: "#94a3b8" }}>
-          Page 1 / {total}
+
+        <div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 18 }}>
+            {[
+              `Pass mark ${threshold}%`,
+              scope?.statusMode || "OFFICIAL",
+              ...filterChips,
+            ].map((chip) => (
+              <span
+                key={chip}
+                style={{
+                  fontSize: 8.5,
+                  fontWeight: 700,
+                  padding: "3px 9px",
+                  borderRadius: 999,
+                  background: "rgba(255,255,255,0.1)",
+                  border: "1px solid rgba(255,255,255,0.16)",
+                  color: "#e2e8f0",
+                }}
+              >
+                {chip}
+              </span>
+            ))}
+          </div>
+          <div style={{ fontSize: 10, lineHeight: 1.8, color: "#cbd5e1" }}>
+            <div>Generated: {new Date().toLocaleString()}</div>
+            <div>Prepared for: School Leadership</div>
+            <div style={{ marginTop: 12, color: "#fda4af", fontWeight: 700 }}>
+              Staff confidential · Contains student-level records
+            </div>
+          </div>
         </div>
+
+        <div style={{ fontSize: 10, color: "#94a3b8" }}>Page 1 / {total}</div>
       </div>
 
       {pages.map((page, index) => (
-        <PdfPage key={page.title} index={index + 2} total={total} title={page.title} scope={scope}>
+        <PdfPage
+          key={page.title}
+          index={index + 2}
+          total={total}
+          title={page.title}
+          subtitle={page.subtitle}
+          scope={scope}
+        >
           {page.content}
         </PdfPage>
       ))}

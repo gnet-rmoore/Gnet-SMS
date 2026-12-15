@@ -33,7 +33,7 @@ const scope = {
   dateTo: null,
   statusMode: "OFFICIAL" as const,
   threshold: 60,
-  filters: {},
+  filters: { classId: "class-1" },
 };
 
 const sections: any = {
@@ -268,9 +268,10 @@ const sections: any = {
 
 const html = renderToStaticMarkup(
   React.createElement(ReportPrintDocument, {
-    filters: {},
     scope: scope as any,
     sections,
+    filterLabels: { classId: "Grade 9 A" },
+    warnings: [{ code: "ROSTER_SNAPSHOT", message: "Roster is a current snapshot" }],
     recommendations: [
       {
         id: "low-submission",
@@ -291,6 +292,9 @@ check(html.includes("Grade Review Report"), "cover renders");
 check(html.includes("Executive summary"), "executive summary renders");
 check(html.includes("Gradebook audit"), "audit page renders");
 check(html.includes("Definitions"), "definitions appendix renders");
+check(html.includes("Class: Grade 9 A"), "active filters render in the PDF");
+check(html.includes("Roster is a current snapshot"), "data warnings render in the PDF");
+check(html.includes("Official"), "the grade mode is stamped");
 check((html.match(/report-print-page/g) || []).length >= 9, "all page shells render");
 
 console.log("");

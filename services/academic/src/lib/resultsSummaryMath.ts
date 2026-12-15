@@ -77,7 +77,15 @@ export function passThresholdFromScales(
 }
 
 export function letterFromScales(score: number, scales: ScoreScale[]): string | null {
-  const hit = scales.find((s) => score >= s.minScore && score <= s.maxScore);
+  if (!Number.isFinite(score)) return null;
+  // Legend bands can overlap on their boundaries (0-60, 60-70, ...). Take the
+  // highest band that still contains the score instead of whichever was
+  // declared first, so a boundary score never falls into the lower band.
+  let hit: ScoreScale | null = null;
+  for (const scale of scales) {
+    if (score < scale.minScore || score > scale.maxScore) continue;
+    if (!hit || scale.minScore > hit.minScore) hit = scale;
+  }
   return hit ? hit.gradeLetter : null;
 }
 

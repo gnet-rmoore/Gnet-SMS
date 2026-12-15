@@ -656,6 +656,9 @@ export function ReportsTab() {
                     ["Draft", sections.submission?.draftCells ?? 0, "—"],
                     ["Returned", sections.submission?.returnedCells ?? 0, "—"],
                     ["Missing", sections.submission?.missingCells ?? 0, "—"],
+                    ...((sections.submission?.otherCells ?? 0) > 0
+                      ? [["Other status", sections.submission?.otherCells ?? 0, "—"]]
+                      : []),
                   ]}
                 />
               }
@@ -663,7 +666,7 @@ export function ReportsTab() {
             <ReportChartFrame
               title="Pass / fail / ungraded"
               takeaway={`${sections.passFail?.passPctOfGraded ?? 0}% of graded students passed. ${sections.passFail?.ungraded ?? 0} students are ungraded and are not counted as failures.`}
-              caption={`Pass mark ${sections.passFail?.threshold ?? 0}%. Official mode uses accepted grades only.`}
+              caption={`Pass mark ${sections.passFail?.threshold ?? 0}%. Official mode uses accepted grades only. ${sections.passFail?.partiallyGraded ?? 0} graded student(s) have fewer than 3 subjects and are counted above.`}
               chart={<PassFailDonut data={sections.passFail} />}
               table={
                 <ReportMiniTable
@@ -821,7 +824,7 @@ export function ReportsTab() {
           <SectionGate loaded={hasSection("promotion")} title="double-promotion candidates" error={errorFor("promotion")} onRetry={() => progressive.retrySection("promotion")}>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
             <h3 className="text-sm font-extrabold tracking-tight text-slate-900">Double-promotion candidates</h3>
-            <p className="mb-3 mt-1 text-xs text-slate-500">Advisory only. The Principal must approve; nothing is written to promotion records.</p>
+            <p className="mb-3 mt-1 text-xs text-slate-500">Advisory only. The Principal must approve; nothing is written to promotion records. Suspended students are excluded.</p>
             {(sections.doublePromotion || []).length ? (
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {(sections.doublePromotion || []).map((candidate) => (
@@ -877,7 +880,7 @@ export function ReportsTab() {
                 onChange={(event) => update({ auditFilter: event.target.value || null })}
               >
                 <option value="">{r("allAuditRows", "All audit rows")}</option>
-                {["NO_GRADES", "ZERO_ONLY", "HAS_ZERO", "PARTIAL", "COMPLETE", "DRAFT_ONLY", "INVALID", "ORPHAN_COLUMN", "OUT_OF_SCOPE_COLUMN", "INVALID_SCORE", "DUPLICATE_SLOT"].map((filter) => (
+                {["NO_GRADES", "ZERO_ONLY", "HAS_ZERO", "PARTIAL", "COMPLETE", "DRAFT_ONLY", "INVALID", "ORPHAN_COLUMN", "OUT_OF_SCOPE_COLUMN", "UNATTACHED_ENTRY", "INVALID_SCORE", "DUPLICATE_SLOT"].map((filter) => (
                   <option key={filter} value={filter}>{filter.replaceAll("_", " ")}</option>
                 ))}
               </select>
@@ -904,7 +907,7 @@ export function ReportsTab() {
             </div>
             <div className="mt-3">
               <ReportMiniTable
-                headers={["Student", "Class", "Division", "Expected", "Scored", "Zero", "Average", "Class", "Flags"]}
+                headers={["Student", "Class", "Division", "Expected", "Scored", "Zero", "Avg %", "Classification", "Flags"]}
                 rows={(sections.audit?.rows || []).map((row) => [
                   row.name,
                   row.className,
@@ -973,10 +976,26 @@ export function ReportsTab() {
           {/* Hidden A4 pages captured by the client-side PDF engine. */}
           {progressive.exporting ? (
             <ReportPrintDocument
-              filters={filters}
               scope={scope}
               sections={sections}
               recommendations={sections.recommendations || []}
+              filterLabels={{
+                classId: classrooms.find((room) => room.id === filters.classId)?.name,
+                divisionId: divisions.find((division) => division.id === filters.divisionId)?.name,
+                stream:
+                  filters.stream === "ARTS"
+                    ? "Arts"
+                    : filters.stream === "SCIENCE"
+                      ? "Science"
+                      : undefined,
+                gender:
+                  filters.gender === "MALE"
+                    ? "Male"
+                    : filters.gender === "FEMALE"
+                      ? "Female"
+                      : undefined,
+              }}
+              warnings={firstQuery.data?.warnings || []}
             />
           ) : null}
         </>

@@ -54,6 +54,8 @@ export type SubmissionCompliance = {
   missingCells: number;
   draftCells: number;
   returnedCells: number;
+  /** Expected cells whose latest entry has a status outside the known sets. */
+  otherCells?: number;
   submittedPct: number;
   unsubmittedPct: number;
   studentsWithCompleteSubmissions: number;
@@ -106,6 +108,8 @@ export type PassFailOverview = {
   passed: number;
   failed: number;
   ungraded: number;
+  /** Graded students below the 3-subject ranking minimum. */
+  partiallyGraded?: number;
   incompleteOnly: number;
   passPctOfGraded: number;
   failPctOfGraded: number;
@@ -184,6 +188,8 @@ export type DoublePromotionCandidate = {
   rankInDivision: number | null;
   criteria: Array<{ key: string; label: string; met: boolean; value: string; required: string }>;
   blockers: string[];
+  /** Every default criterion is met (Principal still decides). */
+  eligible?: boolean;
   confidence: "HIGH" | "MEDIUM" | "LOW";
 };
 

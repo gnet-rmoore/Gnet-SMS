@@ -122,6 +122,8 @@ type ReportContext = {
   componentById: Map<string, Any>;
   periodById: Map<string, Any>;
   allClassrooms: ClassroomRef[];
+  /** Classrooms limited to the report's academic year. */
+  yearClassrooms: ClassroomRef[];
   homeroomById: Map<string, ClassroomRef>;
   subjectRooms: ClassroomRef[];
   studentStreams: Map<string, "ARTS" | "SCIENCE" | null>;
@@ -475,15 +477,24 @@ async function loadContext(
     );
 
   const batches = components.length
-    ? await prisma.gradeSubmissionBatch.findMany({
-        where: {
-          schoolId,
-          OR: [
-            { examComponentId: { in: components.map((component) => String(component.id)) } },
-            ...(examIds.length ? [{ examId: { in: examIds } }] : []),
-          ],
-        },
-      })
+    ? (
+        await prisma.gradeSubmissionBatch.findMany({
+          where: {
+            schoolId,
+            OR: [
+              { examComponentId: { in: components.map((component) => String(component.id)) } },
+              ...(examIds.length ? [{ examId: { in: examIds } }] : []),
+            ],
+          },
+        })
+      ).filter(
+        // Same class scope as the entries: a class filter must not leak other
+        // classes' batches into review times or the backlog recommendation.
+        (batch) =>
+          !input.classId ||
+          batch.classId === input.classId ||
+          scopedRoomIds.has(batch.classId)
+      )
     : [];
 
   const allUserIds = [
@@ -578,20 +589,27 @@ async function loadContext(
     string,
     Awaited<ReturnType<typeof resolveClassroomSubjectScope>>
   >();
-  for (const room of subjectRooms) {
-    if (!components.length) break;
-    subjectScopeByRoom.set(
-      room.id,
-      await resolveClassroomSubjectScope({
-        schoolId,
-        subjectId: room.subjectId,
-        classroomId: room.id,
-        classGroupId: room.parentClassroomId,
-        classroomStream: room.stream,
-        classroomPolicy: room.streamPolicy,
-        cache: streamCache,
-      })
-    );
+  if (components.length) {
+    // Each room scope is a DB round trip: resolve a bounded batch in parallel
+    // instead of awaiting one room at a time.
+    for (const group of chunk(subjectRooms, 8)) {
+      await Promise.all(
+        group.map(async (room) => {
+          subjectScopeByRoom.set(
+            room.id,
+            await resolveClassroomSubjectScope({
+              schoolId,
+              subjectId: room.subjectId,
+              classroomId: room.id,
+              classGroupId: room.parentClassroomId,
+              classroomStream: room.stream,
+              classroomPolicy: room.streamPolicy,
+              cache: streamCache,
+            })
+          );
+        })
+      );
+    }
   }
 
   const expectedCells: ExpectedCell[] = [];
@@ -742,6 +760,7 @@ async function loadContext(
   // Student summaries (official or provisional).
   const allowedStatuses = input.statusMode === "OFFICIAL" ? OFFICIAL : PROVISIONAL;
   const outcomeRows = [];
+  let invalidOutcomeEntries = 0;
   for (const entry of latestEntries.values()) {
     const componentId = entry.resolvedComponentId;
     if (!componentId || !componentById.has(String(componentId))) continue;
@@ -759,12 +778,31 @@ async function loadContext(
     // Orphans stay visible in the audit instead of silently changing averages.
     if (entry.structureColumnId && !expected) continue;
     const component = componentById.get(String(componentId));
+    const maxScore = entryMaxScore(entry, expected?.maxScore ?? 10);
+    const rawScore = entry.score == null ? null : Number(entry.score);
+    // Negative or over-maximum scores are data errors: the audit flags them,
+    // and they must not silently count as (clamped) perfect marks here.
+    if (
+      rawScore != null &&
+      (!Number.isFinite(rawScore) || rawScore < 0 || rawScore > maxScore)
+    ) {
+      invalidOutcomeEntries++;
+      continue;
+    }
     outcomeRows.push({
       studentId: entry.studentId,
       subjectId: entry.subjectId,
       componentId: String(componentId),
       weightPct: component?.weightPct ?? null,
-      percent: entryPercent(entry, expected?.maxScore ?? 10),
+      percent: entryPercent(entry, maxScore),
+    });
+  }
+  if (invalidOutcomeEntries) {
+    warnings.push({
+      code: "INVALID_SCORES_EXCLUDED",
+      message:
+        "Some scores were negative or above the column maximum. They are flagged in the audit and excluded from averages.",
+      count: invalidOutcomeEntries,
     });
   }
   const rawOutcomes = summarizeStudentOutcomes(outcomeRows);
@@ -871,6 +909,7 @@ async function loadContext(
     componentById,
     periodById,
     allClassrooms,
+    yearClassrooms,
     homeroomById,
     subjectRooms,
     studentStreams,
@@ -914,6 +953,7 @@ function buildSubmissionCompliance(context: ReportContext) {
   let draft = 0;
   let returned = 0;
   let missing = 0;
+  let other = 0;
   const byComponent = new Map<string, { label: string; expected: number; submitted: number }>();
   const byStream = new Map<string, { expected: number; submitted: number }>();
 
@@ -943,6 +983,7 @@ function buildSubmissionCompliance(context: ReportContext) {
     } else if (!entry) missing++;
     else if (String(entry.status) === "DRAFT") draft++;
     else if (String(entry.status) === "REJECTED") returned++;
+    else other++;
 
     byComponent.set(cell.examComponentId, comp);
     byStream.set(cell.stream || "DEFAULT", stream);
@@ -976,6 +1017,7 @@ function buildSubmissionCompliance(context: ReportContext) {
     missingCells: missing,
     draftCells: draft,
     returnedCells: returned,
+    otherCells: other,
     submittedPct: pct(submitted, context.expectedCells.length),
     unsubmittedPct: pct(context.expectedCells.length - submitted, context.expectedCells.length),
     studentsWithCompleteSubmissions: completeStudents,
@@ -1017,6 +1059,14 @@ export function buildTeacherRows(context: ReportContext) {
     list.push(cell);
     expectedByRoomComponent.set(key, list);
   }
+  // One pass over entries instead of filtering the whole list per assignment.
+  const entriesByTeacherRoomComponent = new Map<string, Any[]>();
+  for (const entry of context.entries) {
+    const key = `${entry.enteredBy}|${entry.resolvedComponentId}|${entry.classId}`;
+    const list = entriesByTeacherRoomComponent.get(key) || [];
+    list.push(entry);
+    entriesByTeacherRoomComponent.set(key, list);
+  }
 
   for (const [key, cells] of expectedByRoomComponent) {
     const [roomId, componentId] = key.split("|");
@@ -1036,12 +1086,10 @@ export function buildTeacherRows(context: ReportContext) {
     const complete = submittedSlots === cells.length;
 
     for (const member of members) {
-      const teacherEntries = context.entries.filter(
-        (entry) =>
-          entry.resolvedComponentId === componentId &&
-          entry.classId === roomId &&
-          entry.enteredBy === member.userId
-      );
+      const teacherEntries =
+        entriesByTeacherRoomComponent.get(
+          `${member.userId}|${componentId}|${roomId}`
+        ) || [];
       const batch = context.batches.find(
         (item) =>
           item.teacherId === member.userId &&
@@ -1098,8 +1146,12 @@ export function buildTeacherRows(context: ReportContext) {
     const completeAssignments = list.filter(
       (item) => item.role !== "ASSISTANT" && item.complete
     ).length;
-    const lateAssignments = list.filter((item) => item.late).length;
-    const noDeadlineAssignments = list.filter((item) => !item.closesAt).length;
+    const lateAssignments = list.filter(
+      (item) => item.role !== "ASSISTANT" && item.late
+    ).length;
+    const noDeadlineAssignments = list.filter(
+      (item) => item.role !== "ASSISTANT" && !item.closesAt
+    ).length;
     const pendingAssignments = Math.max(0, expectedAssignments - submittedAssignments);
     const status =
       expectedAssignments === 0
@@ -1169,6 +1221,7 @@ function buildPassFail(context: ReportContext) {
     passed,
     failed,
     ungraded,
+    partiallyGraded: graded.filter((item) => item.subjectsGraded < 3).length,
     incompleteOnly,
     passPctOfGraded: pct(passed, graded.length),
     failPctOfGraded: pct(failed, graded.length),
@@ -1187,11 +1240,13 @@ function buildPassFail(context: ReportContext) {
       : null,
     highestScore: averages.length ? averages[averages.length - 1] : null,
     lowestScore: averages.length ? averages[0] : null,
-    letterDistribution: [...letters.entries()].map(([letter, count]) => ({
-      letter,
-      count,
-      pct: pct(count, graded.length),
-    })),
+    letterDistribution: [...letters.entries()]
+      .map(([letter, count]) => ({
+        letter,
+        count,
+        pct: pct(count, graded.length),
+      }))
+      .sort((a, b) => b.count - a.count || a.letter.localeCompare(b.letter)),
   };
 }
 
@@ -1413,14 +1468,21 @@ function buildPerformers(context: ReportContext) {
   });
   const withRank = (map: Map<string, Array<(typeof rows)[number] & { rank: number }>>, key: string) =>
     (map.get(key) || []).map((row) => ({ ...row, rank: row.rank }));
-  const school = rankGroups(rows, () => "ALL", { minSubjects: 3, topN: context.scope.topN });
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+  const school = rankGroups(rows, () => "ALL", {
+    minSubjects: 3,
+    topN: context.scope.topN,
+    tieBreak: byName,
+  });
   const byDivision = rankGroups(rows, (row) => row.divisionId || "unassigned", {
     minSubjects: 3,
     topN: context.scope.topN,
+    tieBreak: byName,
   });
   const byClass = rankGroups(rows, (row) => row.classId || "unassigned", {
     minSubjects: 3,
     topN: context.scope.topN,
+    tieBreak: byName,
   });
   return {
     qualifications: { minSubjects: 3, minAverage: 0 },
@@ -1472,21 +1534,23 @@ function buildHonorRoll(context: ReportContext) {
     })
     .filter((row) => row.band !== null);
 
-  const classRanks = rankGroups(rows, (row) => row.classId || "unassigned", { topN: 500 });
-  const divisionRanks = rankGroups(rows, (row) => row.divisionName, { topN: 500 });
+  const classRanks = rankGroups(rows, (row) => row.classId || "unassigned", {
+    topN: 500,
+    tieBreak: (a, b) => a.name.localeCompare(b.name),
+  });
+  const divisionRanks = rankGroups(rows, (row) => row.divisionName, {
+    topN: 500,
+    tieBreak: (a, b) => a.name.localeCompare(b.name),
+  });
   for (const row of rows) {
     row.rankInClass =
       classRanks.get(row.classId || "unassigned")?.find((item) => item.studentId === row.studentId)?.rank ?? null;
     row.rankInDivision =
       divisionRanks.get(row.divisionName)?.find((item) => item.studentId === row.studentId)?.rank ?? null;
   }
-  // Only the highest marks in each honor band (ties at the cutoff are kept).
-  const limited = [
-    ...rankGroups(rows, (row) => row.band || "NONE", {
-      topN: Math.max(1, context.scope.topN || 10),
-    }).values(),
-  ].flat();
-  return limited.sort((a, b) => b.overallAverage - a.overallAverage);
+  // Full ranked list: the UI and PDF decide how many to display so the band
+  // counts they show stay exact.
+  return [...rows].sort((a, b) => b.overallAverage - a.overallAverage);
 }
 
 function buildDoublePromotion(context: ReportContext) {
@@ -1590,23 +1654,47 @@ function buildDoublePromotion(context: ReportContext) {
       rankInDivision: null,
       criteria,
       blockers,
+      eligible: blockers.length === 0,
       confidence,
     };
   });
 
-  const byClass = rankGroups(rows, (row) => row.classId || "unassigned", { topN: 500 });
-  const byDivision = rankGroups(rows, (row) => row.divisionName, { topN: 500 });
+  const byClass = rankGroups(rows, (row) => row.classId || "unassigned", {
+    topN: 500,
+    tieBreak: (a, b) => a.name.localeCompare(b.name),
+  });
+  const byDivision = rankGroups(rows, (row) => row.divisionName, {
+    topN: 500,
+    tieBreak: (a, b) => a.name.localeCompare(b.name),
+  });
   for (const row of rows) {
     row.rankInClass =
       byClass.get(row.classId || "unassigned")?.find((item) => item.studentId === row.studentId)?.rank ?? null;
     row.rankInDivision =
       byDivision.get(row.divisionName)?.find((item) => item.studentId === row.studentId)?.rank ?? null;
   }
-  // Top ten double-promotion candidates for the whole school, nothing more.
-  const candidates = rows.filter((row) => row.proposedGradeLevelId);
-  return candidates
-    .sort((a, b) => b.overallAverage - a.overallAverage)
-    .slice(0, 10);
+  // Eligible candidates first (never cut), then the best blocked samples so
+  // the criteria view stays useful without returning every student.
+  const candidates = rows.filter(
+    (row) =>
+      row.proposedGradeLevelId &&
+      !context.suspendedStudentIds.has(row.studentId)
+  );
+  const sorted = candidates.sort((a, b) => b.overallAverage - a.overallAverage);
+  const eligible = sorted.filter((row) => row.blockers.length === 0);
+  const blocked = sorted.filter((row) => row.blockers.length > 0).slice(0, 10);
+  return [...eligible, ...blocked];
+}
+
+/** Shared audit filter predicate: classification, flags, completeness or zero profile. */
+function auditRowMatches(row: Any, filter: string | null): boolean {
+  if (!filter) return true;
+  return (
+    row.classification === filter ||
+    row.flags.includes(filter) ||
+    row.completeness === filter ||
+    row.zeroProfile === filter
+  );
 }
 
 export function buildAudit(context: ReportContext, input: ReportScopeInput) {
@@ -1695,6 +1783,7 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
         ) || 0) > 1
     );
     const hasIncomplete = entries.some((entry) => entry.isIncomplete);
+    const hasUnattached = entries.some((entry) => !entry.resolvedComponentId);
     const hasLateDraft = entries.some((entry) => {
       if (String(entry.status) !== "DRAFT") return false;
       const closesAt = entry.resolvedComponentId
@@ -1720,8 +1809,28 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
       hasLateDraft,
       hasEmptySubject,
       hasOutOfScope,
+      hasUnattached,
     });
-    const values = numericEntries.map((entry) => Number(entry.score));
+    // Normalise each score by its own column maximum: a raw mean across
+    // columns with different max scores is not a grade. Invalid scores are
+    // flagged separately and do not pollute the average.
+    const averages = numericEntries
+      .map((entry) => {
+        const cell = context.expectedBySlot.get(
+          slotKey({
+            studentId: entry.studentId,
+            subjectId: entry.subjectId,
+            classId: entry.classId,
+            examComponentId: entry.resolvedComponentId,
+            structureColumnId: entry.structureColumnId,
+          })
+        );
+        const max = entryMaxScore(entry, cell?.maxScore ?? 10);
+        const score = Number(entry.score);
+        if (max <= 0 || !Number.isFinite(score) || score < 0 || score > max) return null;
+        return (score / max) * 100;
+      })
+      .filter((value): value is number => value != null);
     rows.push({
       studentId,
       name: dim.name,
@@ -1735,7 +1844,9 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
       scoredCells: numericEntries.length,
       missingCells,
       zeroCells,
-      numericAverage: values.length ? round2(values.reduce((sum, value) => sum + value, 0) / values.length) : null,
+      numericAverage: averages.length
+        ? round2(averages.reduce((sum, value) => sum + value, 0) / averages.length)
+        : null,
       classification: audit.classification,
       completeness: audit.completeness,
       zeroProfile: audit.zeroProfile,
@@ -1758,13 +1869,7 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
       a.name.localeCompare(b.name)
   );
   const filtered = input.auditFilter
-    ? allSorted.filter(
-        (row) =>
-          row.classification === input.auditFilter ||
-          row.flags.includes(input.auditFilter) ||
-          row.completeness === input.auditFilter ||
-          row.zeroProfile === input.auditFilter
-      )
+    ? allSorted.filter((row) => auditRowMatches(row, input.auditFilter))
     : allSorted;
   const start = (input.page - 1) * input.pageSize;
   const noGrades = rows.filter((row) => row.classification === "NO_GRADES").length;
@@ -1852,7 +1957,10 @@ export function buildRecommendations(context: ReportContext, sections: Any): Sch
       `${sections.submission.submittedPct}% of expected grade cells were submitted.`,
       { submittedPct: sections.submission.submittedPct }
     );
-  } else if (sections.submission.submittedPct < 95) {
+  } else if (
+    sections.submission.expectedCells > 0 &&
+    sections.submission.submittedPct < 95
+  ) {
     push(
       "SUBMISSION_RATE_WATCH",
       "WARNING",
@@ -1993,7 +2101,8 @@ type CachedReportEntry = {
   context: ReportContext;
   sections: Record<string, Any>;
   auditAllRows: Any[];
-  auditKey: string | null;
+  /** Full, page-independent audit computed once per scope. */
+  auditBase: { summary: Any; allRows: Any[] } | null;
   expiresAt: number;
 };
 
@@ -2013,7 +2122,18 @@ function buildTrend(context: ReportContext) {
     const expected = context.expectedCells.filter(
       (cell) => String(cell.periodId) === periodId
     );
-    const roster = new Set(expected.map((cell) => cell.studentId));
+    const periodRows = context.outcomeRows.filter((row) =>
+      componentIds.has(String(row.componentId))
+    );
+    const periodOutcomes = applyPassPolicy(
+      summarizeStudentOutcomes(periodRows),
+      context.scope.threshold,
+      "OVERALL"
+    );
+    const roster = new Set([
+      ...expected.map((cell) => cell.studentId),
+      ...periodOutcomes.keys(),
+    ]);
     let submittedCells = 0;
     for (const cell of expected) {
       const key = slotKey({
@@ -2026,14 +2146,6 @@ function buildTrend(context: ReportContext) {
       const entry = context.latestEntries.get(key);
       if (entry && SUBMITTED.has(String(entry.status))) submittedCells++;
     }
-    const periodRows = context.outcomeRows.filter((row) =>
-      componentIds.has(String(row.componentId))
-    );
-    const periodOutcomes = applyPassPolicy(
-      summarizeStudentOutcomes(periodRows),
-      context.scope.threshold,
-      "OVERALL"
-    );
     const graded = [...periodOutcomes.values()];
     const passed = graded.filter((outcome) => outcome.passed).length;
     return {
@@ -2064,15 +2176,22 @@ export function buildTeacherPerformance(
   teacherRows: Any[],
   auditAllRows: Any[]
 ) {
+  const entriesByTeacher = new Map<string, Any[]>();
+  for (const entry of context.entries) {
+    const list = entriesByTeacher.get(entry.enteredBy) || [];
+    list.push(entry);
+    entriesByTeacher.set(entry.enteredBy, list);
+  }
   return teacherRows.map((row) => {
-    const accepted = context.entries.filter(
-      (entry) => entry.enteredBy === row.teacherId && entry.status === "ACCEPTED"
-    ).length;
-    const rejected = context.entries.filter(
-      (entry) => entry.enteredBy === row.teacherId && entry.status === "REJECTED"
-    ).length;
-    const submitted = context.entries.filter(
-      (entry) => entry.enteredBy === row.teacherId && SUBMITTED.has(String(entry.status))
+    // Respect the same student filters as the rest of the report; the raw
+    // entry list is only class-scoped.
+    const teacherEntries = (entriesByTeacher.get(row.teacherId) || []).filter(
+      (entry) => context.allowedStudentIds.has(entry.studentId)
+    );
+    const accepted = teacherEntries.filter((entry) => entry.status === "ACCEPTED").length;
+    const rejected = teacherEntries.filter((entry) => entry.status === "REJECTED").length;
+    const submitted = teacherEntries.filter((entry) =>
+      SUBMITTED.has(String(entry.status))
     ).length;
     const reviewed = accepted + rejected;
     const acceptanceRate = reviewed ? pct(accepted, reviewed) : null;
@@ -2080,7 +2199,13 @@ export function buildTeacherPerformance(
       ? row.completeAssignments / row.expectedAssignments
       : null;
     const timeliness = row.submittedAssignments
-      ? (row.submittedAssignments - row.lateAssignments) / row.submittedAssignments
+      ? Math.min(
+          1,
+          Math.max(
+            0,
+            (row.submittedAssignments - row.lateAssignments) / row.submittedAssignments
+          )
+        )
       : null;
     const acceptance = acceptanceRate != null ? acceptanceRate / 100 : null;
     const reviewHours = context.batches
@@ -2093,12 +2218,16 @@ export function buildTeacherPerformance(
       .filter((value) => Number.isFinite(value) && value >= 0)
       .sort((a, b) => a - b);
     const medianReviewHours = reviewHours.length
-      ? round2(reviewHours[Math.floor(reviewHours.length / 2)])
+      ? round2(
+          reviewHours.length % 2
+            ? reviewHours[(reviewHours.length - 1) / 2]
+            : (reviewHours[reviewHours.length / 2 - 1] + reviewHours[reviewHours.length / 2]) / 2
+        )
       : null;
     const teacherStudentIds = new Set<string>(
-      (row.classes as string[]).flatMap(
-        (classId: string) => context.roomStudentIds.get(classId) || []
-      )
+      (row.classes as string[])
+        .flatMap((classId: string) => context.roomStudentIds.get(classId) || [])
+        .filter((studentId: string) => context.allowedStudentIds.has(studentId))
     );
     const teacherOutcomes = [...teacherStudentIds]
       .map((studentId: string) => context.outcomes.get(studentId))
@@ -2106,16 +2235,18 @@ export function buildTeacherPerformance(
     const studentPassRate = teacherOutcomes.length
       ? pct(teacherOutcomes.filter((outcome) => outcome.passed).length, teacherOutcomes.length)
       : null;
-    const invalidScores = context.entries.filter(
-      (entry) =>
-        entry.enteredBy === row.teacherId &&
-        entry.score != null &&
-        Number(entry.score) < 0
+    const invalidScores = teacherEntries.filter(
+      (entry) => entry.score != null && Number(entry.score) < 0
     ).length;
-    const zeroOnlyStudents = auditAllRows.filter(
-      (student: Any) =>
-        student.classification === "ZERO_ONLY" && row.classes.includes(student.classId)
-    ).length;
+    const zeroOnlyStudents = new Set(
+      auditAllRows
+        .filter(
+          (student: Any) =>
+            student.classification === "ZERO_ONLY" &&
+            row.classes.includes(student.classId)
+        )
+        .map((student: Any) => student.studentId)
+    ).size;
     const dataQuality =
       1 - Math.min(1, (invalidScores + zeroOnlyStudents) / Math.max(1, row.expectedAssignments));
     const weighted = [
@@ -2126,10 +2257,16 @@ export function buildTeacherPerformance(
     ].filter((item) => item.value != null) as Array<{ value: number; weight: number }>;
     const weightSum = weighted.reduce((sum, item) => sum + item.weight, 0);
     const indexScore = weightSum
-      ? round2(
-          (weighted.reduce((sum, item) => sum + item.value * item.weight, 0) /
-            weightSum) *
-            100
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            round2(
+              (weighted.reduce((sum, item) => sum + item.value * item.weight, 0) /
+                weightSum) *
+                100
+            )
+          )
         )
       : null;
     const indexBand =
@@ -2153,11 +2290,8 @@ export function buildTeacherPerformance(
       entriesSubmitted: submitted,
       entriesAccepted: accepted,
       entriesRejected: rejected,
-      entriesReopened: context.entries.filter(
-        (entry) =>
-          entry.enteredBy === row.teacherId &&
-          entry.status === "DRAFT" &&
-          entry.reviewedBy
+      entriesReopened: teacherEntries.filter(
+        (entry) => entry.status === "DRAFT" && entry.reviewedBy
       ).length,
       acceptanceRate,
       rejectionRate: reviewed ? pct(rejected, reviewed) : null,
@@ -2206,8 +2340,9 @@ async function ensureSection(
   key: string,
   schoolId: string,
   input: ReportScopeInput
-): Promise<void> {
-  if (key !== "audit" && entry.sections[key] !== undefined) return;
+): Promise<Any> {
+  // Audit is page/filter dependent: always rebuild it from the cached base.
+  if (key !== "audit" && entry.sections[key] !== undefined) return entry.sections[key];
 
   if (key === "teacherPerformance") {
     await ensureSection(entry, "teachers", schoolId, input);
@@ -2228,21 +2363,17 @@ async function ensureSection(
 
   switch (key) {
     case "submission":
-      entry.sections.submission = buildSubmissionCompliance(entry.context);
-      break;
+      return (entry.sections.submission = buildSubmissionCompliance(entry.context));
     case "teachers":
-      entry.sections.teachers = buildTeacherRows(entry.context);
-      break;
+      return (entry.sections.teachers = buildTeacherRows(entry.context));
     case "passFail":
-      entry.sections.passFail = buildPassFail(entry.context);
-      break;
+      return (entry.sections.passFail = buildPassFail(entry.context));
     case "breakdowns":
-      entry.sections.breakdowns = buildBreakdowns(entry.context);
-      break;
+      return (entry.sections.breakdowns = buildBreakdowns(entry.context));
     case "demographics": {
       const data = await buildDemographics(
         schoolId,
-        entry.context.allClassrooms.filter((room) => !room.subjectId)
+        entry.context.yearClassrooms.filter((room) => !room.subjectId)
       );
       data.school = {
         ...entry.context.schoolInfo,
@@ -2250,52 +2381,56 @@ async function ensureSection(
         name: entry.context.scope.schoolName,
         slug: entry.context.scope.schoolSlug,
       };
-      data.totals.classes = entry.context.allClassrooms.filter((room) => !room.subjectId).length;
-      data.totals.subjectRooms = entry.context.allClassrooms.filter((room) => room.subjectId).length;
-      entry.sections.demographics = data;
-      break;
+      data.totals.classes = entry.context.yearClassrooms.filter((room) => !room.subjectId).length;
+      data.totals.subjectRooms = entry.context.yearClassrooms.filter((room) => room.subjectId).length;
+      return (entry.sections.demographics = data);
     }
     case "performers":
-      entry.sections.performers = buildPerformers(entry.context);
-      break;
+      return (entry.sections.performers = buildPerformers(entry.context));
     case "honorRoll":
-      entry.sections.honorRoll = buildHonorRoll(entry.context);
-      break;
+      return (entry.sections.honorRoll = buildHonorRoll(entry.context));
     case "doublePromotion":
-      entry.sections.doublePromotion = buildDoublePromotion(entry.context);
-      break;
+      return (entry.sections.doublePromotion = buildDoublePromotion(entry.context));
     case "audit": {
-      const auditKey = `${input.auditFilter || ""}:${input.page}:${input.pageSize}`;
-      if (entry.sections.audit && entry.auditKey === auditKey) break;
-      const result = buildAudit(entry.context, input);
-      entry.auditAllRows = result.allRows;
-      entry.auditKey = auditKey;
-      entry.sections.audit = {
-        summary: result.summary,
-        rows: result.rows,
-        total: result.total,
-        page: result.page,
-        pageSize: result.pageSize,
-      };
-      break;
+      // The full audit is page-independent: compute it once per scope, then
+      // filter and slice per request. This also keeps `auditAllRows` stable
+      // for teacher performance when two pages are requested concurrently.
+      if (!entry.auditBase) {
+        const base = buildAudit(entry.context, {
+          ...input,
+          auditFilter: null,
+          page: 1,
+          pageSize: Number.MAX_SAFE_INTEGER,
+        });
+        entry.auditBase = { summary: base.summary, allRows: base.allRows };
+      }
+      entry.auditAllRows = entry.auditBase.allRows;
+      const filtered = entry.auditBase.allRows.filter((row) =>
+        auditRowMatches(row, input.auditFilter)
+      );
+      const start = (input.page - 1) * input.pageSize;
+      return (entry.sections.audit = {
+        summary: entry.auditBase.summary,
+        rows: filtered.slice(start, start + input.pageSize),
+        total: filtered.length,
+        page: input.page,
+        pageSize: input.pageSize,
+      });
     }
     case "teacherPerformance":
-      entry.sections.teacherPerformance = buildTeacherPerformance(
+      return (entry.sections.teacherPerformance = buildTeacherPerformance(
         entry.context,
         entry.sections.teachers || [],
         entry.auditAllRows
-      );
-      break;
+      ));
     case "trend":
-      entry.sections.trend = buildTrend(entry.context);
-      break;
+      return (entry.sections.trend = buildTrend(entry.context));
     case "recommendations":
-      entry.sections.recommendations = buildRecommendations(entry.context, {
+      return (entry.sections.recommendations = buildRecommendations(entry.context, {
         ...entry.sections,
-      });
-      break;
+      }));
     default:
-      entry.sections[key] = null;
+      return (entry.sections[key] = null);
   }
 }
 
@@ -2318,7 +2453,7 @@ async function reportEntry(
     context,
     sections: {},
     auditAllRows: [],
-    auditKey: null,
+    auditBase: null,
     expiresAt: now + REPORT_CACHE_TTL_MS,
   };
   for (const [cacheKey, value] of reportCache) {
@@ -2341,11 +2476,12 @@ export const gradeReviewReportService = {
   ): Promise<GradeReviewReportPayload> {
     const entry = await reportEntry(schoolId, input);
     const keys = SECTION_KEYS[section] || SECTION_KEYS.overview;
-    for (const key of keys) {
-      await ensureSection(entry, key, schoolId, input);
-    }
     const data: Record<string, Any> = {};
-    for (const key of keys) data[key] = entry.sections[key];
+    // Read each section from the value this request built, not from the shared
+    // entry: a concurrent request for another audit page must not swap it.
+    for (const key of keys) {
+      data[key] = await ensureSection(entry, key, schoolId, input);
+    }
     return {
       scope: entry.context.scope,
       generatedAt: new Date().toISOString(),

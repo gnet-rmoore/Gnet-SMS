@@ -49,8 +49,11 @@ const TOOLTIP_STYLE = {
 const AXIS = { fill: "#64748b", fontSize: 11, fontWeight: 600 } as const;
 
 function ChartHeight({ children }: { children: React.ReactElement }) {
+  // Fill the caller's height: the web tab gives the frame a fixed height and
+  // the PDF gives each figure an exact A4-safe height. The minimum keeps a
+  // chart visible if a future caller forgets to size its container.
   return (
-    <div className="h-64 w-full">
+    <div className="h-full min-h-40 w-full">
       <ResponsiveContainer width="100%" height="100%">
         {children}
       </ResponsiveContainer>
@@ -65,6 +68,7 @@ export function SubmissionCompositionChart({ data }: { data?: SubmissionComplian
       submitted: data?.submittedCells ?? 0,
       draft: data?.draftCells ?? 0,
       returned: data?.returnedCells ?? 0,
+      other: data?.otherCells ?? 0,
       missing: data?.missingCells ?? 0,
     },
   ];
@@ -78,6 +82,7 @@ export function SubmissionCompositionChart({ data }: { data?: SubmissionComplian
         <Bar dataKey="submitted" name="Submitted" stackId="a" fill={REPORT_COLORS.submitted} isAnimationActive={false} />
         <Bar dataKey="draft" name="Draft" stackId="a" fill={REPORT_COLORS.pending} isAnimationActive={false} />
         <Bar dataKey="returned" name="Returned" stackId="a" fill={REPORT_COLORS.returned} isAnimationActive={false} />
+        <Bar dataKey="other" name="Other" stackId="a" fill="#94a3b8" isAnimationActive={false} />
         <Bar dataKey="missing" name="Missing" stackId="a" fill={REPORT_COLORS.missing} radius={[0, 6, 6, 0]} isAnimationActive={false} />
       </BarChart>
     </ChartHeight>
@@ -106,7 +111,14 @@ export function PassFailDonut({ data }: { data?: PassFailOverview }) {
             <Cell key={row.name} fill={row.color} />
           ))}
         </Pie>
-        <Tooltip contentStyle={TOOLTIP_STYLE} />
+        <Tooltip
+          contentStyle={TOOLTIP_STYLE}
+          formatter={(value: any, name: any) => {
+            const total = rows.reduce((sum, row) => sum + row.value, 0);
+            const share = total ? Math.round((Number(value) / total) * 1000) / 10 : 0;
+            return [`${value} · ${share}%`, name];
+          }}
+        />
         <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, fontWeight: 600 }} />
       </PieChart>
     </ChartHeight>
@@ -239,7 +251,7 @@ export function PeriodTrendChart({
     <ChartHeight>
       <LineChart data={rows} margin={{ top: 10, right: 18, left: 0, bottom: 8 }}>
         <CartesianGrid vertical={false} stroke="#f1f5f9" />
-        <XAxis dataKey="label" tick={AXIS} axisLine={false} tickLine={false} />
+        <XAxis dataKey="label" tick={AXIS} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={16} />
         <YAxis domain={[0, 100]} tick={AXIS} axisLine={false} tickLine={false} unit="%" />
         <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(value: any) => [`${value}%`]} />
         <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, fontWeight: 600 }} />

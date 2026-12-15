@@ -209,11 +209,13 @@ export function classifyAudit(input: {
   hasLateDraft?: boolean;
   hasEmptySubject?: boolean;
   hasOutOfScope?: boolean;
+  hasUnattached?: boolean;
 }): AuditClassResult {
   const flags: string[] = [];
   if (input.hasInvalid) flags.push("INVALID_SCORE");
   if (input.hasOrphan) flags.push("ORPHAN_COLUMN");
   if (input.hasOutOfScope) flags.push("OUT_OF_SCOPE_COLUMN");
+  if (input.hasUnattached) flags.push("UNATTACHED_ENTRY");
   if (input.hasDuplicate) flags.push("DUPLICATE_SLOT");
   if (input.hasIncomplete) flags.push("INCOMPLETE");
   if (input.hasLateDraft) flags.push("LATE_DRAFT");
@@ -255,10 +257,11 @@ export function classifyAudit(input: {
 export function rankGroups<T extends { overallAverage: number; subjectsGraded: number }>(
   rows: T[],
   groupKey: (row: T) => string,
-  opts: { minSubjects?: number; topN?: number } = {}
+  opts: { minSubjects?: number; topN?: number; tieBreak?: (a: T, b: T) => number } = {}
 ): Map<string, Array<T & { rank: number }>> {
   const minSubjects = opts.minSubjects ?? 0;
   const topN = Math.max(1, opts.topN ?? 10);
+  const tieBreak = opts.tieBreak;
   const groups = new Map<string, T[]>();
   for (const row of rows) {
     if (row.subjectsGraded < minSubjects) continue;
@@ -270,7 +273,10 @@ export function rankGroups<T extends { overallAverage: number; subjectsGraded: n
 
   const result = new Map<string, Array<T & { rank: number }>>();
   for (const [key, list] of groups) {
-    const sorted = [...list].sort((a, b) => b.overallAverage - a.overallAverage);
+    const sorted = [...list].sort(
+      (a, b) =>
+        b.overallAverage - a.overallAverage || (tieBreak ? tieBreak(a, b) : 0)
+    );
     let rank = 0;
     let lastScore: number | null = null;
     const ranked = sorted.map((row) => {

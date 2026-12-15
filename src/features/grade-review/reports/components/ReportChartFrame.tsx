@@ -77,7 +77,7 @@ export function ReportChartFrame({
         ) : showTable && table ? (
           table
         ) : (
-          <div role="img" aria-label={takeaway || title}>
+          <div className="h-64" role="img" aria-label={takeaway || title}>
             {chart}
           </div>
         )}
@@ -100,13 +100,33 @@ export function ReportMiniTable({
   rows: Array<Array<React.ReactNode>>;
   empty?: string;
 }) {
+  const isNumeric = (value: React.ReactNode): boolean => {
+    if (typeof value === "number") return true;
+    return (
+      typeof value === "string" &&
+      /^-?[\d,]+(\.\d+)?%?$/.test(value.trim())
+    );
+  };
+  const numericColumns = headers.map(
+    (_, columnIndex) =>
+      rows.length > 0 &&
+      rows.every(
+        (row) =>
+          row[columnIndex] == null || row[columnIndex] === "" || isNumeric(row[columnIndex])
+      )
+  );
   return (
     <div className="max-h-72 overflow-auto rounded-xl border border-slate-100">
       <table className="w-full text-left text-xs">
         <thead className="sticky top-0 bg-slate-50 text-slate-500">
           <tr>
-            {headers.map((header) => (
-              <th key={header} className="px-3 py-2 font-bold uppercase tracking-wide">
+            {headers.map((header, columnIndex) => (
+              <th
+                key={`${header}-${columnIndex}`}
+                className={`px-3 py-2 font-bold uppercase tracking-wide ${
+                  numericColumns[columnIndex] ? "text-right" : ""
+                }`}
+              >
                 {header}
               </th>
             ))}
@@ -123,7 +143,14 @@ export function ReportMiniTable({
             rows.map((row, index) => (
               <tr key={index}>
                 {row.map((value, cellIndex) => (
-                  <td key={cellIndex} className="px-3 py-2 text-slate-700">
+                  <td
+                    key={cellIndex}
+                    className={`px-3 py-2 ${
+                      numericColumns[cellIndex]
+                        ? "text-right font-mono tabular-nums text-slate-800"
+                        : "text-slate-700"
+                    }`}
+                  >
                     {value}
                   </td>
                 ))}

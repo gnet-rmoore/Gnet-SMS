@@ -1,5 +1,4 @@
 import { useCallback, useState } from "react";
-import { downloadPdf } from "../../../../lib/pdf-download";
 import type { ResolvedReportScope } from "../reportTypes";
 
 /**
@@ -48,6 +47,9 @@ export function useReportPdfExport() {
 
       const stamp = new Date().toISOString().slice(0, 10);
       const mode = scope?.statusMode || "Official";
+      // The PDF engine (html2canvas + jsPDF) is heavy: load it only when the
+      // user actually exports instead of shipping it with the reports tab.
+      const { downloadPdf } = await import("../../../../lib/pdf-download");
       await downloadPdf({
         filename: `GNET_GradeReview_${scope?.schoolYearKey || "report"}_${stamp}_${mode}.pdf`,
         source: {
