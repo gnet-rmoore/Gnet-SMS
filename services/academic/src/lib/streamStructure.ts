@@ -101,6 +101,11 @@ export async function resolveStudentStructure(opts: {
    * All-students subject) a missing student stream is not an error.
    */
   streamScoped?: boolean;
+  /**
+   * The subject's own structure track. Wins over the student's stream, so an
+   * all-students exception keeps the assigned Arts/Science structure.
+   */
+  structureStream?: StudentStream | null;
 }): Promise<{
   enforcement: boolean;
   stream: StudentStream | null;
@@ -139,7 +144,8 @@ export async function resolveStudentStructure(opts: {
     return { enforcement: false, stream: null, columns: columnsFor(null, defaultKey) };
   }
 
-  const stream = await studentStreamFor(opts.studentId, opts.cache);
+  const stream =
+    opts.structureStream ?? (await studentStreamFor(opts.studentId, opts.cache));
   if (!stream) {
     if (opts.streamScoped === false) {
       return { enforcement: true, stream: null, columns: columnsFor(null, defaultKey) };
@@ -151,7 +157,7 @@ export async function resolveStudentStructure(opts: {
   }
 
   const track = columnsFor(stream, `${opts.examComponentId}:${stream}`);
-  if (opts.streamScoped === false) {
+  if (opts.streamScoped === false && !opts.structureStream) {
     // All-students subject: both the student's track and the default
     // structure are valid, so existing entries and default-template imports
     // are never rejected.
@@ -183,6 +189,12 @@ export async function assertColumnInStudentStream(opts: {
    * Defaults to true for backwards compatibility.
    */
   streamScoped?: boolean;
+  /**
+   * The subject's own structure track. Wins over the student's stream, so an
+   * all-students exception validates against the assigned Arts/Science
+   * structure instead of the visiting student's track.
+   */
+  structureStream?: StudentStream | null;
 }): Promise<void> {
   if (!opts.structureColumnId) return;
   // Legacy schools: no extra DB/HTTP work on the hot grade-write path.
@@ -197,8 +209,9 @@ export async function assertColumnInStudentStream(opts: {
     const scopeLabel = resolved.stream
       ? `${resolved.stream} structure`
       : "gradebook structure";
+    const owner = opts.structureStream ? "this subject's" : "this student's";
     throw Object.assign(
-      new Error(`Column ${columnId} is not active in this student's ${scopeLabel}.`),
+      new Error(`Column ${columnId} is not active in ${owner} ${scopeLabel}.`),
       { status: 400, code: "COLUMN_NOT_IN_STREAM" }
     );
   }

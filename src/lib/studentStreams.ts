@@ -196,13 +196,28 @@ export function isStreamAllowedByScope(
 }
 
 /**
- * Should the gradebook split by stream? An exception keeps the Arts/Science
- * label but includes everyone, so it does not split.
+ * Should the gradebook split by stream? This is a roster question: an
+ * exception keeps the Arts/Science label but includes everyone, so it does
+ * not split the roster. Use {@link structureStreamForScope} for the structure.
  */
 export function isGradebookStreamScoped(
   resolved: Pick<ResolvedSubjectScope, "applies" | "allowedStreams" | "exception">
 ): boolean {
   return resolved.applies && resolved.allowedStreams !== "BOTH" && !resolved.exception;
+}
+
+/**
+ * The stream whose gradebook structure applies to this subject.
+ *
+ * The all-students exception only widens the roster: the subject still uses
+ * the structure of its assigned stream (Arts or Science), never a default or
+ * the visiting student's own track.
+ */
+export function structureStreamForScope(
+  resolved: Pick<ResolvedSubjectScope, "applies" | "allowedStreams">
+): StudentStream | null {
+  if (!resolved.applies) return null;
+  return resolved.allowedStreams === "BOTH" ? null : resolved.allowedStreams;
 }
 
 /**

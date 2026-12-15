@@ -61,6 +61,8 @@ export type GradebookAssessmentSheetProps = {
   subjectStreamScopeApplies?: boolean;
   subjectStreamException?: boolean;
   excludedStudents?: { count: number; byStream: Record<string, number> };
+  /** Marks stored outside the subject's assigned structure (legacy data). */
+  legacyStructureMarks?: { count: number; columnIds: string[] } | null;
   showLetterPreview?: boolean;
   onChangeGrade: (
     studentId: string,
@@ -160,6 +162,7 @@ export function GradebookAssessmentSheet({
   subjectStreamScopeApplies,
   subjectStreamException,
   excludedStudents,
+  legacyStructureMarks,
   showLetterPreview = true,
   onChangeGrade,
   onToggleIncomplete,
@@ -669,6 +672,18 @@ export function GradebookAssessmentSheet({
                 {t("gradebook.excludedByStream", {
                   count: excludedStudents.count,
                   defaultValue: "{{count}} student(s) excluded by stream",
+                })}
+              </span>
+            ) : null}
+            {legacyStructureMarks?.count ? (
+              <span
+                className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-bold"
+                title={(legacyStructureMarks.columnIds || []).join(", ")}
+              >
+                {t("gradebook.legacyStructureMarks", {
+                  count: legacyStructureMarks.count,
+                  defaultValue:
+                    "{{count}} stored mark(s) outside this subject's stream structure - review them in Grade Records",
                 })}
               </span>
             ) : null}

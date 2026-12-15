@@ -2,10 +2,12 @@ import {
   isGradebookStreamScoped,
   isStreamAllowedByScope,
   resolveAssignedSubjectScope as resolveSpa,
+  structureStreamForScope as structureSpa,
   suggestAssignmentScope as suggestSpa,
 } from "../src/lib/studentStreams.ts";
 import {
   resolveAssignedSubjectScope as resolveApi,
+  structureStreamForScope as structureApi,
   suggestAssignmentScope as suggestApi,
 } from "../services/academic/src/lib/subjectStreamScope.ts";
 import { createAssert } from "./helpers/assert.ts";
@@ -128,6 +130,41 @@ assert(
 );
 assert(!isGradebookStreamScoped(exception), "the exception does not split the gradebook");
 assert(isGradebookStreamScoped(arts), "a normal Arts subject still splits the gradebook");
+
+// --- Structure rule: the exception keeps the Arts/Science track -------------
+// The roster is widened, but the gradebook columns stay the assigned stream's.
+assert(structureSpa(exception) === "ARTS", "SPA: an Arts exception keeps the Arts structure");
+assert(structureApi(exception) === "ARTS", "API: an Arts exception keeps the Arts structure");
+assert(structureSpa(arts) === "ARTS", "SPA: a normal Arts subject uses the Arts structure");
+assert(structureApi(arts) === "ARTS", "API: a normal Arts subject uses the Arts structure");
+assert(structureSpa(all) === null, "SPA: an All-students subject uses the default structure");
+assert(structureApi(all) === null, "API: an All-students subject uses the default structure");
+assert(
+  structureSpa(noAssignment) === null,
+  "SPA: no assignment uses the default structure"
+);
+assert(
+  !isStreamAllowedByScope(arts, "SCIENCE"),
+  "a normal Arts subject still excludes Science students"
+);
+
+const scienceException = resolveSpa({
+  assignmentScope: "SCIENCE",
+  allowAllStudents: true,
+  classroomStream: null,
+  classroomPolicy: "INHERIT",
+  schoolEnforcement: true,
+});
+assert(
+  structureSpa(scienceException) === "SCIENCE" &&
+    isStreamAllowedByScope(scienceException, "ARTS"),
+  "a Science exception keeps the Science structure and includes Arts students"
+);
+assert(
+  JSON.stringify(structureSpa(scienceException)) ===
+    JSON.stringify(structureApi(scienceException)),
+  "SPA and academic structure rules agree for a Science exception"
+);
 
 const allWithException = resolveSpa({
   assignmentScope: "ALL",

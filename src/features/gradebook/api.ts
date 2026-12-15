@@ -55,6 +55,12 @@ export type AssessmentGradesPayload = {
     classStream?: string | null;
     classStreamPolicy?: string | null;
     excludedStudents?: { count: number; byStream: Record<string, number> };
+    /**
+     * Stored marks that point at columns outside this subject's assigned
+     * stream structure (legacy data). They are kept in the database and must
+     * be reviewed, never silently dropped.
+     */
+    legacyStructureMarks?: { count: number; columnIds: string[] } | null;
     gradeSubmissionDeadline: string | null;
     /** Authoritative grade window (dates + release) resolved by the server. */
     submissionWindow?: GradeSubmissionWindow;

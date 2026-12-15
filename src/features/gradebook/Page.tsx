@@ -1284,6 +1284,7 @@ export const Gradebook = () => {
           subjectStreamScopeApplies={assessmentMeta?.subjectStreamScopeApplies}
           subjectStreamException={assessmentMeta?.subjectStreamException}
           excludedStudents={assessmentMeta?.excludedStudents}
+          legacyStructureMarks={assessmentMeta?.legacyStructureMarks}
           initialStream={searchParams.get("stream")}
           onStreamChange={(stream) => {
             const next = new URLSearchParams(searchParams);

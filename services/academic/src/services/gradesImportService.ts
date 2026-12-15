@@ -504,16 +504,15 @@ async function buildTemplate(
     gradingClassroomId: first(query.gradingClassroomId),
     stream: streamFilter,
   });
-  // Ignore the requested stream for an All-students subject: it must not
-  // split the roster or the Gradebook structure. For an Arts/Science-only
-  // subject, default to that stream so the template matches validation.
+  // Roster filter: an All-students subject (or an all-students exception)
+  // keeps everyone. Structure: an Arts/Science subject always uses its own
+  // stream track, even when the exception widens the roster.
   const scopeStream =
     scope.subjectStreamScope === "ARTS" || scope.subjectStreamScope === "SCIENCE"
       ? scope.subjectStreamScope
       : null;
-  const effectiveStream = scope.subjectStreamScoped
-    ? streamFilter || scopeStream
-    : null;
+  const rosterStream = scope.subjectStreamScoped ? streamFilter || scopeStream : null;
+  const structureStream = scopeStream || rosterStream;
 
   const years = await prisma.academicYear.findMany({
     where: { schoolId },
@@ -543,7 +542,7 @@ async function buildTemplate(
   const basePayload = {
     class: scope.class,
     subject: scope.subject,
-    stream: effectiveStream,
+    stream: rosterStream,
     streamEnforcement: scope.streamEnforcement,
     subjectStreamScope: scope.subjectStreamScope,
     subjectStreamScopeApplies: scope.subjectStreamScopeApplies,
@@ -624,7 +623,7 @@ async function buildTemplate(
     : await resolveAssessmentColumns(
         components,
         schoolGradebookConfig,
-        effectiveStream
+        structureStream
       );
 
   const assessments: ImportAssessment[] = components.map((component, index) => ({

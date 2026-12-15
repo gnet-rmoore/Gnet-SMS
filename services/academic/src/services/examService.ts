@@ -35,11 +35,10 @@ import {
   assertStudentEligibleForSubject,
   resolveClassroomSubjectScope,
 } from "../lib/subjectEligibility";
-import { isGradebookStreamScoped, isStreamAllowedByScope, resolveAssignedSubjectScope } from "../lib/subjectStreamScope";
+import { isGradebookStreamScoped, isStreamAllowedByScope, resolveAssignedSubjectScope, structureStreamForScope } from "../lib/subjectStreamScope";
 import { planForkEntries, type ForkGradeRow } from "../lib/columnFork";
 import { resolveActiveCalendarPattern } from "../lib/activeCalendar";
 import { buildSubmissionSummary } from "../lib/submissionSummary";
-import { structureStreamForRow } from "../lib/gradebookStreamScope";
 import { syncSubmissionBatchStatus } from "../lib/submissionBatch";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
@@ -235,7 +234,7 @@ export async function enrichGradeRows(rows: any[], context: ReviewEnrichContext 
   // shows Stream only for subjects that are actually scoped to a stream.
   const subjectScopeByPair = new Map<
     string,
-    { scope: string; applies: boolean; exception: boolean; scoped: boolean }
+    { scope: string; applies: boolean; exception: boolean; scoped: boolean; structureStream: "ARTS" | "SCIENCE" | null }
   >();
   if (streamSettings) {
     const pairs = new Map<
@@ -310,6 +309,7 @@ export async function enrichGradeRows(rows: any[], context: ReviewEnrichContext 
           applies: resolved.applies,
           exception: resolved.exception,
           scoped: isGradebookStreamScoped(resolved),
+          structureStream: structureStreamForScope(resolved),
         });
       }
     }
@@ -376,7 +376,9 @@ export async function enrichGradeRows(rows: any[], context: ReviewEnrichContext 
     const assessmentTitle =
       exam?.title || component?.label || subject?.name || "Assessment";
     const stream = normalizeReviewStream(student?.stream);
-    const structureColumns = streamSettings ? structureFor(component, stream).columns : [];
+    const structureColumns = streamSettings
+      ? structureFor(component, subjectScopeInfo?.structureStream ?? stream).columns
+      : [];
     const structureIndex = row.structureColumnId
       ? structureColumns.findIndex((column) => column.id === row.structureColumnId)
       : -1;
@@ -2768,20 +2770,44 @@ export const examService = {
       classroomStream: classroom?.stream ?? null,
       classroomPolicy: (classroom as any)?.streamPolicy ?? null,
     });
-    // Only an Arts- or Science-scoped subject is split by stream. A subject
-    // assigned to "All students" - or an Arts/Science subject with the
-    // all-students exception - shows everyone. An exception still keeps each
-    // student's own structure so their existing marks stay visible.
+    // Two separate rules:
+    // - roster: an Arts/Science assignment lists that stream only, unless the
+    //   all-students exception is on (then everyone appears in one table);
+    // - structure: always the assigned stream's structure. The exception only
+    //   widens the roster, it never switches the gradebook columns.
     const streamScoped = isGradebookStreamScoped(subjectScope);
-    const useStudentStructure = streamScoped || subjectScope.exception;
+    const structureStream = structureStreamForScope(subjectScope);
+    // Existing marks may predate the corrected exception semantics and sit in
+    // another stream's columns. Never hide them silently: report them so the
+    // school can review them in Grade Records before any cleanup.
+    const primaryStructureIds = new Set(
+      structureFor(structureStream).columns.map((column) => column.id)
+    );
+    const legacyStructureColumnIds = structureStream
+      ? [
+          ...new Set(
+            existingGrades
+              .map((grade) => grade.structureColumnId)
+              .filter(
+                (id): id is string => Boolean(id) && !primaryStructureIds.has(String(id))
+              )
+          ),
+        ]
+      : [];
+    const legacyStructureMarkCount = legacyStructureColumnIds.length
+      ? (() => {
+          const legacy = new Set(legacyStructureColumnIds);
+          return existingGrades.filter(
+            (grade) => grade.structureColumnId && legacy.has(grade.structureColumnId)
+          ).length;
+        })()
+      : 0;
     const excludedByStream: Record<string, number> = {};
 
     const rows = members.map((m) => {
       const user = users.get(m.userId);
       const rowStream = streamOf(m.userId);
-      const rowStructure = structureFor(
-        structureStreamForRow({ streamScoped: useStudentStructure, studentStream: rowStream })
-      );
+      const rowStructure = structureFor(structureStream);
       const needsStream = streamScoped && !rowStream;
       if (
         streamScoped &&
@@ -2858,12 +2884,11 @@ export const examService = {
     // Alphabetical roster order on every gradebook surface.
     byStudentName(rows);
 
-    const presentStreams = streamScoped
-      ? ([...new Set(rows.map((r) => r.stream).filter(Boolean))] as string[])
-      : [];
+    // The structure track is the subject's assigned stream, not the roster's
+    // streams: an exception shows every student on the same structure.
     const streamStructures: Record<string, AssessmentStructureColumn[]> = {};
-    for (const stream of presentStreams) {
-      streamStructures[stream] = structureFor(stream).columns;
+    if (structureStream) {
+      streamStructures[structureStream] = structureFor(structureStream).columns;
     }
 
     // Authoritative window (dates from Exam + component, plus release state).
@@ -2885,12 +2910,8 @@ export const examService = {
         periodLabel: component.period.label,
         periodShortCode: component.period.shortCode,
         gradebookStructure: mergeStructureColumns(
-          useStudentStructure && Object.keys(streamStructures).length
-            ? subjectScope.exception
-              // Exception: keep both tracks and the default header so no
-              // student's existing columns disappear.
-              ? [...Object.values(streamStructures), structure.columns]
-              : Object.values(streamStructures)
+          Object.keys(streamStructures).length
+            ? Object.values(streamStructures)
             : [structure.columns]
         ),
         gradebookStructureCustom: component.gradebookStructureCustom,
@@ -2907,6 +2928,9 @@ export const examService = {
           count: Object.values(excludedByStream).reduce((sum, value) => sum + value, 0),
           byStream: excludedByStream,
         },
+        legacyStructureMarks: legacyStructureMarkCount
+          ? { count: legacyStructureMarkCount, columnIds: legacyStructureColumnIds }
+          : null,
         gradeSubmissionDeadline: component.gradeSubmissionDeadline?.toISOString?.() || null,
         submissionWindow,
       },
@@ -3079,6 +3103,9 @@ export const examService = {
       // When there is no subject on the entry we cannot prove that, so keep
       // the stream check.
       streamScoped: subjectId ? isGradebookStreamScoped(subjectScope) : true,
+      // The exception widens the roster only: validate columns against the
+      // subject's own Arts/Science structure for every student.
+      structureStream: subjectId ? structureStreamForScope(subjectScope) : null,
     });
 
     const requestedYearId = schoolYearId ? String(schoolYearId) : null;
