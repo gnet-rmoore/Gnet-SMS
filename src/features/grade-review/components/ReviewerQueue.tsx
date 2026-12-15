@@ -39,6 +39,7 @@ import {
 import { ListFilterBar } from "../../../components/ui";
 import { useListFilters, type FilterFieldDef } from "../../list-filters";
 import { ReviewFilters, type ReviewPeriodRef } from "./ReviewFilters";
+import { GradeReviewLoading } from "./GradeReviewLoading";
 
 type Props = {
   schoolId: string;
@@ -465,14 +466,7 @@ export function ReviewerQueue({
       )}
 
       {loading ? (
-        <div className="space-y-4">
-          {[1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-28 bg-white border border-slate-200 rounded-[32px] animate-pulse"
-            />
-          ))}
-        </div>
+        <GradeReviewLoading variant="queue" />
       ) : visibleGroups.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-[32px] border border-dashed border-slate-200">
           <div

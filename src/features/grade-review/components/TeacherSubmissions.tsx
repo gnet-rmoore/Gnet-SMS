@@ -36,6 +36,7 @@ import {
   type UntouchedAssessment,
 } from "../types";
 import { ReviewFilters, type ReviewPeriodRef } from "./ReviewFilters";
+import { GradeReviewLoading } from "./GradeReviewLoading";
 
 type ViewTab = TeacherViewTab;
 
@@ -389,14 +390,7 @@ export function TeacherSubmissions({
       ) : null}
 
       {loading ? (
-        <div className="space-y-4">
-          {[1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-40 bg-white border border-slate-200 rounded-[32px] animate-pulse"
-            />
-          ))}
-        </div>
+        <GradeReviewLoading variant="submissions" />
       ) : tab === "UNTOUCHED" ? (
         untouchedSubjectGroups.length === 0 ? (
           <div className="text-center py-16 bg-white rounded-[32px] border border-dashed border-slate-200">
