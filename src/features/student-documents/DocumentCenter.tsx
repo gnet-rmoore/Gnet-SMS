@@ -136,6 +136,17 @@ export function DocumentCenter({
     [calendar, school]
   );
   const academicShape = documentContext.shape;
+  const calendarComponentIds = React.useMemo(
+    () =>
+      new Set(
+        (calendar?.periods || []).flatMap((period: any) =>
+          (period.examComponents || [])
+            .map((component: any) => String(component.id || ""))
+            .filter(Boolean)
+        )
+      ),
+    [calendar]
+  );
   const reportFamilyEnabled = isTemplateFamilyEnabled(
     templateFamilyFor("REPORT_CARD", school?.reportCardTemplate)
   );
@@ -448,6 +459,9 @@ export function DocumentCenter({
         });
 
         try {
+      const periodSettings = gradeShapeEnabled
+        ? documentContext.periodSettings
+        : parseGradeSheetPeriodSettings(school.gradeSheetPeriodSettings);
       const roster = await fetchDocumentRoster({
         examId,
         classId,
@@ -455,6 +469,12 @@ export function DocumentCenter({
           ...(wantGradeSheet ? ["GRADE_SHEET"] : []),
           ...(wantReportCard ? ["REPORT_CARD"] : []),
         ],
+        // The sheet can print several selected periods, so the roster must
+        // carry their grades too - not only the exam being generated.
+        assessmentIds:
+          wantGradeSheet && periodSettings.mode === "MULTIPLE"
+            ? periodSettings.assessmentIds
+            : [],
       });
       if (roster.truncated) {
         // Never truncate a roster silently.
@@ -481,13 +501,22 @@ export function DocumentCenter({
 
       const exam = roster.exam;
       const legends = roster.legends;
-      const periodSettings = gradeShapeEnabled
-        ? documentContext.periodSettings
-        : parseGradeSheetPeriodSettings(school.gradeSheetPeriodSettings);
       const verificationByStudent = new Map<
         string,
         { code: string; url: string; qrDataUrl: string }
       >();
+      // Verify exactly the assessment columns the sheet prints, and only ids
+      // that still exist in this calendar (a stale id would reject the whole
+      // verification chunk).
+      const verificationAssessmentIds =
+        periodSettings.mode === "MULTIPLE"
+          ? periodSettings.assessmentIds.filter((id) => calendarComponentIds.has(id))
+          : exam?.examComponentId
+            ? [exam.examComponentId]
+            : [];
+      if (!verificationAssessmentIds.length && exam?.examComponentId) {
+        verificationAssessmentIds.push(exam.examComponentId);
+      }
       if (wantGradeSheet && students.length) {
         for (let index = 0; index < students.length; index += 200) {
           const chunk = students.slice(index, index + 200);
@@ -496,7 +525,7 @@ export function DocumentCenter({
               `/api/exams/${examId}/gradesheet/verification/bulk`,
               {
                 studentIds: chunk.map((student) => student.id),
-                assessmentIds: exam?.examComponentId ? [exam.examComponentId] : [],
+                assessmentIds: verificationAssessmentIds,
                 classId,
               }
             );

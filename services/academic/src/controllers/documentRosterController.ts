@@ -16,6 +16,24 @@ export const documentRosterController = {
       }
       const stream =
         streamRaw === "ARTS" || streamRaw === "SCIENCE" ? streamRaw : null;
+      const rawAssessmentIds = req.query.assessmentIds;
+      // Accept both repeated params (?assessmentIds=a&assessmentIds=b) and a
+      // comma list; ignore any object-shaped input instead of stringifying it.
+      const assessmentIds = [
+        ...new Set(
+          (Array.isArray(rawAssessmentIds)
+            ? rawAssessmentIds
+            : typeof rawAssessmentIds === "string"
+              ? rawAssessmentIds.split(",")
+              : []
+          )
+            .map((id) => (typeof id === "string" ? id.trim() : ""))
+            .filter(Boolean)
+        ),
+      ];
+      if (assessmentIds.length > 6) {
+        return res.status(400).json({ error: "assessmentIds is limited to 6" });
+      }
       const payload = await documentRosterService.getRoster({
         schoolId: user.schoolId,
         examId,
@@ -24,6 +42,7 @@ export const documentRosterController = {
         pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
         stream,
         types: req.query.types ? String(req.query.types) : null,
+        assessmentIds,
       });
       res.json(payload);
     } catch (err: any) {

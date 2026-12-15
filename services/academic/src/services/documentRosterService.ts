@@ -24,12 +24,21 @@ export type DocumentRosterQuery = {
   pageSize?: number;
   stream?: "ARTS" | "SCIENCE" | null;
   types?: string | null;
+  /** Extra assessment components whose grades belong on the same document. */
+  assessmentIds?: string[] | null;
 };
 
 export const documentRosterService = {
   async getRoster(input: DocumentRosterQuery) {
     const pageSize = Math.min(50, Math.max(1, Number(input.pageSize) || 25));
     const stream = String(input.stream || "").toUpperCase();
+    const assessmentIds = [
+      ...new Set(
+        (input.assessmentIds || [])
+          .map((id) => String(id || "").trim())
+          .filter(Boolean)
+      ),
+    ].slice(0, 6);
     const key = [
       input.schoolId,
       input.examId,
@@ -38,6 +47,7 @@ export const documentRosterService = {
       pageSize,
       stream,
       input.types || "",
+      [...assessmentIds].sort().join(","),
     ].join("|");
 
     return rosterCache.getOrLoad(key, async () => {
@@ -124,6 +134,11 @@ export const documentRosterService = {
       const gradeOr: any[] = [{ examId: exam.id }];
       if (exam.examComponentId) {
         gradeOr.push({ examComponentId: exam.examComponentId });
+      }
+      // The grade sheet may print several assessment periods, not just the
+      // exam being generated: include the school's selected components too.
+      if (assessmentIds.length) {
+        gradeOr.push({ examComponentId: { in: assessmentIds } });
       }
       const entries = pageRows.length
         ? await prisma.gradeEntry.findMany({

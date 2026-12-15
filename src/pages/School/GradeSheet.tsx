@@ -163,6 +163,10 @@ export const GradeSheet = () => {
           examId,
           classId,
           types: ["GRADE_SHEET"],
+          // Include every selected period so the ranked sheet matches the
+          // printed multi-assessment sheet.
+          assessmentIds:
+            periodSettings.mode === "MULTIPLE" ? periodSettings.assessmentIds : [],
         });
         // Same assembly, same average, same rank as bulk generation.
         const { ranking, sheets } = buildRosterGradeSheets({

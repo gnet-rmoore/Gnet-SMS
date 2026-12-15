@@ -236,6 +236,51 @@ check("every grade sheet template surfaces the class rank", () => {
   }
 });
 
+check("every selected assessment prints as its own column", () => {
+  const grades = ["c1", "c2", "c3"].map((componentId, index) => ({
+    id: `g${index}`,
+    score: 70 + index * 5,
+    subject: { id: "m", name: "Mathematics", code: "MTH" },
+    examComponentId: componentId,
+    examId: "exam-1",
+    examComponent: {
+      id: componentId,
+      shortCode: `A${index + 1}`,
+      label: `Assessment ${index + 1}`,
+    },
+    classroom: { id: "room-1", name: "Grade 10 A" },
+  }));
+  const base = {
+    roster: [{ id: "a", name: "Ada", grades }],
+    examId: "exam-1",
+    exam: { id: "exam-1", title: "Midterm" },
+    school: {
+      name: "Test Academy",
+      gradebookConfig: JSON.stringify([
+        { id: "cw", shortCode: "CW", label: "Class Work", weightPct: 100, componentType: "CLASSWORK" },
+      ]),
+    },
+  };
+  const all = buildRosterGradeSheets({
+    ...base,
+    periodSettings: { mode: "MULTIPLE", assessmentIds: ["c1", "c2", "c3"] },
+  });
+  assert.deepEqual(
+    all.sheets.get("a")!.data.assessments?.map((assessment) => assessment.id),
+    ["c1", "c2", "c3"],
+    "three selected periods -> three columns"
+  );
+  const subset = buildRosterGradeSheets({
+    ...base,
+    periodSettings: { mode: "MULTIPLE", assessmentIds: ["c1", "c3"] },
+  });
+  assert.deepEqual(
+    subset.sheets.get("a")!.data.assessments?.map((assessment) => assessment.id),
+    ["c1", "c3"],
+    "deselected periods do not print"
+  );
+});
+
 console.log(`\n=====================================`);
 console.log(`class-ranking: ${passed} passed, 0 failed`);
 console.log(`=====================================`);

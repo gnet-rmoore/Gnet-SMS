@@ -8,6 +8,7 @@
 import { api } from "../../../services/api";
 import { examsApi } from "../../exams/api";
 import { collectRosterPages } from "./rosterCollection";
+import { buildDocumentRosterUrl } from "./documentRosterUrl";
 
 export type DocumentRosterStudent = {
   id: string;
@@ -34,16 +35,21 @@ export async function fetchDocumentRoster(input: {
   examId: string;
   classId: string;
   types?: string[];
+  /** Extra assessment components whose grades must be on the roster. */
+  assessmentIds?: string[];
   pageSize?: number;
   maxPages?: number;
 }): Promise<DocumentRosterResult> {
-  const pageSize = Math.min(50, Math.max(1, input.pageSize || 25));
-  const types = (input.types || []).filter(Boolean).join(",");
   const maxPages = Math.max(1, input.maxPages || 100);
   const url = (cursor: string | null) =>
-    `/api/exams/${input.examId}/classes/${input.classId}/document-roster?pageSize=${pageSize}${
-      types ? `&types=${types}` : ""
-    }${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    buildDocumentRosterUrl({
+      examId: input.examId,
+      classId: input.classId,
+      cursor,
+      pageSize: input.pageSize,
+      types: input.types,
+      assessmentIds: input.assessmentIds,
+    });
 
   const fetchPage = async (cursor: string | null) => {
     let lastError: unknown = null;
