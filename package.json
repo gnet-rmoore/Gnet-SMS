@@ -61,6 +61,7 @@
     "test:email-providers": "tsx tests/email-providers.test.ts",
     "test:email-auth": "tsx tests/email-auth.test.ts",
     "test:notification-email": "tsx tests/notification-email.test.ts",
+    "test:notification-read": "tsx tests/notification-read-state.test.ts",
     "test:mail-runtime-config": "tsx tests/mail-runtime-config.test.ts",
     "test:report-card": "tsx tests/report-card-liberia.test.ts && tsx tests/report-card-quarterly.test.ts && tsx tests/report-card-colors.test.ts",
     "test:gradesheet": "tsx tests/gradesheet-templates.test.ts",

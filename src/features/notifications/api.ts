@@ -35,7 +35,10 @@ export const notificationsApi = {
         schoolId ? `?schoolId=${encodeURIComponent(schoolId)}` : ""
       }`
     ),
-  markRead: (id: string) => api.patch(`/api/notifications/${id}/read`, {}),
+  // Bounded so a hung request cannot keep the notification "in flight"
+  // (and therefore un-retryable) forever.
+  markRead: (id: string) =>
+    api.patch(`/api/notifications/${id}/read`, {}, { timeoutMs: 15_000 }),
   markAllRead: (schoolId?: string) =>
     api.post(`/api/notifications/read-all`, { schoolId }),
 };

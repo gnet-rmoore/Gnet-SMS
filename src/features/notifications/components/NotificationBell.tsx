@@ -8,6 +8,7 @@ import { useAuthStore } from "../../../store/authStore";
 import { notificationsApi } from "../api";
 import {
   useInvalidateNotifications,
+  useMarkNotificationRead,
   useNotificationsInbox,
   useUnreadCount,
 } from "../hooks/useNotificationsQuery";
@@ -22,6 +23,7 @@ export function NotificationBell() {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
   const invalidate = useInvalidateNotifications();
+  const markRead = useMarkNotificationRead();
 
   const { data: count = 0 } = useUnreadCount();
   const { data: items = [], isFetching, refetch } = useNotificationsInbox({
@@ -51,15 +53,10 @@ export function NotificationBell() {
     };
   }, [open]);
 
-  const onOpenItem = async (n: InAppNotification) => {
-    if (!n.readAt) {
-      try {
-        await notificationsApi.markRead(n.id);
-        invalidate();
-      } catch {
-        /* soft-fail */
-      }
-    }
+  const onOpenItem = (n: InAppNotification) => {
+    // Update the read state and badge right away; the server write reconciles
+    // in the background so navigation is never blocked on it.
+    void markRead(n);
     setOpen(false);
     navigate(resolveNotificationHref(n.href, school?.slug));
   };

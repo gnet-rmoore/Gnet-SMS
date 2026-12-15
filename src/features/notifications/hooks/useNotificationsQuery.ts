@@ -1,7 +1,9 @@
+import { useCallback, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../../store/authStore";
 import { api } from "../../../services/api";
 import { notificationsApi } from "../api";
+import { applyNotificationReadToCache } from "../readState";
 import type { InAppNotification } from "../types";
 
 const POLL_MS = 45_000;
@@ -226,4 +228,32 @@ export function useInvalidateNotifications() {
       queryClient.invalidateQueries({ queryKey: ["notifications", schoolId] });
     }
   };
+}
+
+/**
+ * Marks a notification read: flips the cached item to read and drops the badge
+ * count immediately, then persists and reconciles with the server. Failures
+ * are soft: the refetch restores the real state instead of leaving a wrong one.
+ */
+export function useMarkNotificationRead() {
+  const queryClient = useQueryClient();
+  // One write per notification at a time: clicking an item twice must not
+  // fire duplicate PATCHes or a second optimistic decrement.
+  const inFlight = useRef(new Set<string>());
+  return useCallback(
+    async (notification: InAppNotification) => {
+      if (notification.readAt || inFlight.current.has(notification.id)) return;
+      inFlight.current.add(notification.id);
+      applyNotificationReadToCache(queryClient, notification);
+      try {
+        await notificationsApi.markRead(notification.id);
+      } catch {
+        /* soft-fail */
+      } finally {
+        inFlight.current.delete(notification.id);
+        queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      }
+    },
+    [queryClient]
+  );
 }

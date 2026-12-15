@@ -9,9 +9,11 @@ import { cardShell } from "../academics-shared/FeatureModalShell";
 import { notificationsApi } from "./api";
 import {
   useInvalidateNotifications,
+  useMarkNotificationRead,
   useNotificationsPaged,
 } from "./hooks/useNotificationsQuery";
 import { resolveNotificationHref } from "./utils";
+import type { InAppNotification } from "./types";
 import { cn } from "../../lib/cn";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -26,6 +28,7 @@ export function NotificationsPage() {
   const highlightId = params.get("notificationId");
   const { toast, showToast } = usePageToast();
   const invalidate = useInvalidateNotifications();
+  const markRead = useMarkNotificationRead();
 
   const filterFields: FilterFieldDef[] = useMemo(
     () => [
@@ -64,16 +67,11 @@ export function NotificationsPage() {
     }
   };
 
-  const openItem = async (id: string, href?: string | null, readAt?: string | null) => {
-    if (!readAt) {
-      try {
-        await notificationsApi.markRead(id);
-        invalidate();
-      } catch {
-        /* soft */
-      }
-    }
-    navigate(resolveNotificationHref(href, school?.slug));
+  const openItem = (n: InAppNotification) => {
+    // Read state and badge update instantly; the server write catches up in
+    // the background so opening a notification feels immediate.
+    void markRead(n);
+    navigate(resolveNotificationHref(n.href, school?.slug));
   };
 
   return (
@@ -152,7 +150,7 @@ export function NotificationsPage() {
                 <li key={n.id}>
                   <button
                     type="button"
-                    onClick={() => openItem(n.id, n.href, n.readAt)}
+                    onClick={() => openItem(n)}
                     className={cn(
                       "w-full text-left p-5 sm:p-6 hover:bg-slate-50/70 transition-colors flex gap-4",
                       !n.readAt && "bg-indigo-50/30",
