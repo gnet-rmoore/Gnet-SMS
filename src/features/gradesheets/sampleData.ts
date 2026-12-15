@@ -93,7 +93,12 @@ export function sampleGradeSheetData(schoolName = "Current School", address = ""
     summary:{ average:avg, rank:4, classSize:38, gpa:3.4, promotionStatus:null, maxTotal:subjects.length*100, obtainedTotal:Math.round(subjects.reduce((s,x)=>s+(x.total||0),0)*10)/10, percentage:avg, overallGrade: band(Math.round(avg))?.letter||"—", rankLabel:"4 of 38", conduct:"—" },
     attendance:{ present:58, total:62, absent:4, percentage:93.5 },
     remarks:{ educator: label(remarksOverride.educator) || teacherRemark, principal: remarksOverride.principal ?? null, teacher: teacherRemark },
-    signatures: overrides.signatures ?? { teacher:{name:null}, principal:{name:null} },
+    signatures: overrides.signatures ?? {
+      teacher: { name: null },
+      principal: { name: null },
+      vicePrincipal: { name: null },
+      generalManager: { name: null },
+    },
     issuedOn: label(overrides.issuedOn) || shortDate(now),
   };
 }

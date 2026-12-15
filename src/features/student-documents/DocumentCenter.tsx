@@ -566,9 +566,13 @@ export function DocumentCenter({
               periods: calendar?.periods || null,
             },
             periodSettings,
-            currentAssessmentId: exam?.examComponentId || examId,
+            currentAssessmentId: exam?.examComponentId || null,
             academicYearLabel: academicYearLabel(calendar) || undefined,
-            signatures: { principal: officialSignatures.principal },
+            signatures: {
+              principal: officialSignatures.principal,
+              vicePrincipal: officialSignatures.gradeSheetVp,
+              generalManager: officialSignatures.gradeSheetGm,
+            },
             classroomName: resolvedClassName,
           })
         : null;

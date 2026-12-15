@@ -55,7 +55,7 @@ export function MarksTable({ p, serial }: { p: PreparedSheet; serial?: boolean }
           ))}
           <th scope="col" className="c-tot">Total %</th>
           <th scope="col" className="c-gr">Grade</th>
-          {p.hasPosition ? <th scope="col" className="c-pos">Pos.</th> : null}
+          {p.hasPosition ? <th scope="col" className="c-pos">Rank</th> : null}
           {p.hasRemark ? <th scope="col" className="c-rem">Remark</th> : null}
         </tr>
       </thead>

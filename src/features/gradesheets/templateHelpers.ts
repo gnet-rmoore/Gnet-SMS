@@ -56,12 +56,10 @@ export function resolveAssessments(data: GradeSheetData): GradeSheetAssessment[]
         label: column.name || column.code,
         shortLabel: column.code,
       }));
-  // Hide a column that has no mark at all, unless every column is empty (a
-  // blank sheet still needs its headings).
-  const filled = list.filter((assessment) =>
-    data.subjects.some((subject) => assessmentScore(subject, assessment.id) != null)
-  );
-  return (filled.length ? filled : list).slice(0, 6);
+  // Every planned column prints, even when one learner has no mark yet: the
+  // sheet must show all active assessments (Midterm AND Finals), with a dash
+  // for a missing score, instead of silently dropping a column.
+  return list.slice(0, 6);
 }
 
 export function assessmentScore(
@@ -177,7 +175,7 @@ export function prepareSheet(data: GradeSheetData): PreparedSheet {
     },
     { key: "grade", label: "Overall grade", value: overallGrade ?? DASH },
   ];
-  if (positionText) kpis.push({ key: "position", label: "Position", value: positionText });
+  if (positionText) kpis.push({ key: "position", label: "Rank", value: positionText });
   if (isNum(summary.gpa)) kpis.push({ key: "gpa", label: "GPA", value: fmtNum(summary.gpa) });
 
   const att = data.attendance;

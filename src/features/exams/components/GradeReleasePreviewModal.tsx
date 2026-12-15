@@ -8,6 +8,8 @@ import {
   resolveGradeSheetTemplateKey,
   sampleGradeSheetData,
 } from "../../gradesheets";
+import { useAuthStore } from "../../../store/authStore";
+import { useDocumentOfficialSignatures } from "../../../hooks/useDocumentOfficialSignatures";
 
 type Props = {
   open: boolean;
@@ -30,6 +32,12 @@ export function GradeReleasePreviewModal({
   examDate,
 }: Props) {
   const { t } = useTranslation(["pages", "common"]);
+  const { school, accessToken } = useAuthStore();
+  const { officialSignatures } = useDocumentOfficialSignatures(
+    open ? school?.id : undefined,
+    school?.documentSignatories,
+    open ? accessToken : null
+  );
   const [activeId, setActiveId] = React.useState(() =>
     resolveGradeSheetTemplateKey(templateId)
   );
@@ -98,10 +106,13 @@ export function GradeReleasePreviewModal({
               grades={[]}
               school={{ name: schoolName, address }}
               compact
-              data={sampleGradeSheetData(
-                schoolName || "School",
-                address || ""
-              )}
+              data={sampleGradeSheetData(schoolName || "School", address || "", {
+                signatures: {
+                  principal: officialSignatures.principal ?? null,
+                  vicePrincipal: officialSignatures.gradeSheetVp ?? null,
+                  generalManager: officialSignatures.gradeSheetGm ?? null,
+                },
+              })}
             />
           </div>
         </div>

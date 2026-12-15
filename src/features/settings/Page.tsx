@@ -44,6 +44,7 @@ import {
   type LeavePolicyRow,
 } from "./components/LeavePoliciesSettingsCard";
 import { staffService } from "../../services/staffService";
+import { api } from "../../services/api";
 import { SecuritySettingsTab, type SecurityPolicyForm } from "./components/SecuritySettingsTab";
 import { useCustomRoles } from "../../hooks/useCustomRoles";
 import { CUSTOM_ROLE_VALUE_PREFIX } from "../../lib/roleAccess";
@@ -171,7 +172,8 @@ export const Settings = () => {
   const { slug } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { school, setSchool, user, accessToken, entitlements } = useAuthStore();
+  const { school, setSchool, user, accessToken, entitlements, capabilities, updateUser } =
+    useAuthStore();
   const { activeCustomRoles } = useCustomRoles();
   const {
     schoolData,
@@ -493,6 +495,28 @@ export const Settings = () => {
       cancelled = true;
     };
   }, [school?.id, accessToken]);
+
+  // Same roles the identity API lets update another user's record.
+  const canEditStaffSignatures = [
+    "SCHOOL_ADMIN",
+    "IT_ADMIN",
+    "REGISTRAR",
+    "PRINCIPAL",
+  ].includes(user?.role || "");
+
+  const handleSaveStaffSignature = React.useCallback(
+    async (staffId: string, signatureUrl: string | null) => {
+      const updated = await api.patch(`/api/users/${staffId}`, { signatureUrl });
+      const next = updated?.signatureUrl ?? signatureUrl;
+      setStaffForSignatures((prev) =>
+        prev.map((member) =>
+          member.id === staffId ? { ...member, signatureUrl: next } : member
+        )
+      );
+      if (user?.id === staffId) updateUser({ signatureUrl: next });
+    },
+    [updateUser, user?.id]
+  );
 
   // Live-preview brand while editing Appearance (restore saved brand when leaving tab).
   React.useEffect(() => {
@@ -1189,6 +1213,8 @@ export const Settings = () => {
               setCertificateTemplate={setCertificateTemplate}
               setCertificateDefaults={setCertificateDefaults}
               setDocumentSignatories={setDocumentSignatories}
+              canEditStaffSignatures={canEditStaffSignatures}
+              onSaveStaffSignature={handleSaveStaffSignature}
               setPreviewType={setPreviewType}
               setPreviewTemplate={setPreviewTemplate}
               setPreviewReceiptType={setPreviewReceiptType}

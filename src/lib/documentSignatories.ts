@@ -14,7 +14,9 @@ export type DocumentSignatorySlot =
   | "accountant"
   | "vpa"
   | "vpi"
-  | "secondary";
+  | "secondary"
+  | "gradeSheetVp"
+  | "gradeSheetGm";
 
 export type DocumentSignatories = Partial<
   Record<DocumentSignatorySlot, { userId: string }>
@@ -40,6 +42,14 @@ export const DOCUMENT_SIGNATORY_SLOTS: DocumentSignatorySlot[] = [
   "vpa",
   "vpi",
   "secondary",
+  "gradeSheetVp",
+  "gradeSheetGm",
+];
+
+/** Slots that only print on the grade sheet sign-off area. */
+export const GRADE_SHEET_SIGNEE_SLOTS: DocumentSignatorySlot[] = [
+  "gradeSheetVp",
+  "gradeSheetGm",
 ];
 
 export const DOCUMENT_SIGNATORY_SLOT_LABELS: Record<DocumentSignatorySlot, string> = {
@@ -49,6 +59,8 @@ export const DOCUMENT_SIGNATORY_SLOT_LABELS: Record<DocumentSignatorySlot, strin
   vpa: "Vice Principal (Admin)",
   vpi: "Vice Principal (Instruction)",
   secondary: "Secondary signatory (certificates)",
+  gradeSheetVp: "Grade sheet · Vice Principal",
+  gradeSheetGm: "Grade sheet · General manager / Co-Founder",
 };
 
 export function parseDocumentSignatories(raw: unknown): DocumentSignatories {
@@ -98,6 +110,10 @@ export function defaultTitleForSlot(slot: DocumentSignatorySlot): string {
       return "Vice Principal (Instruction)";
     case "secondary":
       return "Education Chairman";
+    case "gradeSheetVp":
+      return "Vice Principal";
+    case "gradeSheetGm":
+      return "General manager/Co-Founder";
     default:
       return "";
   }

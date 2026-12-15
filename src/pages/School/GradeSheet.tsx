@@ -8,6 +8,7 @@ import { fetchDocumentRoster } from "../../features/student-documents/lib/docume
 import {
   getGradeSheetTemplateDef,
   gradeAssessmentKey,
+  deriveGradeSheetPeriodSettings,
   parseGradeSheetPeriodSettings,
   resolveGradeSheetAssessmentPlan,
   resolveGradeSheetTemplateKey,
@@ -84,18 +85,29 @@ export const GradeSheet = () => {
     accessToken
   );
 
-  const periodSettings = React.useMemo(
-    () =>
-      documentContext.familyEnabled
-        ? documentContext.periodSettings
-        : parseGradeSheetPeriodSettings(school?.gradeSheetPeriodSettings),
-    [
-      documentContext.familyEnabled,
-      documentContext.periodSettings,
-      school?.gradeSheetPeriodSettings,
-    ]
-  );
-  const currentAssessmentId = examData?.examComponentId || examId || null;
+  const periodSettings = React.useMemo(() => {
+    if (documentContext.familyEnabled) return documentContext.periodSettings;
+    const stored = school?.gradeSheetPeriodSettings;
+    if (stored != null && String(stored).trim() !== "") {
+      return parseGradeSheetPeriodSettings(stored);
+    }
+    // No saved choice: follow the calendar, exactly like the settings screen.
+    return deriveGradeSheetPeriodSettings(
+      (calendar?.periods || []).flatMap((period) => period.examComponents || [])
+    );
+  }, [
+    documentContext.familyEnabled,
+    documentContext.periodSettings,
+    school?.gradeSheetPeriodSettings,
+    calendar,
+  ]);
+  // A calendar component id is a real assessment. The raw exam id is not:
+  // using it would print the "Assessment" placeholder column.
+  const currentAssessmentId =
+    examData?.examComponentId ||
+    (grades as any[]).find((g) => g.examId === examId && g.examComponentId)
+      ?.examComponentId ||
+    null;
   const assessmentPlan = React.useMemo(
     () =>
       resolveGradeSheetAssessmentPlan({
@@ -116,14 +128,22 @@ export const GradeSheet = () => {
   );
   const sheetGrades = React.useMemo(
     () =>
-      grades.filter(
-        (g) =>
-          assessmentIds.has(gradeAssessmentKey(g)) ||
-          // Legacy entries may predate examComponentId; never drop the exam
-          // being viewed because of that.
-          g.examId === examId
-      ),
-    [grades, assessmentIds, examId]
+      grades
+        .filter(
+          (g) =>
+            assessmentIds.has(gradeAssessmentKey(g)) ||
+            // Legacy entries may predate examComponentId; never drop the exam
+            // being viewed because of that.
+            g.examId === examId
+        )
+        .map((g) =>
+          // Attach legacy rows to the viewed component so a multi-assessment
+          // sheet still prints them in the right column.
+          currentAssessmentId && !g.examComponentId && g.examId === examId
+            ? { ...g, examComponentId: currentAssessmentId }
+            : g
+        ),
+    [grades, assessmentIds, examId, currentAssessmentId]
   );
 
   // Class rank needs the whole class. Staff can read the document roster;
@@ -183,7 +203,11 @@ export const GradeSheet = () => {
           periodSettings,
           currentAssessmentId,
           academicYearLabel: yearLabel || undefined,
-          signatures: { principal: officialSignatures.principal },
+          signatures: {
+            principal: officialSignatures.principal,
+            vicePrincipal: officialSignatures.gradeSheetVp,
+            generalManager: officialSignatures.gradeSheetGm,
+          },
         });
         const rank = ranking.byStudent.get(studentId);
         if (!cancelled) {
@@ -216,6 +240,8 @@ export const GradeSheet = () => {
     currentAssessmentId,
     yearLabel,
     officialSignatures.principal,
+    officialSignatures.gradeSheetVp,
+    officialSignatures.gradeSheetGm,
   ]);
   // Keep the profile's identity fields on the roster-built sheet.
   const rankedData = React.useMemo(() => {
@@ -490,6 +516,8 @@ export const GradeSheet = () => {
             }
             signatures={{
               principal: officialSignatures.principal,
+              vicePrincipal: officialSignatures.gradeSheetVp,
+              generalManager: officialSignatures.gradeSheetGm,
             }}
           />
         </div>

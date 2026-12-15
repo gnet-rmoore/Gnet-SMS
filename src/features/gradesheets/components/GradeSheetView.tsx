@@ -1,7 +1,7 @@
 import React from "react";
 import type { GradeLegendLike } from "../../../lib/gradeLegend";
 import { assembleGradeSheetData, type AssembleGradeEntry, type AssembleGradeSheetInput } from "../assembleGradeSheet";
-import type { GradeSheetAssessment } from "../types";
+import type { GradeSheetAssessment, GradeSheetData } from "../types";
 import { resolveGradeSheetTemplateKey } from "../registry";
 import { AcademicSummaryGradeSheet } from "./AcademicSummaryGradeSheet";
 import { ExaminationRegisterReport } from "./ExaminationRegisterReport";
@@ -45,10 +45,7 @@ export type GradeSheetViewProps = {
   compact?: boolean;
   /** Pre-built data (Settings sample) — skips assemble when set */
   data?: ReturnType<typeof assembleGradeSheetData>;
-  signatures?: {
-    teacher?: { name?: string | null; signatureUrl?: string | null } | null;
-    principal?: { name?: string | null; signatureUrl?: string | null } | null;
-  };
+  signatures?: GradeSheetData["signatures"];
   /** QR verification block rendered with the sheet. */
   verification?: import("../types").GradeSheetData["verification"];
 };

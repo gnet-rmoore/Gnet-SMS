@@ -44,11 +44,13 @@ import { confirmAction } from "../../../lib/swal";
 import {
   DOCUMENT_SIGNATORY_SLOTS,
   DOCUMENT_SIGNATORY_SLOT_LABELS,
+  GRADE_SHEET_SIGNEE_SLOTS,
   type DocumentSignatories,
   type DocumentSignatorySlot,
   type StaffSignatureRef,
 } from "../../../lib/documentSignatories";
 import { getOfficialSignatureUrl } from "../../../lib/userSignature";
+import { GradeSheetSigneesCard } from "./GradeSheetSigneesCard";
 import {
   RECEIPT_PICKER_TYPE_KEYS,
   RECEIPT_TEMPLATES,
@@ -111,6 +113,9 @@ export type AppearanceSettingsTabProps = {
   setCertificateTemplate: (id: string) => void;
   setCertificateDefaults: (next: CertificateDefaults) => void;
   setDocumentSignatories: (next: DocumentSignatories) => void;
+  /** Staff signature editing is limited to roles allowed to PATCH staff users. */
+  canEditStaffSignatures?: boolean;
+  onSaveStaffSignature?: (userId: string, signatureUrl: string | null) => Promise<void>;
   setPreviewType: (t: "GRADE" | "REPORT" | "TRANSCRIPT" | "CERT" | "RECEIPT") => void;
   setPreviewTemplate: (id: string | null) => void;
   setPreviewReceiptType: (type: ReceiptTypeKey) => void;
@@ -1067,6 +1072,8 @@ export function AppearanceSettingsTab({
   setCertificateTemplate,
   setCertificateDefaults,
   setDocumentSignatories,
+  canEditStaffSignatures,
+  onSaveStaffSignature,
   setPreviewType,
   setPreviewTemplate,
   setPreviewReceiptType,
@@ -1303,6 +1310,13 @@ export function AppearanceSettingsTab({
           onAutoChange={setPeriodSettingsAuto}
           onChange={setGradeSheetPeriodSettings}
         />
+        <GradeSheetSigneesCard
+          documentSignatories={documentSignatories}
+          setDocumentSignatories={setDocumentSignatories}
+          staff={staff}
+          canEditStaffSignatures={canEditStaffSignatures}
+          onSaveStaffSignature={onSaveStaffSignature}
+        />
       </section>
 
       <section className="space-y-4">
@@ -1408,7 +1422,9 @@ export function AppearanceSettingsTab({
           {t("pages:settings.documentSignaturesHint")}
         </p>
         <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 space-y-4">
-          {DOCUMENT_SIGNATORY_SLOTS.map((slot) => {
+          {DOCUMENT_SIGNATORY_SLOTS.filter(
+            (slot) => !GRADE_SHEET_SIGNEE_SLOTS.includes(slot)
+          ).map((slot) => {
             const selectedId = documentSignatories[slot]?.userId || "";
             const selected = staff.find((s) => s.id === selectedId);
             const previewUrl = getOfficialSignatureUrl(selected);

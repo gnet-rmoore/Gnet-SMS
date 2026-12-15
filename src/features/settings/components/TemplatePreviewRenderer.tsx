@@ -23,8 +23,10 @@ import {
   type CertificateDefaults,
 } from "../../certificates";
 import {
+  parseDocumentSignatories,
   resolveDocumentSignatory,
   type DocumentSignatories,
+  type DocumentSignatorySlot,
   type StaffSignatureRef,
 } from "../../../lib/documentSignatories";
 import { getTranscriptTemplateOption } from "../../transcripts/api";
@@ -161,6 +163,8 @@ type Signatures = {
   academic: { name: string | null; signatureUrl: string | null };
   vpi: { name: string | null; signatureUrl: string | null };
   vpa: { name: string | null; signatureUrl: string | null };
+  gradeSheetVp: { name: string | null; signatureUrl: string | null };
+  gradeSheetGm: { name: string | null; signatureUrl: string | null };
 };
 
 const PREVIEW_STUDENT = {
@@ -443,17 +447,25 @@ function shapeMockGrades(
 }
 
 function previewSignatures(opts?: TemplatePreviewOptions): Signatures {
-  const resolve = (slot: "principal" | "registrar" | "vpi" | "vpa") => {
-    const signature = resolveDocumentSignatory(slot, opts?.documentSignatories, opts?.staff);
+  const map = parseDocumentSignatories(opts?.documentSignatories);
+  const resolve = (slot: DocumentSignatorySlot) => {
+    const signature = resolveDocumentSignatory(slot, map, opts?.staff);
     return { name: signature.name || null, signatureUrl: signature.signatureUrl };
   };
-  const academic = resolve("vpi");
+  const principal = resolve("principal");
+  const vpi = resolve("vpi");
+  const vpa = resolve("vpa");
+  const academic = vpi.signatureUrl || vpi.name ? vpi : principal;
   return {
-    principal: resolve("principal"),
+    principal,
     registrar: resolve("registrar"),
     academic,
-    vpi: academic,
-    vpa: resolve("vpa"),
+    vpi,
+    vpa,
+    // Mirror useDocumentOfficialSignatures exactly so the preview can never
+    // show a signer the generated sheet would print differently.
+    gradeSheetVp: resolve("gradeSheetVp"),
+    gradeSheetGm: resolve("gradeSheetGm"),
   };
 }
 
@@ -807,7 +819,15 @@ export function renderTemplatePreview({
         admissionNo={PREVIEW_STUDENT.id}
         classLabel={PREVIEW_STUDENT.classLabel}
         section={PREVIEW_STUDENT.section}
+        dob="14 May 2010"
+        guardian="Mrs. A. Johnson"
+        attendancePresent={58}
+        attendanceTotal={62}
+        gpa={3.4}
         classPosition="4 of 38"
+        nextTermStart="12 Jan 2027"
+        teacherComment="The learner works consistently and contributes thoughtfully in class."
+        principalComment="Keep up the steady effort."
         academicYearLabel={academic.yearLabel}
         shape={academic.shape}
         calendar={{
@@ -823,6 +843,8 @@ export function renderTemplatePreview({
         signatures={{
           teacher: { name: null },
           principal: signatures.principal,
+          vicePrincipal: signatures.gradeSheetVp,
+          generalManager: signatures.gradeSheetGm,
         }}
         compact
       />

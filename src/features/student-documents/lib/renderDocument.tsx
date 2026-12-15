@@ -120,7 +120,11 @@ async function renderStudentDocument(
           guardian={input.student.guardian || null}
           academicYearLabel={input.academicYearLabel}
           verification={input.verification || undefined}
-          signatures={{ principal: input.officialSignatures?.principal }}
+          signatures={{
+            principal: input.officialSignatures?.principal,
+            vicePrincipal: input.officialSignatures?.gradeSheetVp,
+            generalManager: input.officialSignatures?.gradeSheetGm,
+          }}
         />
       );
     } else {

@@ -10,7 +10,9 @@ export type DocumentSignatorySlot =
   | "accountant"
   | "vpa"
   | "vpi"
-  | "secondary";
+  | "secondary"
+  | "gradeSheetVp"
+  | "gradeSheetGm";
 
 export type DocumentSignatories = Partial<
   Record<DocumentSignatorySlot, { userId: string }>
@@ -23,6 +25,8 @@ export const DOCUMENT_SIGNATORY_SLOTS: DocumentSignatorySlot[] = [
   "vpa",
   "vpi",
   "secondary",
+  "gradeSheetVp",
+  "gradeSheetGm",
 ];
 
 export function parseDocumentSignatories(raw: unknown): DocumentSignatories {

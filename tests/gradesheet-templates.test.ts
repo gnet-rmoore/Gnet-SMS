@@ -19,6 +19,7 @@ import { sampleGradeSheetData } from "../src/features/gradesheets/sampleData.ts"
 import {
   has,
   isNum,
+  resolveAssessments,
   sheetDensityClass,
 } from "../src/features/gradesheets/templateHelpers.ts";
 import { DEFAULT_GRADE_COLORS } from "../src/lib/gradeLegend.ts";
@@ -266,6 +267,43 @@ assert(
   resolvedSingle.length === 1 &&
     resolvedSingle[0].shortLabel === "Term 1 · Midterm",
   "SINGLE resolves the viewed assessment with its full label (not the short code)"
+);
+
+const twoComponentCalendar = {
+  periods: [
+    {
+      id: "p1",
+      label: "Term 1",
+      shortCode: "T1",
+      examComponents: [
+        { id: "comp-1", label: "Midterm", shortCode: "MID" },
+        { id: "comp-2", label: "Final", shortCode: "FIN" },
+      ],
+    },
+  ],
+};
+const unknownCurrent = resolveGradeSheetAssessments({
+  settings: { mode: "SINGLE", assessmentIds: [] },
+  calendar: twoComponentCalendar,
+  currentAssessmentId: "raw-exam-id",
+  grades: [],
+});
+assert(
+  unknownCurrent.map((a) => a.id).join(",") === "comp-1,comp-2",
+  "an unlabellable current id falls back to every calendar assessment (no dummy column)"
+);
+
+const keepEmptyColumns = resolveAssessments({
+  ...sample,
+  assessments: [
+    { id: "col-mid", label: "Midterm", shortLabel: "Midterm" },
+    { id: "col-fin", label: "Finals", shortLabel: "Finals" },
+  ],
+});
+assert(
+  keepEmptyColumns.length === 2 &&
+    keepEmptyColumns.map((a) => a.id).join(",") === "col-mid,col-fin",
+  "planned assessment columns print even when a learner has no mark (Midterm AND Finals)"
 );
 
 const resolvedMulti = resolveGradeSheetAssessments({

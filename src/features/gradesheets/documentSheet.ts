@@ -170,11 +170,19 @@ export function buildRosterGradeSheets(input: {
             assessmentIds.has(gradeAssessmentKey(grade)) ||
             (input.examId != null && grade.examId === input.examId)
         )
-        .map((grade: any) =>
-          grade?.classroom && input.classroomName
-            ? { ...grade, classroom: { ...grade.classroom, name: input.classroomName } }
-            : grade
-        );
+        .map((grade: any) => {
+          const withClassroom =
+            grade?.classroom && input.classroomName
+              ? { ...grade, classroom: { ...grade.classroom, name: input.classroomName } }
+              : grade;
+          // Legacy rows may predate examComponentId; attach them to the viewed
+          // component so a multi-assessment sheet still prints them in-column.
+          return input.currentAssessmentId &&
+            !withClassroom.examComponentId &&
+            withClassroom.examId === input.examId
+            ? { ...withClassroom, examComponentId: input.currentAssessmentId }
+            : withClassroom;
+        });
       if (!sheetGrades.length) continue;
 
       const data = buildStudentGradeSheetData({

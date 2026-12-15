@@ -19,6 +19,14 @@ assert.deepEqual(
   parseDocumentSignatories({ principal: { userId: "u1" }, accountant: "u2" }),
   { principal: { userId: "u1" }, accountant: { userId: "u2" } }
 );
+assert.deepEqual(
+  parseDocumentSignatories({
+    gradeSheetVp: { userId: "u1" },
+    gradeSheetGm: "u2",
+  }),
+  { gradeSheetVp: { userId: "u1" }, gradeSheetGm: { userId: "u2" } },
+  "grade sheet signee slots survive parsing"
+);
 assert.equal(
   serializeDocumentSignatories({ principal: { userId: " u1 " } }),
   JSON.stringify({ principal: { userId: "u1" } })
@@ -41,6 +49,15 @@ assert.equal(getOfficialSignatureUrl(resolved), PNG);
 const blank = resolveDocumentSignatory("principal", {}, staff);
 assert.equal(blank.signatureUrl, null);
 assert.equal(blank.name, "");
+
+const gradeSheetVp = resolveDocumentSignatory(
+  "gradeSheetVp",
+  { gradeSheetVp: { userId: "u1" } },
+  staff
+);
+assert.equal(gradeSheetVp.name, "Ada Principal");
+assert.equal(gradeSheetVp.signatureUrl, PNG);
+assert.equal(gradeSheetVp.title, "Vice Principal");
 
 const missingUser = resolveDocumentSignatory(
   "principal",

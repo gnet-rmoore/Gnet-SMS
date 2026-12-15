@@ -215,24 +215,34 @@ export function resolveGradeSheetAssessmentPlan(opts: {
   const { settings, calendar, shape, currentAssessmentId, grades } = opts;
   const includeCurrent = opts.includeCurrent !== false;
   const warnings: GradeSheetAssessmentWarning[] = [];
+
+  // Order derived lists by the shape's period order. An explicit stored list
+  // keeps its own order (it is the school's choice), with unknown ids at the end.
+  const knownOrder = orderedAssessmentIds(calendar, shape);
+  const gradeIds = [...new Set(grades.map(gradeAssessmentKey))];
+  const knownAny = new Set([...knownOrder, ...gradeIds]);
+
   const ids: string[] = [];
   if (settings.mode === "MULTIPLE" && settings.assessmentIds.length) {
     ids.push(...settings.assessmentIds);
   }
   if (includeCurrent && currentAssessmentId && !ids.includes(currentAssessmentId)) {
-    if (ids.length) ids.push(currentAssessmentId);
-    else ids.unshift(currentAssessmentId);
+    // Only print a current assessment that can be labelled. A raw exam id is
+    // not a calendar component and would render the "Assessment" placeholder.
+    if (knownAny.has(currentAssessmentId) || knownAny.size === 0) {
+      if (ids.length) ids.push(currentAssessmentId);
+      else ids.unshift(currentAssessmentId);
+    }
   }
   if (!ids.length) {
-    for (const g of grades) {
-      const id = gradeAssessmentKey(g);
+    // The calendar is the school's active assessment list: prefer all of its
+    // components over the marks of one learner.
+    const fallback = knownOrder.length ? knownOrder : gradeIds;
+    for (const id of fallback) {
       if (!ids.includes(id)) ids.push(id);
     }
   }
 
-  // Order derived lists by the shape's period order. An explicit stored list
-  // keeps its own order (it is the school's choice), with unknown ids at the end.
-  const knownOrder = orderedAssessmentIds(calendar, shape);
   const orderOf = (id: string) => {
     const index = knownOrder.indexOf(id);
     return index < 0 ? Number.MAX_SAFE_INTEGER : index;

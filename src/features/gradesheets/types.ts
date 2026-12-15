@@ -1,5 +1,11 @@
 ﻿export type GradeSheetPageSize = "a4" | "legal";
 
+/** One signature slot printed on a grade sheet. */
+export type GradeSheetSignature = {
+  name?: string | null;
+  signatureUrl?: string | null;
+} | null;
+
 export type GradeSheetColumn = {
   code: string;
   name?: string;
@@ -122,8 +128,10 @@ export type GradeSheetData = {
     teacher: string;
   };
   signatures?: {
-    teacher?: { name?: string | null; signatureUrl?: string | null } | null;
-    principal?: { name?: string | null; signatureUrl?: string | null } | null;
+    teacher?: GradeSheetSignature;
+    principal?: GradeSheetSignature;
+    vicePrincipal?: GradeSheetSignature;
+    generalManager?: GradeSheetSignature;
   };
   /** QR verification block (see GradeSheetVerification in the academic service). */
   verification?: {

@@ -650,12 +650,9 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
         ? `${rankNum} of ${classSize}`
         : String(rankNum);
 
-  // Hide assessment columns that printed no mark at all, unless every column
-  // is empty (a blank sheet still needs its headings).
-  const printedAssessments = assessments.filter((assessment) =>
-    subjects.some((subject) => subject.assessmentTotals?.[assessment.id] != null)
-  );
-  const finalAssessments = printedAssessments.length ? printedAssessments : assessments;
+  // Keep every planned assessment column, even when this learner has no mark
+  // for it yet: an empty column prints a dash, never a silently missing one.
+  const finalAssessments = assessments;
 
   return {
     school: {

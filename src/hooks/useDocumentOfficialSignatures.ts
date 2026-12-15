@@ -12,6 +12,8 @@ export type DocumentOfficialSignatures = {
   academic?: OfficialSignatory | null;
   vpa?: OfficialSignatory | null;
   vpi?: OfficialSignatory | null;
+  gradeSheetVp?: OfficialSignatory | null;
+  gradeSheetGm?: OfficialSignatory | null;
 };
 
 /**
@@ -55,12 +57,18 @@ export function useDocumentOfficialSignatures(
     const vpa = resolveDocumentSignatory("vpa", map, staff);
     const vpi = resolveDocumentSignatory("vpi", map, staff);
     const academic = vpi.signatureUrl || vpi.name ? vpi : principal;
+    // Grade sheet sign-off is its own choice: "None" prints a blank line for a
+    // physical signature instead of silently borrowing the report-card slots.
+    const gradeSheetVp = resolveDocumentSignatory("gradeSheetVp", map, staff);
+    const gradeSheetGm = resolveDocumentSignatory("gradeSheetGm", map, staff);
     return {
       principal,
       registrar,
       academic,
       vpa,
       vpi,
+      gradeSheetVp,
+      gradeSheetGm,
     } satisfies DocumentOfficialSignatures;
   }, [documentSignatories, staff]);
 

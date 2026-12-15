@@ -65,7 +65,7 @@ export function LedgerReport({ data, compact }: Props) {
                   {assessments.map((a) => <th key={a.id} title={a.label}>{a.shortLabel}</th>)}
                   <th>Total<small>%</small></th>
                   <th>Grade</th>
-                  {hasPos ? <th>Pos.</th> : null}
+                  {hasPos ? <th>Rank</th> : null}
                   <th style={{ textAlign: "left" }}>Remark</th>
                 </tr>
               </thead>

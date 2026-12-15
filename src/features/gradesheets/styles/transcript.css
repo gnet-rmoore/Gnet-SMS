@@ -23,7 +23,7 @@
 
 /* Masthead: left-aligned */
 .gs-transcript .masthead { display: grid; grid-template-columns: auto 1fr auto; gap: 4mm; align-items: center; padding-bottom: 4mm; border-bottom: .3mm solid var(--ink); }
-.gs-transcript .mark { width: 14mm; height: 14mm; border: .25mm solid var(--ink); display: flex; align-items: center; justify-content: center; font-family: var(--display); font-weight: 700; font-size: 11pt; overflow: hidden; background: #fff; }
+.gs-transcript .mark { width: 14mm; height: 14mm; display: flex; align-items: center; justify-content: center; font-family: var(--display); font-weight: 700; font-size: 11pt; overflow: hidden; background: #fff; }
 .gs-transcript .mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .gs-transcript .school-name { margin: 0; font-family: var(--display); font-size: 15pt; font-weight: 700; line-height: 1.15; }
 .gs-transcript .school-line { margin-top: .8mm; font-size: 7.5pt; color: var(--mute); }
@@ -66,28 +66,39 @@
 .gs-transcript .marks tfoot td { font-weight: 700; border-bottom: .35mm solid var(--ink); }
 .gs-transcript .table-note { margin: 1.6mm 0 0; font-size: 6.8pt; color: var(--mute); }
 
+/* Period heading directly above the marks table */
+.gs-transcript .report-band { display: flex; align-items: baseline; justify-content: space-between; gap: 4mm; margin: 0 0 2.6mm; break-inside: avoid; page-break-inside: avoid; }
+.gs-transcript .report-title { position: relative; min-width: 0; margin: 0; padding-left: 3.4mm; font-family: var(--display); font-size: 12.5pt; font-weight: 800; letter-spacing: -.01em; line-height: 1.15; overflow-wrap: anywhere; }
+.gs-transcript .report-title::before { content: ""; position: absolute; left: 0; top: .4mm; bottom: .4mm; width: 1.4mm; background: var(--accent); }
+.gs-transcript .report-meta { min-width: 0; font-size: 6.8pt; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); text-align: right; overflow-wrap: anywhere; }
+
 .gs-transcript .legend-wrap { margin-top: 5mm; }
 .gs-transcript .legend { list-style: none; margin: 1.2mm 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 1mm 4.5mm; font-size: 7.5pt; }
 .gs-transcript .legend .band { display: inline-flex; gap: 1.2mm; align-items: baseline; padding: 0; }
 .gs-transcript .legend b { font-weight: 800; }
 .gs-transcript .legend .rng, .gs-transcript .legend .rm { color: var(--mute); }
 
-.gs-transcript .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; margin-top: 5mm; }
-.gs-transcript .note { border-top: .3mm solid var(--accent); padding-top: 2mm; min-height: 22mm; }
-.gs-transcript .note-label { font-size: 7pt; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
-.gs-transcript .note-text { margin-top: 1.2mm; font-size: 8.5pt; line-height: 1.5; }
-
-.gs-transcript .foot { margin-top: auto; padding-top: 6mm; }
-.gs-transcript .foot-row { display: flex; gap: 7mm; align-items: flex-end; border-top: .2mm solid var(--hair); padding-top: 4mm; }
-.gs-transcript .sig { flex: 1; }
+/* Sign-off blocks replace the old remarks */
+.gs-transcript .sig { flex: 1; min-width: 0; }
 .gs-transcript .sig-box { height: 12mm; display: flex; align-items: flex-end; }
 .gs-transcript .sig-box img { max-height: 12mm; max-width: 45mm; display: block; }
 .gs-transcript .sig-line { border-top: .25mm solid var(--ink); }
 .gs-transcript .sig-role { margin-top: .8mm; font-size: 7pt; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
 .gs-transcript .sig-name { font-size: 8pt; }
-.gs-transcript .issued { flex: none; min-width: 30mm; font-size: 8.5pt; font-weight: 500; }
-.gs-transcript .issued .next { margin-top: 1.5mm; }
-.gs-transcript .verify { flex: none; }
+.gs-transcript .signoff { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 9mm; break-inside: avoid; page-break-inside: avoid; }
+.gs-transcript .signoff .sig { min-width: 0; }
+.gs-transcript .signoff .sig-box { height: 15mm; }
+.gs-transcript .signoff .sig-box img { max-height: 15mm; }
+.gs-transcript .signoff .sig-role { color: var(--ink); font-size: 7.2pt; }
+.gs-transcript .signoff .sig-name { margin-top: .6mm; font-size: 8.5pt; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+
+.gs-transcript .issued-row { display: flex; flex-wrap: wrap; gap: 2mm 10mm; margin-top: 3.5mm; padding-top: 2.5mm; border-top: .15mm solid var(--hair); break-inside: avoid; page-break-inside: avoid; }
+.gs-transcript .issued { display: flex; align-items: baseline; gap: 2mm; min-width: 0; font-size: 8.5pt; font-weight: 500; }
+.gs-transcript .issued .eyebrow { white-space: nowrap; }
+.gs-transcript .issued-value { font-weight: 600; }
+
+.gs-transcript .foot { margin-top: auto; padding-top: 6mm; }
+.gs-transcript .foot-row { display: flex; gap: 7mm; align-items: flex-end; justify-content: flex-end; border-top: .2mm solid var(--hair); padding-top: 4mm; }
 
 /* Dense mode (10+ subjects) */
 .gs-transcript.gs-dense .sheet { padding: 9mm 12mm 8mm; }
@@ -104,12 +115,14 @@
 .gs-transcript.gs-dense .marks td { padding: .9mm 1mm; font-size: 8pt; }
 .gs-transcript.gs-dense .marks td.c-rem { font-size: 7.2pt; }
 .gs-transcript.gs-dense .marks .subj-code { display: none; }
-.gs-transcript.gs-dense .legend-wrap, .gs-transcript.gs-dense .notes { margin-top: 3mm; }
-.gs-transcript.gs-dense .note { min-height: 14mm; }
-.gs-transcript.gs-dense .note-text { font-size: 8pt; line-height: 1.4; }
+.gs-transcript.gs-dense .legend-wrap { margin-top: 3mm; }
+.gs-transcript.gs-dense .report-band { margin-bottom: 2mm; }
+.gs-transcript.gs-dense .report-title { font-size: 11pt; }
+.gs-transcript.gs-dense .signoff { margin-top: 5mm; gap: 7mm; }
+.gs-transcript.gs-dense .issued-row { margin-top: 2mm; padding-top: 1.6mm; }
 .gs-transcript.gs-dense .foot { padding-top: 3.5mm; }
 .gs-transcript.gs-dense .foot-row { padding-top: 2.5mm; }
-.gs-transcript.gs-dense .sig-box { height: 8mm; }
+.gs-transcript.gs-dense .sig-box { height: 10mm; }
 
 /* Wide tables: 5-6 assessment columns */
 .gs-transcript .marks th.c-as { overflow: hidden; text-overflow: ellipsis; }
@@ -146,16 +159,18 @@
 .gs-transcript.gs-ultra .table-note { font-size: 5.8pt; margin-top: .8mm; }
 .gs-transcript.gs-ultra .legend-wrap { margin-top: 1.8mm; }
 .gs-transcript.gs-ultra .legend { font-size: 6.2pt; gap: .6mm 2.6mm; margin-top: .6mm; }
-.gs-transcript.gs-ultra .notes { margin-top: 1.8mm; gap: 4mm; }
-.gs-transcript.gs-ultra .note { min-height: 8mm; padding-top: 1mm; }
-.gs-transcript.gs-ultra .note-label { font-size: 5.8pt; }
-.gs-transcript.gs-ultra .note-text { font-size: 6.6pt; line-height: 1.3; margin-top: .6mm; }
+.gs-transcript.gs-ultra .report-band { margin-bottom: 1.2mm; gap: 2mm; }
+.gs-transcript.gs-ultra .report-title { font-size: 9pt; padding-left: 2.6mm; }
+.gs-transcript.gs-ultra .report-meta { font-size: 5.8pt; }
+.gs-transcript.gs-ultra .signoff { margin-top: 3mm; gap: 5mm; }
+.gs-transcript.gs-ultra .issued-row { margin-top: 1.4mm; padding-top: 1mm; gap: 1mm 5mm; }
+.gs-transcript.gs-ultra .issued { font-size: 6.4pt; gap: 1.2mm; }
 .gs-transcript.gs-ultra .foot { padding-top: 2mm; }
 .gs-transcript.gs-ultra .foot-row { gap: 4mm; padding-top: 2mm; }
 .gs-transcript.gs-ultra .sig-box { height: 6mm; }
 .gs-transcript.gs-ultra .sig-box img { max-height: 6mm; }
 .gs-transcript.gs-ultra .sig-role { font-size: 5.8pt; }
-.gs-transcript.gs-ultra .issued { font-size: 6.8pt; min-width: 24mm; }
+.gs-transcript.gs-ultra .sig-name { font-size: 6.4pt; }
 
 @media print {
   .gs-transcript .stage { padding: 0; background: #fff; }

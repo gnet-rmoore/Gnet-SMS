@@ -5002,6 +5002,15 @@ export const enPages = {
     documentSignaturesNone: "None — blank line",
     documentSignaturesBlank: "Blank",
     documentSignaturesNoFile: "no signature on file",
+    gradeSheetSigneesTitle: "Grade sheet signees",
+    gradeSheetSigneesHint:
+      "Choose who signs the grade sheet. Their name prints under each title, and their official signature prints above the line.",
+    gradeSheetSigneesVp: "Vice Principal",
+    gradeSheetSigneesGm: "General manager/Co-Founder",
+    gradeSheetSigneesAdd: "Add signature",
+    gradeSheetSigneesClose: "Close",
+    gradeSheetSigneesReadOnly:
+      "Only a School Admin, Principal, Registrar or IT Admin can edit staff signatures.",
     general: {
       schoolName: "School name",
       contactEmail: "Contact email",
