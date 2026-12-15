@@ -1,11 +1,34 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../../store/authStore";
 import { academicCalendarApi } from "./api";
+import { STALE_TIME } from "../../../lib/queryClient";
 import {
   currentPeriod as selectCurrentPeriod,
   periodsOf,
   type CalendarLike,
 } from "./selectors";
+
+/**
+ * Shared query options for the Academic Calendar cache entry.
+ * Prefetch and hook must use the same key/queryFn, so both read this.
+ */
+export function academicCalendarQueryOptions(schoolId?: string) {
+  return {
+    queryKey: ["academic-calendar", schoolId] as const,
+    staleTime: STALE_TIME.reference,
+    queryFn: async () => {
+      if (!schoolId) throw new Error("Missing school");
+      const [calendar, templates] = await Promise.all([
+        academicCalendarApi.fetchCalendar(schoolId),
+        academicCalendarApi.fetchTemplates(schoolId),
+      ]);
+      return {
+        calendar: calendar as CalendarLike | null,
+        templates: Array.isArray(templates) ? templates : [],
+      };
+    },
+  };
+}
 
 /**
  * Canonical Academic Calendar query hook.
@@ -20,19 +43,8 @@ export function useAcademicCalendarQuery() {
   const queryClient = useQueryClient();
 
   const query = useQuery({
-    queryKey: ["academic-calendar", schoolId],
+    ...academicCalendarQueryOptions(schoolId),
     enabled: Boolean(schoolId),
-    queryFn: async () => {
-      if (!schoolId) throw new Error("Missing school");
-      const [calendar, templates] = await Promise.all([
-        academicCalendarApi.fetchCalendar(schoolId),
-        academicCalendarApi.fetchTemplates(schoolId),
-      ]);
-      return {
-        calendar: calendar as CalendarLike | null,
-        templates: Array.isArray(templates) ? templates : [],
-      };
-    },
   });
 
   const invalidate = async () => {

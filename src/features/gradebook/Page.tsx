@@ -27,6 +27,7 @@ import {
   assertGradeBulkResult,
   flushAllPendingGradebookDrafts,
 } from "./lib/gradebookBackgroundSync";
+import { notifyGradeDraftChanged, notifyGradeDataChanged } from "../../lib/queryInvalidation";
 import {
   mergeLocalOverServer,
   type LocalGradeCell,
@@ -365,6 +366,7 @@ export const Gradebook = () => {
       });
       // Keep the local draft pending when a retryable mark was not saved.
       assertGradeBulkResult(result);
+      notifyGradeDraftChanged();
     },
     [selectedExamId, examScope]
   );
@@ -488,6 +490,7 @@ export const Gradebook = () => {
         return;
       }
       examAutosave.clearLocal();
+      notifyGradeDataChanged();
       showToast(t("gradebook.toast.submitted"), "success");
       await openExamClass(selectedExamId, examScope.classId);
     } catch (err: any) {
@@ -619,6 +622,7 @@ export const Gradebook = () => {
       });
       // Keep the local draft pending when a retryable mark was not saved.
       assertGradeBulkResult(result);
+      notifyGradeDraftChanged();
     },
     [assessmentScope, school?.id]
   );
@@ -967,6 +971,7 @@ export const Gradebook = () => {
         return;
       }
       assessmentAutosave.clearLocal();
+      notifyGradeDataChanged();
       showToast(t("gradebook.toast.submitted"), "success");
       if (assessmentClassId && assessmentPeriodId && assessmentId) {
         await openAssessment(assessmentClassId, assessmentPeriodId, assessmentId);

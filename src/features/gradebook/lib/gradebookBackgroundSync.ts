@@ -3,6 +3,7 @@
  * Active sheet is excluded — its hook owns that draft while open.
  */
 import { gradebookApi } from "../api";
+import { notifyGradeDraftChanged } from "../../../lib/queryInvalidation";
 import {
   readGradebookDraft,
   writeGradebookDraft,
@@ -132,6 +133,7 @@ export async function syncGradebookDraftToServer(
       })),
     });
     assertGradeBulkResult(result);
+    notifyGradeDraftChanged();
   } else if (draft.examComponentId) {
     const result = await gradebookApi.bulkComponentGrades(draft.schoolId, {
       classId: draft.classId,
@@ -147,6 +149,7 @@ export async function syncGradebookDraftToServer(
       })),
     });
     assertGradeBulkResult(result);
+    notifyGradeDraftChanged();
   } else {
     throw new Error("Draft has no exam or assessment scope");
   }

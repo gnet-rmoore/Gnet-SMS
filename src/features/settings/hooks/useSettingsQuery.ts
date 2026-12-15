@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../../store/authStore";
 import { settingsApi } from "../api";
 import { academicCalendarApi } from "../../academic-calendar/api";
+import { invalidateSettingsData } from "../../../lib/queryInvalidation";
 
 export function useSettingsQuery() {
   const schoolId = useAuthStore((s) => s.school?.id);
@@ -27,8 +28,9 @@ export function useSettingsQuery() {
   });
 
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ["settings", schoolId] });
-    queryClient.invalidateQueries({ queryKey: ["academic-calendar", schoolId] });
+    // Settings feed documents, previews, the calendar and the report aggregates:
+    // one domain invalidation keeps every dependent view consistent.
+    void invalidateSettingsData(queryClient);
   };
 
   return {

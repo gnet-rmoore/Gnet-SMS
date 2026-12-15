@@ -1,6 +1,7 @@
 import React from "react";
 import { Link, useNavigate, useLocation, Outlet } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../store/authStore";
 import {
   LogOut,
@@ -29,6 +30,7 @@ import { translateApiError } from "../i18n/apiErrors";
 import { alertError, toast } from "../lib/swal";
 import type { AppLocale } from "../i18n/locales";
 import { cn } from "../lib/cn";
+import { prefetchRouteData } from "../features/academics-shared/calendar/prefetchRouteData";
 import {
   AppSidebar,
   guideIdFromTo,
@@ -62,6 +64,7 @@ export function Layout({ children }: { children?: React.ReactNode }) {
   const { user, school, logout, accessToken, capabilities, entitlements, setAuth, setCapabilities, impersonation, endImpersonation } =
     useAuthStore();
   useIdleLogout();
+  const queryClient = useQueryClient();
 
   React.useEffect(() => {
     const next = resolveEffectiveLocale({
@@ -383,7 +386,15 @@ export function Layout({ children }: { children?: React.ReactNode }) {
   return (
     <GuideProvider>
     <GuideTourStateBridge onChange={setGuideTourOpen} />
-    <div className="flex h-screen-safe overflow-hidden bg-slate-100 print:h-auto print:overflow-visible">
+    <div
+      className="flex h-screen-safe overflow-hidden bg-slate-100 print:h-auto print:overflow-visible"
+      onMouseOver={(event) => {
+        const anchor = (event.target as HTMLElement).closest?.("a[href]");
+        if (!(anchor instanceof HTMLAnchorElement)) return;
+        if (anchor.origin !== window.location.origin) return;
+        prefetchRouteData(queryClient, anchor.pathname, school?.id);
+      }}
+    >
       <AnimatePresence>
         {mobileNavOpen && !isDesktop ? (
           <motion.button
