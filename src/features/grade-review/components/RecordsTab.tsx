@@ -804,7 +804,7 @@ export function RecordsTab({
               <p className="mt-1 text-xs text-slate-400">
                 {t("gradeReview.records.emptyGradebooksHint", {
                   defaultValue:
-                    "Rejected grades are already back with the teacher - they are listed in the Records view.",
+                    "Approved grades from another school year are hidden by default - pick \"All years\" above. Rejected grades are already back with the teacher and are listed in the Records view.",
                 })}
               </p>
             </div>
