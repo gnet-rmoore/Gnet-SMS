@@ -41,7 +41,6 @@ import { ListFilterBar } from "../../../components/ui";
 import { useListFilters, type FilterFieldDef } from "../../list-filters";
 import { ReviewFilters, type ReviewPeriodRef } from "./ReviewFilters";
 import { GradeReviewLoading } from "./GradeReviewLoading";
-import { notifyGradeDataChanged } from "../../../lib/queryInvalidation";
 
 type Props = {
   schoolId: string;
@@ -366,9 +365,6 @@ export function ReviewerQueue({
           setSelected(new Set());
           setRejectModal(null);
         }
-        // A decision changed marks: refresh the queue, the teacher's
-        // submissions, reports and badges together.
-        notifyGradeDataChanged();
         void onRefresh();
         return;
       }
@@ -383,7 +379,6 @@ export function ReviewerQueue({
         return next;
       });
       setRejectModal(null);
-      notifyGradeDataChanged();
       void onRefresh();
     } catch (err: any) {
       showToast(err?.message || "Failed to update grade", "error");
