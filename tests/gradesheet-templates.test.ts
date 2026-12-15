@@ -157,6 +157,49 @@ assert(
 assert(colored.passThreshold === 60, "pass threshold follows the legend");
 assert(colored.legend.length === 2, "legend bands follow the legend scales");
 
+// A decimal mark must not land in one band for GRADE and another for
+// REMARK/GPA: every legend-derived field comes from the same band.
+const legendConsistent = assembleGradeSheetData({
+  studentName: "Ada Lovelace",
+  examTitle: "Midterm",
+  examDate: "2026-03-01T00:00:00.000Z",
+  school: {
+    name: "Test Academy",
+    gradebookConfig: JSON.stringify([
+      { shortCode: "CW", label: "Class Work", weightPct: 100 },
+    ]),
+  },
+  grades: [
+    {
+      score: 89.6,
+      subject: { name: "Math", code: "MATH" },
+      examComponent: { shortCode: "CW" },
+    },
+  ],
+  gradeLegends: [
+    {
+      category: "CLASS",
+      scales: [
+        { minScore: 90, maxScore: 100, gradeLetter: "A", gpaPoints: 4, remark: "Excellent" },
+        { minScore: 70, maxScore: 89, gradeLetter: "B", gpaPoints: 3, remark: "Good" },
+        { minScore: 0, maxScore: 69, gradeLetter: "C", gpaPoints: 2, remark: "Fair" },
+      ],
+    },
+  ],
+});
+const legendRow = legendConsistent.subjects[0];
+// 89.6 has no exact integer band, so it rounds to the A band - and grade,
+// remark and GPA must all come from that same A band (previously the letter
+// said A while the remark/GPA came from B).
+assert(
+  legendRow.letter === "A" && legendRow.remark === "Excellent",
+  `grade and remark share one legend band (${legendRow.letter}, ${legendRow.remark})`
+);
+assert(
+  legendConsistent.summary.gpa === 4,
+  `GPA comes from the same legend band (${legendConsistent.summary.gpa})`
+);
+
 assert(!isDenseGradeSheet(9), "9 subjects not dense");
 assert(isDenseGradeSheet(10), "10 subjects dense");
 assert(isDenseGradeSheet(17), "17 subjects dense");

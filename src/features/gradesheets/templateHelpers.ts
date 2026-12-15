@@ -43,8 +43,11 @@ export function bandFor(
   legend: GradeSheetLegendBand[],
 ): GradeSheetLegendBand | undefined {
   if (!isNum(score)) return undefined;
-  const rounded = Math.round(score);
-  return legend.find((band) => rounded >= band.min && rounded <= band.max);
+  // Same rule as assembly: exact band first, then the rounded score.
+  return (
+    legend.find((band) => score >= band.min && score <= band.max) ??
+    legend.find((band) => Math.round(score) >= band.min && Math.round(score) <= band.max)
+  );
 }
 
 /** Assessment columns (max 6). Falls back to gradebook columns when none exist. */

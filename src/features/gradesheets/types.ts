@@ -25,6 +25,8 @@ export type GradeSheetLegendBand = {
   max: number;
   letter: string;
   remark?: string;
+  /** GPA points of the same legend band, when the school configured them. */
+  gpaPoints?: number;
 };
 
 /** Warning recorded while assembling a sheet (never a silent fallback). */

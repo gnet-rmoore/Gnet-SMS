@@ -13,7 +13,6 @@ import {
   letterFromScore,
   passThresholdFromScales,
   pickLegendScales,
-  scaleFromScore,
   type GradeLegendLike,
 } from "../../lib/gradeLegend";
 import type { GradeSheetData, GradeSheetSubject, GradeSheetColumn, GradeSheetLegendBand, GradeSheetAssessment, GradeSheetWarning } from "./types";
@@ -119,7 +118,12 @@ function formatIssueDate(iso: string): string {
 
 function bandFor(p: number | null, legend: GradeSheetLegendBand[]): GradeSheetLegendBand | undefined {
   if (p == null) return undefined;
-  return legend.find((b) => Math.round(p) >= b.min && Math.round(p) <= b.max);
+  // Exact band first, then the rounded score so a decimal mark still lands in
+  // the legend's integer ranges. One band feeds grade, GPA and remark together.
+  return (
+    legend.find((b) => p >= b.min && p <= b.max) ??
+    legend.find((b) => Math.round(p) >= b.min && Math.round(p) <= b.max)
+  );
 }
 
 function resolveStructureForComponent(
@@ -424,6 +428,7 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
         max: Number(s.maxScore ?? 100),
         letter: String(s.gradeLetter || ""),
         remark: s.remark || undefined,
+        gpaPoints: typeof s.gpaPoints === "number" ? s.gpaPoints : undefined,
       }))
     : DEFAULT_LEGEND;
   const gradeColors = legendGradeColors(input.gradeLegends);
@@ -586,11 +591,11 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     }
 
     const b = bandFor(total, legend);
-    const letter = b?.letter ?? (total != null ? letterFromScore(total, input.gradeLegends) : null);
-    // Never derive a remark/GPA from a made-up 0 when no total exists.
-    const scale = total != null ? scaleFromScore(total, input.gradeLegends) : null;
-    const remark = b?.remark ?? (scale?.remark?.trim() || null);
-    if (typeof scale?.gpaPoints === "number" && total != null) { gpaPointsSum += scale.gpaPoints; gpaCount++; }
+    // Grade, GPA and remark come from the same legend band, never from
+    // different lookups that could disagree on a decimal mark.
+    const letter = b?.letter || (total != null ? letterFromScore(total, input.gradeLegends) : null);
+    const remark = b?.remark?.trim() || null;
+    if (typeof b?.gpaPoints === "number" && total != null) { gpaPointsSum += b.gpaPoints; gpaCount++; }
 
     subjects.push({
       name: acc.name, code: acc.code, scores, assessmentTotals, total, letter, remark, position: null,

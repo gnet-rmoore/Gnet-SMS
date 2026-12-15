@@ -101,11 +101,9 @@ export function MarksTable({ p, serial }: { p: PreparedSheet; serial?: boolean }
           <th scope="row" colSpan={serial ? 2 : 1}>Overall average</th>
           {p.assessments.map((a, j) => (
             <td className="c-as" key={`${a.id}-avg-${j}`}>
-              <Score
-                value={p.assessmentAverages[j] ?? null}
-                threshold={p.passThreshold}
-                color={p.toneFor(p.assessmentAverages[j] ?? null)}
-              />
+              {/* Same treatment as the assessment marks above: plain ink,
+                  underlined below the pass mark. */}
+              <Score value={p.assessmentAverages[j] ?? null} threshold={p.passThreshold} />
             </td>
           ))}
           <td className="c-tot">
