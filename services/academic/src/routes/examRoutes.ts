@@ -35,7 +35,8 @@ const router = express.Router();
 
 const EXAM_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT"];
 const EXAM_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
-const EXAM_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
+/** VPA is a full reviewer alongside VPI (D2). */
+const EXAM_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
 /** Exam sitting schedules are managed by school leadership only — not teachers. */
 const SCHEDULE_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
 const SCHEDULE_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "TEACHER"];
@@ -547,6 +548,8 @@ router.patch(
   examController.updateGradeEntryStatus
 );
 
+// Deprecated (7.3): kept for the migration, but it now goes through the same
+// change-request service (one return path, second confirmation included).
 router.post(
   "/api/grade-entries/:id/reopen",
   authenticate,

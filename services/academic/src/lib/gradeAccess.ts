@@ -23,7 +23,7 @@ export async function assertTeacherClassAccess(
   classId: string,
   role: string
 ) {
-  if (["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(role)) return;
+  if (["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(role)) return;
   const rooms = await getClassroomsByMember(teacherId, ["TEACHER", "CO_TEACHER"]);
   if (!rooms.some((r) => r.id === classId)) {
     throw Object.assign(
@@ -42,7 +42,7 @@ export async function assertTeacherCanAccessClassGroup(
   classId: string,
   role: string
 ) {
-  if (["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(role)) return;
+  if (["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(role)) return;
   const rooms = await getClassroomsByMember(teacherId, ["TEACHER", "CO_TEACHER"]);
   if (rooms.some((r) => r.id === classId || r.parentClassroomId === classId)) return;
   throw Object.assign(
@@ -121,17 +121,28 @@ async function activeReleaseForScope(
  * release of the same scope cannot interleave. Keys are always sorted.
  */
 export async function lockGradeScope(tx: any, opts: ScopeInput) {
-  const keys: string[] = [];
-  if (opts.examId) keys.push(`grade-release:EXAM:${opts.examId}`);
-  if (opts.examComponentId) {
-    keys.push(`grade-release:COMPONENT:${opts.examComponentId}`);
-    const component = await tx.examComponent.findUnique({
-      where: { id: opts.examComponentId },
-      select: { periodId: true },
-    });
-    if (component?.periodId) keys.push(`grade-release:PERIOD:${component.periodId}`);
+  await lockGradeScopes(tx, [opts]);
+}
+
+/**
+ * Lock several scopes in one sorted pass. Bulk grade requests span many
+ * exams/components; locking per entry in arrival order can deadlock with
+ * another request touching the same scopes in a different order (C2).
+ */
+export async function lockGradeScopes(tx: any, scopes: ScopeInput[]) {
+  const keys = new Set<string>();
+  for (const opts of scopes) {
+    if (opts.examId) keys.add(`grade-release:EXAM:${opts.examId}`);
+    if (opts.examComponentId) {
+      keys.add(`grade-release:COMPONENT:${opts.examComponentId}`);
+      const component = await tx.examComponent.findUnique({
+        where: { id: opts.examComponentId },
+        select: { periodId: true },
+      });
+      if (component?.periodId) keys.add(`grade-release:PERIOD:${component.periodId}`);
+    }
   }
-  for (const key of [...new Set(keys)].sort()) {
+  for (const key of [...keys].sort()) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
   }
 }
@@ -426,10 +437,10 @@ export async function resolveSubmissionWindow(opts: {
   };
 }
 
-export async function notifyTeacherGradeDecision(opts: {
+export async function notifyUser(opts: {
   schoolId: string;
-  teacherId: string;
-  eventKey: "GRADE_RETURNED" | "GRADE_APPROVED";
+  userId: string;
+  eventKey: string;
   title: string;
   body: string;
   href?: string;
@@ -441,7 +452,7 @@ export async function notifyTeacherGradeDecision(opts: {
       headers: internalHeaders(),
       body: JSON.stringify({
         schoolId: opts.schoolId,
-        userId: opts.teacherId,
+        userId: opts.userId,
         eventKey: opts.eventKey,
         title: opts.title,
         body: opts.body,
@@ -451,15 +462,32 @@ export async function notifyTeacherGradeDecision(opts: {
     });
     if (!res.ok) {
       console.warn(
-        "[academic] notifyTeacherGradeDecision failed:",
+        "[academic] notifyUser failed:",
         res.status,
         await res.text().catch(() => "")
       );
     }
   } catch (err: any) {
-    console.warn(
-      "[academic] notifyTeacherGradeDecision error:",
-      err?.message || err
-    );
+    console.warn("[academic] notifyUser error:", err?.message || err);
   }
+}
+
+export async function notifyTeacherGradeDecision(opts: {
+  schoolId: string;
+  teacherId: string;
+  eventKey: "GRADE_RETURNED" | "GRADE_APPROVED";
+  title: string;
+  body: string;
+  href?: string;
+  meta?: Record<string, unknown>;
+}) {
+  await notifyUser({
+    schoolId: opts.schoolId,
+    userId: opts.teacherId,
+    eventKey: opts.eventKey,
+    title: opts.title,
+    body: opts.body,
+    href: opts.href || "/gradebook",
+    meta: opts.meta,
+  });
 }

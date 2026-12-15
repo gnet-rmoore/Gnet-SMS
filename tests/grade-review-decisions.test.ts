@@ -19,6 +19,7 @@ const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
 const routes = read("services/academic/src/routes/examRoutes.ts");
 const controller = read("services/academic/src/controllers/examController.ts");
 const service = read("services/academic/src/services/examService.ts");
+const requestService = read("services/academic/src/services/gradeChangeRequestService.ts");
 const page = read("src/features/grade-review/Page.tsx");
 const queue = read("src/features/grade-review/components/ReviewerQueue.tsx");
 
@@ -37,7 +38,8 @@ assert(
 );
 assert(
   service.includes("submission batch sync failed after review") &&
-    service.includes("submission batch sync failed after reopen"),
+    requestService.includes("batch sync failed after request apply") &&
+    requestService.includes("batch sync failed after immediate return"),
   "a post-decision batch sync failure cannot turn a committed review into an error"
 );
 assert(

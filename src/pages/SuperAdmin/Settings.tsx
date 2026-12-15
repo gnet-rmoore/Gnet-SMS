@@ -54,6 +54,7 @@ export const Settings = () => {
     mfaMode: "OFF" as const,
     mfaRequiredRoles: [] as string[],
     allowSmsMfa: false,
+    requireSecondGradeConfirm: true,
   });
   const [jwtAccessTtl, setJwtAccessTtl] = React.useState("8h");
   const [requireOperatorMfa, setRequireOperatorMfa] = React.useState(false);

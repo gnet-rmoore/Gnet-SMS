@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { schoolService } from "../services/schoolService";
 import { getIdentityNumberStatus } from "../services/idNumberService";
 import { canManageIdentityNumberRules } from "../lib/roleChange";
+import { parseSecurityPolicy } from "../lib/securityPolicy";
 import { logSystemEvent } from "../utils/logger";
 
 /** Ported from src/server/controllers/schoolController.ts */
@@ -160,9 +161,28 @@ export const schoolController = {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
+    // The grade-approval (four-eyes) policy is a security setting: SCHOOL_ADMIN
+    // or a role explicitly granted action.settings.grade_policy may change it.
+    const rawPolicy = req.body?.securityPolicy;
+    const requestedPolicy =
+      rawPolicy !== undefined
+        ? typeof rawPolicy === "string"
+          ? parseSecurityPolicy(rawPolicy)
+          : rawPolicy
+        : null;
+    const managesGradePolicy =
+      requestedPolicy != null && requestedPolicy.requireSecondGradeConfirm !== undefined;
+    if (managesGradePolicy) {
+      const allowed =
+        ["SCHOOL_ADMIN", "SUPER_ADMIN"].includes(String(user?.role || "")) ||
+        (Array.isArray(user?.capabilities) &&
+          user.capabilities.includes("action.settings.grade_policy"));
+      if (!allowed) return res.status(403).json({ error: "Unauthorized" });
+    }
+
     try {
       const beforeSchool =
-        managesIdentityRules || managesStreams
+        managesIdentityRules || managesStreams || managesGradePolicy
           ? await schoolService.getSchoolById(schoolId)
           : null;
       const updatedSchool = await schoolService.updateSchool(schoolId, req.body);
@@ -200,6 +220,30 @@ export const schoolController = {
           }
         );
       }
+      if (managesGradePolicy) {
+        // Security-relevant policy change: before/after + the actor.
+        await logSystemEvent(
+          "grade_confirmation_policy_updated",
+          "SECURITY",
+          "Second-staff grade confirmation policy updated",
+          "WARN",
+          req,
+          {
+            schoolId,
+            entityType: "SECURITY_POLICY",
+            entityId: schoolId,
+            tags: ["grades", "security", "settings"],
+            before: {
+              requireSecondGradeConfirm:
+                beforeSchool?.securityPolicy?.requireSecondGradeConfirm !== false,
+            },
+            after: {
+              requireSecondGradeConfirm:
+                updatedSchool?.securityPolicy?.requireSecondGradeConfirm !== false,
+            },
+          }
+        );
+      }
       res.json(updatedSchool);
     } catch (error: any) {
       const status = Number(error?.status) || 500;
@@ -208,6 +252,43 @@ export const schoolController = {
         ...(error?.code ? { code: error.code } : {}),
         ...(error?.details !== undefined ? { details: error.details } : {}),
       });
+    }
+  },
+
+  async updateGradeApprovalPolicy(req: Request, res: Response) {
+    const { schoolId } = req.params;
+    const user = (req as any).user;
+    if (user?.role !== "SUPER_ADMIN" && user?.schoolId !== schoolId) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const before = await schoolService.getSchoolById(schoolId);
+      const policy = await schoolService.updateGradeApprovalPolicy(
+        schoolId,
+        Boolean(req.body?.requireSecondGradeConfirm)
+      );
+      await logSystemEvent(
+        "grade_confirmation_policy_updated",
+        "SECURITY",
+        "Second-staff grade confirmation policy updated",
+        "WARN",
+        req,
+        {
+          schoolId,
+          entityType: "SECURITY_POLICY",
+          entityId: schoolId,
+          tags: ["grades", "security", "settings"],
+          before: {
+            requireSecondGradeConfirm:
+              before?.securityPolicy?.requireSecondGradeConfirm !== false,
+          },
+          after: { requireSecondGradeConfirm: policy.requireSecondGradeConfirm },
+        }
+      );
+      res.json(policy);
+    } catch (error: any) {
+      const status = Number(error?.status) || 500;
+      res.status(status).json({ error: error?.message || "Failed to update the policy" });
     }
   },
 

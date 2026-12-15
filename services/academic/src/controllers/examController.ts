@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { examService } from "../services/examService";
 import { gradeReleaseService } from "../services/gradeReleaseService";
 import { gradesImportService } from "../services/gradesImportService";
+import { gradeChangeRequestService } from "../services/gradeChangeRequestService";
 import { isGradeImportRole } from "../domain/gradeImport";
 import { actorHasCapability } from "../lib/capabilities";
 import { assertParentLinked } from "../lib/identityClient";
@@ -35,7 +36,7 @@ export const examController = {
     const { schoolId } = req.params;
     const user = (req as any).user;
 
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
+    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(user.role)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
@@ -47,6 +48,9 @@ export const examController = {
         limit,
         compact: String(req.query.compact ?? "") === "1",
         includeAssessmentTotals: String(req.query.withTotals ?? "") === "1",
+        includeFacets: String(req.query.withFacets ?? "") === "1",
+        teacherId: req.query.teacherId ? String(req.query.teacherId) : null,
+        classId: req.query.classId ? String(req.query.classId) : null,
       });
       res.json(pendingGrades);
     } catch (err: any) {
@@ -93,6 +97,7 @@ export const examController = {
         "SCHOOL_ADMIN",
         "PRINCIPAL",
         "VPI",
+        "VPA",
       ]))
     ) {
       return res.status(403).json({ error: "Unauthorized" });
@@ -541,6 +546,7 @@ export const examController = {
         "SCHOOL_ADMIN",
         "PRINCIPAL",
         "VPI",
+        "VPA",
       ]))
     ) {
       return res.status(403).json({ error: "Unauthorized" });
@@ -571,14 +577,32 @@ export const examController = {
         "SCHOOL_ADMIN",
         "PRINCIPAL",
         "VPI",
+        "VPA",
       ]))
     ) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
     try {
-      const updated = await examService.reopenGradeEntry(id, user.id, req.body);
-      res.json(updated);
+      // One path: reopen is a one-record RETURN request. A second staff member
+      // confirms it unless the school disabled second confirmation, in which
+      // case it applies immediately (reason still required, still audited).
+      const result = await gradeChangeRequestService.createRequest(
+        {
+          id: user.id,
+          role: user.role,
+          schoolId: user.schoolId,
+          capabilities: user.capabilities,
+          impersonatedBy: user.impersonatedBy,
+        },
+        String((req as any).resourceSchoolId || user.schoolId || ""),
+        {
+          action: "RETURN",
+          reason: String(req.body?.reason || "").trim(),
+          items: [{ gradeEntryId: id }],
+        }
+      );
+      res.json(result);
     } catch (err: any) {
       res.status(err.status || 500).json({
         error: err.message || "Failed to reopen grade",
@@ -592,7 +616,7 @@ export const examController = {
     const { isGradesReleased, force } = req.body;
     const user = (req as any).user;
 
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
+    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(user.role)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
@@ -708,7 +732,7 @@ export const examController = {
     const { id: examId } = req.params;
     const user = (req as any).user;
 
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
+    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(user.role)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 

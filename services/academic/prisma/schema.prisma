@@ -622,6 +622,7 @@ model GradeEntry {
   subject            Subject               @relation(fields: [subjectId], references: [id])
   submissionBatch    GradeSubmissionBatch? @relation(fields: [submissionBatchId], references: [id])
   history            GradeHistory[]
+  changeRequestItems GradeChangeRequestItem[]
 
   @@unique([examId, studentId, subjectId, classId, examComponentId, structureColumnId])
   @@index([schoolId])
@@ -632,6 +633,13 @@ model GradeEntry {
   @@index([examComponentId, classId, studentId])
   @@index([examComponentId, structureColumnId, classId, studentId])
   @@index([schoolId, isIncomplete])
+  // Grade records listing: every query is school-scoped and paginated, so
+  // these cover the status/teacher/assessment filters without a table scan.
+  @@index([schoolId, status, updatedAt])
+  @@index([schoolId, enteredBy, status])
+  @@index([schoolId, examComponentId, classId, studentId])
+  /// Default records listing orders by updatedAt.
+  @@index([schoolId, updatedAt])
   @@schema("academic")
 }
 
@@ -681,6 +689,57 @@ model GradeSubmissionBatch {
   @@index([schoolId, status])
   @@index([teacherId, status])
   @@index([classId])
+  @@schema("academic")
+}
+
+/// Staff request to return / un-approve already-approved grades. A second staff
+/// member confirms it unless the school disabled second confirmation.
+model GradeChangeRequest {
+  id          String   @id @default(uuid())
+  schoolId    String
+  /// Client-supplied idempotency key for a bulk selection (retry-safe create).
+  groupKey    String   @default(uuid())
+  /// RETURN | REJECT_APPROVED (score edits are a direct audited action)
+  action      String
+  /// PENDING_SECOND | APPLIED | CANCELLED | REJECTED_BY_SECOND | STALE | EXPIRED
+  status      String   @default("PENDING_SECOND")
+  reason      String
+  requestedBy String
+  confirmedBy String?
+  confirmedAt DateTime?
+  appliedAt   DateTime?
+  expiresAt   DateTime
+  /// Hash of the item snapshots (fast stale pre-check; per-item compare is authoritative).
+  snapshotHash String?
+  createdAt   DateTime @default(now())
+  items       GradeChangeRequestItem[]
+
+  @@index([schoolId, status, createdAt])
+  @@index([requestedBy])
+  @@index([schoolId, groupKey])
+  /// Scheduled expiry sweep (C15).
+  @@index([status, expiresAt])
+  @@schema("academic")
+}
+
+/// One grade entry covered by a change request, with its snapshot so the
+/// confirm step can detect concurrent changes.
+model GradeChangeRequestItem {
+  id           String @id @default(uuid())
+  requestId    String
+  gradeEntryId String?
+  fromStatus   String
+  fromScore    Float?
+  fromUpdatedAt DateTime?
+  toStatus     String
+  toScore      Float?
+  request      GradeChangeRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  gradeEntry   GradeEntry?        @relation(fields: [gradeEntryId], references: [id], onDelete: SetNull)
+
+  @@index([requestId])
+  @@index([gradeEntryId])
+  /// One entry can only appear once per request.
+  @@unique([requestId, gradeEntryId])
   @@schema("academic")
 }
 

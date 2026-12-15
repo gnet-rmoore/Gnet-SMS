@@ -44,6 +44,30 @@ export const CAPABILITY_CATALOG: CapabilityDef[] = [
     "lockedForSchoolAdmin": false
   },
   {
+    "key": "action.grade_change.confirm",
+    "label": "Confirm or decline grade returns requested by another staff member",
+    "category": "Actions \u00b7 Academics",
+    "lockedForSchoolAdmin": false
+  },
+  {
+    "key": "action.grade_change.request",
+    "label": "Request returning or un-approving approved grades",
+    "category": "Actions \u00b7 Academics",
+    "lockedForSchoolAdmin": false
+  },
+  {
+    "key": "action.grade_records.edit",
+    "label": "Edit approved grade scores",
+    "category": "Actions \u00b7 Academics",
+    "lockedForSchoolAdmin": false
+  },
+  {
+    "key": "action.grade_records.view",
+    "label": "View all grade records",
+    "category": "Actions \u00b7 Academics",
+    "lockedForSchoolAdmin": false
+  },
+  {
     "key": "action.grade_review.decide",
     "label": "Accept or return submitted grade sheets",
     "category": "Actions \u00b7 Academics",
@@ -101,6 +125,12 @@ export const CAPABILITY_CATALOG: CapabilityDef[] = [
     "key": "action.schedules.manage",
     "label": "Create and edit class schedules",
     "category": "Actions \u00b7 Academics",
+    "lockedForSchoolAdmin": false
+  },
+  {
+    "key": "action.settings.grade_policy",
+    "label": "Manage grade approval policy (second-staff confirmation)",
+    "category": "Actions \u00b7 Settings",
     "lockedForSchoolAdmin": false
   },
   {
@@ -467,6 +497,10 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "action.exam_paper.approve",
     "action.exam_venues.manage",
     "action.fees.manage",
+    "action.grade_change.confirm",
+    "action.grade_change.request",
+    "action.grade_records.edit",
+    "action.grade_records.view",
     "action.grade_review.decide",
     "action.leave.approve",
     "action.lesson_plans.approve",
@@ -477,6 +511,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "action.roles.assign",
     "action.roles.customize",
     "action.schedules.manage",
+    "action.settings.grade_policy",
     "action.settings.templates",
     "action.transcripts.approve",
     "action.transcripts.prepare",
@@ -542,6 +577,10 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "action.exam_admission.manage",
     "action.exam_paper.approve",
     "action.exam_venues.manage",
+    "action.grade_change.confirm",
+    "action.grade_change.request",
+    "action.grade_records.edit",
+    "action.grade_records.view",
     "action.grade_review.decide",
     "action.leave.approve",
     "action.lesson_plans.approve",
@@ -627,6 +666,10 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "action.exam_admission.manage",
     "action.exam_paper.approve",
     "action.exam_venues.manage",
+    "action.grade_change.confirm",
+    "action.grade_change.request",
+    "action.grade_records.edit",
+    "action.grade_records.view",
     "action.grade_review.decide",
     "action.lesson_plans.approve",
     "action.schedules.manage",
@@ -659,6 +702,11 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "action.bulk_import.roster",
     "action.exam_admission.manage",
     "action.exam_venues.manage",
+    "action.grade_change.confirm",
+    "action.grade_change.request",
+    "action.grade_records.edit",
+    "action.grade_records.view",
+    "action.grade_review.decide",
     "action.leave.approve",
     "action.transcripts.approve",
     "nav.attendance",
@@ -682,6 +730,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "nav.promotion-statement"
   ],
   "TEACHER": [
+    "action.grade_records.view",
     "nav.attendance",
     "nav.calendar",
     "nav.classroom",

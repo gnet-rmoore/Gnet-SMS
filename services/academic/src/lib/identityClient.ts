@@ -275,6 +275,63 @@ export type IdentitySchoolUserRef = {
   isActive?: boolean;
 };
 
+/**
+ * School-scoped student name search (records `q` filter). Identity caps the
+ * result and reports `truncated` so the UI never pretends a partial list is
+ * complete. Returns ids/names only - never an account enumeration payload.
+ */
+export async function searchIdentityStudents(
+  schoolId: string,
+  q: string,
+  limit = 200
+): Promise<{ ids: string[]; truncated: boolean }> {
+  const query = String(q || "").trim();
+  if (!schoolId || !query) return { ids: [], truncated: false };
+  try {
+    const params = new URLSearchParams({ q: query, limit: String(limit) });
+    const res = await fetch(
+      `${IDENTITY_URL}/api/internal/schools/${encodeURIComponent(schoolId)}/users/search?${params}`,
+      { headers: internalHeaders() }
+    );
+    if (!res.ok) return { ids: [], truncated: false };
+    const data: any = await res.json();
+    const ids = Array.isArray(data?.ids) ? data.ids.map(String).filter(Boolean) : [];
+    return { ids, truncated: Boolean(data?.truncated) };
+  } catch {
+    return { ids: [], truncated: false };
+  }
+}
+
+/**
+ * Security policy of a school, read from the school row (never the JWT) so a
+ * settings change applies immediately. `requireSecondGradeConfirm` defaults
+ * to ON when the stored JSON predates the field.
+ */
+export async function getSchoolSecurityPolicy(
+  schoolId: string
+): Promise<{ requireSecondGradeConfirm: boolean }> {
+  try {
+    const res = await fetch(
+      `${IDENTITY_URL}/api/internal/schools/${encodeURIComponent(schoolId)}`,
+      { headers: internalHeaders() }
+    );
+    if (!res.ok) return { requireSecondGradeConfirm: true };
+    const school: any = await res.json();
+    let raw = school?.securityPolicy;
+    if (typeof raw === "string") {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        raw = null;
+      }
+    }
+    return { requireSecondGradeConfirm: raw?.requireSecondGradeConfirm !== false };
+  } catch {
+    // Fail closed: if the policy cannot be read, keep the four-eyes control.
+    return { requireSecondGradeConfirm: true };
+  }
+}
+
 /** Active users of one school by role (teacher/staff directories). */
 export async function listIdentityUsersByRoles(
   schoolId: string,

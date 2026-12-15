@@ -1,11 +1,12 @@
 import express from "express";
-import { authenticate, requireTenant, requireRoles, authenticateInternal } from "../middleware/auth";
+import { authenticate, requireTenant, requireRoles, requireCapability, authenticateInternal } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
 import { schoolController } from "../controllers/schoolController";
 import {
   schoolUpdateSchema,
   receiptTemplateUpdateSchema,
   certificateSettingsUpdateSchema,
+  gradeApprovalPolicySchema,
 } from "../validation/schemas";
 
 /** Same paths as monolith src/server/routes/schoolRoutes.ts. */
@@ -69,6 +70,17 @@ router.patch(
   requireRoles(SCHOOL_ADMIN_ROLES),
   validateBody(schoolUpdateSchema),
   schoolController.updateSchool
+);
+
+// The four-eyes grade policy is its own capability-gated action so a custom
+// role with action.settings.grade_policy can change it without full settings.
+router.patch(
+  "/api/schools/:schoolId/grade-approval-policy",
+  authenticate,
+  requireTenant,
+  requireCapability("action.settings.grade_policy", ["SCHOOL_ADMIN"]),
+  validateBody(gradeApprovalPolicySchema),
+  schoolController.updateGradeApprovalPolicy
 );
 
 router.get(

@@ -48,6 +48,7 @@ export type ReviewGrade = {
   classroom?: { id: string; name: string };
   student?: GradePerson;
   teacher?: GradePerson;
+  reviewer?: GradePerson | null;
   exam?: { id?: string; title?: string } | null;
   examComponent?: {
     id?: string;
@@ -544,3 +545,135 @@ export function withoutReviewedGrades<T extends { id: string }>(
   if (!reviewedIds.size) return grades;
   return grades.filter((grade) => !reviewedIds.has(grade.id));
 }
+
+/* ---------------------------------------------------------------------------
+ * Grade records & change requests
+ * ------------------------------------------------------------------------- */
+
+export type GradeRecordHistoryRow = {
+  id: string;
+  score: number | null;
+  status: string;
+  feedback: string | null;
+  changedBy: string;
+  changedAt: string;
+};
+
+export type GradeRecord = ReviewGrade & {
+  schoolYearId?: string;
+  isReleased: boolean;
+  pendingRequest: { id: string; action: string; requestedBy: string } | null;
+  canRequest: boolean;
+  canEdit: boolean;
+  canReview: boolean;
+  history?: GradeRecordHistoryRow[];
+};
+
+export type RecordsFacetOption = { id: string; name: string; count: number };
+export type RecordsAssessmentFacet = {
+  id: string;
+  componentId: string | null;
+  examId: string | null;
+  label: string;
+  count: number;
+};
+
+export type RecordsFacets = {
+  statusCounts: Record<string, number>;
+  summary: { approved: number; rejected: number; submitted: number; released: number };
+  teachers: RecordsFacetOption[];
+  classrooms: RecordsFacetOption[];
+  subjects: RecordsFacetOption[];
+  assessments: RecordsAssessmentFacet[];
+  periods: RecordsFacetOption[];
+  schoolYears: Array<{ id: string; yearKey: string; label: string | null; status: string }>;
+};
+
+export type RecordsResponse = {
+  rows: GradeRecord[];
+  total: number;
+  page: number;
+  limit: number;
+  /** Identity student search hit its cap: the UI must say so (G3). */
+  queryTruncated: boolean;
+  facets: RecordsFacets;
+};
+
+export type GradeChangeRequestStatus =
+  | "PENDING_SECOND"
+  | "APPLIED"
+  | "CANCELLED"
+  | "REJECTED_BY_SECOND"
+  | "STALE"
+  | "EXPIRED";
+
+export type GradeChangeRequest = {
+  id: string;
+  schoolId: string;
+  groupKey?: string;
+  action: "RETURN" | "REJECT_APPROVED";
+  status: GradeChangeRequestStatus;
+  reason: string;
+  requestedBy: string;
+  confirmedBy: string | null;
+  confirmedAt: string | null;
+  appliedAt: string | null;
+  expiresAt: string;
+  createdAt: string;
+  itemCount?: number;
+  requester?: { id: string; name: string; role?: string | null };
+  confirmer?: { id: string; name: string } | null;
+  items?: Array<{
+    id: string;
+    gradeEntryId: string | null;
+    fromStatus: string;
+    fromScore: number | null;
+    toStatus?: string;
+    toScore: number | null;
+  }>;
+};
+
+export type GradeChangeRequestsResponse = {
+  requests: GradeChangeRequest[];
+  total: number;
+  page: number;
+  limit: number;
+  pendingCount: number;
+  policy: { requireSecondGradeConfirm: boolean };
+};
+
+export type GradeChangeRequestDetailItem = {
+  id: string;
+  gradeEntryId: string | null;
+  fromStatus: string;
+  fromScore: number | null;
+  toScore: number | null;
+  fromUpdatedAt?: string | null;
+  changed: boolean;
+  current: {
+    status: string;
+    score: number | null;
+    updatedAt: string;
+    schoolYear?: { id: string; label: string } | null;
+    student: { id: string; name: string };
+    teacher?: { id: string; name: string };
+    subject: { id: string; name: string };
+  } | null;
+};
+
+export type GradeChangeRequestDetail = {
+  request: GradeChangeRequest;
+  items: GradeChangeRequestDetailItem[];
+  changedCount: number;
+  policy: { requireSecondGradeConfirm: boolean };
+  canConfirm: boolean;
+  confirmError: { code: string; message: string } | null;
+  canCancel: boolean;
+  canDecline: boolean;
+  isRequester: boolean;
+};
+
+/** What a return action covers: explicit rows or the whole server-side filter. */
+export type ReturnTarget =
+  | { mode: "ids"; records: GradeRecord[] }
+  | { mode: "filter"; filter: Record<string, unknown>; count: number };

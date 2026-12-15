@@ -117,6 +117,7 @@ import {
   type StaffSignatureRef,
 } from "../../lib/documentSignatories";
 import { hasEntitlement } from "../../lib/entitlements";
+import { hasCapabilityOrRole } from "../../lib/capabilities";
 
 const DEFAULT_BRAND = APP_BRAND_DEFAULT;
 
@@ -128,6 +129,7 @@ const DEFAULT_SECURITY: SecurityPolicyForm = {
   mfaMode: "OFF",
   mfaRequiredRoles: [],
   allowSmsMfa: false,
+  requireSecondGradeConfirm: true,
 };
 
 const TAB_IDS = [
@@ -190,6 +192,12 @@ export const Settings = () => {
     user?.role || ""
   );
   const canManageSchoolYear = ["SCHOOL_ADMIN", "PRINCIPAL"].includes(user?.role || "");
+  const canManageGradePolicy = hasCapabilityOrRole(
+    capabilities,
+    "action.settings.grade_policy",
+    ["SCHOOL_ADMIN"],
+    user?.role
+  );
   const receiptTemplateOnly = canManageReceiptTemplate && !canManageFullSettings;
   const certificateOnly =
     canManageCertificates && !canManageFullSettings && !canManageReceiptTemplate;
@@ -366,6 +374,7 @@ export const Settings = () => {
         mfaMode: sp.mfaMode === "OPTIONAL" || sp.mfaMode === "REQUIRED" ? sp.mfaMode : "OFF",
         mfaRequiredRoles: Array.isArray(sp.mfaRequiredRoles) ? sp.mfaRequiredRoles.map(String) : [],
         allowSmsMfa: Boolean(sp.allowSmsMfa),
+        requireSecondGradeConfirm: sp.requireSecondGradeConfirm !== false,
       });
     } else {
       setSecurityPolicy(DEFAULT_SECURITY);
@@ -860,11 +869,22 @@ export const Settings = () => {
     if (!school?.id) return;
     setSaving(true);
     try {
-      const updatedSchool = await settingsApi.updateSchool(school.id, {
-        securityPolicy,
-      });
-      setSchool(updatedSchool);
-      syncFromSchool(updatedSchool);
+      if (canManageFullSettings) {
+        const updatedSchool = await settingsApi.updateSchool(school.id, {
+          securityPolicy,
+        });
+        setSchool(updatedSchool);
+        syncFromSchool(updatedSchool);
+      } else if (canManageGradePolicy) {
+        // Custom role with only the grade policy capability: one field, one
+        // dedicated endpoint - never the whole school record.
+        await settingsApi.updateGradeApprovalPolicy(
+          school.id,
+          securityPolicy.requireSecondGradeConfirm
+        );
+      } else {
+        throw new Error(t("settings.toast.securitySaveFailed"));
+      }
       refetchSettings();
       showToast(t("settings.toast.securitySaved"));
     } catch (err: any) {
@@ -1248,6 +1268,8 @@ export const Settings = () => {
                 setPolicy={setSecurityPolicy}
                 saving={saving}
                 onSave={() => void handleSaveSecurity()}
+                canManageGradePolicy={canManageGradePolicy}
+                gradePolicyOnly={!canManageFullSettings && canManageGradePolicy}
                 extraRoles={activeCustomRoles.map((role) => ({
                   value: `${CUSTOM_ROLE_VALUE_PREFIX}${role.id}`,
                   label: role.name,

@@ -439,6 +439,33 @@ export const schoolService = {
     };
   },
 
+  /**
+   * Narrow, capability-gated write of the four-eyes grade policy. Kept
+   * separate from updateSchool so a custom role holding only
+   * action.settings.grade_policy can change this one field and nothing else.
+   */
+  async updateGradeApprovalPolicy(schoolId: string, requireSecondGradeConfirm: boolean) {
+    const school = await prisma.school.findUnique({
+      where: { id: schoolId },
+      select: { id: true, securityPolicy: true },
+    });
+    if (!school) {
+      throw Object.assign(new Error("School not found"), { status: 404 });
+    }
+    const current = parseSecurityPolicy(school.securityPolicy);
+    const updated = await prisma.school.update({
+      where: { id: schoolId },
+      data: {
+        securityPolicy: serializeSecurityPolicy({
+          ...current,
+          requireSecondGradeConfirm: Boolean(requireSecondGradeConfirm),
+        }),
+      },
+      select: { securityPolicy: true },
+    });
+    return parseSecurityPolicy(updated.securityPolicy);
+  },
+
   async updateCertificateSettings(
     schoolId: string,
     data: {
@@ -446,8 +473,7 @@ export const schoolService = {
       certificateDefaults?: Partial<CertificateDefaults> | string | null;
       certificateRoster?: CertificateRoster | null;
     }
-  ) {
-    const existing = await prisma.school.findUnique({
+  ) {    const existing = await prisma.school.findUnique({
       where: { id: schoolId },
       select: { certificateDefaults: true },
     });

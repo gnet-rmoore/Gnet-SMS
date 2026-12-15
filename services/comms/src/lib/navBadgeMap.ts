@@ -3,6 +3,8 @@
 export const EVENT_KEY_TO_NAV: Record<string, string> = {
   GRADE_RETURNED: "gradebook",
   GRADE_APPROVED: "gradebook",
+  GRADE_RETURN_REQUEST: "grade-review",
+  GRADE_CHANGE_DECISION: "grade-review",
   LEAVE_DECISION: "staff-portal",
   LEAVE_SUBMITTED: "leave-approval",
   ANNOUNCEMENT: "announcements",

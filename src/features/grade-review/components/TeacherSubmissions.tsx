@@ -558,6 +558,7 @@ export function TeacherSubmissions({
                     );
                     const bundleAvg = avgOf(bundle.grades);
                     const feedback = bundle.grades.find((g) => g.feedback)?.feedback;
+                    const reviewer = bundle.grades.find((g) => g.reviewedBy && g.reviewer)?.reviewer;
                     return (
                       <div
                         key={bundle.key}
@@ -603,6 +604,7 @@ export function TeacherSubmissions({
                               {feedback ? (
                                 <p className="mt-2 flex items-center gap-1 truncate text-xs font-medium text-rose-600">
                                   <MessageSquare className="h-3 w-3 shrink-0" />
+                                  {reviewer?.name ? `Returned by ${reviewer.name}: ` : ""}
                                   {feedback}
                                 </p>
                               ) : null}
@@ -639,7 +641,7 @@ export function TeacherSubmissions({
                               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-indigo-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50/50"
                             >
                               <ArrowRight className="h-3.5 w-3.5" />
-                              Open gradebook
+                              {tab === "RETURNED" ? "Fix in gradebook" : "Open gradebook"}
                             </Link>
                           </div>
                         </div>

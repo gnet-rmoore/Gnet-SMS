@@ -10,12 +10,16 @@ import { gradeReviewApi } from "./api";
 import { academicCalendarApi } from "../academics-shared/calendar/api";
 import { ReviewerQueue } from "./components/ReviewerQueue";
 import { TeacherSubmissions } from "./components/TeacherSubmissions";
-import type { ReviewGrade, TeacherViewTab, UntouchedAssessment } from "./types";
+import { RecordsTab } from "./components/RecordsTab";
+import { ApprovalsTab } from "./components/ApprovalsTab";
+import type { GradeChangeRequestsResponse, ReviewGrade, TeacherViewTab, UntouchedAssessment } from "./types";
 import { useTranslation } from "react-i18next";
 import { ListPagination } from "../../components/ui";
 import { useListFilters } from "../list-filters";
 
-const REVIEWER_ROLES = new Set(["SCHOOL_ADMIN", "PRINCIPAL", "VPI"]);
+const REVIEWER_ROLES = new Set(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"]);
+
+type TabKey = "queue" | "records" | "approvals" | "reports";
 
 // Reports pull in Recharts and the PDF engine: keep them out of the queue
 // chunk and load the tab only when a reviewer opens it.
@@ -58,15 +62,57 @@ export function GradeReviewPage() {
     [...REVIEWER_ROLES],
     user?.role
   );
+  const canViewRecords = hasCapabilityOrRole(
+    capabilities,
+    "action.grade_records.view",
+    [...REVIEWER_ROLES, "TEACHER"],
+    user?.role
+  );
+  const canDecideRequests =
+    hasCapabilityOrRole(capabilities, "action.grade_change.confirm", [...REVIEWER_ROLES], user?.role) ||
+    hasCapabilityOrRole(capabilities, "action.grade_change.request", [...REVIEWER_ROLES], user?.role);
   const slug = school?.slug || "";
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = isReviewer && searchParams.get("tab") === "reports" ? "reports" : "queue";
-  const setTab = (next: "queue" | "reports") => {
+  const rawTab = searchParams.get("tab");
+  const tab: TabKey =
+    isReviewer &&
+    (rawTab === "reports" ||
+      (rawTab === "records" && canViewRecords) ||
+      (rawTab === "approvals" && canDecideRequests))
+      ? (rawTab as TabKey)
+      : "queue";
+  const focusRequestId = searchParams.get("request");
+  const setTab = (next: TabKey) => {
     const params = new URLSearchParams(searchParams);
-    if (next === "reports") params.set("tab", "reports");
-    else params.delete("tab");
+    if (next === "queue") params.delete("tab");
+    else params.set("tab", next);
+    if (next !== "approvals") params.delete("request");
     setSearchParams(params, { replace: true });
   };
+  const openApprovals = (requestId?: string) => {
+    const params = new URLSearchParams(searchParams);
+    params.set("tab", "approvals");
+    if (requestId) params.set("request", requestId);
+    else params.delete("request");
+    setSearchParams(params, { replace: true });
+  };
+
+  // One query powers both the Approvals tab and its badge (same key), and
+  // carries the school policy for the return modal.
+  const approvalsQuery = useQuery({
+    queryKey: ["grade-change-requests", school?.id, "awaiting", 1],
+    enabled: Boolean(school?.id) && isReviewer && canDecideRequests,
+    staleTime: STALE_TIME.reviewQueue,
+    queryFn: () =>
+      gradeReviewApi.fetchChangeRequests(school!.id, {
+        view: "awaiting",
+        page: 1,
+        limit: 20,
+      }) as Promise<GradeChangeRequestsResponse>,
+  });
+  const requireSecondGradeConfirm =
+    approvalsQuery.data?.policy?.requireSecondGradeConfirm !== false;
+  const approvalsCount = approvalsQuery.data?.pendingCount ?? 0;
 
   const filters = useListFilters({
     fields: [],
@@ -161,7 +207,7 @@ export function GradeReviewPage() {
 
   const queueQuery = useQuery({
     queryKey: queueKey(filters.page),
-    enabled: Boolean(school?.id) && tab !== "reports",
+    enabled: Boolean(school?.id) && (tab === "queue" || !isReviewer),
     staleTime: STALE_TIME.reviewQueue,
     // Keep the current page on screen while the next one loads, but never show
     // another tab's marks under the active tab.
@@ -193,7 +239,7 @@ export function GradeReviewPage() {
 
   // Warm the next page while the user is reading this one.
   React.useEffect(() => {
-    if (tab === "reports" || !school?.id) return;
+    if (tab !== "queue" || !school?.id) return;
     if (total <= filters.page * filters.pageSize) return;
     void queryClient.prefetchQuery({
       queryKey: queueKey(filters.page + 1),
@@ -223,7 +269,7 @@ export function GradeReviewPage() {
             {t("gradeReview.subtitle")}
           </p>
         </div>
-        {tab !== "reports" ? (
+        {tab === "queue" ? (
           <button
             type="button"
             onClick={onRefresh}
@@ -238,23 +284,42 @@ export function GradeReviewPage() {
 
       {isReviewer ? (
         <div className="flex flex-wrap gap-1 border-b border-slate-200" role="tablist" aria-label={t("gradeReview.title")}>
-          {([
-            ["queue", t("gradeReview.tabs.queue")],
-            ["reports", t("gradeReview.tabs.reports")],
-          ] as const).map(([key, label]) => (
+          {(
+            [
+              ["queue", t("gradeReview.tabs.queue"), total || 0],
+              ...(canViewRecords
+                ? ([["records", t("gradeReview.tabs.records", { defaultValue: "Records" }), 0]] as const)
+                : []),
+              ...(canDecideRequests
+                ? ([
+                    [
+                      "approvals",
+                      t("gradeReview.tabs.approvals", { defaultValue: "Approvals" }),
+                      requireSecondGradeConfirm ? approvalsCount : 0,
+                    ],
+                  ] as const)
+                : []),
+              ["reports", t("gradeReview.tabs.reports"), 0],
+            ] as Array<[TabKey, string, number]>
+          ).map(([key, label, badge]) => (
             <button
               key={key}
               type="button"
               onClick={() => setTab(key)}
               aria-selected={tab === key}
               role="tab"
-              className={`border-b-2 px-4 py-3 text-sm font-bold transition-colors ${
+              className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-3 text-sm font-bold transition-colors ${
                 tab === key
                   ? "border-indigo-600 text-indigo-600"
                   : "border-transparent text-slate-400 hover:text-slate-600"
               }`}
             >
               {label}
+              {badge > 0 ? (
+                <span className="rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-700">
+                  {badge > 99 ? "99+" : badge}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
@@ -274,6 +339,20 @@ export function GradeReviewPage() {
         >
           <ReportsTab />
         </React.Suspense>
+      ) : tab === "records" && isReviewer && canViewRecords ? (
+        <RecordsTab
+          schoolId={school?.id || ""}
+          requireSecondGradeConfirm={requireSecondGradeConfirm}
+          showToast={showToast}
+          onOpenApprovals={openApprovals}
+        />
+      ) : tab === "approvals" && isReviewer && canDecideRequests ? (
+        <ApprovalsTab
+          schoolId={school?.id || ""}
+          requireSecondGradeConfirm={requireSecondGradeConfirm}
+          focusRequestId={focusRequestId}
+          showToast={showToast}
+        />
       ) : isReviewer ? (
         <ReviewerQueue
           schoolId={school?.id || ""}
@@ -302,7 +381,7 @@ export function GradeReviewPage() {
         />
       )}
 
-      {tab !== "reports" && !(!isReviewer && teacherTab === "UNTOUCHED") && total > filters.pageSize ? (
+      {tab === "queue" && !(!isReviewer && teacherTab === "UNTOUCHED") && total > filters.pageSize ? (
         <div className="rounded-[32px] border border-slate-200 bg-white shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden">
           <ListPagination
             total={total}

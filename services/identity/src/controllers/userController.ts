@@ -142,6 +142,22 @@ export const userController = {
     }
   },
 
+  /** Internal - capped, school-scoped user search for name filters (D6/F12). */
+  async searchUsersInternal(req: any, res: any) {
+    const { schoolId } = req.params;
+    try {
+      const q = String(req.query.q || "").trim();
+      if (!q) return res.status(400).json({ error: "q is required" });
+      const limit = req.query.limit === undefined ? 200 : Number(req.query.limit);
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+        return res.status(400).json({ error: "Invalid limit" });
+      }
+      res.json(await userService.searchUsers(schoolId, q, limit));
+    } catch (err: any) {
+      res.status(500).json({ error: err.message || "Failed to search users" });
+    }
+  },
+
   async getParentsForSchoolInternal(req: any, res: any) {
     const { schoolId } = req.params;
     try {

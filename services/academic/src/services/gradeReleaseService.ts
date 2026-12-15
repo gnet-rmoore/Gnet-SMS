@@ -34,7 +34,7 @@ type ReleaseInput = {
   includeComponent?: boolean;
 };
 
-const ADMIN_ROLES = new Set(["SCHOOL_ADMIN", "PRINCIPAL", "VPI"]);
+const ADMIN_ROLES = new Set(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"]);
 
 function httpError(message: string, status: number, code?: string) {
   const err: any = new Error(message);

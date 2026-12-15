@@ -170,6 +170,7 @@ async function main() {
   // Reliable server-side auto-submit: finalize attempts whose deadline passed,
   // even if the student disconnected and never sent the submit request.
   const SWEEP_INTERVAL_MS = Number(process.env.EXAM_SWEEP_INTERVAL_MS) || 30_000;
+  let lastRequestSweep = 0;
   const sweepTimer = setInterval(async () => {
     try {
       const result = await onlineExamService.sweepExpiredAttempts();
@@ -179,6 +180,18 @@ async function main() {
       const frames = await onlineExamService.purgeExpiredProctorFrames();
       if (frames.purged > 0) {
         console.log(`[academic] purged ${frames.purged} expired proctor frame(s)`);
+      }
+      // Grade change requests expire after 7 days; a lazy mark on read plus
+      // this hourly sweep keeps the pending list honest (C15).
+      if (Date.now() - lastRequestSweep > 60 * 60 * 1000) {
+        lastRequestSweep = Date.now();
+        const { gradeChangeRequestService } = await import(
+          "./services/gradeChangeRequestService"
+        );
+        const swept = await gradeChangeRequestService.sweepExpiredRequests();
+        if (swept.expired > 0) {
+          console.log(`[academic] expired ${swept.expired} grade change request(s)`);
+        }
       }
     } catch (err: any) {
       console.error("[academic] exam sweep failed:", err?.message || err);

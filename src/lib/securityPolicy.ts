@@ -10,6 +10,8 @@ export type SecurityPolicy = {
   mfaMode: MfaMode;
   mfaRequiredRoles: string[];
   allowSmsMfa: boolean;
+  /** Four-eyes control for returning approved grades. Default ON. */
+  requireSecondGradeConfirm: boolean;
 };
 
 export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
@@ -20,6 +22,7 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
   mfaMode: "OPTIONAL",
   mfaRequiredRoles: ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "SUPER_ADMIN"],
   allowSmsMfa: false,
+  requireSecondGradeConfirm: true,
 };
 
 const VALID_MFA_MODES = new Set<MfaMode>(["OFF", "OPTIONAL", "REQUIRED"]);
@@ -55,6 +58,8 @@ export function parseSecurityPolicy(
     mfaMode,
     mfaRequiredRoles,
     allowSmsMfa: Boolean(parsed.allowSmsMfa),
+    // F7: absent means ON, matching the Identity service.
+    requireSecondGradeConfirm: parsed.requireSecondGradeConfirm !== false,
   };
 }
 

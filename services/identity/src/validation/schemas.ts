@@ -191,6 +191,11 @@ export const certificateSettingsUpdateSchema = z.object({
   certificateRoster: certificateRosterSchema.optional(),
 });
 
+/** Grade approval (four-eyes) policy toggle - one field, capability-gated. */
+export const gradeApprovalPolicySchema = z.object({
+  requireSecondGradeConfirm: z.boolean(),
+});
+
 const identityNumberRuleSchema = z.object({
   prefix: z.string().regex(/^[A-Z0-9-]{0,8}$/, "prefix must contain only uppercase letters, numbers, or hyphens"),
   start: z.number().int().min(1).max(2_000_000_000),
@@ -314,6 +319,7 @@ export const schoolUpdateSchema = z
         mfaMode: z.enum(["OFF", "OPTIONAL", "REQUIRED"]),
         mfaRequiredRoles: z.array(z.string()),
         allowSmsMfa: z.boolean(),
+        requireSecondGradeConfirm: z.boolean().optional(),
       }),
     ]),
     identityNumberGeneration: identityNumberGenerationInputSchema.optional(),

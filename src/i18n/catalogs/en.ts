@@ -5086,6 +5086,12 @@ export const enPages = {
         "0 = off. Stored for future SPA idle logout; JWT lifetime is still server-configured.",
       forcePasswordChange: "Force password change (days)",
       forcePasswordChangeHint: "0 = off. Enforcement when password age tracking is added.",
+      gradeApprovals: "Grade approvals",
+      gradeApprovalsHint:
+        "When on, returning an approved grade needs a reason and a second staff member to confirm. Turning this off removes the four-eyes control for returning approved grades (the reason and the audit trail stay).",
+      gradeApprovalsToggle: "Require a second staff member to confirm grade returns",
+      gradeApprovalsWarning:
+        "This removes the four-eyes control. Every return is still audited with the actor and the reason.",
       savePolicy: "Save security policy",
       saving: "Saving…",
     },

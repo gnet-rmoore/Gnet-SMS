@@ -10,6 +10,8 @@ export type SecurityPolicy = {
   mfaMode: MfaMode;
   mfaRequiredRoles: string[];
   allowSmsMfa: boolean;
+  /** Four-eyes control for returning approved grades. Default ON. */
+  requireSecondGradeConfirm: boolean;
 };
 
 export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
@@ -22,6 +24,9 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
   mfaMode: "OPTIONAL",
   mfaRequiredRoles: ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "SUPER_ADMIN"],
   allowSmsMfa: false,
+  // A return of an approved grade is a two-person action unless the school
+  // explicitly turns it off (kept ON for every existing school).
+  requireSecondGradeConfirm: true,
 };
 
 const VALID_MFA_MODES = new Set<MfaMode>(["OFF", "OPTIONAL", "REQUIRED"]);
@@ -55,6 +60,8 @@ export function parseSecurityPolicy(
     mfaMode,
     mfaRequiredRoles,
     allowSmsMfa: Boolean(parsed.allowSmsMfa),
+    // F7: absent means ON - existing schools keep the four-eyes control.
+    requireSecondGradeConfirm: parsed.requireSecondGradeConfirm !== false,
   };
 }
 
@@ -73,6 +80,7 @@ export function serializeSecurityPolicy(
       ? merged.mfaRequiredRoles.map(String)
       : [],
     allowSmsMfa: Boolean(merged.allowSmsMfa),
+    requireSecondGradeConfirm: merged.requireSecondGradeConfirm !== false,
   });
 }
 

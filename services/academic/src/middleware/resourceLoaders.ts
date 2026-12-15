@@ -86,6 +86,13 @@ export const resourceLoaders = {
     });
     return row?.schoolId;
   },
+  gradeChangeRequest: async (req: any) => {
+    const row = await prisma.gradeChangeRequest.findUnique({
+      where: { id: req.params.id },
+      select: { schoolId: true },
+    });
+    return row?.schoolId;
+  },
   examAttempt: async (req: any) => {
     const row = await prisma.examAttempt.findUnique({
       where: { id: req.params.attemptId || req.params.id },

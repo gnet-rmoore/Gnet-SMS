@@ -40,6 +40,7 @@ import { planForkEntries, type ForkGradeRow } from "../lib/columnFork";
 import { resolveActiveCalendarPattern } from "../lib/activeCalendar";
 import { buildSubmissionSummary } from "../lib/submissionSummary";
 import { structureStreamForRow } from "../lib/gradebookStreamScope";
+import { syncSubmissionBatchStatus } from "../lib/submissionBatch";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
 
@@ -178,7 +179,8 @@ async function planColumnFork(
   });
 }
 
-async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
+/** Shared with the grade-records listing so both screens resolve rows identically. */
+export async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
   if (!rows.length) return [];
 
   const userIds = [
@@ -435,37 +437,6 @@ async function enrichGradeRows(rows: any[], context: ReviewEnrichContext = {}) {
           }
         : null,
     };
-  });
-}
-
-async function syncSubmissionBatchStatus(batchId: string | null | undefined, reviewerId?: string) {
-  if (!batchId) return;
-  const entries = await prisma.gradeEntry.findMany({
-    where: { submissionBatchId: batchId },
-    select: { status: true },
-  });
-  if (!entries.length) {
-    // Every entry moved to another batch (resubmission/reopen): the empty
-    // batch would otherwise sit in the pending queue forever.
-    await prisma.gradeSubmissionBatch.deleteMany({ where: { id: batchId } });
-    return;
-  }
-  const statuses = entries.map((e) => e.status);
-  let status = "MIXED";
-  if (statuses.every((s) => s === "ACCEPTED")) status = "ACCEPTED";
-  else if (statuses.every((s) => s === "REJECTED")) status = "REJECTED";
-  else if (statuses.some((s) => s === "SUBMITTED")) status = "SUBMITTED";
-  else status = "MIXED";
-
-  await prisma.gradeSubmissionBatch.updateMany({
-    where: { id: batchId },
-    data: {
-      status,
-      ...(reviewerId && status !== "SUBMITTED"
-        ? { reviewedBy: reviewerId, reviewedAt: new Date() }
-        : {}),
-      gradeCount: entries.length,
-    },
   });
 }
 
@@ -3600,7 +3571,7 @@ export const examService = {
     // hold the review permission may, and the decision is flagged as a
     // self-review in the audit trail.
     const maySelfReview =
-      ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "SUPER_ADMIN"].includes(reviewer.role) ||
+      ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "SUPER_ADMIN"].includes(reviewer.role) ||
       (Array.isArray(reviewer.capabilities) &&
         reviewer.capabilities.includes("action.grade_review.decide"));
     if (selfReview && !maySelfReview) {
@@ -3702,109 +3673,6 @@ export const examService = {
             : "Your submitted mark was approved and locked.",
         href: "/grade-review",
         meta: { gradeEntryId: id, status },
-      });
-    }
-
-    return updated;
-  },
-
-  /** Reopen an accepted (locked) grade for correction. */
-  async reopenGradeEntry(
-    id: string,
-    reviewerId: string,
-    data?: { reason?: string; schoolId?: string }
-  ) {
-    const existing = await prisma.gradeEntry.findUnique({ where: { id } });
-    if (!existing) {
-      throw Object.assign(new Error("Grade entry not found"), { status: 404 });
-    }
-    if (data?.schoolId && existing.schoolId !== data.schoolId) {
-      throw Object.assign(new Error("Grade does not belong to this school"), {
-        status: 403,
-      });
-    }
-    if (existing.status !== "ACCEPTED" && !existing.isLocked) {
-      throw Object.assign(
-        new Error("Only accepted/locked grades can be reopened"),
-        { status: 409, code: "NOT_ACCEPTED" }
-      );
-    }
-    const reason = data?.reason ? String(data.reason).trim().slice(0, 2000) : null;
-    const updated = await prisma.$transaction(async (tx) => {
-      await lockGradeScope(tx, {
-        examId: existing.examId,
-        examComponentId: existing.examComponentId,
-        prisma: tx,
-      });
-      await assertScopeNotReleased({
-        examId: existing.examId,
-        examComponentId: existing.examComponentId,
-        schoolId: existing.schoolId,
-        prisma: tx,
-      });
-      const claimed = await tx.gradeEntry.updateMany({
-        where: { id, OR: [{ status: "ACCEPTED" }, { isLocked: true }] },
-        data: {
-          status: "DRAFT",
-          isLocked: false,
-          // The entry leaves its review batch; the batch is resynced below.
-          submissionBatchId: null,
-          feedback: reason,
-          reviewedBy: reviewerId,
-          reviewedAt: new Date(),
-          updatedAt: new Date(),
-        },
-      });
-      if (claimed.count !== 1) {
-        throw Object.assign(
-          new Error("This grade was already reopened by someone else"),
-          { status: 409, code: "ALREADY_REOPENED" }
-        );
-      }
-      const row = await tx.gradeEntry.findUniqueOrThrow({ where: { id } });
-      await tx.gradeHistory.create({
-        data: {
-          gradeEntryId: id,
-          score: row.score,
-          status: "REOPENED",
-          feedback: reason,
-          changedBy: reviewerId,
-          changedAt: new Date(),
-        },
-      });
-      await (tx as any).gradeAudit.create({
-        data: {
-          schoolId: existing.schoolId,
-          actorId: reviewerId,
-          action: "REOPEN",
-          entityType: "GradeEntry",
-          entityId: id,
-          before: { status: existing.status, isLocked: existing.isLocked },
-          after: { status: "DRAFT", isLocked: false },
-          reason,
-        },
-      });
-      return row;
-    });
-
-    try {
-      await syncSubmissionBatchStatus(existing.submissionBatchId, reviewerId);
-    } catch (err: any) {
-      console.warn(
-        "[academic] submission batch sync failed after reopen:",
-        err?.message || err
-      );
-    }
-
-    if (existing.enteredBy) {
-      await notifyTeacherGradeDecision({
-        schoolId: existing.schoolId,
-        teacherId: existing.enteredBy,
-        eventKey: "GRADE_RETURNED",
-        title: "Grade reopened for correction",
-        body: reason || "An approved grade was unlocked so you can correct it.",
-        href: "/grade-review",
-        meta: { gradeEntryId: id, status: "REOPENED" },
       });
     }
 

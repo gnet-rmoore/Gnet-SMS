@@ -27,6 +27,10 @@ export const settingsApi = {
   ) => api.patch(`/api/schools/${schoolId}/receipt-template`, payload, { timeoutMs: 90_000 }),
   updateCertificateSettings: (schoolId: string, data: unknown) =>
     api.patch(`/api/schools/${schoolId}/certificate-settings`, data),
+  updateGradeApprovalPolicy: (schoolId: string, requireSecondGradeConfirm: boolean) =>
+    api.patch(`/api/schools/${schoolId}/grade-approval-policy`, {
+      requireSecondGradeConfirm,
+    }) as Promise<{ requireSecondGradeConfirm: boolean }>,
   fetchNotificationPrefs: (schoolId: string) =>
     api.get(`/api/schools/${schoolId}/notification-preferences`),
   updateNotificationPrefs: (

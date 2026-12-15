@@ -333,6 +333,11 @@ router.get(
   userController.getUsersByRolesInternal
 );
 router.get(
+  "/api/internal/schools/:schoolId/users/search",
+  authenticateInternal,
+  userController.searchUsersInternal
+);
+router.get(
   "/api/internal/schools/:schoolId/parents",
   authenticateInternal,
   userController.getParentsForSchoolInternal

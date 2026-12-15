@@ -12,6 +12,7 @@ export type SecurityPolicyForm = {
   mfaMode: MfaMode;
   mfaRequiredRoles: string[];
   allowSmsMfa: boolean;
+  requireSecondGradeConfirm: boolean;
 };
 
 export const STAFF_ROLES = [
@@ -32,11 +33,23 @@ type Props = {
   setPolicy: (p: SecurityPolicyForm) => void;
   saving: boolean;
   onSave: () => void;
+  /** SCHOOL_ADMIN or a role holding action.settings.grade_policy. */
+  canManageGradePolicy?: boolean;
+  /** Only the grade-approval block is editable (capability without full settings). */
+  gradePolicyOnly?: boolean;
   /** School-defined custom roles, appended to the built-in MFA role list. */
   extraRoles?: Array<{ value: string; label: string }>;
 };
 
-export function SecuritySettingsTab({ policy, setPolicy, saving, onSave, extraRoles = [] }: Props) {
+export function SecuritySettingsTab({
+  policy,
+  setPolicy,
+  saving,
+  onSave,
+  canManageGradePolicy = false,
+  gradePolicyOnly = false,
+  extraRoles = [],
+}: Props) {
   const { t } = useTranslation(["pages", "common"]);
   const s = (key: string) => t(`settings.securityTab.${key}`);
   const roleOptions = [
@@ -53,6 +66,73 @@ export function SecuritySettingsTab({ policy, setPolicy, saving, onSave, extraRo
     else set.add(role);
     patch({ mfaRequiredRoles: [...set] });
   };
+
+  const saveButton = (
+    <div className="pt-4 border-t border-slate-100 flex justify-end">
+      <button
+        type="button"
+        disabled={saving}
+        onClick={onSave}
+        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold disabled:opacity-50"
+      >
+        {saving ? (
+          <RefreshCw className="w-4 h-4 animate-spin" />
+        ) : (
+          <Save className="w-4 h-4" />
+        )}
+        {saving ? s("saving") : s("savePolicy")}
+      </button>
+    </div>
+  );
+
+  const gradeApprovalsBlock = canManageGradePolicy ? (
+    <div className="space-y-3 border-t border-slate-100 pt-8">
+      <h3 className="text-sm font-extrabold tracking-tight text-slate-900">
+        {s("gradeApprovals")}
+      </h3>
+      <p className="text-sm text-slate-500">{s("gradeApprovalsHint")}</p>
+      <label className="flex items-start gap-3 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={policy.requireSecondGradeConfirm}
+          onChange={(e) => patch({ requireSecondGradeConfirm: e.target.checked })}
+          className="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+        />
+        <span>
+          <span className="text-sm font-bold text-slate-800 block">
+            {s("gradeApprovalsToggle")}
+          </span>
+          {!policy.requireSecondGradeConfirm ? (
+            <span className="text-xs font-semibold text-amber-600">
+              {s("gradeApprovalsWarning")}
+            </span>
+          ) : null}
+        </span>
+      </label>
+    </div>
+  ) : null;
+
+  if (gradePolicyOnly) {
+    // A custom role may hold only action.settings.grade_policy: show exactly
+    // what it can save, nothing it cannot.
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 15 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2 }}
+        className="space-y-8"
+      >
+        <div>
+          <h2 className="text-lg font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
+            <Shield className="w-5 h-5 text-indigo-600" />
+            {s("title")}
+          </h2>
+        </div>
+        {gradeApprovalsBlock}
+        {saveButton}
+      </motion.div>
+    );
+  }
 
   return (
     <motion.div
@@ -198,21 +278,9 @@ export function SecuritySettingsTab({ policy, setPolicy, saving, onSave, extraRo
         </label>
       </div>
 
-      <div className="pt-4 border-t border-slate-100 flex justify-end">
-        <button
-          type="button"
-          disabled={saving}
-          onClick={onSave}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold disabled:opacity-50"
-        >
-          {saving ? (
-            <RefreshCw className="w-4 h-4 animate-spin" />
-          ) : (
-            <Save className="w-4 h-4" />
-          )}
-          {saving ? s("saving") : s("savePolicy")}
-        </button>
-      </div>
+      {gradeApprovalsBlock}
+
+      {saveButton}
     </motion.div>
   );
 }

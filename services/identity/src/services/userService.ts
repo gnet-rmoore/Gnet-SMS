@@ -650,8 +650,7 @@ export const userService = {
     schoolId: string,
     roles: string[],
     paging?: { limit: number; offset: number }
-  ) {
-    const cleaned = [...new Set(roles.map((r) => String(r || "").trim()).filter(Boolean))];
+  ) {    const cleaned = [...new Set(roles.map((r) => String(r || "").trim()).filter(Boolean))];
     if (cleaned.length === 0) return [];
     const limit = paging ? Math.min(Math.max(Math.floor(paging.limit), 1), 500) : 2000;
     const offset = paging ? Math.max(Math.floor(paging.offset), 0) : 0;
@@ -666,6 +665,32 @@ export const userService = {
       ...(paging ? { skip: offset } : {}),
       take: limit,
     });
+  },
+
+  /**
+   * Internal - school-scoped user search for name filters in other services.
+   * Capped (200) and returns ids only: enough to filter, never an
+   * account-enumeration payload (F12/G3).
+   */
+  async searchUsers(schoolId: string, q: string, limit = 200) {
+    const query = String(q || "").trim();
+    if (!schoolId || !query) return { ids: [] as string[], truncated: false };
+    const capped = Math.min(Math.max(Math.floor(Number(limit) || 200), 1), 200);
+    const rows = await prisma.user.findMany({
+      where: {
+        schoolId,
+        isActive: true,
+        OR: [
+          { name: { contains: query, mode: "insensitive" } },
+          { email: { contains: query, mode: "insensitive" } },
+        ],
+      },
+      select: { id: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      take: capped + 1,
+    });
+    const truncated = rows.length > capped;
+    return { ids: rows.slice(0, capped).map((row) => row.id), truncated };
   },
 
   /** Internal — active parents assigned to, or linked to students in, a school. */

@@ -70,6 +70,64 @@ export const gradebookScopeQuerySchema = z.object({
   periodId: z.string().min(1).optional(),
 });
 
+/**
+ * Grade records listing (staff view across every status). `status` is a
+ * comma list validated against the known statuses in the service so the
+ * published enum stays in one place.
+ */
+export const gradeRecordsQuerySchema = z.object({
+  status: z.string().max(120).optional(),
+  teacherId: z.string().min(1).optional(),
+  classId: z.string().min(1).optional(),
+  subjectId: z.string().min(1).optional(),
+  periodId: z.string().min(1).optional(),
+  examComponentId: z.string().min(1).optional(),
+  examId: z.string().min(1).optional(),
+  studentId: z.string().min(1).optional(),
+  schoolYearId: z.string().min(1).optional(),
+  released: z.enum(["0", "1"]).optional(),
+  q: z.string().trim().max(120).optional(),
+  from: z.string().max(40).optional(),
+  to: z.string().max(40).optional(),
+  page: z.coerce.number().int().min(1).max(100000).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+/** Staff return (or un-approve) of already-approved grades. */
+export const gradeChangeRequestCreateSchema = z
+  .object({
+    action: z.enum(["RETURN", "REJECT_APPROVED"]),
+    reason: z.string().trim().min(10).max(2000),
+    /** Explicit ids ... */
+    items: z
+      .array(z.object({ gradeEntryId: z.string().min(1) }))
+      .min(1)
+      .max(500)
+      .optional(),
+    /** ... or a server-side selection: the server resolves and caps it (C4). */
+    filter: gradeRecordsQuerySchema.omit({ page: true, limit: true }).optional(),
+    /** Idempotency key so a retried bulk create does not duplicate the request. */
+    groupKey: z.string().trim().min(1).max(120).optional(),
+  })
+  .refine(
+    (value) =>
+      (value.items?.length ?? 0) > 0 || Object.keys(value.filter || {}).length > 0,
+    {
+      message: "Select grade records to return",
+      path: ["items"],
+    }
+  );
+
+export const gradeChangeRequestDecisionSchema = z.object({
+  note: z.string().trim().max(1000).optional(),
+});
+
+/** Direct, audited edit of an approved score (no second staff, see D1). */
+export const gradeScoreOverrideSchema = z.object({
+  score: z.coerce.number().finite().nonnegative(),
+  reason: z.string().trim().min(10).max(2000),
+});
+
 /** Release is an explicit boolean toggle; never trust a truthy string. */
 export const releaseGradesSchema = z.object({
   isGradesReleased: z.boolean(),

@@ -230,9 +230,20 @@ export const ExamDetails = () => {
         }),
       });
       if (response.ok) {
+        const payload = await response.json().catch(() => ({}));
         if (selectedClassroom)
           fetchGrades(selectedClassroom, selectedTeacherId || undefined);
-        showToast(t("examDetails.toast.reopened"), "success");
+        if (payload?.applied === false) {
+          showToast(
+            t("examDetails.toast.returnRequested", {
+              defaultValue:
+                "Return request sent - a second staff member must confirm it.",
+            }),
+            "success"
+          );
+        } else {
+          showToast(t("examDetails.toast.reopened"), "success");
+        }
       } else {
         const err = await response.json().catch(() => ({}));
         showToast(err.error || t("examDetails.toast.reopenFailed"), "error");

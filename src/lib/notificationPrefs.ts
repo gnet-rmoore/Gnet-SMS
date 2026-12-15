@@ -10,6 +10,8 @@ export const NOTIFICATION_EVENT_KEYS = [
   "LEAVE_SUBMITTED",
   "GRADE_RETURNED",
   "GRADE_APPROVED",
+  "GRADE_RETURN_REQUEST",
+  "GRADE_CHANGE_DECISION",
   "GRADE_RELEASED",
   "PTA_MEETING",
   "PTA_VOLUNTEER",
@@ -75,6 +77,14 @@ export const NOTIFICATION_EVENT_META: Record<
   GRADE_APPROVED: {
     label: "Grades approved",
     description: "In-app alert when leadership approves submitted grades.",
+  },
+  GRADE_RETURN_REQUEST: {
+    label: "Grade return requests",
+    description: "Another staff member asked to return approved grades - awaiting your confirmation.",
+  },
+  GRADE_CHANGE_DECISION: {
+    label: "Grade change decisions",
+    description: "Your grade return request was confirmed or declined.",
   },
   GRADE_RELEASED: {
     label: "Grades released",

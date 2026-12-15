@@ -20,16 +20,87 @@ function reportQuery(filters: ReportFilters & { section?: string }): string {
   return q.toString();
 }
 
+export type RecordsQuery = {
+  status?: string;
+  teacherId?: string | null;
+  classId?: string | null;
+  subjectId?: string | null;
+  periodId?: string | null;
+  examComponentId?: string | null;
+  examId?: string | null;
+  studentId?: string | null;
+  schoolYearId?: string | null;
+  released?: "0" | "1" | null;
+  q?: string | null;
+  from?: string | null;
+  to?: string | null;
+  page?: number;
+  limit?: number;
+};
+
+export type ChangeRequestQuery = {
+  view?: "mine" | "awaiting" | "history";
+  status?: string;
+  page?: number;
+  limit?: number;
+};
+
+function recordsQuery(opts?: RecordsQuery): string {
+  const q = new URLSearchParams();
+  if (!opts) return "";
+  for (const key of [
+    "status",
+    "teacherId",
+    "classId",
+    "subjectId",
+    "periodId",
+    "examComponentId",
+    "examId",
+    "studentId",
+    "schoolYearId",
+    "released",
+    "q",
+    "from",
+    "to",
+  ] as const) {
+    const value = opts[key];
+    if (value != null && value !== "") q.set(key, String(value));
+  }
+  if (opts.page) q.set("page", String(opts.page));
+  if (opts.limit) q.set("limit", String(opts.limit));
+  return q.toString();
+}
+
+function requestQuery(opts?: ChangeRequestQuery): string {
+  const q = new URLSearchParams();
+  if (opts?.view) q.set("view", opts.view);
+  if (opts?.status) q.set("status", opts.status);
+  if (opts?.page) q.set("page", String(opts.page));
+  if (opts?.limit) q.set("limit", String(opts.limit));
+  return q.toString();
+}
+
 export const gradeReviewApi = {
   fetchPending: (
     schoolId: string,
-    opts?: { page?: number; limit?: number; compact?: boolean; withTotals?: boolean }
+    opts?: {
+      page?: number;
+      limit?: number;
+      compact?: boolean;
+      withTotals?: boolean;
+      withFacets?: boolean;
+      teacherId?: string | null;
+      classId?: string | null;
+    }
   ) => {
     const q = new URLSearchParams();
     if (opts?.page) q.set("page", String(opts.page));
     if (opts?.limit) q.set("limit", String(opts.limit));
     if (opts?.compact) q.set("compact", "1");
     if (opts?.withTotals) q.set("withTotals", "1");
+    if (opts?.withFacets) q.set("withFacets", "1");
+    if (opts?.teacherId) q.set("teacherId", opts.teacherId);
+    if (opts?.classId) q.set("classId", opts.classId);
     const qs = q.toString();
     return api.get(
       `/api/schools/${schoolId}/grades/pending${qs ? `?${qs}` : ""}`
@@ -62,6 +133,46 @@ export const gradeReviewApi = {
 
   reopenEntry: (id: string, data?: { reason?: string }) =>
     api.post(`/api/grade-entries/${id}/reopen`, data || {}),
+
+  /** Every submitted / approved / rejected record (staff view). */
+  fetchRecords: (schoolId: string, opts?: RecordsQuery) => {
+    const qs = recordsQuery(opts);
+    return api.get(`/api/schools/${schoolId}/grade-records${qs ? `?${qs}` : ""}`);
+  },
+
+  /** Return / un-approve approved grades. Resolved server-side when a filter is sent (C4). */
+  createChangeRequest: (
+    schoolId: string,
+    body: {
+      action: "RETURN" | "REJECT_APPROVED";
+      reason: string;
+      items?: Array<{ gradeEntryId: string }>;
+      filter?: Omit<RecordsQuery, "page" | "limit">;
+      groupKey?: string;
+    }
+  ) => api.post(`/api/schools/${schoolId}/grade-change-requests`, body),
+
+  fetchChangeRequests: (schoolId: string, opts?: ChangeRequestQuery) => {
+    const qs = requestQuery(opts);
+    return api.get(
+      `/api/schools/${schoolId}/grade-change-requests${qs ? `?${qs}` : ""}`
+    );
+  },
+
+  fetchChangeRequest: (id: string) => api.get(`/api/grade-change-requests/${id}`),
+
+  confirmChangeRequest: (id: string, note?: string) =>
+    api.post(`/api/grade-change-requests/${id}/confirm`, note ? { note } : {}),
+
+  declineChangeRequest: (id: string, note?: string) =>
+    api.post(`/api/grade-change-requests/${id}/decline`, note ? { note } : {}),
+
+  cancelChangeRequest: (id: string) =>
+    api.post(`/api/grade-change-requests/${id}/cancel`, {}),
+
+  /** Direct audited edit of an approved score (never unlocks, D1). */
+  overrideScore: (id: string, data: { score: number; reason: string }) =>
+    api.post(`/api/grade-entries/${id}/override-score`, data),
 
   fetchReportSection: (
     schoolId: string,
