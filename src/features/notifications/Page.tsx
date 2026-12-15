@@ -6,9 +6,8 @@ import { formatDistanceToNow, format } from "date-fns";
 import { useAuthStore } from "../../store/authStore";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { cardShell } from "../academics-shared/FeatureModalShell";
-import { notificationsApi } from "./api";
 import {
-  useInvalidateNotifications,
+  useMarkAllNotificationsRead,
   useMarkNotificationRead,
   useNotificationsPaged,
 } from "./hooks/useNotificationsQuery";
@@ -27,7 +26,7 @@ export function NotificationsPage() {
   const [params] = useSearchParams();
   const highlightId = params.get("notificationId");
   const { toast, showToast } = usePageToast();
-  const invalidate = useInvalidateNotifications();
+  const markAllRead = useMarkAllNotificationsRead();
   const markRead = useMarkNotificationRead();
 
   const filterFields: FilterFieldDef[] = useMemo(
@@ -46,7 +45,7 @@ export function NotificationsPage() {
 
   const filters = useListFilters({ fields: filterFields, syncUrl: true, defaultPageSize: 50 });
 
-  const { data, isLoading, refetch } = useNotificationsPaged({
+  const { data, isLoading } = useNotificationsPaged({
     page: filters.page,
     pageSize: filters.pageSize,
     unreadOnly: filters.values.unread === "unread",
@@ -57,13 +56,11 @@ export function NotificationsPage() {
   const total = data?.total ?? 0;
 
   const markAll = async () => {
-    try {
-      await notificationsApi.markAllRead(school?.id);
+    const ok = await markAllRead();
+    if (ok) {
       showToast(t("notifications.toast.allMarkedRead"));
-      invalidate();
-      refetch();
-    } catch (err: any) {
-      showToast(err?.message || t("notifications.toast.markAllFailed"), "error");
+    } else {
+      showToast(t("notifications.toast.markAllFailed"), "error");
     }
   };
 

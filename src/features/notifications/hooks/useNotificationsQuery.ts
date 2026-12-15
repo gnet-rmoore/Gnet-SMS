@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../../store/authStore";
 import { api } from "../../../services/api";
 import { notificationsApi } from "../api";
-import { applyNotificationReadToCache } from "../readState";
+import { applyMarkAllReadToCache, applyNotificationReadToCache } from "../readState";
 import type { InAppNotification } from "../types";
 
 const POLL_MS = 45_000;
@@ -228,6 +228,28 @@ export function useInvalidateNotifications() {
       queryClient.invalidateQueries({ queryKey: ["notifications", schoolId] });
     }
   };
+}
+
+/**
+ * Marks every notification read: clears the cached unread state and badge
+ * immediately, persists, then reconciles. Resolves true when the server write
+ * succeeded.
+ */
+export function useMarkAllNotificationsRead() {
+  const queryClient = useQueryClient();
+  const schoolId = useAuthStore((s) => s.school?.id);
+  return useCallback(async () => {
+    applyMarkAllReadToCache(queryClient);
+    let ok = true;
+    try {
+      await notificationsApi.markAllRead(schoolId);
+    } catch {
+      ok = false;
+    } finally {
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    }
+    return ok;
+  }, [queryClient, schoolId]);
 }
 
 /**

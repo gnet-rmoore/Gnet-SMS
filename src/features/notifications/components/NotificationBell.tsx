@@ -5,9 +5,8 @@ import { Bell, CheckCheck } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { formatDistanceToNow } from "date-fns";
 import { useAuthStore } from "../../../store/authStore";
-import { notificationsApi } from "../api";
 import {
-  useInvalidateNotifications,
+  useMarkAllNotificationsRead,
   useMarkNotificationRead,
   useNotificationsInbox,
   useUnreadCount,
@@ -22,7 +21,7 @@ export function NotificationBell() {
   const navigate = useNavigate();
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
-  const invalidate = useInvalidateNotifications();
+  const markAllRead = useMarkAllNotificationsRead();
   const markRead = useMarkNotificationRead();
 
   const { data: count = 0 } = useUnreadCount();
@@ -61,13 +60,8 @@ export function NotificationBell() {
     navigate(resolveNotificationHref(n.href, school?.slug));
   };
 
-  const markAll = async () => {
-    try {
-      await notificationsApi.markAllRead(school?.id);
-      invalidate();
-    } catch {
-      /* soft-fail */
-    }
+  const markAll = () => {
+    void markAllRead();
   };
 
   if (!user || user.role === "SUPER_ADMIN") return null;

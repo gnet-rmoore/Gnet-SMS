@@ -3,7 +3,10 @@
  * Run: npx tsx tests/notification-read-state.test.ts
  */
 import { QueryClient } from "@tanstack/react-query";
-import { applyNotificationReadToCache } from "../src/features/notifications/readState.ts";
+import {
+  applyMarkAllReadToCache,
+  applyNotificationReadToCache,
+} from "../src/features/notifications/readState.ts";
 import type { InAppNotification } from "../src/features/notifications/types.ts";
 
 let failed = 0;
@@ -92,6 +95,50 @@ assert(
 qc.setQueryData(UNREAD_KEY, 0);
 applyNotificationReadToCache(qc, notif({ id: "n3" }), READ_AT);
 assert(qc.getQueryData<number>(UNREAD_KEY) === 0, "badge count never goes below zero");
+
+// Unread-only view: a read notification leaves the cached page.
+const unreadQc = new QueryClient();
+const UNREAD_PAGE_KEY = ["notifications", "paged", "s1", "u1", 1, 50, true, ""] as const;
+unreadQc.setQueryData(UNREAD_KEY, 1);
+unreadQc.setQueryData(UNREAD_PAGE_KEY, {
+  items: [notif({ id: "n4" })],
+  total: 1,
+  page: 1,
+  pageSize: 50,
+});
+applyNotificationReadToCache(unreadQc, notif({ id: "n4" }), READ_AT);
+const unreadPage = unreadQc.getQueryData<{ items: InAppNotification[]; total: number }>(
+  UNREAD_PAGE_KEY
+)!;
+assert(unreadPage.items.length === 0, "read item leaves the unread-only page");
+assert(unreadPage.total === 0, "unread-only total drops with the item");
+assert(unreadQc.getQueryData<number>(UNREAD_KEY) === 0, "badge drops for the unread-only item");
+
+// Mark all read clears every cached unread state and the badge.
+const allQc = new QueryClient();
+allQc.setQueryData(UNREAD_KEY, 5);
+allQc.setQueryData(LIST_KEY, [
+  notif({ id: "n5" }),
+  notif({ id: "n6", readAt: "2026-01-01T01:00:00.000Z" }),
+]);
+allQc.setQueryData(PAGED_KEY, { items: [notif({ id: "n5" })], total: 1, page: 1, pageSize: 50 });
+allQc.setQueryData(UNREAD_PAGE_KEY, { items: [notif({ id: "n5" })], total: 1, page: 1, pageSize: 50 });
+applyMarkAllReadToCache(allQc, READ_AT);
+assert(allQc.getQueryData<number>(UNREAD_KEY) === 0, "mark all read clears the badge");
+assert(
+  (allQc.getQueryData<InAppNotification[]>(LIST_KEY) ?? []).every((item) => item.readAt),
+  "mark all read marks every inbox item"
+);
+assert(
+  (allQc.getQueryData<{ items: InAppNotification[] }>(PAGED_KEY)?.items ?? []).every(
+    (item) => item.readAt
+  ),
+  "mark all read marks every paged item"
+);
+assert(
+  allQc.getQueryData<{ items: InAppNotification[] }>(UNREAD_PAGE_KEY)?.items.length === 0,
+  "mark all read empties the unread-only page"
+);
 
 console.log("\n=========================================");
 if (failed > 0) {
