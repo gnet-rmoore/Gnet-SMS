@@ -98,7 +98,7 @@
 .gs-transcript .issued-value { font-weight: 600; }
 
 .gs-transcript .foot { margin-top: auto; padding-top: 6mm; }
-.gs-transcript .foot-row { display: flex; gap: 7mm; align-items: flex-end; justify-content: flex-end; border-top: .2mm solid var(--hair); padding-top: 4mm; }
+.gs-transcript .foot-row { display: flex; gap: 7mm; align-items: flex-end; justify-content: flex-start; border-top: .2mm solid var(--hair); padding-top: 4mm; }
 
 /* Dense mode (10+ subjects) */
 .gs-transcript.gs-dense .sheet { padding: 9mm 12mm 8mm; }

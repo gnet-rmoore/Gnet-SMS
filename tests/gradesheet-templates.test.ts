@@ -19,6 +19,7 @@ import { sampleGradeSheetData } from "../src/features/gradesheets/sampleData.ts"
 import {
   has,
   isNum,
+  prepareSheet,
   resolveAssessments,
   sheetDensityClass,
 } from "../src/features/gradesheets/templateHelpers.ts";
@@ -224,6 +225,16 @@ assert(
   `legacy percent entry is not double-normalized (${mathAssessed.assessmentTotals?.["comp-2"]})`
 );
 assert(mathAssessed.total === 83.5, `subject total averages assessments (${mathAssessed.total})`);
+
+// The footer repeats the average for every assessment column, not just the
+// overall total, so each printed column is summarised on the sheet.
+const preparedAssessed = prepareSheet(assessed);
+assert(
+  preparedAssessed.assessmentAverages.length === 2 &&
+    preparedAssessed.assessmentAverages[0] === 77 &&
+    preparedAssessed.assessmentAverages[1] === 90,
+  `footer averages every assessment column (${preparedAssessed.assessmentAverages.join(", ")})`
+);
 
 // ---- Assessment settings parsing ----
 assert(parseGradeSheetPeriodSettings(null).mode === "SINGLE", "missing settings default to SINGLE");

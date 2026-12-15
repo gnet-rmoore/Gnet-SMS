@@ -121,6 +121,8 @@ export interface Kpi {
 
 export interface PreparedSheet {
   assessments: GradeSheetAssessment[];
+  /** Per-assessment average across subjects, aligned with `assessments`. */
+  assessmentAverages: (number | null)[];
   legend: GradeSheetLegendBand[];
   rows: PreparedRow[];
   hasPosition: boolean;
@@ -170,6 +172,20 @@ export function prepareSheet(data: GradeSheetData): PreparedSheet {
     };
   });
 
+  // Per-assessment averages across subjects: same rule as the overall average,
+  // only real marks count, so a missing mark never drags a column down.
+  const assessmentAverages = assessments.map((_, index) => {
+    const marks = rows
+      .map((row) => row.scores[index])
+      .filter((value): value is number => isNum(value));
+    if (!marks.length) return null;
+    return (
+      Math.round(
+        (marks.reduce((sum, value) => sum + value, 0) / marks.length) * 10
+      ) / 10
+    );
+  });
+
   const rawAverage = summary.average ?? summary.percentage ?? null;
   const average = isNum(rawAverage) ? rawAverage : null;
   const overallGrade = has(summary.overallGrade)
@@ -215,6 +231,7 @@ export function prepareSheet(data: GradeSheetData): PreparedSheet {
 
   return {
     assessments,
+    assessmentAverages,
     legend: sortedLegend,
     rows,
     hasPosition: rows.some((r) => r.position != null),

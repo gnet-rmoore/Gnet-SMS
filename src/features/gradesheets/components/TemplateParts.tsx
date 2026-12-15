@@ -98,7 +98,16 @@ export function MarksTable({ p, serial }: { p: PreparedSheet; serial?: boolean }
       </tbody>
       <tfoot>
         <tr>
-          <th scope="row" colSpan={lead}>Overall average</th>
+          <th scope="row" colSpan={serial ? 2 : 1}>Overall average</th>
+          {p.assessments.map((a, j) => (
+            <td className="c-as" key={`${a.id}-avg-${j}`}>
+              <Score
+                value={p.assessmentAverages[j] ?? null}
+                threshold={p.passThreshold}
+                color={p.toneFor(p.assessmentAverages[j] ?? null)}
+              />
+            </td>
+          ))}
           <td className="c-tot">
             <Score value={p.average} threshold={p.passThreshold} color={p.toneFor(p.average)} />
           </td>
