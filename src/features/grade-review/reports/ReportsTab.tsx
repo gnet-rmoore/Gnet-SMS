@@ -255,6 +255,8 @@ function HonorRollBlock({ rows }: { rows: HonorRollStudent[] }) {
     ["Merit", "MERIT", "bg-emerald-50 text-emerald-700"],
     ["Near miss", "NEAR_MISS", "bg-slate-100 text-slate-600"],
   ];
+  /** Show the top of each band only - the full list is in the PDF/CSV. */
+  const visible = 10;
   return (
     <div className="space-y-4">
       {bands.map(([label, band, tone]) => {
@@ -269,14 +271,14 @@ function HonorRollBlock({ rows }: { rows: HonorRollStudent[] }) {
                 <span className="text-xs text-slate-500">No students.</span>
               ) : (
                 <>
-                  {list.slice(0, 50).map((row) => (
+                  {list.slice(0, visible).map((row) => (
                     <span key={row.studentId} className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">
                       {row.name} · {row.overallAverage.toFixed(1)}% · {row.className}
                     </span>
                   ))}
-                  {list.length > 50 ? (
+                  {list.length > visible ? (
                     <span className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500">
-                      +{list.length - 50} more
+                      +{list.length - visible} more
                     </span>
                   ) : null}
                 </>
@@ -979,6 +981,7 @@ export function ReportsTab() {
               scope={scope}
               sections={sections}
               recommendations={sections.recommendations || []}
+              logoUrl={school?.logoUrl}
               filterLabels={{
                 classId: classrooms.find((room) => room.id === filters.classId)?.name,
                 divisionId: divisions.find((division) => division.id === filters.divisionId)?.name,

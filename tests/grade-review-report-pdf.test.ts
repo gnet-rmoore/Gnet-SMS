@@ -272,6 +272,7 @@ const html = renderToStaticMarkup(
     sections,
     filterLabels: { classId: "Grade 9 A" },
     warnings: [{ code: "ROSTER_SNAPSHOT", message: "Roster is a current snapshot" }],
+    logoUrl: "data:image/png;base64,iVBORw0KGgo=",
     recommendations: [
       {
         id: "low-submission",
@@ -295,7 +296,30 @@ check(html.includes("Definitions"), "definitions appendix renders");
 check(html.includes("Class: Grade 9 A"), "active filters render in the PDF");
 check(html.includes("Roster is a current snapshot"), "data warnings render in the PDF");
 check(html.includes("Official"), "the grade mode is stamped");
+check(html.includes("data:image/png"), "the school logo is painted on the cover");
 check((html.match(/report-print-page/g) || []).length >= 9, "all page shells render");
+
+// Long lists are paginated in full instead of being truncated.
+const manyHonor = Array.from({ length: 40 }, (_, i) => ({
+  ...sections.honorRoll[0],
+  studentId: `s${i}`,
+  name: `Honor Student ${i}`,
+}));
+const longHtml = renderToStaticMarkup(
+  React.createElement(ReportPrintDocument, {
+    scope: scope as any,
+    sections: { ...sections, honorRoll: manyHonor },
+    recommendations: [],
+  })
+);
+check(longHtml.includes("Honor Student 39"), "the last honor-roll student is printed");
+check(
+  (longHtml.match(/report-print-page/g) || []).length >
+    (html.match(/report-print-page/g) || []).length,
+  "a long list adds continuation pages"
+);
+check(longHtml.includes("(continued)"), "continuation pages are labelled");
+check(longHtml.includes("Rows 19–36 of 40"), "each chunk names its row range");
 
 console.log("");
 if (failed) {
