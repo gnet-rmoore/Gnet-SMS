@@ -82,7 +82,7 @@ export function RecordsTab({
   const schoolYearId = param("schoolYearId");
   const q = param("q");
   const page = Math.max(1, Number(param("page")) || 1);
-  const groupBy = param("groupBy") === "batch" ? "batch" : "record";
+  const groupBy = param("groupBy") === "record" ? "record" : "batch";
   const pageSizeForMode = groupBy === "batch" ? GRADEBOOK_PAGE_SIZE : PAGE_SIZE;
 
   const canRequest = hasCapabilityOrRole(
@@ -407,7 +407,7 @@ export function RecordsTab({
   /** Open the flat list pre-filtered to one gradebook. */
   const viewGradebookRecords = (card: GradebookCard) => {
     patch({
-      groupBy: null,
+      groupBy: "record",
       status: null,
       examId: card.filters.examId,
       examComponentId: card.filters.examComponentId,
@@ -445,7 +445,7 @@ export function RecordsTab({
           <div className="flex w-fit items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold">
             <button
               type="button"
-              onClick={() => patch({ groupBy: null })}
+              onClick={() => patch({ groupBy: "record" })}
               className={`rounded-lg px-3 py-1.5 ${
                 groupBy === "record"
                   ? "bg-white text-indigo-700"
