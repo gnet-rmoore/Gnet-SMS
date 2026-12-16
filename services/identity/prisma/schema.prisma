@@ -54,6 +54,10 @@ model School {
   gradeSheetPeriodSettings String?
   /// 0-100 transparency percent of the school logo watermark on grade sheets (null = default)
   gradeSheetWatermarkOpacity Int?
+  /// 10-100 width percent of the school logo watermark on grade sheets (null = default)
+  gradeSheetWatermarkSize Int?
+  /// JSON: { [templateId]: { watermarkOpacity?: 0-100, watermarkSize?: 10-100 } } per-template appearance overrides
+  templateCustomizations String?
   reportCardTemplate String    @default("TEMPLATE_1")
   /// School-wide transcript print template id
   transcriptTemplate String    @default("classic")

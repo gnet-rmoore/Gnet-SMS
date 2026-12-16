@@ -63,6 +63,15 @@ export {
   gradeSheetDensityClass,
   isDenseGradeSheet,
 } from "./density";
+export {
+  DEFAULT_WATERMARK_OPACITY_PCT,
+  DEFAULT_WATERMARK_SIZE_PCT,
+  parseTemplateCustomizations,
+  resolveTemplateCustomization,
+  serializeTemplateCustomizations,
+  type TemplateCustomizations,
+  type TemplateWatermarkCustomization,
+} from "./templateCustomization";
 export { AcademicSummaryGradeSheet } from "./components/AcademicSummaryGradeSheet";
 export { ExaminationRegisterReport } from "./components/ExaminationRegisterReport";
 export { HeritageHonoursReport } from "./components/HeritageHonoursReport";

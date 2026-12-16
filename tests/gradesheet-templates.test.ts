@@ -30,6 +30,11 @@ import {
   resolveGradeSheetAssessments,
   serializeGradeSheetPeriodSettings,
 } from "../src/features/gradesheets/assessments.ts";
+import {
+  parseTemplateCustomizations,
+  resolveTemplateCustomization,
+  serializeTemplateCustomizations,
+} from "../src/features/gradesheets/templateCustomization.ts";
 
 let failed = 0;
 function assert(cond: boolean, msg: string) {
@@ -129,6 +134,56 @@ assert(watermark(25) === 0.25, "watermark follows the school percent");
 assert(watermark(0) === 0, "0% hides the watermark");
 assert(watermark(250) === 1, "watermark percent is clamped");
 assert(watermark(null) === 0.08, "unset watermark keeps the default");
+const watermarkSize = (value: number | null) =>
+  assembleGradeSheetData({
+    studentName: "Ada",
+    examTitle: "Midterm",
+    examDate: "2026-03-01T00:00:00.000Z",
+    school: { name: "Test Academy", gradeSheetWatermarkSize: value },
+    grades: [],
+  }).school.watermarkSize;
+assert(watermarkSize(null) === 72, "unset watermark size keeps the default");
+assert(watermarkSize(50) === 50, "watermark size follows the school percent");
+assert(watermarkSize(5) === 10, "watermark size is clamped to its minimum");
+assert(watermarkSize(500) === 100, "watermark size is clamped to its maximum");
+
+const customizations = parseTemplateCustomizations(
+  JSON.stringify({
+    MODERN_TRANSCRIPT: { watermarkOpacity: 15, watermarkSize: 55 },
+    "": { watermarkOpacity: 5 },
+    TEMPLATE_1: { watermarkOpacity: 500, watermarkSize: 5 },
+  })
+);
+assert(
+  customizations.MODERN_TRANSCRIPT?.watermarkOpacity === 15 &&
+    customizations.MODERN_TRANSCRIPT?.watermarkSize === 55,
+  "per-template customization is parsed"
+);
+assert(!customizations[""], "blank template ids are dropped");
+assert(
+  customizations.TEMPLATE_1?.watermarkOpacity === 100 &&
+    customizations.TEMPLATE_1?.watermarkSize === 10,
+  "customization values are clamped"
+);
+assert(
+  resolveTemplateCustomization(customizations, "modern_transcript").watermarkSize === 55,
+  "template lookup is case-insensitive"
+);
+assert(
+  resolveTemplateCustomization(customizations, "HERITAGE_HONOURS").watermarkSize === undefined,
+  "templates without an entry keep the school default"
+);
+assert(
+  Object.keys(parseTemplateCustomizations("{bad json")).length === 0,
+  "malformed customization JSON falls back to empty"
+);
+assert(
+  parseTemplateCustomizations({
+    MODERN_TRANSCRIPT: { watermarkOpacity: null, watermarkSize: true },
+  }).MODERN_TRANSCRIPT === undefined,
+  "null/boolean customization values are ignored, not coerced to zero"
+);
+assert(serializeTemplateCustomizations({}) === null, "empty customization serializes to null");
 assert(
   academicYearTitle("2025-2026 Term Plan") === "2025-2026 Academic Year" &&
     academicYearTitle("2025-2026") === "2025-2026 Academic Year" &&

@@ -74,6 +74,8 @@ export type GradeSheetData = {
     logoUrl?: string | null;
     /** 0..1 opacity of the logo watermark; 0 hides it. */
     watermarkOpacity?: number;
+    /** Width of the watermark as a percent of the sheet (10-100). */
+    watermarkSize?: number;
   };
   term: {
     label: string;

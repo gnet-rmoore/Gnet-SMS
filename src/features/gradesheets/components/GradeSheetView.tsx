@@ -3,6 +3,7 @@ import type { GradeLegendLike } from "../../../lib/gradeLegend";
 import { assembleGradeSheetData, type AssembleGradeEntry, type AssembleGradeSheetInput } from "../assembleGradeSheet";
 import type { GradeSheetAssessment, GradeSheetData } from "../types";
 import { resolveGradeSheetTemplateKey } from "../registry";
+import { resolveTemplateCustomization } from "../templateCustomization";
 import { AcademicSummaryGradeSheet } from "./AcademicSummaryGradeSheet";
 import { ExaminationRegisterReport } from "./ExaminationRegisterReport";
 import { HeritageHonoursReport } from "./HeritageHonoursReport";
@@ -87,20 +88,42 @@ export function GradeSheetView(props: GradeSheetViewProps) {
     ? { ...assembled, verification: props.verification }
     : assembled;
 
+  // Per-template watermark overrides (Settings > template preview) win over
+  // the school-wide default.
+  const customization = resolveTemplateCustomization(
+    props.school?.templateCustomizations,
+    key
+  );
+  const sheetData =
+    customization.watermarkOpacity == null && customization.watermarkSize == null
+      ? data
+      : {
+          ...data,
+          school: {
+            ...data.school,
+            ...(customization.watermarkOpacity != null
+              ? { watermarkOpacity: customization.watermarkOpacity / 100 }
+              : {}),
+            ...(customization.watermarkSize != null
+              ? { watermarkSize: customization.watermarkSize }
+              : {}),
+          },
+        };
+
   if (key === "INTL_STANDARD_TERM" || key === "INTL_EXECUTIVE") {
-    return <AcademicSummaryGradeSheet data={data} variant={key} compact={props.compact} />;
+    return <AcademicSummaryGradeSheet data={sheetData} variant={key} compact={props.compact} />;
   }
   if (key === "TEMPLATE_2") {
-    return <MasteryBarsReport data={data} compact={props.compact} />;
+    return <MasteryBarsReport data={sheetData} compact={props.compact} />;
   }
   if (key === "HERITAGE_HONOURS") {
-    return <HeritageHonoursReport data={data} compact={props.compact} />;
+    return <HeritageHonoursReport data={sheetData} compact={props.compact} />;
   }
   if (key === "MODERN_TRANSCRIPT") {
-    return <ModernTranscriptReport data={data} compact={props.compact} />;
+    return <ModernTranscriptReport data={sheetData} compact={props.compact} />;
   }
   if (key === "EXAMINATION_REGISTER") {
-    return <ExaminationRegisterReport data={data} compact={props.compact} />;
+    return <ExaminationRegisterReport data={sheetData} compact={props.compact} />;
   }
-  return <LedgerReport data={data} compact={props.compact} />;
+  return <LedgerReport data={sheetData} compact={props.compact} />;
 }

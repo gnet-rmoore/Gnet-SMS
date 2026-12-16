@@ -285,6 +285,53 @@ export const schoolUpdateSchema = z
       .max(100)
       .nullable()
       .optional(),
+    gradeSheetWatermarkSize: z
+      .number()
+      .int()
+      .min(10)
+      .max(100)
+      .nullable()
+      .optional(),
+    templateCustomizations: z
+      .string()
+      .nullable()
+      .optional()
+      .refine(
+        (v) => {
+          if (v == null || v === "") return true;
+          // Bound the JSON so one school cannot store an unbounded blob.
+          if (v.length > 20000) return false;
+          try {
+            const o = JSON.parse(v);
+            if (o == null || typeof o !== "object" || Array.isArray(o)) return false;
+            const entries = Object.entries(o);
+            if (entries.length > 100) return false;
+            return entries.every(([key, entry]) => {
+              if (!String(key).trim() || String(key).length > 100) return false;
+              if (entry == null || typeof entry !== "object" || Array.isArray(entry)) {
+                return false;
+              }
+              const { watermarkOpacity, watermarkSize } = entry as Record<string, unknown>;
+              const okOpacity =
+                watermarkOpacity === undefined ||
+                (typeof watermarkOpacity === "number" &&
+                  Number.isInteger(watermarkOpacity) &&
+                  watermarkOpacity >= 0 &&
+                  watermarkOpacity <= 100);
+              const okSize =
+                watermarkSize === undefined ||
+                (typeof watermarkSize === "number" &&
+                  Number.isInteger(watermarkSize) &&
+                  watermarkSize >= 10 &&
+                  watermarkSize <= 100);
+              return okOpacity && okSize;
+            });
+          } catch {
+            return false;
+          }
+        },
+        { message: "Invalid template customizations" }
+      ),
     reportCardTemplate: z
       .string()
       .transform(normalizeReportCardTemplateId)

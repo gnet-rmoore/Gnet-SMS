@@ -62,6 +62,8 @@ export type AssembleGradeSheetInput = {
     streamEnforcement?: boolean;
     /** 0–100 transparency percent for the logo watermark (null = default). */
     gradeSheetWatermarkOpacity?: number | null;
+    /** 10–100 width percent for the logo watermark (null = default). */
+    gradeSheetWatermarkSize?: number | null;
   } | null;
   /** Overrides the "Issued" date (defaults to the generation date). */
   issuedOn?: string | null;
@@ -151,6 +153,8 @@ const DEFAULT_COLUMNS: GradeSheetColumn[] = [
 ];
 /** Faint logo watermark used when the school never set its transparency. */
 const DEFAULT_WATERMARK_OPACITY = 0.08;
+/** Default watermark width, as a percent of the sheet. */
+const DEFAULT_WATERMARK_SIZE = 72;
 const DEFAULT_LEGEND: GradeSheetLegendBand[] = [
   { min: 90, max: 100, letter: "A", remark: "Excellent" },
   { min: 80, max: 89, letter: "B", remark: "Very good" },
@@ -679,6 +683,11 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
     rawWatermark == null || String(rawWatermark).trim() === "" || !Number.isFinite(Number(rawWatermark))
       ? DEFAULT_WATERMARK_OPACITY
       : Math.min(100, Math.max(0, Number(rawWatermark))) / 100;
+  const rawWatermarkSize = input.school?.gradeSheetWatermarkSize;
+  const watermarkSize =
+    rawWatermarkSize == null || String(rawWatermarkSize).trim() === "" || !Number.isFinite(Number(rawWatermarkSize))
+      ? DEFAULT_WATERMARK_SIZE
+      : Math.min(100, Math.max(10, Number(rawWatermarkSize)));
 
   // The printed period is the term, not the assessment: "Term 1", never
   // "Mid-Term Exam". The assessment still prints as `examName`.
@@ -696,7 +705,7 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
       name: schoolName, address: dash(input.school?.address), contact: contactParts.join(" · ") || "—",
       phone: input.school?.contactPhone || undefined, email: input.school?.contactEmail || undefined,
       motto: input.school?.motto || undefined, crestInitials: schoolName === "—" ? "" : crestFromName(schoolName), logoUrl: input.school?.logoUrl,
-      watermarkOpacity,
+      watermarkOpacity, watermarkSize,
     },
     term: {
       label: yearLabel ? `${examTitle} — ${yearLabel}` : examTitle,

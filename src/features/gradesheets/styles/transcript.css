@@ -28,7 +28,7 @@
   pointer-events: none;
 }
 .gs-transcript .watermark img {
-  max-width: 72%; max-height: 68%; width: auto; height: auto; display: block;
+  max-width: var(--wm-size, 72%); max-height: 68%; width: auto; height: auto; display: block;
 }
 .gs-transcript .sheet > *:not(.watermark) { position: relative; z-index: 1; }
 .gs-transcript .eyebrow { font-size: 7pt; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }

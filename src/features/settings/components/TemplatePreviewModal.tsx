@@ -48,6 +48,11 @@ export type TemplatePreviewModalProps = {
   logoUrl?: string | null;
   brandColor?: string | null;
   previewOptions?: TemplatePreviewOptions;
+  /** Current template's watermark overrides, shown while previewing a grade sheet. */
+  watermarkOpacity?: number;
+  watermarkSize?: number;
+  onWatermarkOpacityChange?: (next: number) => void;
+  onWatermarkSizeChange?: (next: number) => void;
   setGradeSheetTemplate: (id: string) => void;
   setPreviewTemplate: (id: string | null) => void;
   setReportCardTemplate: (id: string) => void;
@@ -65,6 +70,10 @@ export function TemplatePreviewModal({
   logoUrl = null,
   brandColor = null,
   previewOptions,
+  watermarkOpacity = 8,
+  watermarkSize = 72,
+  onWatermarkOpacityChange,
+  onWatermarkSizeChange,
   setGradeSheetTemplate,
   setPreviewTemplate,
   setReportCardTemplate,
@@ -268,6 +277,39 @@ export function TemplatePreviewModal({
               {previewShape.periods.length} period{previewShape.periods.length === 1 ? "" : "s"} ·{" "}
               {previewShape.groups.length} group{previewShape.groups.length === 1 ? "" : "s"}
             </span>
+          </div>
+        ) : null}
+        {previewType === "GRADE" && onWatermarkOpacityChange && onWatermarkSizeChange ? (
+          <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              {m("watermark", { defaultValue: "Logo watermark" })}
+            </span>
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+              <span>{m("watermarkOpacity", { defaultValue: "Transparency" })}</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={watermarkOpacity}
+                onChange={(e) => onWatermarkOpacityChange(Number(e.target.value))}
+                className="w-28 accent-indigo-600"
+              />
+              <span className="w-9 text-right font-mono text-slate-500">{watermarkOpacity}%</span>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+              <span>{m("watermarkSize", { defaultValue: "Size" })}</span>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                step={1}
+                value={watermarkSize}
+                onChange={(e) => onWatermarkSizeChange(Number(e.target.value))}
+                className="w-28 accent-indigo-600"
+              />
+              <span className="w-9 text-right font-mono text-slate-500">{watermarkSize}%</span>
+            </label>
           </div>
         ) : null}
         {compatibility && !compatibility.compatible ? (

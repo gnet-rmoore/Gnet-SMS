@@ -342,6 +342,12 @@ export const schoolService = {
         ...(data.gradeSheetWatermarkOpacity !== undefined
           ? { gradeSheetWatermarkOpacity: data.gradeSheetWatermarkOpacity }
           : {}),
+        ...(data.gradeSheetWatermarkSize !== undefined
+          ? { gradeSheetWatermarkSize: data.gradeSheetWatermarkSize }
+          : {}),
+        ...(data.templateCustomizations !== undefined
+          ? { templateCustomizations: data.templateCustomizations }
+          : {}),
         reportCardTemplate: data.reportCardTemplate,
         ...(data.transcriptTemplate !== undefined
           ? { transcriptTemplate: String(data.transcriptTemplate || "classic") }

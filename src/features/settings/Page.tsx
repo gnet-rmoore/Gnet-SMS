@@ -88,11 +88,18 @@ import { LanguageSelect } from "../../i18n/LanguageSelect";
 import { DEFAULT_LOCALE, normalizeLocale, type AppLocale } from "../../i18n";
 import {
   DEFAULT_GRADE_SHEET_PERIOD_SETTINGS,
+  DEFAULT_WATERMARK_OPACITY_PCT,
+  DEFAULT_WATERMARK_SIZE_PCT,
   deriveGradeSheetPeriodSettings,
   parseGradeSheetPeriodSettings,
+  parseTemplateCustomizations,
   resolveGradeSheetTemplateKey,
+  resolveTemplateCustomization,
   serializeGradeSheetPeriodSettings,
+  serializeTemplateCustomizations,
   type GradeSheetPeriodSettings,
+  type TemplateCustomizations,
+  type TemplateWatermarkCustomization,
 } from "../gradesheets";
 import {
   DEFAULT_TRANSCRIPT_TEMPLATE,
@@ -255,9 +262,10 @@ export const Settings = () => {
   // "Auto" = no explicit choice stored: columns follow the Academic Calendar.
   const [periodSettingsAuto, setPeriodSettingsAuto] = React.useState(true);
   const [periodSettingsDirty, setPeriodSettingsDirty] = React.useState(false);
-  // 0-100 transparency percent of the logo watermark on grade sheets.
-  const [gradeSheetWatermarkOpacity, setGradeSheetWatermarkOpacity] =
-    React.useState(8);
+  // Per-template appearance overrides (watermark transparency / size), keyed
+  // by template id so every grade sheet template is customized independently.
+  const [templateCustomizations, setTemplateCustomizations] =
+    React.useState<TemplateCustomizations>({});
   // The Academic Calendar owns the assessment columns now: derive the grade
   // sheet setting from the shape instead of keeping a competing setting.
   const derivedGradeSheetPeriodSettings = React.useMemo(() => {
@@ -310,6 +318,23 @@ export const Settings = () => {
     parseReceiptTemplatesFromSchool({})
   );
 
+  // Watermark controls in the template preview edit only the previewed
+  // template's entry, so every template stays independent.
+  const previewCustomization = resolveTemplateCustomization(
+    templateCustomizations,
+    previewTemplate
+  );
+  const setPreviewWatermark = (patch: TemplateWatermarkCustomization) => {
+    const key = String(previewTemplate || "").trim().toUpperCase();
+    if (!key) return;
+    setTemplateCustomizations((prev) =>
+      parseTemplateCustomizations({
+        ...prev,
+        [key]: { ...resolveTemplateCustomization(prev, key), ...patch },
+      })
+    );
+  };
+
   const canManageLeavePolicies = ["SCHOOL_ADMIN", "PRINCIPAL", "VPA"].includes(
     user?.role || ""
   );
@@ -335,9 +360,7 @@ export const Settings = () => {
     setGradeSheetPeriodSettings(parseGradeSheetPeriodSettings(s.gradeSheetPeriodSettings));
     setPeriodSettingsAuto(!s.gradeSheetPeriodSettings);
     setPeriodSettingsDirty(false);
-    setGradeSheetWatermarkOpacity(
-      s.gradeSheetWatermarkOpacity == null ? 8 : Number(s.gradeSheetWatermarkOpacity)
-    );
+    setTemplateCustomizations(parseTemplateCustomizations(s.templateCustomizations));
     setReportCardTemplate(s.reportCardTemplate || "TEMPLATE_1");
     setTranscriptTemplate(resolveSelectableTranscriptTemplateKey(s.transcriptTemplate));
     setCertificateTemplate(
@@ -774,7 +797,7 @@ export const Settings = () => {
         guideRequired,
         logoUrl: logoPreview,
         gradeSheetTemplate,
-        gradeSheetWatermarkOpacity,
+        templateCustomizations: serializeTemplateCustomizations(templateCustomizations),
         // Leave the stored choice untouched unless the user edited it; "auto"
         // saves as null so future calendar changes keep flowing through.
         ...(periodSettingsDirty
@@ -1193,8 +1216,6 @@ export const Settings = () => {
               brandColor={brandColor}
               gradeSheetTemplate={gradeSheetTemplate}
               gradeSheetPeriodSettings={gradeSheetPeriodSettings}
-              gradeSheetWatermarkOpacity={gradeSheetWatermarkOpacity}
-              setGradeSheetWatermarkOpacity={setGradeSheetWatermarkOpacity}
               derivedGradeSheetPeriodSettings={derivedGradeSheetPeriodSettings}
               academicCalendarHref={`/${slug}/settings/academic-calendar`}
               calendar={calendar}
@@ -1408,8 +1429,17 @@ export const Settings = () => {
               gradeLegends: legends,
               gradebookConfig: school?.gradebookConfig ?? null,
               periodSettings: periodSettingsAuto ? null : gradeSheetPeriodSettings,
-              gradeSheetWatermarkOpacity,
+              templateCustomizations:
+                serializeTemplateCustomizations(templateCustomizations),
             }}
+            watermarkOpacity={
+              previewCustomization.watermarkOpacity ?? DEFAULT_WATERMARK_OPACITY_PCT
+            }
+            watermarkSize={previewCustomization.watermarkSize ?? DEFAULT_WATERMARK_SIZE_PCT}
+            onWatermarkOpacityChange={(next) =>
+              setPreviewWatermark({ watermarkOpacity: next })
+            }
+            onWatermarkSizeChange={(next) => setPreviewWatermark({ watermarkSize: next })}
             setGradeSheetTemplate={setGradeSheetTemplate}
             setPreviewTemplate={setPreviewTemplate}
             setReportCardTemplate={setReportCardTemplate}

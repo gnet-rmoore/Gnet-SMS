@@ -89,9 +89,6 @@ export type AppearanceSettingsTabProps = {
   brandColor: string;
   gradeSheetTemplate: string;
   gradeSheetPeriodSettings: GradeSheetPeriodSettings;
-  /** 0-100 transparency percent of the logo watermark on grade sheets. */
-  gradeSheetWatermarkOpacity: number;
-  setGradeSheetWatermarkOpacity: (next: number) => void;
   /** Assessment columns derived from the Academic Calendar shape. */
   derivedGradeSheetPeriodSettings: GradeSheetPeriodSettings;
   /** True while the grade sheet follows the calendar (no explicit choice). */
@@ -1054,8 +1051,6 @@ export function AppearanceSettingsTab({
   brandColor,
   gradeSheetTemplate,
   gradeSheetPeriodSettings,
-  gradeSheetWatermarkOpacity,
-  setGradeSheetWatermarkOpacity,
   derivedGradeSheetPeriodSettings,
   periodSettingsAuto,
   setPeriodSettingsAuto,
@@ -1306,38 +1301,6 @@ export function AppearanceSettingsTab({
             setPreviewTemplate(id);
           }}
         />
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-sm font-extrabold tracking-tight text-slate-900">
-                {t("pages:settings.gradeSheetWatermark", {
-                  defaultValue: "Logo watermark",
-                })}
-              </p>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {t("pages:settings.gradeSheetWatermarkHint", {
-                  defaultValue:
-                    "The school logo fades in behind the grade sheet. Set 0% to hide it.",
-                })}
-              </p>
-            </div>
-            <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-extrabold text-slate-700">
-              {gradeSheetWatermarkOpacity}%
-            </span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={1}
-            value={gradeSheetWatermarkOpacity}
-            onChange={(e) => setGradeSheetWatermarkOpacity(Number(e.target.value))}
-            aria-label={t("pages:settings.gradeSheetWatermark", {
-              defaultValue: "Logo watermark",
-            })}
-            className="mt-3 w-full accent-indigo-600"
-          />
-        </div>
         <GradeSheetAssessmentsPick
           settings={gradeSheetPeriodSettings}
           derived={derivedGradeSheetPeriodSettings}

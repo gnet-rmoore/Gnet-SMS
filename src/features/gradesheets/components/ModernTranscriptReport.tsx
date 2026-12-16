@@ -55,7 +55,12 @@ export function ModernTranscriptReport({ data, compact }: Props) {
             <div
               className="watermark"
               aria-hidden="true"
-              style={{ opacity: school.watermarkOpacity ?? 0.08 }}
+              style={
+                {
+                  opacity: school.watermarkOpacity ?? 0.08,
+                  "--wm-size": `${school.watermarkSize ?? 72}%`,
+                } as React.CSSProperties
+              }
             >
               <img src={school.logoUrl} alt="" />
             </div>

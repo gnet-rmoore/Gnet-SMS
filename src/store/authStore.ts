@@ -39,6 +39,10 @@ interface School {
   gradeSheetPeriodSettings?: string | null;
   /** 0–100 transparency percent of the logo watermark on grade sheets. */
   gradeSheetWatermarkOpacity?: number | null;
+  /** 10–100 width percent of the logo watermark on grade sheets. */
+  gradeSheetWatermarkSize?: number | null;
+  /** JSON: { [templateId]: { watermarkOpacity?, watermarkSize? } } per-template overrides. */
+  templateCustomizations?: string | null;
   reportCardTemplate?: string;
   transcriptTemplate?: string;
   certificateTemplate?: string;
