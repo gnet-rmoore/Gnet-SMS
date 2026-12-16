@@ -67,23 +67,28 @@ export function scopeAssignmentsToSave(
   scope: string;
   source: string;
   allowAllStudents: boolean;
-  exceptionReason: string | null;
+  exceptionReason?: string;
 }> {
   return rows
-    .filter((row) => row.stored || row.scope !== "ALL")
-    .map((row) => ({
-      subjectId,
-      classroomId: row.assignmentClassroomId || row.roomId,
-      ...(row.classGroupId ? { classGroupId: row.classGroupId } : {}),
-      scope: row.scope,
-      source: "CURRICULUM",
-      // Explicit for saved rows so clearing the checkbox clears the stored value.
-      allowAllStudents: Boolean(row.allowAllStudents) && row.scope !== "ALL",
-      exceptionReason:
-        row.allowAllStudents && row.scope !== "ALL"
-          ? String(row.exceptionReason || "").trim() || null
-          : null,
-    }));
+    .filter((row) => row.stored || String(row.scope || "ALL").toUpperCase() !== "ALL")
+    .map((row) => {
+      // Normalize here too: the API enum only accepts ARTS/SCIENCE/ALL.
+      const scope = String(row.scope || "ALL").toUpperCase();
+      const allow = Boolean(row.allowAllStudents) && scope !== "ALL";
+      const reason = allow ? String(row.exceptionReason || "").trim() : "";
+      return {
+        subjectId,
+        classroomId: row.assignmentClassroomId || row.roomId,
+        ...(row.classGroupId ? { classGroupId: row.classGroupId } : {}),
+        scope,
+        source: "CURRICULUM",
+        // Explicit for saved rows so clearing the checkbox clears the stored value.
+        allowAllStudents: allow,
+        // Omit when empty: the API schema expects a string, and an explicit
+        // allowAllStudents=false already clears the stored reason.
+        ...(reason ? { exceptionReason: reason } : {}),
+      };
+    });
 }
 
 /** Exception rows that still have no reason (blocked before saving). */
@@ -93,7 +98,7 @@ export function exceptionRowsMissingReason(
   return rows.filter(
     (row) =>
       row.allowAllStudents &&
-      row.scope !== "ALL" &&
+      String(row.scope || "").toUpperCase() !== "ALL" &&
       !String(row.exceptionReason || "").trim()
   );
 }

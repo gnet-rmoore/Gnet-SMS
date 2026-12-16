@@ -102,30 +102,37 @@ export function SubjectClassStreamEditor({
           </p>
         </div>
         {rows.length > 0 ? (
-          <div
-            role="group"
-            aria-label={t("curriculum.subjectModal.streamBulkLabel", {
-              defaultValue: "Apply one scope to every class",
-            })}
-            className="flex w-full gap-1 rounded-xl bg-slate-100 p-1 sm:w-auto"
-          >
-            {SCOPES.map((scope) => {
-              const active = activeScope === scope;
-              return (
-                <button
-                  key={scope}
-                  type="button"
-                  onClick={() => onSetAllScopes(scope)}
-                  aria-pressed={active}
-                  className={`flex-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors sm:flex-none ${scopeButtonTone(
-                    scope,
-                    active
-                  )}`}
-                >
-                  {scopeLabel(scope)}
-                </button>
-              );
-            })}
+          <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:items-end">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              {t("curriculum.subjectModal.streamBulkHint", {
+                defaultValue: "Apply to all classes",
+              })}
+            </span>
+            <div
+              role="group"
+              aria-label={t("curriculum.subjectModal.streamBulkLabel", {
+                defaultValue: "Apply one scope to every class",
+              })}
+              className="flex w-full gap-1 rounded-xl bg-slate-100 p-1 sm:w-auto"
+            >
+              {SCOPES.map((scope) => {
+                const active = activeScope === scope;
+                return (
+                  <button
+                    key={scope}
+                    type="button"
+                    onClick={() => onSetAllScopes(scope)}
+                    aria-pressed={active}
+                    className={`flex-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors sm:flex-none ${scopeButtonTone(
+                      scope,
+                      active
+                    )}`}
+                  >
+                    {scopeLabel(scope)}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ) : null}
       </div>

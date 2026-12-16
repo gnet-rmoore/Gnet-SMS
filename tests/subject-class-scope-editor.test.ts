@@ -6,6 +6,7 @@ import {
   scopeAssignmentsToSave,
   scopeMismatch,
 } from "../src/features/curriculum/lib/classStreamScopes.ts";
+import { subjectClassScopeBatchSchema } from "../services/academic/src/validation/schemas.ts";
 import { createAssert } from "./helpers/assert.ts";
 
 const { assert, summary } = createAssert();
@@ -149,13 +150,34 @@ const clearedException = scopeAssignmentsToSave("physics", [
 ]);
 assert(
   clearedException[0].allowAllStudents === false &&
-    clearedException[0].exceptionReason === null,
-  "clearing the exception is explicit"
+    clearedException[0].exceptionReason === undefined,
+  "clearing the exception is explicit and omits the reason"
 );
+assert(
+  !("exceptionReason" in clearedException[0]),
+  "no exception → the reason key is not sent as null"
+);
+const batch = subjectClassScopeBatchSchema.safeParse({
+  assignments: scopeAssignmentsToSave("physics", [
+    { ...exceptionRow, roomId: "room-7", scope: "SCIENCE" },
+    { ...exceptionRow, roomId: "room-8", scope: "ALL", allowAllStudents: false },
+  ]),
+});
+assert(batch.success, "a saved row without an exception passes the API schema");
 assert(
   scopeAssignmentsToSave("physics", [{ ...exceptionRow, scope: "ALL" }])[0]
     .allowAllStudents === false,
   "ALL never saves an exception"
+);
+assert(
+  scopeAssignmentsToSave("physics", [{ ...exceptionRow, scope: "arts" }])[0].scope ===
+    "ARTS",
+  "a lowercase scope is normalized before saving"
+);
+assert(
+  exceptionRowsMissingReason([{ ...exceptionRow, scope: "arts", exceptionReason: " " }])
+    .length === 1,
+  "missing reason is detected for a lowercase scope too"
 );
 assert(
   exceptionRowsMissingReason([{ ...exceptionRow, exceptionReason: "  " }]).length === 1,

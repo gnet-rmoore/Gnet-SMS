@@ -312,7 +312,9 @@ export const subjectClassScopeBatchSchema = z.object({
         scope: z.enum(["ALL", "ARTS", "SCIENCE"]),
         source: z.string().max(40).optional(),
         allowAllStudents: z.boolean().optional(),
-        exceptionReason: z.string().trim().max(500).optional(),
+        // Nullable on purpose: the DB column is nullable and older clients
+        // send null when a row has no exception.
+        exceptionReason: z.string().trim().max(500).nullish(),
       })
     )
     .min(1)
