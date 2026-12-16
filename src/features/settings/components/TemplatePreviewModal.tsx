@@ -310,6 +310,13 @@ export function TemplatePreviewModal({
               />
               <span className="w-9 text-right font-mono text-slate-500">{watermarkSize}%</span>
             </label>
+            <button
+              type="button"
+              onClick={() => onWatermarkSizeChange(100)}
+              className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-200"
+            >
+              {m("watermarkFill", { defaultValue: "Fill page" })}
+            </button>
           </div>
         ) : null}
         {compatibility && !compatibility.compatible ? (
