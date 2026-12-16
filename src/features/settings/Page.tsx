@@ -222,6 +222,8 @@ export const Settings = () => {
     else next.set("tab", id);
     setSearchParams(next, { replace: true });
   };
+  const tabsNavRef = React.useRef<HTMLElement | null>(null);
+  const activeTabButtonRef = React.useRef<HTMLButtonElement | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [refreshing, setRefreshing] = React.useState(false);
   const [subscription, setSubscription] = React.useState<SchoolSubscription | null>(null);
@@ -667,6 +669,22 @@ export const Settings = () => {
     }
   }, [activeTab, canManageSchoolYear, tabs, setActiveTab]);
 
+  // On the horizontal rail (mobile/tablet) the active tab can sit off-screen to
+  // the right. Bring it into view instead of leaving the label clipped.
+  React.useEffect(() => {
+    const nav = tabsNavRef.current;
+    const active = activeTabButtonRef.current;
+    if (!nav || !active) return;
+    if (nav.scrollWidth <= nav.clientWidth + 1) return;
+    const navRect = nav.getBoundingClientRect();
+    const tabRect = active.getBoundingClientRect();
+    if (tabRect.left < navRect.left || tabRect.right > navRect.right) {
+      active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    // `loading`/`receiptTemplateOnly` change when the rail first mounts, so the
+    // effect runs again once the nav refs exist.
+  }, [activeTab, tabs.length, loading, receiptTemplateOnly]);
+
   const handleAddScale = () => {
     setNewScales([
       ...newScales,
@@ -1017,6 +1035,7 @@ export const Settings = () => {
       <div className={receiptTemplateOnly ? "w-full" : "flex flex-col gap-4 lg:flex-row lg:gap-8"}>
         {!receiptTemplateOnly && (
           <nav
+            ref={tabsNavRef}
             aria-label={t("settings.chromeTitle")}
             className={`sticky top-0 z-20 flex shrink-0 gap-1.5 overflow-x-auto p-3 lg:w-56 lg:flex-col lg:gap-1 lg:overflow-x-hidden lg:overflow-y-auto lg:top-6 lg:self-start lg:max-h-[calc(100vh-11rem)] ${cardShell}`}
           >
@@ -1026,17 +1045,18 @@ export const Settings = () => {
               return (
                 <button
                   key={tab.id}
+                  ref={active ? activeTabButtonRef : undefined}
                   type="button"
                   onClick={() => setActiveTab(tab.id as TabId)}
                   aria-current={active ? "page" : undefined}
-                  className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-sm font-bold transition-colors lg:w-full lg:gap-3 lg:whitespace-normal lg:px-4 lg:py-3 ${
+                  className={`flex shrink-0 items-center justify-start gap-2 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-start text-sm font-bold transition-colors lg:w-full lg:gap-3 lg:whitespace-normal lg:px-4 lg:py-3 ${
                     active
                       ? "bg-indigo-600 text-white"
                       : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
                   }`}
                 >
-                  <Icon className="w-4 h-4 lg:w-5 lg:h-5" />
-                  {tab.label}
+                  <Icon className="w-4 h-4 shrink-0 lg:w-5 lg:h-5" />
+                  <span className="min-w-0">{tab.label}</span>
                 </button>
               );
             })}
