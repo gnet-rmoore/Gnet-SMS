@@ -29,9 +29,11 @@ import {
 import {
   assertColumnInStudentStream,
   createStreamStructureCache,
+  studentStreamFor,
   type StreamStructureCache,
 } from "../lib/streamStructure";
 import { assessmentCellsForStudent } from "../lib/assessmentRollup";
+import { filterGradesForStudentStream } from "../lib/streamGradeFilter";
 import {
   assertStudentEligibleForSubject,
   resolveClassroomSubjectScope,
@@ -3459,7 +3461,7 @@ export const examService = {
   async getStudentGrades(
     studentId: string,
     schoolId?: string,
-    opts?: { includeUnreleased?: boolean }
+    opts?: { includeUnreleased?: boolean; streamEligible?: boolean }
   ) {
     // Approved marks only; release is applied below by the one visibility
     // resolver (never by an `examId: null` shortcut).
@@ -3512,6 +3514,21 @@ export const examService = {
           releases
         )
       );
+    }
+    // Document generation: a subject assigned to another stream is omitted
+    // entirely (the exception, streams-off and unassigned learners keep it).
+    if (opts?.streamEligible && visible.length) {
+      const streamCache = createStreamStructureCache();
+      const studentStream = await studentStreamFor(studentId, streamCache);
+      const scopeSchoolId = visible[0]?.schoolId ?? schoolId;
+      if (scopeSchoolId) {
+        visible = await filterGradesForStudentStream({
+          schoolId: scopeSchoolId,
+          studentStream,
+          entries: visible,
+          cache: streamCache,
+        });
+      }
     }
 
     return visible.map((r) => ({

@@ -131,6 +131,25 @@ export function isStreamAllowedByScope(
 }
 
 /**
+ * Should this learner see the subject on a Grade Sheet or Report Card?
+ *
+ * Stream-scoped subjects belong to their stream only. The class-subject
+ * exception (allowAllStudents) keeps the subject for everyone. A learner
+ * without an assigned stream keeps every subject: a missing stream must never
+ * hide marks from their documents.
+ */
+export function keepsSubjectForStream(
+  resolved: Pick<ResolvedSubjectScope, "applies" | "allowedStreams" | "exception">,
+  studentStream: unknown
+): boolean {
+  if (!resolved.applies || resolved.allowedStreams === "BOTH" || resolved.exception) {
+    return true;
+  }
+  if (!normalizeStream(studentStream)) return true;
+  return isStreamAllowedByScope(resolved, studentStream);
+}
+
+/**
  * Should the gradebook split by stream? This is a roster question: an
  * exception keeps the Arts/Science label but includes everyone, so it does
  * not split the roster. Use {@link structureStreamForScope} for the structure.

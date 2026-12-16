@@ -35,7 +35,7 @@ export const ReportCard = () => {
     isParent,
     children,
     selectChild,
-  } = useStudentDocumentData({ examId, paramStudentId });
+  } = useStudentDocumentData({ examId, paramStudentId, streamEligible: true });
   const [downloading, setDownloading] = React.useState(false);
 
   const rawTemplateId = school?.reportCardTemplate || "TEMPLATE_1";

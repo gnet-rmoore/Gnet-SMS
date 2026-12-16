@@ -80,6 +80,12 @@ check("the roster service and controller enforce the released-only policy", () =
       service.indexOf("assessmentTotalForStudent({ entries: group"),
     "filtering happens before totals so a total cannot leak a draft"
   );
+  assert.ok(
+    service.includes("filterGradesForStudentStream") &&
+      service.indexOf("const eligibleEntries") <
+        service.indexOf("assessmentTotalForStudent({ entries: group"),
+    "stream-ineligible subjects are dropped before totals too"
+  );
   const controller = fs.readFileSync(
     path.join(root, "services/academic/src/controllers/documentRosterController.ts"),
     "utf8"

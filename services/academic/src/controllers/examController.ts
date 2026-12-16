@@ -530,6 +530,11 @@ export const examController = {
       const grades = await examService.getStudentGrades(studentId, scopeSchoolId, {
         // Staff previews may see approved-but-unreleased marks; families may not.
         includeUnreleased: !["STUDENT", "PARENT"].includes(user.role),
+        // Document pages opt in: stream-scoped subjects for another stream are
+        // omitted from the learner's grade sheet / report card.
+        streamEligible:
+          req.query.streamEligible === "1" ||
+          req.query.streamEligible === "true",
       });
       res.json(grades);
     } catch (err: any) {

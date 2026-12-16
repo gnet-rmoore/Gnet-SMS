@@ -196,6 +196,21 @@ export function isStreamAllowedByScope(
 }
 
 /**
+ * Should this learner see the subject on a Grade Sheet or Report Card?
+ * (Mirrors the academic service's copy.)
+ */
+export function keepsSubjectForStream(
+  resolved: Pick<ResolvedSubjectScope, "applies" | "allowedStreams" | "exception">,
+  studentStream: unknown
+): boolean {
+  if (!resolved.applies || resolved.allowedStreams === "BOTH" || resolved.exception) {
+    return true;
+  }
+  if (!normalizeStudentStream(studentStream)) return true;
+  return isStreamAllowedByScope(resolved, studentStream);
+}
+
+/**
  * Should the gradebook split by stream? This is a roster question: an
  * exception keeps the Arts/Science label but includes everyone, so it does
  * not split the roster. Use {@link structureStreamForScope} for the structure.

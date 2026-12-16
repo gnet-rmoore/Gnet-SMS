@@ -43,7 +43,7 @@ export const GradeSheet = () => {
     isParent,
     children,
     selectChild,
-  } = useStudentDocumentData({ examId, paramStudentId });
+  } = useStudentDocumentData({ examId, paramStudentId, streamEligible: true });
   const [downloading, setDownloading] = React.useState(false);
   const [verification, setVerification] = React.useState<{
     code: string;

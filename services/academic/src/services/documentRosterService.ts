@@ -16,6 +16,7 @@ import {
   type AssessmentStructureColumn,
 } from "../lib/assessmentStructure";
 import { assessmentTotalForStudent } from "../lib/assessmentRollup";
+import { filterGradesForStudentStream } from "../lib/streamGradeFilter";
 
 const rosterCache = createTtlCache<string, any>({
   // Short TTL: official documents must not lag a grade edit for long, and
@@ -222,6 +223,8 @@ export const documentRosterService = {
       // Family-facing copies must never print - or hint at - an unreleased
       // mark, so filter the rows BEFORE the totals: a total computed from a
       // draft would leak it even if the draft cell were hidden.
+      const streamCache = createStreamStructureCache();
+      streamCache.settings = await getSchoolStreamSettings(input.schoolId);
       const includeUnreleased = input.includeUnreleased !== false;
       const releaseRows = pageRows.length
         ? await gradeReleaseService.releasesForStudents(
@@ -255,12 +258,32 @@ export const documentRosterService = {
             )
           );
 
+      // A subject assigned to another stream never appears on this learner's
+      // document (row, marks and totals). The class-subject exception keeps
+      // it, streams off keeps everything, and a learner without a stream
+      // keeps everything - a missing stream must never hide marks.
+      const entriesByStudent = new Map<string, typeof entries>();
+      for (const entry of documentEntries) {
+        const list = entriesByStudent.get(entry.studentId);
+        if (list) list.push(entry);
+        else entriesByStudent.set(entry.studentId, [entry]);
+      }
+      const eligibleEntries: typeof entries = [];
+      for (const [studentId, studentEntries] of entriesByStudent) {
+        eligibleEntries.push(
+          ...(await filterGradesForStudentStream({
+            schoolId: input.schoolId,
+            studentStream: users.get(studentId)?.stream ?? null,
+            entries: studentEntries,
+            cache: streamCache,
+          }))
+        );
+      }
+
       // Gradebook parity: resolve each component's structure exactly like the
       // Gradebook sheet (subject stream scope, component scoping) and roll the
       // marks up with the same shared cell rules. A printed assessment total is
       // then the number the teacher sees in the Gradebook's Total column.
-      const streamCache = createStreamStructureCache();
-      streamCache.settings = await getSchoolStreamSettings(input.schoolId);
       const structureCache = new Map<string, AssessmentStructureColumn[]>();
       const structureFor = async (
         subjectId: string,
@@ -300,7 +323,7 @@ export const documentRosterService = {
       // and roll up with the structure of the room holding the newest mark -
       // exactly what the Gradebook shows when opened on that room.
       const entriesByStudentSubjectComponent = new Map<string, typeof entries>();
-      for (const entry of documentEntries) {
+      for (const entry of eligibleEntries) {
         if (!entry.examComponentId) continue;
         const key = [entry.studentId, entry.subjectId, entry.examComponentId].join("|");
         const group = entriesByStudentSubjectComponent.get(key);
@@ -332,7 +355,7 @@ export const documentRosterService = {
       }
 
       const latestBySlot = new Map<string, (typeof entries)[number]>();
-      for (const entry of documentEntries) {
+      for (const entry of eligibleEntries) {
         const key = [
           entry.studentId,
           entry.subjectId,

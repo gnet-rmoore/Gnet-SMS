@@ -18,6 +18,11 @@ import { resolveDocumentStudentId } from "../lib/documentStudent";
 export function useStudentDocumentData(input: {
   examId?: string;
   paramStudentId?: string;
+  /**
+   * Document pages: omit subjects that are stream-scoped to another stream
+   * (the class-subject exception keeps them). The server applies the rule.
+   */
+  streamEligible?: boolean;
 }) {
   const { user, school } = useAuthStore();
   const { children, studentId: parentStudentId, selectChild, loading: childrenLoading } = useParentChild();
@@ -63,7 +68,11 @@ export function useStudentDocumentData(input: {
     (async () => {
       try {
         const [gradesResult, examResult, legendsResult] = await Promise.all([
-          api.get(`/api/students/${studentId}/grades`),
+          api.get(
+            `/api/students/${studentId}/grades${
+              input.streamEligible ? "?streamEligible=1" : ""
+            }`
+          ),
           input.examId
             ? api.get(`/api/exams/${input.examId}`).catch(() => null)
             : Promise.resolve(null),
@@ -99,6 +108,7 @@ export function useStudentDocumentData(input: {
   }, [
     studentId,
     input.examId,
+    input.streamEligible,
     school?.id,
     isParent,
     children,
