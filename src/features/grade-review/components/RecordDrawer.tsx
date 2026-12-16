@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { formatDate } from "../../../i18n/format";
 import { displayScore, type GradeRecord } from "../types";
+import { MarkScore } from "./MarkScore";
 
 const STATUS_STYLES: Record<string, string> = {
   SUBMITTED: "border-amber-200 bg-amber-50 text-amber-700",
@@ -148,7 +149,10 @@ export function RecordDrawer({
               label={t("gradeReview.records.column", { defaultValue: "Column" })}
               value={record.structureColumn?.label || record.structureColumn?.shortCode || "—"}
             />
-            <Row label={t("gradeReview.records.score", { defaultValue: "Score" })} value={displayScore(record)} />
+            <Row
+              label={t("gradeReview.records.score", { defaultValue: "Score" })}
+              value={<MarkScore mark={record}>{displayScore(record)}</MarkScore>}
+            />
             {schoolYearLabel ? (
               <Row label={t("gradeReview.records.schoolYear", { defaultValue: "School year" })} value={schoolYearLabel} />
             ) : null}
@@ -208,7 +212,16 @@ export function RecordDrawer({
                   <li key={row.id} className="relative border-l border-slate-200 pl-4">
                     <span className="absolute -left-1 top-1.5 h-2 w-2 rounded-full bg-indigo-400" />
                     <p className="text-sm font-bold text-slate-700">
-                      {row.status} · {row.score ?? "—"}
+                      {row.status} ·{" "}
+                      <MarkScore
+                        mark={{
+                          score: row.score,
+                          maxScore: record.structureColumn?.maxScore ?? record.maxScore ?? null,
+                          structureColumnId: record.structureColumnId ?? null,
+                        }}
+                      >
+                        {row.score ?? "—"}
+                      </MarkScore>
                     </p>
                     <p className="text-xs text-slate-400">{formatDate(row.changedAt)}</p>
                     {row.feedback ? (

@@ -1,7 +1,8 @@
 import React from "react";
 import { AlertTriangle, Loader2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { displayScore, type GradeRecord, type ReturnTarget } from "../types";
+import { type GradeRecord, type ReturnTarget } from "../types";
+import { MarkScore } from "./MarkScore";
 
 const QUICK_REASON_KEYS = [
   ["wrongAssessment", "Wrong assessment"],
@@ -212,7 +213,7 @@ export function ReturnRecordsModal({
                           {record.student?.name || "Student"}
                         </span>
                         <span className="shrink-0 font-mono text-xs text-slate-500">
-                          {displayScore(record)}
+                          <MarkScore mark={record} />
                         </span>
                       </li>
                     ))}
@@ -373,8 +374,10 @@ export function EditScoreModal({
               {t("gradeReview.records.current", { defaultValue: "Current" })}
             </p>
             <p className="font-mono text-sm font-bold text-slate-700">
-              {record.score ?? "—"}
-              {max != null ? ` / ${max}` : ""}
+              <MarkScore mark={record}>
+                {record.score ?? "—"}
+                {max != null ? ` / ${max}` : ""}
+              </MarkScore>
             </p>
           </div>
           <div>

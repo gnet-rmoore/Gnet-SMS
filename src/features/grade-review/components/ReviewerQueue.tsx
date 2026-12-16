@@ -42,6 +42,8 @@ import { useListFilters, type FilterFieldDef } from "../../list-filters";
 import { ReviewFilters, type ReviewPeriodRef } from "./ReviewFilters";
 import { GradeReviewLoading } from "./GradeReviewLoading";
 import { notifyGradeDataChanged } from "../../../lib/queryInvalidation";
+import { useMarkColors } from "../hooks/useMarkColors";
+import { failMarkColor, markPercent } from "../lib/markTone";
 
 type Props = {
   schoolId: string;
@@ -102,6 +104,9 @@ export function ReviewerQueue({
   onRefresh,
   showToast,
 }: Props) {
+  const markColors = useMarkColors();
+  const failColor = (percent: number | null | undefined) =>
+    failMarkColor(percent, markColors.colors, markColors.threshold);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
   /** Active stream tab per submission bundle (defaults to ALL). */
@@ -408,13 +413,9 @@ export function ReviewerQueue({
 
   const avgOf = (list: ReviewGrade[]) => {
     // Compare percentages, not raw points from columns with different maxes.
-    const scores = list.flatMap((g) => {
-      if (g.score == null || Number.isNaN(g.score)) return [];
-      if (g.structureColumn && g.structureColumn.maxScore > 0) {
-        return [(g.score / g.structureColumn.maxScore) * 100];
-      }
-      return [g.score];
-    });
+    const scores = list
+      .map((grade) => markPercent(grade))
+      .filter((value): value is number => value != null);
     if (!scores.length) return null;
     return scores.reduce((a, b) => a + b, 0) / scores.length;
   };
@@ -598,7 +599,11 @@ export function ReviewerQueue({
                         {groupSubmissionTotal} submission
                         {groupSubmissionTotal === 1 ? "" : "s"}
                       </span>
-                      {groupAvg != null ? <span>avg {groupAvg.toFixed(0)}%</span> : null}
+                      {groupAvg != null ? (
+                        <span style={{ color: failColor(groupAvg) }}>
+                          avg {groupAvg.toFixed(0)}%
+                        </span>
+                      ) : null}
                       {group.teacherNames.length ? (
                         <span>Teachers: {group.teacherNames.join(", ")}</span>
                       ) : null}
@@ -718,7 +723,14 @@ export function ReviewerQueue({
                       </p>
                       <p className="text-[11px] font-bold text-slate-500">
                         {uniqueColumnCount(bundle.grades)} columns
-                        {avg != null ? ` · avg ${avg.toFixed(0)}%` : ""}
+                        {avg != null ? (
+                          <>
+                            {" · "}
+                            <span style={{ color: failColor(avg) }}>
+                              avg {avg.toFixed(0)}%
+                            </span>
+                          </>
+                        ) : null}
                       </p>
                     </div>
                   </div>
@@ -878,6 +890,7 @@ export function ReviewerQueue({
                                 {matrix.rows.map((row) => {
                                   const name = row.student?.name || "Student";
                                   const rowGrades = Object.values(row.cells);
+                                  const totalFailColor = failColor(row.total.weighted);
                                   return (
                                     <tr
                                       key={row.studentId}
@@ -926,19 +939,30 @@ export function ReviewerQueue({
                                             </td>
                                           );
                                         }
+                                        const gradeFailColor = failColor(markPercent(grade));
                                         return (
                                           <td
                                             key={column.key}
                                             className="px-3 py-3 text-center"
                                           >
-                                            <span className="rounded-lg bg-indigo-50 px-2 py-0.5 font-mono text-xs font-extrabold text-indigo-700">
+                                            <span
+                                              className="rounded-lg bg-indigo-50 px-2 py-0.5 font-mono text-xs font-extrabold text-indigo-700"
+                                              style={
+                                                gradeFailColor
+                                                  ? { color: gradeFailColor }
+                                                  : undefined
+                                              }
+                                            >
                                               {displayScore(grade)}
                                             </span>
                                           </td>
                                         );
                                       })}
                                       <td className="px-3 py-3 text-center">
-                                        <p className="font-mono text-sm font-extrabold text-slate-900">
+                                        <p
+                                          className="font-mono text-sm font-extrabold text-slate-900"
+                                          style={totalFailColor ? { color: totalFailColor } : undefined}
+                                        >
                                           {row.total.weighted != null
                                             ? `${row.total.weighted.toFixed(1)}%`
                                             : "—"}

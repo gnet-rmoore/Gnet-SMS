@@ -37,6 +37,8 @@ import {
 } from "../types";
 import { ReviewFilters, type ReviewPeriodRef } from "./ReviewFilters";
 import { GradeReviewLoading } from "./GradeReviewLoading";
+import { useMarkColors } from "../hooks/useMarkColors";
+import { failMarkColor, markPercent } from "../lib/markTone";
 
 type ViewTab = TeacherViewTab;
 
@@ -129,6 +131,9 @@ export function TeacherSubmissions({
   tab,
   onTabChange,
 }: Props) {
+  const markColors = useMarkColors();
+  const failColor = (percent: number | null | undefined) =>
+    failMarkColor(percent, markColors.colors, markColors.threshold);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [term, setTerm] = React.useState("ALL");
   const [assessment, setAssessment] = React.useState("ALL");
@@ -144,13 +149,9 @@ export function TeacherSubmissions({
     });
 
   const avgOf = (list: ReviewGrade[]) => {
-    const scores = list.flatMap((g) => {
-      if (g.score == null || Number.isNaN(g.score)) return [];
-      if (g.structureColumn && g.structureColumn.maxScore > 0) {
-        return [(g.score / g.structureColumn.maxScore) * 100];
-      }
-      return [g.score];
-    });
+    const scores = list
+      .map((grade) => markPercent(grade))
+      .filter((value): value is number => value != null);
     if (!scores.length) return null;
     return scores.reduce((a, b) => a + b, 0) / scores.length;
   };
@@ -537,7 +538,11 @@ export function TeacherSubmissions({
                         {group.bundles.length === 1 ? "" : "s"}
                       </span>
                       <span>{group.grades.length} marks</span>
-                      {groupAvg != null ? <span>avg {groupAvg.toFixed(0)}%</span> : null}
+                      {groupAvg != null ? (
+                        <span style={{ color: failColor(groupAvg) }}>
+                          avg {groupAvg.toFixed(0)}%
+                        </span>
+                      ) : null}
                     </p>
                   </div>
                   <span className="w-fit rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-extrabold text-slate-600">
@@ -618,7 +623,14 @@ export function TeacherSubmissions({
                               </p>
                               <p className="text-[11px] font-bold text-slate-500">
                                 {bundle.grades.length} marks
-                                {bundleAvg != null ? ` · avg ${bundleAvg.toFixed(0)}%` : ""}
+                                {bundleAvg != null ? (
+                                  <>
+                                    {" · "}
+                                    <span style={{ color: failColor(bundleAvg) }}>
+                                      avg {bundleAvg.toFixed(0)}%
+                                    </span>
+                                  </>
+                                ) : null}
                               </p>
                             </div>
                           </div>
@@ -768,6 +780,9 @@ export function TeacherSubmissions({
                                             );
                                           }
                                           const rowTab = teacherSubmissionTabOf(grade);
+                                          const gradeFailColor = failColor(
+                                            markPercent(grade)
+                                          );
                                           return (
                                             <td
                                               key={column.key}
@@ -775,6 +790,11 @@ export function TeacherSubmissions({
                                             >
                                               <span
                                                 className={`inline-block rounded-lg px-2 py-0.5 font-mono text-xs font-extrabold ${scoreTone(rowTab)}`}
+                                                style={
+                                                  gradeFailColor
+                                                    ? { color: gradeFailColor }
+                                                    : undefined
+                                                }
                                               >
                                                 {displayScore(grade)}
                                               </span>
@@ -782,7 +802,14 @@ export function TeacherSubmissions({
                                           );
                                         })}
                                         <td className="px-4 py-3 text-center">
-                                          <p className="font-mono text-sm font-extrabold text-slate-900">
+                                          <p
+                                            className="font-mono text-sm font-extrabold text-slate-900"
+                                            style={
+                                              failColor(row.total.weighted)
+                                                ? { color: failColor(row.total.weighted) }
+                                                : undefined
+                                            }
+                                          >
                                             {row.total.weighted != null
                                               ? `${row.total.weighted.toFixed(1)}%`
                                               : "—"}

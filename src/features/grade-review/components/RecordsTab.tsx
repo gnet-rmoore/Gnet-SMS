@@ -34,6 +34,7 @@ import type {
 } from "../types";
 import { RecordDrawer, StatusPill } from "./RecordDrawer";
 import { GradeReviewLoading } from "./GradeReviewLoading";
+import { MarkScore } from "./MarkScore";
 import {
   EditScoreModal,
   RejectGradesModal,
@@ -920,8 +921,12 @@ export function RecordsTab({
                         {row.structureColumn?.label || row.structureColumn?.shortCode || "—"}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-slate-700">
-                        {row.score ?? "—"}
-                        {row.structureColumn?.maxScore ? ` / ${row.structureColumn.maxScore}` : ""}
+                        <MarkScore mark={row}>
+                          {row.score ?? "—"}
+                          {row.structureColumn?.maxScore
+                            ? ` / ${row.structureColumn.maxScore}`
+                            : ""}
+                        </MarkScore>
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex flex-col gap-1">
@@ -994,8 +999,12 @@ export function RecordsTab({
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <StatusPill status={row.status} />
                         <span className="font-mono text-xs text-slate-600">
-                          {row.score ?? "—"}
-                          {row.structureColumn?.maxScore ? ` / ${row.structureColumn.maxScore}` : ""}
+                          <MarkScore mark={row}>
+                            {row.score ?? "—"}
+                            {row.structureColumn?.maxScore
+                              ? ` / ${row.structureColumn.maxScore}`
+                              : ""}
+                          </MarkScore>
                         </span>
                         {row.pendingRequest ? (
                           <span className="text-[11px] font-bold uppercase text-indigo-500">
@@ -1361,8 +1370,10 @@ function GradebookCardView({
                               "—"}
                           </td>
                           <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-slate-700">
-                            {entry.score ?? "—"}
-                            {max ? ` / ${max}` : ""}
+                            <MarkScore mark={entry}>
+                              {entry.score ?? "—"}
+                              {max ? ` / ${max}` : ""}
+                            </MarkScore>
                           </td>
                           <td className="px-3 py-2.5">
                             <StatusPill status={entry.status} />
