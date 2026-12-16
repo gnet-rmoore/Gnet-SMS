@@ -6,6 +6,7 @@ import { resourceLoaders } from "../middleware/resourceLoaders";
 import { requireExamCapability } from "../middleware/examAccess";
 import { actorHasCapability } from "../lib/capabilities";
 import { gradeChangeController } from "../controllers/gradeChangeController";
+import { requireGradeRecordsRollout } from "../middleware/featureFlags";
 import {
   gradeChangeRequestCreateSchema,
   gradeChangeRequestDecisionSchema,
@@ -43,20 +44,6 @@ function requireAnyGradeCapability(capabilityKeys: string[], legacyRoles: string
     }
     return res.status(403).json({ error: "Forbidden: Insufficient privileges" });
   };
-}
-
-/**
- * Rollout flag (phase 7): GRADE_RECORDS_ENABLED=false turns the new surfaces
- * off without shipping a new SPA build. The capability gates still apply.
- */
-function requireGradeRecordsRollout(req: Request, res: Response, next: NextFunction) {
-  if (String(process.env.GRADE_RECORDS_ENABLED ?? "true").toLowerCase() === "false") {
-    return res.status(503).json({
-      error: "Grade records are not enabled",
-      code: "FEATURE_DISABLED",
-    });
-  }
-  return next();
 }
 
 router.use(requireGradeRecordsRollout);

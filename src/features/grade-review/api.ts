@@ -1,5 +1,10 @@
 import { api } from "../../services/api";
 import type { ReportEnvelope, ReportFilters } from "./reports/reportTypes";
+import type {
+  DuplicateDeleteResult,
+  DuplicateRestoreResult,
+  DuplicatesResponse,
+} from "./types";
 
 function reportQuery(filters: ReportFilters & { section?: string }): string {
   const q = new URLSearchParams();
@@ -47,6 +52,44 @@ export type ChangeRequestQuery = {
   page?: number;
   limit?: number;
 };
+
+export type DuplicatesQuery = {
+  page?: number;
+  limit?: number;
+  q?: string;
+  classId?: string;
+  subjectId?: string;
+  teacherId?: string;
+  periodId?: string;
+  schoolYearId?: string;
+  includeDeleted?: "0" | "1";
+  onlyUnresolved?: "0" | "1";
+  includeSummary?: "0" | "1";
+  includeFacets?: "0" | "1";
+};
+
+function duplicatesQuery(opts?: DuplicatesQuery): string {
+  const q = new URLSearchParams();
+  if (!opts) return "";
+  for (const key of [
+    "q",
+    "classId",
+    "subjectId",
+    "teacherId",
+    "periodId",
+    "schoolYearId",
+    "includeDeleted",
+    "onlyUnresolved",
+    "includeSummary",
+    "includeFacets",
+  ] as const) {
+    const value = opts[key];
+    if (value != null && value !== "") q.set(key, String(value));
+  }
+  if (opts.page) q.set("page", String(opts.page));
+  if (opts.limit) q.set("limit", String(opts.limit));
+  return q.toString();
+}
 
 function recordsQuery(opts?: RecordsQuery): string {
   const q = new URLSearchParams();
@@ -214,4 +257,24 @@ export const gradeReviewApi = {
     api.get(
       `/api/schools/${schoolId}/grade-review/reports/export?${reportQuery(filters)}`
     ) as Promise<string>,
+
+  /** Gradebook duplicates: groups of copies of the same class/subject/assessment. */
+  fetchDuplicates: (schoolId: string, opts?: DuplicatesQuery) => {
+    const qs = duplicatesQuery(opts);
+    return api.get(
+      `/api/schools/${schoolId}/grade-review/duplicates${qs ? `?${qs}` : ""}`
+    ) as Promise<DuplicatesResponse>;
+  },
+
+  deleteDuplicateGradebook: (schoolId: string, batchId: string, reason: string) =>
+    api.post(
+      `/api/schools/${schoolId}/grade-review/duplicates/batches/${batchId}/delete`,
+      { reason }
+    ) as Promise<DuplicateDeleteResult>,
+
+  restoreDuplicateGradebook: (schoolId: string, archiveId: string, note?: string) =>
+    api.post(
+      `/api/schools/${schoolId}/grade-review/duplicates/archives/${archiveId}/restore`,
+      note ? { note } : {}
+    ) as Promise<DuplicateRestoreResult>,
 };

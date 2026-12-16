@@ -12,6 +12,7 @@ import { ReviewerQueue } from "./components/ReviewerQueue";
 import { TeacherSubmissions } from "./components/TeacherSubmissions";
 import { RecordsTab } from "./components/RecordsTab";
 import { ApprovalsTab } from "./components/ApprovalsTab";
+import { DuplicatesTab } from "./components/DuplicatesTab";
 import type { GradeChangeRequestsResponse, ReviewGrade, TeacherViewTab, UntouchedAssessment } from "./types";
 import { useTranslation } from "react-i18next";
 import { ListPagination } from "../../components/ui";
@@ -19,7 +20,7 @@ import { useListFilters } from "../list-filters";
 
 const REVIEWER_ROLES = new Set(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"]);
 
-type TabKey = "queue" | "records" | "approvals" | "reports";
+type TabKey = "queue" | "records" | "duplicates" | "approvals" | "reports";
 
 // Reports pull in Recharts and the PDF engine: keep them out of the queue
 // chunk and load the tab only when a reviewer opens it.
@@ -71,6 +72,12 @@ export function GradeReviewPage() {
   const canDecideRequests =
     hasCapabilityOrRole(capabilities, "action.grade_change.confirm", [...REVIEWER_ROLES], user?.role) ||
     hasCapabilityOrRole(capabilities, "action.grade_change.request", [...REVIEWER_ROLES], user?.role);
+  const canManageDuplicates = hasCapabilityOrRole(
+    capabilities,
+    "action.grade_records.edit",
+    [...REVIEWER_ROLES],
+    user?.role
+  );
   const slug = school?.slug || "";
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get("tab");
@@ -78,6 +85,7 @@ export function GradeReviewPage() {
     isReviewer &&
     (rawTab === "reports" ||
       (rawTab === "records" && canViewRecords) ||
+      rawTab === "duplicates" ||
       (rawTab === "approvals" && canDecideRequests))
       ? (rawTab as TabKey)
       : "queue";
@@ -94,6 +102,18 @@ export function GradeReviewPage() {
     params.set("tab", "approvals");
     if (requestId) params.set("request", requestId);
     else params.delete("request");
+    setSearchParams(params, { replace: true });
+  };
+  /** Jump to Records pre-filtered to one gradebook copy (Records reads these params). */
+  const openRecords = (next: Record<string, string | null>) => {
+    const params = new URLSearchParams(searchParams);
+    params.set("tab", "records");
+    params.delete("request");
+    params.delete("page");
+    for (const [key, value] of Object.entries(next)) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
     setSearchParams(params, { replace: true });
   };
 
@@ -113,6 +133,22 @@ export function GradeReviewPage() {
   const requireSecondGradeConfirm =
     approvalsQuery.data?.policy?.requireSecondGradeConfirm !== false;
   const approvalsCount = approvalsQuery.data?.pendingCount ?? 0;
+
+  // Duplicates tab badge: one group only, no facets. Long stale time keeps the
+  // grouping scan off every navigation; a mutation invalidates the root key.
+  const duplicatesSummaryQuery = useQuery({
+    queryKey: ["grade-review", "duplicates", "summary", school?.id],
+    enabled: Boolean(school?.id) && isReviewer,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+    queryFn: () =>
+      gradeReviewApi.fetchDuplicates(school!.id, {
+        limit: 1,
+        includeFacets: "0",
+        includeSummary: "1",
+      }),
+  });
 
   const filters = useListFilters({
     fields: [],
@@ -290,6 +326,11 @@ export function GradeReviewPage() {
               ...(canViewRecords
                 ? ([["records", t("gradeReview.tabs.records", { defaultValue: "Records" }), 0]] as const)
                 : []),
+              [
+                "duplicates",
+                t("gradeReview.tabs.duplicates", { defaultValue: "Duplicates" }),
+                duplicatesSummaryQuery.data?.summary.groups ?? 0,
+              ],
               ...(canDecideRequests
                 ? ([
                     [
@@ -345,6 +386,13 @@ export function GradeReviewPage() {
           requireSecondGradeConfirm={requireSecondGradeConfirm}
           showToast={showToast}
           onOpenApprovals={openApprovals}
+        />
+      ) : tab === "duplicates" && isReviewer ? (
+        <DuplicatesTab
+          schoolId={school?.id || ""}
+          canManage={canManageDuplicates}
+          showToast={showToast}
+          onOpenRecords={openRecords}
         />
       ) : tab === "approvals" && isReviewer && canDecideRequests ? (
         <ApprovalsTab

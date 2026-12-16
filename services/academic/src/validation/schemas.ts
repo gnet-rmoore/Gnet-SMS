@@ -573,3 +573,31 @@ export const transcriptPrepareSchema = z.object({
 export const transcriptReviewSchema = z.object({
   comment: z.string().max(2000).optional().nullable(),
 });
+
+// ---------------------------------------------------------------------------
+// Gradebook duplicates (Grade Review -> Duplicates)
+// ---------------------------------------------------------------------------
+
+export const gradebookDuplicateListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(100000).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+  q: z.string().trim().max(120).optional(),
+  classId: z.string().min(1).optional(),
+  subjectId: z.string().min(1).optional(),
+  teacherId: z.string().min(1).optional(),
+  periodId: z.string().min(1).optional(),
+  /** AcademicYear id or "ALL" (every year). */
+  schoolYearId: z.string().min(1).max(60).optional(),
+  includeDeleted: z.enum(["0", "1"]).optional(),
+  onlyUnresolved: z.enum(["0", "1"]).optional(),
+  includeSummary: z.enum(["0", "1"]).optional(),
+  includeFacets: z.enum(["0", "1"]).optional(),
+});
+
+export const gradebookDeleteSchema = z.object({
+  reason: z.string().trim().min(10).max(500),
+});
+
+export const gradebookRestoreSchema = z.object({
+  note: z.string().trim().max(500).optional(),
+});

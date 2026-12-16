@@ -705,3 +705,165 @@ export type ReturnTarget =
   | { mode: "ids"; records: GradeRecord[] }
   | { mode: "filter"; filter: Record<string, unknown>; count: number; label?: string }
   | { mode: "batches"; batches: Array<{ id: string; label: string; count: number }> };
+
+/* ---------------------------------------------------------------------------
+ * Gradebook duplicates (Grade Review -> Duplicates)
+ * ------------------------------------------------------------------------- */
+
+export type DuplicateWarning =
+  | "LAST_COPY"
+  | "NEWEST"
+  | "SIBLING_UNREVIEWED"
+  | "SCOPE_RELEASED";
+
+export type DuplicateBatchCard = {
+  batchId: string;
+  /** Set only when the copy is archived (deleted). */
+  archiveId: string | null;
+  isDeleted: boolean;
+  isNewest: boolean;
+  isSuggestedKeep: boolean;
+  status: "SUBMITTED" | "ACCEPTED" | "REJECTED" | "MIXED";
+  /** Per-entry status counts (the batch status column can be stale). */
+  statusCounts: Record<string, number>;
+  teacher: { id: string; name: string } | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  reviewedBy: { id: string; name: string } | null;
+  lastMarkUpdatedAt: string | null;
+  gradeCount: number;
+  studentCount: number;
+  columnCount: number;
+  averagePercent: number | null;
+  internalDuplicateCells: number;
+  isReleased: boolean;
+  pendingRequest: { id: string; action: string; requestedBy: string } | null;
+  overlapWithNewest: number;
+  deletedAt: string | null;
+  deletedBy: { id: string; name: string } | null;
+  deleteReason: string | null;
+  canDelete: boolean;
+  canRestore: boolean;
+  blockReason: "RELEASED" | "PENDING_REQUEST" | null;
+  warnings: DuplicateWarning[];
+  filters: {
+    examId: string | null;
+    examComponentId: string | null;
+    classId: string | null;
+    subjectId: string | null;
+    teacherId: string | null;
+  };
+};
+
+export type DuplicateGroup = {
+  key: string;
+  identity: {
+    classId: string;
+    className: string;
+    subjectId: string | null;
+    subjectName: string;
+    subjectCode: string | null;
+    assessmentKey: string | null;
+    assessmentTitle: string;
+    examId: string | null;
+    examComponentId: string | null;
+    periodId: string | null;
+    periodLabel: string | null;
+    schoolYearId: string | null;
+    schoolYearLabel: string | null;
+  };
+  copies: number;
+  activeCopies: number;
+  deletedCopies: number;
+  /** Null when the overlap scan was capped. */
+  sharedCells: number | null;
+  excessCopies: number | null;
+  newestAt: string | null;
+  suggestedKeepBatchId: string | null;
+  batches: DuplicateBatchCard[];
+};
+
+export type DuplicatesResponse = {
+  groups: DuplicateGroup[];
+  total: number;
+  page: number;
+  limit: number;
+  summary: {
+    groups: number;
+    copies: number;
+    activeCopies: number;
+    deletedCopies: number;
+  };
+  facets: {
+    subjects: Array<{ id: string; name: string; count: number }>;
+    classrooms: Array<{ id: string; name: string; count: number }>;
+    teachers: Array<{ id: string; name: string; count: number }>;
+    periods: Array<{ id: string; name: string; count: number }>;
+    years: Array<{ id: string; label: string; status: string }>;
+  } | null;
+  truncated: boolean;
+};
+
+export type DuplicateDeleteResult = {
+  archiveId: string;
+  deletedMarks: number;
+  deletedStudents: number;
+  deletedColumns: number;
+  statusCounts: Record<string, number>;
+};
+
+export type DuplicateRestoreResult = {
+  batchId: string;
+  restored: number;
+  skipped: Array<{ entryId: string; reason: string }>;
+};
+
+export type DuplicateTone =
+  | "submitted"
+  | "accepted"
+  | "rejected"
+  | "mixed"
+  | "released"
+  | "deleted";
+
+/** Strongest state first: deleted, released, then the mark statuses. */
+export function duplicateStatusTone(card: DuplicateBatchCard): DuplicateTone {
+  if (card.isDeleted) return "deleted";
+  if (card.isReleased) return "released";
+  const counts = card.statusCounts || {};
+  const submitted = counts.SUBMITTED || 0;
+  const accepted = (counts.ACCEPTED || 0) + (counts.RELEASED || 0);
+  const rejected = counts.REJECTED || 0;
+  const kinds = [submitted, accepted, rejected].filter((value) => value > 0).length;
+  if (kinds > 1) return "mixed";
+  if (submitted) return "submitted";
+  if (rejected) return "rejected";
+  if (accepted) return "accepted";
+  return "mixed";
+}
+
+/** Warning codes in severity order (the component localizes them). */
+export const DUPLICATE_WARNING_ORDER: DuplicateWarning[] = [
+  "LAST_COPY",
+  "SCOPE_RELEASED",
+  "SIBLING_UNREVIEWED",
+  "NEWEST",
+];
+
+export function orderedDuplicateWarnings(card: DuplicateBatchCard): DuplicateWarning[] {
+  return DUPLICATE_WARNING_ORDER.filter((warning) =>
+    (card.warnings || []).includes(warning)
+  );
+}
+
+/** "Mathematics · Grade 7A · Mid-Term · 2025/2026" */
+export function describeDuplicateGroup(group: DuplicateGroup): string {
+  return [
+    group.identity.subjectName,
+    group.identity.className,
+    group.identity.assessmentTitle,
+    group.identity.schoolYearLabel,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}

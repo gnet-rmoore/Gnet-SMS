@@ -692,6 +692,53 @@ model GradeSubmissionBatch {
   @@schema("academic")
 }
 
+/// Restorable snapshot of a gradebook copy removed from the live tables.
+/// The row stays after a restore as the audit record (restoredAt is set).
+/// `snapshot` is large JSONB: never select it in list queries.
+model GradebookArchive {
+  id                String    @id @default(uuid())
+  schoolId          String
+  /// GradeSubmissionBatch.id the snapshot was taken from.
+  originalBatchId   String
+  /// Normalized duplicate identity (same rules as the Duplicates tab).
+  classId           String
+  subjectId         String
+  assessmentKey     String
+  schoolYearId      String
+  /// Denormalized display / filter columns.
+  examId            String?
+  examComponentId   String?
+  periodId          String?
+  teacherId         String?
+  assessmentTitle   String?
+  batchStatus       String?
+  gradeCount        Int       @default(0)
+  studentCount      Int       @default(0)
+  columnCount       Int       @default(0)
+  averagePercent    Float?
+  /// Per-entry status counts, so the list never parses `snapshot`.
+  statusCounts      Json?
+  lastMarkUpdatedAt DateTime?
+  submittedAt       DateTime?
+  reviewedAt        DateTime?
+  reviewedBy        String?
+  /// { version: 1, batch, entries: [{ entry, history, attemptLinks }] }
+  snapshot          Json
+  deletedBy         String
+  deletedAt         DateTime  @default(now())
+  deleteReason      String
+  restoredAt        DateTime?
+  restoredBy        String?
+  restoredBatchId   String?
+  /// { restored, skipped: [{ entryId, reason }], idChanged: [] }
+  restoreReport     Json?
+
+  @@index([schoolId, restoredAt])
+  @@index([schoolId, classId, subjectId, assessmentKey])
+  @@index([originalBatchId])
+  @@schema("academic")
+}
+
 /// Staff request to return / un-approve already-approved grades. A second staff
 /// member confirms it unless the school disabled second confirmation.
 model GradeChangeRequest {

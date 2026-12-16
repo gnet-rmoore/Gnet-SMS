@@ -75,6 +75,7 @@
     "test:grades-import": "tsx tests/grades-import.test.ts && tsx tests/grades-import-stream.test.ts && tsx tests/grades-import-review.test.ts && tsx tests/grades-import-roles.test.ts",
     "test:grade-edit-grant": "tsx tests/grade-edit-grant.test.ts",
     "test:grade-records": "tsx tests/grade-change-request.test.ts && tsx tests/grade-records-validation.test.ts && tsx tests/grade-records-wiring.test.ts",
+    "test:gradebook-duplicates": "tsx tests/gradebook-duplicates.test.ts && tsx tests/gradebook-duplicates-wiring.test.ts",
     "test:classroom": "tsx tests/classroom-workspace.test.ts && tsx tests/class-organization.test.ts && tsx tests/section-subject-code.test.ts && tsx tests/classroom-bulk-members.test.ts && tsx tests/classroom-support-staff.test.ts",
     "test:subject-teachers": "tsx tests/subject-teacher-assignment.test.ts",
     "test:grade-subject-labels": "tsx tests/grade-subject-labels.test.ts",

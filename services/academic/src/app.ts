@@ -12,6 +12,7 @@ import scheduleRoutes from "./routes/scheduleRoutes";
 import pdfRoutes from "./routes/pdfRoutes";
 import transcriptRoutes from "./routes/transcriptRoutes";
 import gradeChangeRoutes from "./routes/gradeChangeRoutes";
+import gradebookDuplicatesRoutes from "./routes/gradebookDuplicatesRoutes";
 import prisma from "./lib/prisma";
 
 const app = express();
@@ -45,6 +46,7 @@ app.use(scheduleRoutes);
 app.use(pdfRoutes);
 app.use(transcriptRoutes);
 app.use(gradeChangeRoutes);
+app.use(gradebookDuplicatesRoutes);
 
 app.all("/api/*", (req, res) => {
   res.status(404).json({ error: `API route ${req.method} ${req.url} not found` });
