@@ -665,7 +665,7 @@ async function loadContext(
             structureColumnId: column.id,
             maxScore: defaultMaxScoreForColumn(column),
             weightPct: Number(column.weightPct) || 0,
-            stream: streamForRow,
+            stream: structureStream,
           };
           expectedCells.push(cell);
           const key = slotKey({
