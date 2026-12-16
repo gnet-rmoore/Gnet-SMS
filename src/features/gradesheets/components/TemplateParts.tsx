@@ -138,7 +138,7 @@ export function MarksTable({ p, serial }: { p: PreparedSheet; serial?: boolean }
             </span>
           </td>
           {p.hasPosition ? <td className="c-pos" /> : null}
-          {p.hasRemark ? <td className="c-rem" /> : null}
+          {p.hasRemark ? <td className="c-rem">{p.overallRemark ?? DASH}</td> : null}
         </tr>
       </tfoot>
     </table>

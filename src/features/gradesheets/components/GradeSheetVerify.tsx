@@ -19,10 +19,10 @@ export function GradeSheetVerify({
         <img
           src={verification.qrDataUrl}
           alt=""
-          style={{ width: "18mm", height: "18mm", display: "block" }}
+          style={{ width: "21mm", height: "21mm", display: "block" }}
         />
       ) : null}
-      <div style={{ fontSize: "7.5pt", lineHeight: 1.35, wordBreak: "break-all" }}>
+      <div style={{ fontSize: "8.2pt", lineHeight: 1.35, wordBreak: "break-all" }}>
         <b>Scan to verify</b>
         <br />
         {target}

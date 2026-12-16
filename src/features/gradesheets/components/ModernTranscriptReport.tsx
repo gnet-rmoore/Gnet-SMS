@@ -43,8 +43,9 @@ export function ModernTranscriptReport({ data, compact }: Props) {
   const details: [string, string][] = [
     ["Admission no.", p.learnerId],
     ["Class", student.classLabel],
-    ["Date of birth", student.dob],
-    ["Guardian", student.guardian],
+    // Date of birth and Guardian are hidden for now; they may return later.
+    // ["Date of birth", student.dob],
+    // ["Guardian", student.guardian],
   ];
 
   return (

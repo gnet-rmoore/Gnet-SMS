@@ -159,6 +159,8 @@ export interface PreparedSheet {
   hasRemark: boolean;
   average: number | null;
   overallGrade: string | null;
+  /** Legend remark for the overall average (footer summary row). */
+  overallRemark: string | null;
   kpis: Kpi[];
   abbreviations: GradeSheetAssessment[];
   learnerId: string;
@@ -218,9 +220,12 @@ export function prepareSheet(data: GradeSheetData): PreparedSheet {
 
   const rawAverage = summary.average ?? summary.percentage ?? null;
   const average = isNum(rawAverage) ? rawAverage : null;
+  const overallBand = bandFor(average, sortedLegend);
   const overallGrade = has(summary.overallGrade)
     ? summary.overallGrade
-    : (bandFor(average, sortedLegend)?.letter ?? null);
+    : (overallBand?.letter ?? null);
+  // The legend's remark for the overall average, printed in the footer.
+  const overallRemark = overallBand?.remark?.trim() || null;
 
   // Position: only when a real rank exists (or a meaningful label).
   let positionText: string | null = null;
@@ -265,9 +270,10 @@ export function prepareSheet(data: GradeSheetData): PreparedSheet {
     legend: sortedLegend,
     rows,
     hasPosition: rows.some((r) => r.position != null),
-    hasRemark: rows.some((r) => has(r.remark)),
+    hasRemark: rows.some((r) => has(r.remark)) || has(overallRemark),
     average,
     overallGrade,
+    overallRemark,
     kpis,
     abbreviations: assessments.filter((a) => has(a.shortLabel) && a.shortLabel !== a.label),
     learnerId: has(data.student.admissionNo)
