@@ -89,6 +89,19 @@ export function assessmentPeriodLabels(
 }
 
 /**
+ * The year span inside a label: "2025-2026 Term Plan" -> "2025-2026".
+ * Falls back to the original text when no year is present.
+ */
+export function academicYearSpan(label: string): string {
+  const text = (label || "").trim();
+  if (!text || text === DASH) return text;
+  const span = text.match(/(\d{4})\s*[\/\-–]\s*(\d{4})/);
+  if (span) return `${span[1]}-${span[2]}`;
+  const single = text.match(/\b(\d{4})\b/);
+  return single ? single[1] : text;
+}
+
+/**
  * "2025-2026 Term Plan" -> "2025-2026 Academic Year".
  * The masthead names the academic year, never the calendar's internal plan
  * name; a bare year span gets the same suffix.
@@ -96,11 +109,10 @@ export function assessmentPeriodLabels(
 export function academicYearTitle(label: string): string {
   const text = (label || "").trim();
   if (!text || text === DASH) return text;
-  const span = text.match(/(\d{4})\s*[\/\-–]\s*(\d{4})/);
-  if (span) return `${span[1]}-${span[2]} Academic Year`;
-  if (/\bacademic year\b/i.test(text)) return text;
-  const single = text.match(/\b(\d{4})\b/);
-  return single ? `${single[1]} Academic Year` : text;
+  const span = academicYearSpan(text);
+  // No year found: keep the original wording rather than inventing one.
+  if (!/\d{4}/.test(span)) return text;
+  return `${span} Academic Year`;
 }
 
 /** Prefer `total`; otherwise a weighted average over graded columns only. */

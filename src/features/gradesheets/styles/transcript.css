@@ -12,7 +12,7 @@
 
 .gs-transcript .stage { display: flex; justify-content: center; padding: 8mm 0; background: #eceef1; }
 .gs-transcript .sheet {
-  position: relative;
+  position: relative; isolation: isolate;
   width: 210mm; min-height: 297mm; margin: 0 auto; padding: 12mm 13mm 11mm;
   background: #fff; color: var(--ink);
   display: flex; flex-direction: column;
@@ -20,22 +20,6 @@
   box-shadow: 0 2px 18px rgba(20, 30, 60, .16);
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
-/* Tenant logo watermark, behind the content. Positive stacking (instead of a
-   negative z-index) keeps it captured correctly by html2canvas-pro in the PDF. */
-.gs-transcript .watermark {
-  position: absolute; inset: 0; z-index: 0;
-  display: flex; align-items: center; justify-content: center;
-  pointer-events: none;
-}
-.gs-transcript .watermark img {
-  /* The slider sets the box; the image fits inside it without distortion.
-     (width/height auto rendered the logo at its intrinsic size, so raising
-     the slider could never make the watermark bigger.) */
-  width: var(--wm-size, 72%); height: var(--wm-size, 72%);
-  max-width: 100%; max-height: 100%;
-  object-fit: contain; display: block;
-}
-.gs-transcript .sheet > *:not(.watermark) { position: relative; z-index: 1; }
 .gs-transcript .eyebrow { font-size: 7pt; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
 
 /* Masthead: left-aligned */

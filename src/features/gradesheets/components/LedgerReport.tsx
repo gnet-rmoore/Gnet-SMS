@@ -1,8 +1,10 @@
 import React from "react";
 import type { GradeSheetData } from "../types";
 import { fmtNum } from "../assembleGradeSheet";
+import { academicYearTitle } from "../templateHelpers";
 import { gradeSheetDensityClass } from "../density";
 import { GradeSheetVerify } from "./GradeSheetVerify";
+import { SheetWatermark } from "./TemplateParts";
 import "../styles/ledger.css";
 
 type Props = { data: GradeSheetData; compact?: boolean };
@@ -25,6 +27,16 @@ export function LedgerReport({ data, compact }: Props) {
   const density = gradeSheetDensityClass(subjects.length);
   const hasPos = subjects.some((s) => s.position != null);
   const avg = summary.average ?? summary.percentage;
+  // Same rule as the subject average: only real marks count.
+  const assessmentAverage = (id: string) => {
+    const values = subjects
+      .map((s) => totalFor(s, id))
+      .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+    if (!values.length) return null;
+    return (
+      Math.round((values.reduce((sum, v) => sum + v, 0) / values.length) * 10) / 10
+    );
+  };
   const key = legend.map((b) => `${b.letter} ${b.min}–${b.max}`).join("  •  ");
   const attText = attendance && (attendance.present != null || attendance.total != null)
     ? `${fmtNum(attendance.present, "—")} / ${fmtNum(attendance.total, "—")} days` : "—";
@@ -39,6 +51,7 @@ export function LedgerReport({ data, compact }: Props) {
     <div className={`gs-ledger ${density}`.trim()} id="grade-sheet" data-page-size="A4">
       <div className="stage" style={compact ? { padding: 0 } : undefined}>
         <section className="sheet">
+          <SheetWatermark school={school} />
           <div className="frame">
             <header className="head">
               <div className="logo">
@@ -50,7 +63,7 @@ export function LedgerReport({ data, compact }: Props) {
             </header>
             <div className="title">
               <h2>Learner Academic Record</h2>
-              <p>{term.periodLabel || term.examName || "—"} &nbsp;—&nbsp; {term.schoolYear || term.academicYear || "—"}</p>
+              <p>{term.periodLabel || term.examName || "—"} &nbsp;—&nbsp; {academicYearTitle(term.schoolYear || term.academicYear || "") || "—"}</p>
             </div>
             <div className="meta">
               <div><span>Learner</span><b>{student.name || "—"}</b></div>
@@ -65,7 +78,7 @@ export function LedgerReport({ data, compact }: Props) {
                   {assessments.map((a) => <th key={a.id} title={a.label}>{a.shortLabel}</th>)}
                   <th>Total<small>%</small></th>
                   <th>Grade</th>
-                  {hasPos ? <th>Rank</th> : null}
+                  {hasPos ? <th>Rank in class</th> : null}
                   <th style={{ textAlign: "left" }}>Remark</th>
                 </tr>
               </thead>
@@ -103,7 +116,10 @@ export function LedgerReport({ data, compact }: Props) {
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={assessments.length + 1}>Overall average</td>
+                  <td>Overall average</td>
+                  {assessments.map((a) => (
+                    <td key={`avg-${a.id}`}>{fmtNum(assessmentAverage(a.id))}</td>
+                  ))}
                   <td>{fmtNum(avg)}</td>
                   <td
                     style={

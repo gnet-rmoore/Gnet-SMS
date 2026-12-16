@@ -2,7 +2,7 @@
 .gs-mastery{--ink:#111c33;--mute:#667089;--line:#e3e7f0;--bg:#f5f7fb;--brand:#2342d6;--brand2:#0f1f5c;--m4:#12946a;--m3:#2c6fe0;--m2:#d99100;--m1:#d4444f;box-sizing:border-box}
 .gs-mastery *,.gs-mastery *::before,.gs-mastery *::after{box-sizing:border-box}
 .gs-mastery .stage{display:flex;justify-content:center;padding:8mm 0;background:#d9dde7}
-.gs-mastery .sheet{width:210mm;min-height:297mm;background:#fff;display:flex;flex-direction:column;margin:0 auto;box-shadow:0 2px 18px rgba(20,30,60,.2);font-family:Inter,'SF Pro Text','Segoe UI',system-ui,-apple-system,Arial,sans-serif;color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.gs-mastery .sheet{position:relative;isolation:isolate;width:210mm;min-height:297mm;background:#fff;display:flex;flex-direction:column;margin:0 auto;box-shadow:0 2px 18px rgba(20,30,60,.2);font-family:Inter,'SF Pro Text','Segoe UI',system-ui,-apple-system,Arial,sans-serif;color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .gs-mastery .band{background:var(--brand2);color:#fff;padding:9mm 12mm 16mm;display:flex;justify-content:space-between;align-items:center;gap:8mm}
 .gs-mastery .id{display:flex;align-items:center;gap:4mm}
 .gs-mastery .logo{width:14mm;height:14mm;border-radius:3.5mm;background:#fff;color:var(--brand2);display:grid;place-items:center;font-weight:800;font-size:13pt;overflow:hidden;flex:none}

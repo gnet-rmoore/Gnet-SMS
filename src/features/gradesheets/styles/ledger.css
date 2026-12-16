@@ -2,7 +2,7 @@
 .gs-ledger{--ink:#16223b;--mute:#5d667a;--rule:#c3c9d6;--tint:#f1f3f8;--gold:#8a6a1f;box-sizing:border-box}
 .gs-ledger *,.gs-ledger *::before,.gs-ledger *::after{box-sizing:border-box}
 .gs-ledger .stage{display:flex;justify-content:center;padding:8mm 0;background:#dfe2e9}
-.gs-ledger .sheet{width:210mm;min-height:297mm;background:#fff;padding:9mm;margin:0 auto;box-shadow:0 2px 18px rgba(20,30,60,.18)}
+.gs-ledger .sheet{position:relative;isolation:isolate;width:210mm;min-height:297mm;background:#fff;padding:9mm;margin:0 auto;box-shadow:0 2px 18px rgba(20,30,60,.18)}
 .gs-ledger .frame{min-height:calc(297mm - 18mm);border:1.6pt double var(--ink);padding:8mm 9mm 7mm;display:flex;flex-direction:column;color:var(--ink);font-family:'Source Serif 4','Iowan Old Style','Palatino Linotype',Georgia,serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .gs-ledger .head{text-align:center;padding-bottom:4mm;border-bottom:.8pt solid var(--ink)}
 .gs-ledger .logo{width:17mm;height:17mm;border-radius:50%;margin:0 auto 2.5mm;display:grid;place-items:center;border:1pt solid var(--gold);color:var(--gold);font-size:15pt;font-weight:700;overflow:hidden}
@@ -18,7 +18,7 @@
 .gs-ledger .meta span{color:var(--mute);font-size:8.5pt;white-space:nowrap}
 .gs-ledger .meta b{font-weight:600;margin-left:auto;text-align:right}
 .gs-ledger table{width:100%;border-collapse:collapse;font-size:9.4pt}
-.gs-ledger thead th{padding:1.8mm 1mm;border-top:1.2pt solid var(--ink);border-bottom:1.2pt solid var(--ink);font-weight:700;text-align:center;background:var(--tint);line-height:1.15}
+.gs-ledger thead th{padding:1.8mm 1mm;border-top:1.2pt solid var(--ink);border-bottom:1.2pt solid var(--ink);font-weight:700;text-align:center;background:var(--tint);color:#000;line-height:1.15}
 .gs-ledger thead th small{display:block;font-weight:400;font-size:7pt;color:var(--mute)}
 .gs-ledger thead th:first-child,.gs-ledger tbody td:first-child{text-align:left;padding-left:2mm}
 .gs-ledger tbody td{padding:1.5mm 1mm;border-bottom:.5pt solid var(--rule);text-align:center;font-variant-numeric:tabular-nums}

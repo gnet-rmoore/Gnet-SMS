@@ -1,9 +1,11 @@
 import React from "react";
 import type { GradeSheetData } from "../types";
 import { fmtNum } from "../assembleGradeSheet";
+import { academicYearTitle } from "../templateHelpers";
 import { readableTextColor } from "../../../lib/gradeLegend";
 import { gradeSheetDensityClass } from "../density";
 import { GradeSheetVerify } from "./GradeSheetVerify";
+import { SheetWatermark } from "./TemplateParts";
 import "../styles/mastery.css";
 
 function bandFor(p: number | null, legend: GradeSheetData["legend"]) {
@@ -48,12 +50,13 @@ export function MasteryBarsReport({ data, compact }: Props) {
     <div className={`gs-mastery ${density}`.trim()} id="grade-sheet" data-page-size="A4">
       <div className="stage" style={compact ? { padding: 0 } : undefined}>
         <section className="sheet">
+          <SheetWatermark school={school} />
           <header className="band">
             <div className="id">
               <div className="logo">{school.logoUrl ? <img src={school.logoUrl} alt="" /> : school.crestInitials}</div>
               <div><h1>{school.name || "-"}</h1><p>{[school.address, school.phone || school.contact].filter(Boolean).join("  •  ") || "-"}</p></div>
             </div>
-            <div className="rep"><h2>Learner progress report</h2><p>{term.periodLabel || term.examName || "-"}, {term.schoolYear || term.academicYear || "-"}</p></div>
+            <div className="rep"><h2>Learner progress report</h2><p>{term.periodLabel || term.examName || "-"}, {academicYearTitle(term.schoolYear || term.academicYear || "") || "-"}</p></div>
           </header>
           <div className="main">
             <div className="hero">

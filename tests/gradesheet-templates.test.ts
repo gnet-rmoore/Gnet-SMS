@@ -17,6 +17,7 @@ import {
 } from "../src/features/gradesheets/density.ts";
 import { sampleGradeSheetData } from "../src/features/gradesheets/sampleData.ts";
 import {
+  academicYearSpan,
   academicYearTitle,
   has,
   isNum,
@@ -189,8 +190,14 @@ assert(
     academicYearTitle("2025-2026") === "2025-2026 Academic Year" &&
     academicYearTitle("2025") === "2025 Academic Year" &&
     academicYearTitle("Academic Year 2025-2026") === "2025-2026 Academic Year" &&
+    academicYearTitle("Term Plan") === "Term Plan" &&
     academicYearTitle("—") === "—",
   "the masthead year label never keeps the calendar's plan name"
+);
+assert(
+  academicYearSpan("2025-2026 Term Plan") === "2025-2026" &&
+    academicYearSpan("2025") === "2025",
+  "the year span strips the calendar name without the suffix"
 );
 const math = data.subjects.find((s) => s.name === "Math");
 assert(!!math, "math row present");

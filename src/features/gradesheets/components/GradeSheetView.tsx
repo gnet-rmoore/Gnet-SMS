@@ -10,6 +10,7 @@ import { HeritageHonoursReport } from "./HeritageHonoursReport";
 import { LedgerReport } from "./LedgerReport";
 import { MasteryBarsReport } from "./MasteryBarsReport";
 import { ModernTranscriptReport } from "./ModernTranscriptReport";
+import "../styles/watermark.css";
 
 export type GradeSheetViewProps = {
   studentName: string;

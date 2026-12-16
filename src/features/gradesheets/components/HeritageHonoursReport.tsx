@@ -1,8 +1,8 @@
 import React from "react";
 import type { GradeSheetData } from "../types";
-import { DASH, has, prepareSheet, sheetDensityClass } from "../templateHelpers";
+import { DASH, academicYearTitle, has, prepareSheet, sheetDensityClass } from "../templateHelpers";
 import {
-  Kpis, Legend, MarksTable, Remarks, SchoolMark, SignatureLine, StampArea, TableNote, VerifyBlock,
+  Kpis, Legend, MarksTable, Remarks, SchoolMark, SheetWatermark, SignatureLine, StampArea, TableNote, VerifyBlock,
 } from "./TemplateParts";
 import "../styles/heritage.css";
 
@@ -25,6 +25,7 @@ export function HeritageHonoursReport({ data, compact }: Props) {
     <div className={`gs-heritage ${density}`.trim()} id="grade-sheet" data-page-size="A4">
       <div className="stage" style={compact ? { padding: 0 } : undefined}>
         <section className="sheet">
+          <SheetWatermark school={school} />
           <header className="masthead">
             <SchoolMark school={school} />
             <div className="identity">
@@ -38,7 +39,7 @@ export function HeritageHonoursReport({ data, compact }: Props) {
               <div className="eyebrow">Official academic record</div>
               <div className="title">Grade Sheet</div>
               <div className="period">{p.periodTitle}</div>
-              <div className="year">Academic year {p.yearLabel}</div>
+              <div className="year">{academicYearTitle(p.yearLabel)}</div>
             </div>
           </header>
 

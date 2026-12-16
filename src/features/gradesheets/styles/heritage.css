@@ -15,6 +15,7 @@
 
 .gs-heritage .stage { display: flex; justify-content: center; padding: 8mm 0; background: #e7e3da; }
 .gs-heritage .sheet {
+  position: relative; isolation: isolate;
   width: 210mm; min-height: 297mm; margin: 0 auto; padding: 11mm 12mm 10mm;
   background: var(--paper); color: var(--ink);
   display: flex; flex-direction: column;
@@ -55,7 +56,7 @@
 .gs-heritage .marks { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .gs-heritage .marks th {
   padding: 1.8mm 1.2mm; font-size: 7.5pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--accent); background: var(--tint); border-top: .35mm solid var(--ink); border-bottom: .35mm solid var(--ink); text-align: center;
+  color: #000; background: var(--tint); border-top: .35mm solid var(--ink); border-bottom: .35mm solid var(--ink); text-align: center;
 }
 .gs-heritage .marks th.c-subj, .gs-heritage .marks th.c-rem { text-align: left; }
 .gs-heritage .marks td { padding: 1.7mm 1.2mm; font-size: 9pt; line-height: 1.25; border-bottom: .15mm solid var(--rule); text-align: center; vertical-align: middle; }
@@ -72,7 +73,7 @@
 .gs-heritage .marks .fail { text-decoration: underline; }
 .gs-heritage .marks .na { color: var(--mute); }
 .gs-heritage .marks tr.empty td { padding: 9mm 2mm; color: var(--mute); font-style: italic; text-align: center; }
-.gs-heritage .marks tfoot th { text-align: right; background: transparent; color: var(--ink); border-top: .35mm solid var(--ink); border-bottom: .35mm solid var(--ink); }
+.gs-heritage .marks tfoot th { text-align: left; background: transparent; color: var(--ink); border-top: .35mm solid var(--ink); border-bottom: .35mm solid var(--ink); }
 .gs-heritage .marks tfoot td { border-top: .35mm solid var(--ink); border-bottom: .35mm solid var(--ink); font-weight: 700; }
 .gs-heritage .table-note { margin: 1.5mm 0 0; font-size: 6.8pt; color: var(--mute); }
 

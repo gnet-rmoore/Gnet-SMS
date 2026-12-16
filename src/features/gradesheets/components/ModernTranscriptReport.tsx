@@ -9,7 +9,7 @@ import {
   sheetDensityClass,
 } from "../templateHelpers";
 import {
-  Kpis, Legend, MarksTable, SchoolMark, SignatureLine, TableNote, VerifyBlock,
+  Kpis, Legend, MarksTable, SchoolMark, SheetWatermark, SignatureLine, TableNote, VerifyBlock,
 } from "./TemplateParts";
 import "../styles/transcript.css";
 
@@ -51,20 +51,7 @@ export function ModernTranscriptReport({ data, compact }: Props) {
     <div className={`gs-transcript ${density}`.trim()} id="grade-sheet" data-page-size="A4">
       <div className="stage" style={compact ? { padding: 0 } : undefined}>
         <section className="sheet">
-          {school.logoUrl ? (
-            <div
-              className="watermark"
-              aria-hidden="true"
-              style={
-                {
-                  opacity: school.watermarkOpacity ?? 0.08,
-                  "--wm-size": `${school.watermarkSize ?? 72}%`,
-                } as React.CSSProperties
-              }
-            >
-              <img src={school.logoUrl} alt="" />
-            </div>
-          ) : null}
+          <SheetWatermark school={school} />
           <header className="masthead">
             <SchoolMark school={school} />
             <div className="identity">

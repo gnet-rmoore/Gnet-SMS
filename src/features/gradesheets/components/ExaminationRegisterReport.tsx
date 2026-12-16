@@ -1,9 +1,9 @@
 import React from "react";
 import type { GradeSheetData } from "../types";
 import { fmtNum } from "../assembleGradeSheet";
-import { DASH, has, isNum, prepareSheet, sheetDensityClass } from "../templateHelpers";
+import { DASH, academicYearSpan, academicYearTitle, has, isNum, prepareSheet, sheetDensityClass } from "../templateHelpers";
 import {
-  Legend, MarksTable, SchoolMark, SignatureLine, StampArea, TableNote, VerifyBlock,
+  Legend, MarksTable, SchoolMark, SheetWatermark, SignatureLine, StampArea, TableNote, VerifyBlock,
 } from "./TemplateParts";
 import "../styles/register.css";
 
@@ -23,6 +23,7 @@ export function ExaminationRegisterReport({ data, compact }: Props) {
     <div className={`gs-register ${density}`.trim()} id="grade-sheet" data-page-size="A4">
       <div className="stage" style={compact ? { padding: 0 } : undefined}>
         <section className="sheet">
+          <SheetWatermark school={school} />
           <header className="reg-head">
             <div className="cell-school">
               <SchoolMark school={school} />
@@ -40,7 +41,7 @@ export function ExaminationRegisterReport({ data, compact }: Props) {
             <div className="cell-period">
               <div className="eyebrow">Period</div>
               <div className="period">{p.periodTitle}</div>
-              <div className="year">{p.yearLabel}</div>
+              <div className="year">{academicYearTitle(p.yearLabel)}</div>
             </div>
           </header>
 
@@ -64,7 +65,7 @@ export function ExaminationRegisterReport({ data, compact }: Props) {
                 <th scope="row">Examination</th>
                 <td>{term.examName || DASH}</td>
                 <th scope="row">Academic year</th>
-                <td>{p.yearLabel}</td>
+                <td>{academicYearSpan(p.yearLabel)}</td>
                 <th scope="row">Date issued</th>
                 <td>{issued || DASH}</td>
               </tr>

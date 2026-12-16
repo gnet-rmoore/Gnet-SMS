@@ -19,6 +19,29 @@ export function SchoolMark({ school }: { school: School }) {
   );
 }
 
+/**
+ * Faint tenant-logo watermark behind a grade sheet page.
+ * The page element must be `position: relative; isolation: isolate` (see
+ * styles/watermark.css) so the mark stays behind the printed content.
+ */
+export function SheetWatermark({ school }: { school: School }) {
+  if (!school.logoUrl) return null;
+  return (
+    <div
+      className="gs-watermark"
+      aria-hidden="true"
+      style={
+        {
+          opacity: school.watermarkOpacity ?? 0.08,
+          "--wm-size": `${school.watermarkSize ?? 72}%`,
+        } as React.CSSProperties
+      }
+    >
+      <img src={school.logoUrl} alt="" />
+    </div>
+  );
+}
+
 export function Score({
   value,
   threshold,

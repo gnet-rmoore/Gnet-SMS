@@ -13,6 +13,16 @@ import type { AcademicShape } from "../../../academics-shared/calendar/academicS
 
 export const A4_W = 210;
 export const A4_H = 297;
+
+/**
+ * Optional page watermark for documents built on A4Page (grade sheets).
+ * Report cards never provide it, so their pages are unchanged.
+ */
+export const PageWatermarkContext = React.createContext<{
+  logoUrl?: string | null;
+  opacity?: number;
+  size?: number;
+} | null>(null);
 export type IntlGradeRow = {
   id: string;
   score: number;
@@ -168,6 +178,7 @@ export function A4Page({
   className?: string;
   style?: React.CSSProperties;
 }) {
+  const watermark = React.useContext(PageWatermarkContext);
   return (
     <div
       className={`intl-a4-page report-card-sheet box-border bg-white overflow-hidden ${className}`}
@@ -176,9 +187,25 @@ export function A4Page({
         height: `${A4_H}mm`,
         minWidth: `${A4_W}mm`,
         minHeight: `${A4_H}mm`,
+        position: "relative",
+        isolation: "isolate",
         ...style,
       }}
     >
+      {watermark?.logoUrl ? (
+        <div
+          className="gs-watermark"
+          aria-hidden="true"
+          style={
+            {
+              opacity: watermark.opacity ?? 0.08,
+              "--wm-size": `${watermark.size ?? 72}%`,
+            } as React.CSSProperties
+          }
+        >
+          <img src={watermark.logoUrl} alt="" />
+        </div>
+      ) : null}
       {children}
     </div>
   );

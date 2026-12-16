@@ -1,8 +1,12 @@
 import React from "react";
 import ReactDOM from "react-dom";
-import type { IntlReportProps } from "../../report-cards/components/international/shared";
+import {
+  PageWatermarkContext,
+  type IntlReportProps,
+} from "../../report-cards/components/international/shared";
 import { InternationalReportCard } from "../../report-cards/components/international/InternationalReportCard";
 import type { GradeSheetData } from "../types";
+import { academicYearTitle } from "../templateHelpers";
 import { GradeSheetVerify } from "./GradeSheetVerify";
 
 type Props = {
@@ -46,7 +50,7 @@ export function AcademicSummaryGradeSheet({ data, variant, compact }: Props) {
   const props: IntlReportProps = {
     templateKey: variant,
     studentName: data.student.name,
-    examTitle: data.term.examName || data.term.periodLabel || data.term.label,
+    examTitle: data.term.periodLabel || data.term.examName || data.term.label,
     examDate: data.term.issueDate,
     grades,
     school: {
@@ -71,7 +75,8 @@ export function AcademicSummaryGradeSheet({ data, variant, compact }: Props) {
     gpa: data.summary.gpa ?? null,
     teacherComment: data.remarks.teacher || data.remarks.educator,
     studentId: data.student.admissionNo || data.student.id,
-    academicYearLabel: data.term.academicYear || data.term.schoolYear,
+    academicYearLabel:
+      academicYearTitle(data.term.academicYear || data.term.schoolYear || "") || undefined,
     preview: compact,
     officialSignatures: {
       principal: data.signatures?.principal ?? null,
@@ -81,7 +86,15 @@ export function AcademicSummaryGradeSheet({ data, variant, compact }: Props) {
 
   return (
     <div ref={wrapRef}>
-      <InternationalReportCard {...props} />
+      <PageWatermarkContext.Provider
+        value={{
+          logoUrl: data.school.logoUrl,
+          opacity: data.school.watermarkOpacity,
+          size: data.school.watermarkSize,
+        }}
+      >
+        <InternationalReportCard {...props} />
+      </PageWatermarkContext.Provider>
       {verification && qrHost
         ? ReactDOM.createPortal(
             <div style={{ position: "absolute", right: "10mm", bottom: "7mm" }}>
