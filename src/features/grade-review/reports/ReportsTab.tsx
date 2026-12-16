@@ -292,22 +292,78 @@ function HonorRollBlock({ rows }: { rows: HonorRollStudent[] }) {
 }
 
 function CriteriaCard({ candidate }: { candidate: DoublePromotionCandidate }) {
+  const eligible = candidate.eligible ?? candidate.blockers.length === 0;
+  const met = candidate.criteria.filter((item) => item.met).length;
+  const total = candidate.criteria.length;
+  const nextGrade =
+    candidate.nextGradeLevel && candidate.nextGradeLevel !== "–"
+      ? candidate.nextGradeLevel
+      : null;
+  const confidenceTone =
+    candidate.confidence === "HIGH"
+      ? "bg-emerald-50 text-emerald-700"
+      : candidate.confidence === "MEDIUM"
+        ? "bg-amber-50 text-amber-800"
+        : "bg-slate-100 text-slate-600";
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+    <div
+      className={`rounded-2xl border p-4 ${
+        eligible ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200 bg-white"
+      }`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <p className="font-extrabold text-slate-900">{candidate.name}</p>
           <p className="text-xs font-medium text-slate-500">
             {candidate.className} · {candidate.divisionName} · {candidate.overallAverage.toFixed(2)}%
           </p>
+          <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-semibold text-slate-500">
+            {candidate.letter ? <span>Overall grade {candidate.letter}</span> : null}
+            {candidate.rankInClass != null ? <span>Class rank #{candidate.rankInClass}</span> : null}
+            {candidate.rankInDivision != null ? (
+              <span>Division rank #{candidate.rankInDivision}</span>
+            ) : null}
+            {candidate.attendanceRate != null ? (
+              <span>Attendance {candidate.attendanceRate}%</span>
+            ) : null}
+            <span>
+              {met}/{total} checks met
+            </span>
+          </p>
         </div>
-        <span className={`rounded-lg px-2.5 py-1 text-xs font-extrabold uppercase ${candidate.confidence === "HIGH" ? "bg-emerald-50 text-emerald-700" : candidate.confidence === "MEDIUM" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
-          {candidate.confidence}
-        </span>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <span
+            className={`rounded-lg px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide ${
+              eligible ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {eligible ? "Recommended" : "Near miss"}
+          </span>
+          <span className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold uppercase ${confidenceTone}`}>
+            {candidate.confidence}
+          </span>
+        </div>
       </div>
-      <p className="mt-3 text-sm font-bold text-indigo-700">
-        {candidate.currentGradeLevel} <ArrowRight className="inline h-3.5 w-3.5" /> {candidate.proposedGradeLevel}
-      </p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl bg-white/80 px-3 py-2 text-sm font-bold text-indigo-700 ring-1 ring-indigo-100">
+        <span>{candidate.currentGradeLevel}</span>
+        {nextGrade ? (
+          <>
+            <ArrowRight className="h-3.5 w-3.5" />
+            <span className="text-slate-400 line-through" title="Normal promotion (skipped)">
+              {nextGrade}
+            </span>
+          </>
+        ) : null}
+        <ArrowRight className="h-3.5 w-3.5" />
+        <span>{candidate.proposedGradeLevel}</span>
+        {eligible ? (
+          <span className="ms-auto rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-indigo-600">
+            Skips one grade
+          </span>
+        ) : null}
+      </div>
+
       <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
         {candidate.criteria.map((item) => (
           <li key={item.key} className="flex items-start gap-1.5 text-xs">
@@ -322,8 +378,14 @@ function CriteriaCard({ candidate }: { candidate: DoublePromotionCandidate }) {
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-[11px] font-bold uppercase tracking-wide text-amber-700">
-        Recommendation only · Principal approval required
+      <p
+        className={`mt-3 text-[11px] font-bold uppercase tracking-wide ${
+          eligible ? "text-emerald-700" : "text-amber-700"
+        }`}
+      >
+        {eligible
+          ? "Recommendation only · Principal approval required"
+          : "Not recommended yet · see the checks above"}
       </p>
     </div>
   );
@@ -414,6 +476,13 @@ export function ReportsTab() {
 
   const progressive = useGradeReviewReportsQuery(filters);
   const { sections, scope, loadedSections, firstQuery } = progressive;
+  const promotionRows = sections.doublePromotion || [];
+  const isRecommendedPromotion = (candidate: DoublePromotionCandidate) =>
+    candidate.eligible ?? candidate.blockers.length === 0;
+  const recommendedPromotions = promotionRows.filter(isRecommendedPromotion);
+  const nearMissPromotions = promotionRows.filter(
+    (candidate) => !isRecommendedPromotion(candidate)
+  );
   const hasSection = (section: ReportSectionId) => loadedSections.has(section);
   const errorFor = (section: ReportSectionId) =>
     progressive.errors.find((item) => item.section === section)?.error;
@@ -825,19 +894,41 @@ export function ReportsTab() {
 
           <SectionGate loaded={hasSection("promotion")} title="double-promotion candidates" error={errorFor("promotion")} onRetry={() => progressive.retrySection("promotion")}>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-            <h3 className="text-sm font-extrabold tracking-tight text-slate-900">Double-promotion candidates</h3>
-            <p className="mb-3 mt-1 text-xs text-slate-500">Advisory only. The Principal must approve; nothing is written to promotion records. Suspended students are excluded.</p>
-            {(sections.doublePromotion || []).length ? (
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-extrabold tracking-tight text-slate-900">Double-promotion recommendations</h3>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-100">
+                {recommendedPromotions.length} recommended
+              </span>
+            </div>
+            <p className="mb-3 mt-1 text-xs text-slate-500">
+              A recommended student meets every default check and would skip one grade (e.g. Grade 4 → Grade 6 instead of Grade 5). Advisory only: the Principal must approve, and nothing is written to promotion records. Suspended students are excluded.
+            </p>
+            {recommendedPromotions.length ? (
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {(sections.doublePromotion || []).map((candidate) => (
+                {recommendedPromotions.map((candidate) => (
                   <CriteriaCard key={candidate.studentId} candidate={candidate} />
                 ))}
               </div>
             ) : (
               <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-                No student meets the default double-promotion checks in this scope.
+                No student meets every double-promotion check in this scope.
               </p>
             )}
+            {nearMissPromotions.length ? (
+              <details className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <summary className="cursor-pointer text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                  Near miss · not recommended ({nearMissPromotions.length})
+                </summary>
+                <p className="mt-2 text-xs text-slate-500">
+                  Strong students who miss at least one check. Shown for follow-up only.
+                </p>
+                <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {nearMissPromotions.map((candidate) => (
+                    <CriteriaCard key={candidate.studentId} candidate={candidate} />
+                  ))}
+                </div>
+              </details>
+            ) : null}
           </div>
           </SectionGate>
 

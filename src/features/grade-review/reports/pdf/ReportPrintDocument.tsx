@@ -961,16 +961,19 @@ export function ReportPrintDocument({
 
   /* 7 · Double-promotion candidates */
   const promotionRows = sections.doublePromotion || [];
+  const recommendedPromotions = promotionRows.filter(
+    (row) => row.eligible ?? row.blockers.length === 0
+  );
   pages.push({
-    title: "Double-promotion candidates",
+    title: "Double-promotion recommendations",
     subtitle:
-      "Advisory only: every criterion is shown, the Principal decides, and nothing is written to promotion records.",
+      "Advisory only: a recommended student would skip one grade. Every criterion is shown, the Principal decides, and nothing is written to promotion records.",
     content: (
       <>
         <Callout>
-          {promotionRows.filter((row) => row.eligible).length} student(s) meet every default
-          criterion; the rest are shown with the criteria they miss. Suspended students are
-          excluded.
+          {recommendedPromotions.length} student(s) meet every default criterion and are
+          recommended to skip one grade; the rest are shown with the criteria they miss.
+          Suspended students are excluded.
         </Callout>
         <div style={{ display: "grid", gap: 10 }}>
           {promotionRows.slice(0, 6).map((candidate) => (
@@ -1001,8 +1004,18 @@ export function ReportPrintDocument({
                 </div>
               </div>
               <div style={{ fontSize: 9.5, color: palette.muted, marginTop: 2 }}>
-                {candidate.currentGradeLevel} → {candidate.proposedGradeLevel} ·{" "}
-                {Number(candidate.overallAverage).toFixed(2)}%
+                {candidate.currentGradeLevel}
+                {candidate.nextGradeLevel && candidate.nextGradeLevel !== "–" ? (
+                  <>
+                    {" → "}
+                    <span style={{ textDecoration: "line-through" }}>
+                      {candidate.nextGradeLevel}
+                    </span>
+                  </>
+                ) : null}
+                {" → "}
+                {candidate.proposedGradeLevel} · {Number(candidate.overallAverage).toFixed(2)}%
+                {candidate.letter ? ` · ${candidate.letter}` : ""}
               </div>
               <div
                 style={{

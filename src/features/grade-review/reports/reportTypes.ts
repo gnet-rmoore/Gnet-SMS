@@ -178,6 +178,9 @@ export type DoublePromotionCandidate = {
   divisionName: string;
   currentGradeLevelId: string | null;
   currentGradeLevel: string;
+  /** Where a normal promotion would go (printed as skipped). */
+  nextGradeLevelId?: string | null;
+  nextGradeLevel?: string;
   proposedGradeLevelId: string | null;
   proposedGradeLevel: string;
   overallAverage: number;

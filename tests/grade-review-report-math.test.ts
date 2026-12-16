@@ -5,8 +5,11 @@
 import {
   applyPassPolicy,
   classifyAudit,
+  doublePromotionPath,
   honorBandFor,
+  nextGradeLevelIn,
   normalizeGender,
+  orderGradeLadder,
   pct,
   rankGroups,
   summarizeStudentOutcomes,
@@ -177,6 +180,44 @@ const auditUnattached = classifyAudit({
 check(
   auditUnattached.flags.includes("UNATTACHED_ENTRY"),
   "entries without an assessment are flagged, not hidden"
+);
+
+// --- Grade ladder: double promotion skips exactly one grade ----------------
+const ladder = [
+  { id: "g6", name: "Grade 6", sortOrder: 6 },
+  { id: "g4", name: "Grade 4", sortOrder: 4 },
+  { id: "g7", name: "Grade 7", sortOrder: 7 },
+  { id: "g5", name: "Grade 5", sortOrder: 5 },
+];
+check(
+  orderGradeLadder(ladder)
+    .map((level) => level.id)
+    .join(",") === "g4,g5,g6,g7",
+  "the grade ladder orders by sortOrder"
+);
+const pathG4 = doublePromotionPath(ladder, "g4");
+check(pathG4.next?.id === "g5", "normal promotion is the next grade");
+check(pathG4.proposed?.id === "g6", "double promotion skips one grade (Grade 4 → Grade 6)");
+check(
+  doublePromotionPath(ladder, "g7").proposed === null,
+  "there is no double-promotion target past the top grade"
+);
+check(
+  doublePromotionPath(ladder, "missing").current === null &&
+    doublePromotionPath(ladder, "missing").proposed === null,
+  "an unknown grade resolves to nothing"
+);
+const linked = doublePromotionPath(
+  ladder.map((level) => (level.id === "g5" ? { ...level, nextGradeLevelId: "g7" } : level)),
+  "g4"
+);
+check(
+  linked.next?.id === "g5" && linked.proposed?.id === "g7",
+  "an explicit next-grade link is followed for both steps"
+);
+check(
+  nextGradeLevelIn(orderGradeLadder(ladder), "g6")?.id === "g7",
+  "nextGradeLevelIn walks the ordered ladder"
 );
 
 console.log("");

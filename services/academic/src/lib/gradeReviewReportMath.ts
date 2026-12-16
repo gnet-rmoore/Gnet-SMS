@@ -295,6 +295,62 @@ export function rankGroups<T extends { overallAverage: number; subjectsGraded: n
   return result;
 }
 
+/* --------------------------------------------------------------------------
+ * Grade ladder (promotion targets)
+ * ------------------------------------------------------------------------ */
+
+export type GradeLadderLevel = {
+  id: string;
+  name: string;
+  sortOrder?: number | null;
+  nextGradeLevelId?: string | null;
+};
+
+/** Ordered grade ladder: sortOrder, then name (same order as the promotion run). */
+export function orderGradeLadder<T extends GradeLadderLevel>(levels: T[]): T[] {
+  return [...levels].sort(
+    (a, b) =>
+      (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) ||
+      a.name.localeCompare(b.name)
+  );
+}
+
+/**
+ * One promotion step: an explicit nextGradeLevelId wins, otherwise the next
+ * rung. Mirrors `promotionService.createRun`, so a report can never propose a
+ * different normal next grade than the promotion run would.
+ */
+export function nextGradeLevelIn<T extends GradeLadderLevel>(
+  ladder: T[],
+  currentId: string | null | undefined
+): T | null {
+  if (!currentId) return null;
+  const index = ladder.findIndex((level) => level.id === currentId);
+  if (index < 0) return null;
+  const explicitId = ladder[index].nextGradeLevelId;
+  const explicit = explicitId
+    ? ladder.find((level) => level.id === explicitId) || null
+    : null;
+  return explicit || ladder[index + 1] || null;
+}
+
+/**
+ * The normal promotion target and the double-promotion target (one extra
+ * step): Grade 4 → normally Grade 5 → double promotion to Grade 6.
+ */
+export function doublePromotionPath<T extends GradeLadderLevel>(
+  levels: T[],
+  currentId: string | null | undefined
+): { ladder: T[]; current: T | null; next: T | null; proposed: T | null } {
+  const ladder = orderGradeLadder(levels);
+  const current = currentId
+    ? ladder.find((level) => level.id === currentId) || null
+    : null;
+  const next = nextGradeLevelIn(ladder, currentId);
+  const proposed = nextGradeLevelIn(ladder, next?.id);
+  return { ladder, current, next, proposed };
+}
+
 export type HonorBand = "PRINCIPALS_LIST" | "HONOR_ROLL" | "MERIT" | "NEAR_MISS";
 
 export const HONOR_BANDS: Array<{

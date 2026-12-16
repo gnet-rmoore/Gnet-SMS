@@ -37,6 +37,7 @@ import { getAttendanceSummary, getDisciplineSummary } from "../lib/summaryClient
 import {
   applyPassPolicy,
   classifyAudit,
+  doublePromotionPath,
   honorBandFor,
   normalizeGender,
   normalizeStream,
@@ -1462,24 +1463,34 @@ function buildPerformers(context: ReportContext) {
       gender: dim?.gender || "UNKNOWN",
     };
   });
-  const withRank = (map: Map<string, Array<(typeof rows)[number] & { rank: number }>>, key: string) =>
+  type PromotionPerformer = (typeof rows)[number];
+  const withRank = (map: Map<string, Array<PromotionPerformer & { rank: number }>>, key: string) =>
     (map.get(key) || []).map((row) => ({ ...row, rank: row.rank }));
-  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-  const school = rankGroups(rows, () => "ALL", {
+  const byName = (a: PromotionPerformer, b: PromotionPerformer) =>
+    a.name.localeCompare(b.name);
+  const school = rankGroups<PromotionPerformer>(rows, () => "ALL", {
     minSubjects: 3,
     topN: context.scope.topN,
     tieBreak: byName,
   });
-  const byDivision = rankGroups(rows, (row) => row.divisionId || "unassigned", {
-    minSubjects: 3,
-    topN: context.scope.topN,
-    tieBreak: byName,
-  });
-  const byClass = rankGroups(rows, (row) => row.classId || "unassigned", {
-    minSubjects: 3,
-    topN: context.scope.topN,
-    tieBreak: byName,
-  });
+  const byDivision = rankGroups<PromotionPerformer>(
+    rows,
+    (row) => row.divisionId || "unassigned",
+    {
+      minSubjects: 3,
+      topN: context.scope.topN,
+      tieBreak: byName,
+    }
+  );
+  const byClass = rankGroups<PromotionPerformer>(
+    rows,
+    (row) => row.classId || "unassigned",
+    {
+      minSubjects: 3,
+      topN: context.scope.topN,
+      tieBreak: byName,
+    }
+  );
   return {
     qualifications: { minSubjects: 3, minAverage: 0 },
     schoolWide: withRank(school, "ALL"),
@@ -1550,24 +1561,15 @@ function buildHonorRoll(context: ReportContext) {
 }
 
 function buildDoublePromotion(context: ReportContext) {
-  const ladder = [...context.gradeLevels].sort(
-    (a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.name.localeCompare(b.name)
-  );
-  const indexById = new Map(ladder.map((level, index) => [level.id, index]));
   const divisionById = new Map(context.divisions.map((division) => [division.id, division]));
 
   const rows = [...context.outcomes.values()].map((outcome) => {
     const dim = context.dimensions.get(outcome.studentId);
-    const currentIndex = dim?.gradeLevelId ? indexById.get(dim.gradeLevelId) ?? -1 : -1;
-    const currentLevel = currentIndex >= 0 ? ladder[currentIndex] : null;
-    const next1 =
-      (currentLevel?.nextGradeLevelId
-        ? ladder.find((level) => level.id === currentLevel.nextGradeLevelId)
-        : null) || (currentIndex >= 0 ? ladder[currentIndex + 1] : null);
-    const proposed =
-      (next1?.nextGradeLevelId
-        ? ladder.find((level) => level.id === next1.nextGradeLevelId)
-        : null) || (currentIndex >= 0 ? ladder[currentIndex + 2] : null);
+    // Same two-step walk as a promotion run: one normal step, then one more.
+    const { next: next1, proposed } = doublePromotionPath(
+      context.gradeLevels,
+      dim?.gradeLevelId
+    );
     const attendance = context.attendance.get(outcome.studentId) || null;
     const criteria = [
       {
@@ -1640,6 +1642,8 @@ function buildDoublePromotion(context: ReportContext) {
       divisionName: dim?.divisionName || "Unassigned division",
       currentGradeLevelId: dim?.gradeLevelId || null,
       currentGradeLevel: dim?.gradeLevelName || "Unassigned grade",
+      nextGradeLevelId: next1?.id || null,
+      nextGradeLevel: next1?.name || "–",
       proposedGradeLevelId: proposed?.id || null,
       proposedGradeLevel: proposed?.name || "–",
       overallAverage: outcome.overallAverage,
