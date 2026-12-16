@@ -103,6 +103,7 @@ export function DuplicateGroupCard({
         {group.batches.map((card) => (
           <li key={card.archiveId || card.batchId}>
             <DuplicateCopyCard
+              group={group}
               card={card}
               canManage={canManage}
               onDelete={onDelete}

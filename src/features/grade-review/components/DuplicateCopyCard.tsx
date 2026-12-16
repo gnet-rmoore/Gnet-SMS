@@ -6,10 +6,13 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Crown,
+  Layers,
   Lock,
   RotateCcw,
+  School,
   Trash2,
   TriangleAlert,
   User,
@@ -104,11 +107,12 @@ function Stat({
 
 export function DuplicateCopyCard({
   card,
+  group,
   canManage,
   onDelete,
   onRestore,
   onOpenRecords,
-}: Omit<Props, "group">) {
+}: Props) {
   const { t } = useTranslation("pages");
   const tone = duplicateStatusTone(card);
   const warnings = orderedDuplicateWarnings(card);
@@ -170,6 +174,48 @@ export function DuplicateCopyCard({
               </p>
             </div>
           </div>
+        </div>
+
+        <div className="grid gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <BookOpen className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              Subject
+            </span>
+            <span className="truncate font-bold text-slate-800">
+              {group.identity.subjectName}
+              {group.identity.subjectCode ? ` (${group.identity.subjectCode})` : ""}
+            </span>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <ClipboardList className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              Assessment
+            </span>
+            <span className="truncate font-bold text-slate-800">
+              {group.identity.assessmentTitle}
+            </span>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <School className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              Class
+            </span>
+            <span className="truncate font-bold text-slate-800">
+              {group.identity.className}
+            </span>
+          </div>
+          {group.identity.periodLabel ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <Layers className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                Term
+              </span>
+              <span className="truncate font-bold text-slate-800">
+                {group.identity.periodLabel}
+              </span>
+            </div>
+          ) : null}
         </div>
 
         <div className="grid gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2">
