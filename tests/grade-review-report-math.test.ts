@@ -47,6 +47,14 @@ const s1 = outcomes.get("s1")!;
 check(s1.subjectAverages.math === 70, "component weights produce the subject average");
 check(s1.overallAverage === 80, "overall average is the mean of subject averages");
 check(s1.subjectsGraded === 2, "subject count is tracked");
+const equalWeighted = summarizeStudentOutcomes([
+  { studentId: "s1", subjectId: "math", componentId: "exam", weightPct: 80, percent: 90 },
+  { studentId: "s1", subjectId: "math", componentId: "ca", weightPct: 20, percent: 50 },
+]);
+check(
+  equalWeighted.get("s1")?.subjectAverages.math === 70,
+  "assessments average equally - (90 + 50) / 2 = 70 - never by weightPct"
+);
 const policy = applyPassPolicy(outcomes, 60, "OVERALL");
 check(policy.get("s1")?.passed === true && policy.get("s2")?.passed === false, "pass policy uses the threshold");
 

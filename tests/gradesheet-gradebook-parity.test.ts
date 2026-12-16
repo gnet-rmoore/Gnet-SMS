@@ -8,6 +8,7 @@
 import { assembleGradeSheetData } from "../src/features/gradesheets/assembleGradeSheet.ts";
 import { buildRosterGradeSheets } from "../src/features/gradesheets/documentSheet.ts";
 import { computeAssessmentTotal } from "../src/lib/assessmentStructure.ts";
+import { summarizeStudentOutcomes } from "../services/academic/src/lib/gradeReviewReportMath.ts";
 import {
   assessmentCellsForStudent,
   assessmentExamColumn,
@@ -284,6 +285,36 @@ const builtData = rosterBuilt.sheets.get("s1")?.data;
 check(
   builtData?.subjects[0]?.assessmentTotals?.["comp-1"] === 88,
   `buildRosterGradeSheets forwards the Gradebook total (${builtData?.subjects[0]?.assessmentTotals?.["comp-1"]})`
+);
+
+// --- one average rule across surfaces -------------------------------------
+const twoAssessments = assembleGradeSheetData({
+  studentName: "Josephus",
+  examTitle: "Term 1",
+  examDate: "2026-03-01T00:00:00.000Z",
+  school: {
+    name: "Test Academy",
+    gradebookConfig: JSON.stringify({ categories: structure }),
+    streamEnforcement: false,
+  },
+  assessments: [
+    { id: "comp-1", label: "Midterm", shortLabel: "Midterm" },
+    { id: "comp-2", label: "Final", shortLabel: "Final" },
+  ],
+  gradebookTotals: { "comp-1": { "subj-tech": 88 }, "comp-2": { "subj-tech": 90 } },
+  grades: [
+    sheetEntry({ score: 9, structureColumnId: "hw" }),
+    sheetEntry({ score: 9, structureColumnId: "hw", examComponentId: "comp-2" }),
+  ],
+});
+const reviewOutcome = summarizeStudentOutcomes([
+  { studentId: "s1", subjectId: "subj-tech", componentId: "comp-1", weightPct: 40, percent: 88 },
+  { studentId: "s1", subjectId: "subj-tech", componentId: "comp-2", weightPct: 60, percent: 90 },
+]).get("s1")!;
+check(
+  twoAssessments.subjects[0].total === 89 &&
+    reviewOutcome.subjectAverages["subj-tech"] === 89,
+  `Grade Sheet and Grade Review print the same subject average ((88+90)/2 = 89; sheet ${twoAssessments.subjects[0].total}, review ${reviewOutcome.subjectAverages["subj-tech"]})`
 );
 
 if (failed) {

@@ -28,6 +28,7 @@ import {
   resolveEffectiveAssessmentStructure,
   type AssessmentStructureColumn,
 } from "../lib/assessmentStructure";
+import { assessmentTotalForStudent } from "../lib/assessmentRollup";
 import {
   letterFromScales,
   passThresholdFromScales,
@@ -615,6 +616,8 @@ async function loadContext(
   const expectedCells: ExpectedCell[] = [];
   const expectedBySlot = new Map<string, ExpectedCell>();
   const expectedByStudent = new Map<string, ExpectedCell[]>();
+  // The exact structure used for a room's expected cells, reused for totals.
+  const structureColumnsByRoom = new Map<string, Any[]>();
   for (const component of components) {
     for (const room of subjectRooms) {
       const members = (roomStudentIds.get(room.id) || []).filter((id) =>
@@ -638,6 +641,7 @@ async function loadContext(
         // The exception includes every student but keeps the subject's own
         // Arts/Science structure - never the visiting student's track.
         const structure = structureFor(component, structureStream);
+        structureColumnsByRoom.set(`${component.id}|${room.id}`, structure.columns);
         const homeroomId = dimensions.get(studentId)?.homeroomId || null;
         for (const column of structure.columns.filter((item) => item.isActive !== false)) {
           if (expectedCells.length >= MAX_EXPECTED_CELLS) {
@@ -758,6 +762,10 @@ async function loadContext(
   const allowedStatuses = input.statusMode === "OFFICIAL" ? OFFICIAL : PROVISIONAL;
   const outcomeRows = [];
   let invalidOutcomeEntries = 0;
+  // One Gradebook total per (student, subject, assessment): the exact rule the
+  // printed Grade Sheet uses, so no two surfaces can disagree on a mark.
+  const outcomeEntries = new Map<string, Any[]>();
+  const outcomeWeight = new Map<string, number | null>();
   for (const entry of latestEntries.values()) {
     const componentId = entry.resolvedComponentId;
     if (!componentId || !componentById.has(String(componentId))) continue;
@@ -786,12 +794,27 @@ async function loadContext(
       invalidOutcomeEntries++;
       continue;
     }
+    const rollupKey = [entry.studentId, entry.subjectId, componentId].join("|");
+    const group = outcomeEntries.get(rollupKey);
+    if (group) {
+      group.push(entry);
+    } else {
+      outcomeEntries.set(rollupKey, [entry]);
+      outcomeWeight.set(rollupKey, component?.weightPct ?? null);
+    }
+  }
+  for (const [rollupKey, group] of outcomeEntries) {
+    const [studentId, subjectId, componentId] = rollupKey.split("|");
+    const columns =
+      structureColumnsByRoom.get(`${componentId}|${group[0].classId}`) || [];
+    const total = assessmentTotalForStudent({ entries: group, columns, studentId });
+    if (total == null) continue;
     outcomeRows.push({
-      studentId: entry.studentId,
-      subjectId: entry.subjectId,
-      componentId: String(componentId),
-      weightPct: component?.weightPct ?? null,
-      percent: entryPercent(entry, maxScore),
+      studentId,
+      subjectId,
+      componentId,
+      weightPct: outcomeWeight.get(rollupKey) ?? null,
+      percent: total,
     });
   }
   if (invalidOutcomeEntries) {

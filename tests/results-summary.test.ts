@@ -40,16 +40,16 @@ assert.equal(
 console.log("PASSED: threshold derivation");
 
 // ---------------------------------------------------------------------------
-// Student results (weighted components, pass/fail)
+// Student results (every assessment 100%, so components average equally)
 // ---------------------------------------------------------------------------
 
 const rows: GradeRowInput[] = [
-  // s1: maths 70 (CA 60 @ 70%, EXAM 40 @ 70%) + english 80 → 75 overall
+  // s1: maths (60 + 70) / 2 = 65? no: CA 70, EXAM 70 → 70; english 80 → 75 overall
   { studentUserId: "s1", subjectId: "math", componentId: "ca", componentWeightPct: 60, scorePercent: 70, score: null, maxScore: null },
   { studentUserId: "s1", subjectId: "math", componentId: "exam", componentWeightPct: 40, scorePercent: 70, score: null, maxScore: null },
   { studentUserId: "s1", subjectId: "eng", componentId: "ca", componentWeightPct: 60, scorePercent: 80, score: null, maxScore: null },
   { studentUserId: "s1", subjectId: "eng", componentId: "exam", componentWeightPct: 40, scorePercent: 80, score: null, maxScore: null },
-  // s2: raw score/maxScore normalised (5/10 = 50%) → FAIL
+  // s2: raw score/maxScore normalised (5/10 = 50%, 6/10 = 60%) → equal mean 55 → FAIL
   { studentUserId: "s2", subjectId: "math", componentId: "ca", componentWeightPct: 60, scorePercent: null, score: 5, maxScore: 10 },
   { studentUserId: "s2", subjectId: "math", componentId: "exam", componentWeightPct: 40, scorePercent: null, score: 6, maxScore: 10 },
   // s3: incomplete-ish (nulls only) → no summary
@@ -59,17 +59,17 @@ const rows: GradeRowInput[] = [
 const summaries = summarizeStudentResults(rows, scales, { passingThreshold: 60 });
 
 const s1 = summaries.get("s1")!;
-assert.equal(s1.overallAverage, 75, "component-weighted subject mean then subject average");
+assert.equal(s1.overallAverage, 75, "subject mean then subject average");
 assert.equal(s1.passed, true);
 assert.equal(s1.subjectsGraded, 2);
 assert.equal(s1.letter, "B");
 
 const s2 = summaries.get("s2")!;
-assert.equal(s2.overallAverage, 54, "raw scores normalised via maxScore");
+assert.equal(s2.overallAverage, 55, "raw scores normalised via maxScore, assessments averaged equally");
 assert.equal(s2.passed, false);
 
 assert.equal(summaries.has("s3"), false, "no gradable entry → no summary");
-console.log("PASSED: weighted student summaries + pass/fail");
+console.log("PASSED: student summaries + pass/fail");
 
 // ---------------------------------------------------------------------------
 // Ranking

@@ -97,16 +97,16 @@ export function summarizeStudentResults(
 ): Map<string, StudentResultSummary> {
   const threshold = opts.passingThreshold ?? passThresholdFromScales(scales);
 
-  // student → subject → component → [percent, weight]
-  type CompBucket = { weight: number; percents: number[] };
-  const byStudent = new Map<string, Map<string, Map<string, CompBucket>>>();
+  // One average rule for the whole app (same as the printed Grade Sheet):
+  // every assessment counts as a full 100% mark, so components are averaged
+  // equally - never weighted by componentWeightPct.
+  // student → subject → component → percents[]
+  const byStudent = new Map<string, Map<string, Map<string, number[]>>>();
 
   for (const row of rows) {
     const pct = entryPercent(row);
     if (pct == null) continue;
     const componentId = row.componentId || `${row.subjectId}:__unweighted`;
-    const weight =
-      row.componentWeightPct != null && row.componentWeightPct > 0 ? row.componentWeightPct : 1;
 
     let subjects = byStudent.get(row.studentUserId);
     if (!subjects) {
@@ -120,10 +120,10 @@ export function summarizeStudentResults(
     }
     let bucket = components.get(componentId);
     if (!bucket) {
-      bucket = { weight, percents: [] };
+      bucket = [];
       components.set(componentId, bucket);
     }
-    bucket.percents.push(pct);
+    bucket.push(pct);
   }
 
   const summaries = new Map<string, StudentResultSummary>();
@@ -131,15 +131,14 @@ export function summarizeStudentResults(
   for (const [studentUserId, subjects] of byStudent) {
     const subjectAverages: number[] = [];
     for (const components of subjects.values()) {
-      let weighted = 0;
-      let weightSum = 0;
-      for (const bucket of components.values()) {
-        const componentAvg =
-          bucket.percents.reduce((a, b) => a + b, 0) / bucket.percents.length;
-        weighted += componentAvg * bucket.weight;
-        weightSum += bucket.weight;
+      const componentAverages = [...components.values()].map(
+        (percents) => percents.reduce((a, b) => a + b, 0) / percents.length
+      );
+      if (componentAverages.length) {
+        subjectAverages.push(
+          componentAverages.reduce((a, b) => a + b, 0) / componentAverages.length
+        );
       }
-      if (weightSum > 0) subjectAverages.push(weighted / weightSum);
     }
     if (!subjectAverages.length) continue;
     const overallAverage = round2(
