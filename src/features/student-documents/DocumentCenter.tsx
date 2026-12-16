@@ -93,9 +93,10 @@ export function DocumentCenter({
   const [stream, setStream] = React.useState("");
   const [includeGradeSheet, setIncludeGradeSheet] = React.useState(true);
   const [includeReportCard, setIncludeReportCard] = React.useState(true);
-  // Official copies are handed to families: unreleased marks are excluded
-  // unless a staff member explicitly opts out.
-  const [releasedOnly, setReleasedOnly] = React.useState(true);
+  // Family copies can be restricted to released marks, but staff also print
+  // sheets before release (internal review, moderation), so this is opt-in.
+  // The roster API still forces released-only for family roles.
+  const [releasedOnly, setReleasedOnly] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [progress, setProgress] = React.useState<{
