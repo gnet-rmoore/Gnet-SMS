@@ -1,5 +1,5 @@
 import React from "react";
-import { Download, FileText, Loader2, Package, Square, Users } from "lucide-react";
+import { Download, FileText, Loader2, Package, Square, Trash2, Users } from "lucide-react";
 import QRCode from "qrcode";
 import { strToU8 } from "fflate";
 import { useAuthStore } from "../../store/authStore";
@@ -43,9 +43,48 @@ import {
   createPdfPageAccumulator,
   type PdfPageAccumulator,
 } from "../../lib/pdf-download";
+import { confirmAction } from "../../lib/swal";
 
 const fieldClass =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500";
+
+type BundleHistoryEntry = {
+  at: string;
+  exam: string;
+  className: string;
+  files: number;
+  failures: number;
+  bytes: number;
+};
+
+const bundleHistoryKey = (entry: BundleHistoryEntry) =>
+  `${entry.exam}|${entry.className}|${entry.files}|${entry.bytes}`;
+
+function BundleHistoryList({
+  items,
+  prefix,
+}: {
+  items: BundleHistoryEntry[];
+  prefix: string;
+}) {
+  return (
+    <ul className="mt-1 space-y-1.5">
+      {items.slice(0, 4).map((item, index) => (
+        <li
+          key={`${prefix}-${item.at}-${index}`}
+          className="flex items-center justify-between gap-2 text-xs"
+        >
+          <span className="truncate font-medium text-slate-600">
+            {item.className} · {item.exam}
+          </span>
+          <span className="shrink-0 font-mono text-slate-400">
+            {item.files} files · {(item.bytes / 1024 / 1024).toFixed(1)} MB
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function safeSegment(value: unknown, fallback = "Untitled"): string {
   const cleaned = String(value || "")
@@ -261,9 +300,9 @@ export function DocumentCenter({
     }
     return list;
   }, [scopedExams, scopedClasses]);
-  const [history, setHistory] = React.useState<
-    Array<{ at: string; exam: string; className: string; files: number; failures: number; bytes: number }>
-  >([]);
+  const [deviceHistory, setDeviceHistory] = React.useState<BundleHistoryEntry[]>([]);
+  const [serverHistory, setServerHistory] = React.useState<BundleHistoryEntry[]>([]);
+  const [cacheNotice, setCacheNotice] = React.useState("");
   const cancelRef = React.useRef(false);
 
   React.useEffect(
@@ -278,9 +317,9 @@ export function DocumentCenter({
     if (!school?.id) return;
     try {
       const saved = JSON.parse(localStorage.getItem(historyKey) || "[]");
-      setHistory(Array.isArray(saved) ? saved : []);
+      setDeviceHistory(Array.isArray(saved) ? saved : []);
     } catch {
-      setHistory([]);
+      setDeviceHistory([]);
     }
   }, [historyKey, school?.id]);
 
@@ -292,8 +331,7 @@ export function DocumentCenter({
       .then((payload: any) => {
         if (cancelled) return;
         const items = Array.isArray(payload?.items) ? payload.items : [];
-        if (!items.length) return;
-        setHistory(
+        setServerHistory(
           items.map((item: any) => ({
             at: String(item.at || ""),
             exam:
@@ -308,27 +346,54 @@ export function DocumentCenter({
           }))
         );
       })
-      .catch(() => null);
+      .catch(() => {
+        // A failed list (e.g. a teacher without the audit role) must never
+        // leave another school's entries on screen.
+        if (!cancelled) setServerHistory([]);
+      });
     return () => {
       cancelled = true;
     };
   }, [school?.id, exams, classrooms]);
 
-  const rememberBundle = (entry: {
-    at: string;
-    exam: string;
-    className: string;
-    files: number;
-    failures: number;
-    bytes: number;
-  }) => {
-    const next = [entry, ...history].slice(0, 10);
-    setHistory(next);
+  // The server audit trail and the device cache can describe the same bundle:
+  // show a cached entry only when the server has no record of it.
+  const recentBundles = React.useMemo(() => {
+    const recorded = new Set(serverHistory.map(bundleHistoryKey));
+    return {
+      cached: deviceHistory.filter((entry) => !recorded.has(bundleHistoryKey(entry))),
+      recorded: serverHistory,
+    };
+  }, [deviceHistory, serverHistory]);
+
+  const rememberBundle = (entry: BundleHistoryEntry) => {
+    const next = [entry, ...deviceHistory].slice(0, 10);
+    setDeviceHistory(next);
+    setCacheNotice("");
     try {
       localStorage.setItem(historyKey, JSON.stringify(next));
     } catch {
       /* storage may be full or disabled */
     }
+  };
+
+  const clearDocumentCache = async () => {
+    const ok = await confirmAction({
+      title: d("clearCacheTitle", "Clear cached bundles?"),
+      text: d(
+        "clearCacheText",
+        "This removes the recent grade sheet and report card bundle entries saved on this device. School records are kept for audit."
+      ),
+      confirmText: d("clearCache", "Clear cache"),
+    });
+    if (!ok) return;
+    try {
+      localStorage.removeItem(historyKey);
+    } catch {
+      /* storage may be disabled */
+    }
+    setDeviceHistory([]);
+    setCacheNotice(d("cacheCleared", "Cached bundles cleared on this device."));
   };
 
   React.useEffect(() => {
@@ -1201,23 +1266,45 @@ export function DocumentCenter({
               {(result.bytes / 1024 / 1024).toFixed(1)} MB of PDFs.
             </p>
           ) : null}
-          {history.length ? (
+          {deviceHistory.length || recentBundles.recorded.length ? (
             <div className="rounded-xl border border-slate-200 p-3">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                {d("recentBundles", "Recent bundles on this device")}
-              </p>
-              <ul className="mt-2 space-y-1.5">
-                {history.slice(0, 4).map((item, index) => (
-                  <li key={`${item.at}-${index}`} className="flex items-center justify-between gap-2 text-xs">
-                    <span className="truncate font-medium text-slate-600">
-                      {item.className} · {item.exam}
-                    </span>
-                    <span className="shrink-0 font-mono text-slate-400">
-                      {item.files} files · {(item.bytes / 1024 / 1024).toFixed(1)} MB
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  {d("recentBundles", "Recent bundles")}
+                </p>
+                {deviceHistory.length ? (
+                  <button
+                    type="button"
+                    onClick={() => void clearDocumentCache()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-500 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    {d("clearCache", "Clear cache")}
+                  </button>
+                ) : null}
+              </div>
+
+              {recentBundles.cached.length ? (
+                <>
+                  <p className="mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {d("cachedOnDevice", "Cached on this device")}
+                  </p>
+                  <BundleHistoryList items={recentBundles.cached} prefix="cached" />
+                </>
+              ) : null}
+
+              {recentBundles.recorded.length ? (
+                <>
+                  <p className="mt-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {d("schoolRecord", "School record")}
+                  </p>
+                  <BundleHistoryList items={recentBundles.recorded} prefix="record" />
+                </>
+              ) : null}
+
+              {cacheNotice ? (
+                <p className="mt-2 text-xs font-semibold text-emerald-600">{cacheNotice}</p>
+              ) : null}
             </div>
           ) : null}
         </Surface>

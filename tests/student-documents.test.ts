@@ -135,6 +135,20 @@ check(
     read("services/academic/src/routes/pdfRoutes.ts").includes("verification/bulk"),
   "roster, bundle audit, and bulk verification routes are wired"
 );
+const documentCenterSource = read(
+  "src/features/student-documents/DocumentCenter.tsx"
+);
+check(
+  documentCenterSource.includes("clearDocumentCache") &&
+    documentCenterSource.includes("localStorage.removeItem(historyKey)") &&
+    documentCenterSource.includes('d("clearCache", "Clear cache")'),
+  "Document Center can clear the cached bundle history on this device"
+);
+check(
+  documentCenterSource.includes("schoolRecord") &&
+    documentCenterSource.includes("cachedOnDevice"),
+  "the bundle card separates the device cache from the school record"
+);
 
 check(
   resolveDocumentStudentId({
