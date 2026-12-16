@@ -31,6 +31,7 @@ import {
   createStreamStructureCache,
   type StreamStructureCache,
 } from "../lib/streamStructure";
+import { assessmentCellsForStudent } from "../lib/assessmentRollup";
 import {
   assertStudentEligibleForSubject,
   resolveClassroomSubjectScope,
@@ -2749,18 +2750,6 @@ export const examService = {
       orderBy: { updatedAt: "desc" },
     });
 
-    const gradeKey = (studentId: string, structureColumnId: string | null) =>
-      `${studentId}:${structureColumnId ?? ""}`;
-
-    const gradesMap = new Map<
-      string,
-      (typeof existingGrades)[number]
-    >();
-    for (const grade of existingGrades) {
-      const key = gradeKey(grade.studentId, grade.structureColumnId ?? null);
-      if (!gradesMap.has(key)) gradesMap.set(key, grade);
-    }
-
     const classroom = await getClassroomById(classroomId);
     const subjectScope = await resolveClassroomSubjectScope({
       schoolId,
@@ -2830,8 +2819,16 @@ export const examService = {
         }
       > = {};
 
+      // Shared cell rules (lib/assessmentRollup): newest row per column, and a
+      // legacy single score only fills the exam column when it is empty. The
+      // Gradesheet uses the same helper, so both surfaces agree by construction.
+      const cellsByColumn = assessmentCellsForStudent({
+        entries: existingGrades,
+        columns: rowStructure.columns,
+        studentId: m.userId,
+      });
       for (const col of rowStructure.columns) {
-        const g = gradesMap.get(gradeKey(m.userId, col.id));
+        const g = cellsByColumn[col.id];
         cells[col.id] = {
           grade: g?.score ?? null,
           status: g?.status || "DRAFT",
@@ -2842,26 +2839,6 @@ export const examService = {
           // A reviewer reopened this cell: it stays editable after the window.
           isReopened: g?.status === "DRAFT" && Boolean(g?.reviewedBy),
         };
-      }
-
-      // Legacy single-score entry (no structureColumnId) → map to exam column if present
-      const legacy = gradesMap.get(gradeKey(m.userId, null));
-      if (legacy && legacy.structureColumnId == null) {
-        const examCol =
-          rowStructure.columns.find((c) =>
-            String(c.componentType || "").toUpperCase().includes("EXAM")
-          ) || rowStructure.columns[rowStructure.columns.length - 1];
-        if (examCol && cells[examCol.id]?.grade == null) {
-          cells[examCol.id] = {
-            grade: legacy.score ?? null,
-            status: legacy.status || "DRAFT",
-            isLocked: Boolean(legacy.isLocked),
-            isIncomplete: Boolean(legacy.isIncomplete),
-            incompleteNote: legacy.incompleteNote || null,
-            entryId: legacy.id,
-            isReopened: legacy.status === "DRAFT" && Boolean(legacy.reviewedBy),
-          };
-        }
       }
 
       return {

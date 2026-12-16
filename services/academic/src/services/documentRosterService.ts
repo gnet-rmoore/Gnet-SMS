@@ -3,11 +3,19 @@ import {
   getClassroomById,
   getClassroomMembers,
 } from "../lib/classroomClient";
-import { getIdentityUsersByIds } from "../lib/identityClient";
+import { getIdentityUsersByIds, getSchoolStreamSettings } from "../lib/identityClient";
 import { gradeReleaseService } from "./gradeReleaseService";
 import { isGradeVisibleToFamily } from "../lib/gradeVisibility";
 import { createTtlCache } from "../lib/ttlCache";
 import { pageRoster } from "../lib/rosterPaging";
+import { createStreamStructureCache } from "../lib/streamStructure";
+import { resolveClassroomSubjectScope } from "../lib/subjectEligibility";
+import { structureStreamForScope } from "../lib/subjectStreamScope";
+import {
+  resolveEffectiveAssessmentStructure,
+  type AssessmentStructureColumn,
+} from "../lib/assessmentStructure";
+import { assessmentTotalForStudent } from "../lib/assessmentRollup";
 
 const rosterCache = createTtlCache<string, any>({
   // Short TTL: official documents must not lag a grade edit for long, and
@@ -26,6 +34,11 @@ export type DocumentRosterQuery = {
   types?: string | null;
   /** Extra assessment components whose grades belong on the same document. */
   assessmentIds?: string[] | null;
+  /**
+   * false = family-facing copy: only grades visible to the family are used
+   * (rows AND totals). Staff documents default to true to match the Gradebook.
+   */
+  includeUnreleased?: boolean;
 };
 
 export const documentRosterService = {
@@ -48,6 +61,7 @@ export const documentRosterService = {
       stream,
       input.types || "",
       [...assessmentIds].sort().join(","),
+      input.includeUnreleased === false ? "released" : "all",
     ].join("|");
 
     return rosterCache.getOrLoad(key, async () => {
@@ -196,8 +210,110 @@ export const documentRosterService = {
         components.map((component) => [component.id, component])
       );
 
+      // Family-facing copies must never print - or hint at - an unreleased
+      // mark, so filter the rows BEFORE the totals: a total computed from a
+      // draft would leak it even if the draft cell were hidden.
+      const includeUnreleased = input.includeUnreleased !== false;
+      const releaseRows = pageRows.length
+        ? await gradeReleaseService.releasesForStudents(
+            pageRows.map((student) => student.id),
+            input.schoolId
+          )
+        : [];
+      const releasesFor = (studentId: string) =>
+        releaseRows.filter(
+          (release: any) => !release.studentId || release.studentId === studentId
+        );
+      const documentEntries = includeUnreleased
+        ? entries
+        : entries.filter((entry) =>
+            isGradeVisibleToFamily(
+              {
+                studentId: entry.studentId,
+                schoolId: entry.schoolId,
+                classId: entry.classId,
+                subjectId: entry.subjectId,
+                examId: entry.examId,
+                examComponentId: entry.examComponentId,
+                periodId: entry.examComponentId
+                  ? componentById.get(entry.examComponentId)?.periodId ??
+                    examPeriodId ??
+                    null
+                  : examPeriodId ?? null,
+                status: entry.status,
+              },
+              releasesFor(entry.studentId)
+            )
+          );
+
+      // Gradebook parity: resolve each component's structure exactly like the
+      // Gradebook sheet (subject stream scope, component scoping) and roll the
+      // marks up with the same shared cell rules. A printed assessment total is
+      // then the number the teacher sees in the Gradebook's Total column.
+      const streamCache = createStreamStructureCache();
+      streamCache.settings = await getSchoolStreamSettings(input.schoolId);
+      const structureCache = new Map<string, AssessmentStructureColumn[]>();
+      const structureFor = async (subjectId: string, componentId: string) => {
+        const key = `${subjectId}|${componentId}`;
+        const cached = structureCache.get(key);
+        if (cached) return cached;
+        const component = componentById.get(componentId);
+        const scope = await resolveClassroomSubjectScope({
+          schoolId: input.schoolId,
+          subjectId,
+          classroomId: input.classId,
+          classGroupId: classroom.parentClassroomId ?? null,
+          classroomStream: classroom.stream ?? null,
+          classroomPolicy: (classroom as any)?.streamPolicy ?? null,
+          cache: streamCache,
+        });
+        const stream = structureStreamForScope(scope);
+        const { columns } = resolveEffectiveAssessmentStructure({
+          componentStructureRaw: component?.gradebookStructure ?? null,
+          schoolGradebookConfigRaw: streamCache.settings?.gradebookConfig ?? null,
+          structureCustom: Boolean(component?.gradebookStructureCustom),
+          stream: streamCache.settings?.enforcement ? stream : null,
+          componentId,
+          componentType: component?.componentType ?? null,
+          componentShortCode: component?.shortCode ?? null,
+        });
+        structureCache.set(key, columns);
+        return columns;
+      };
+
+      // Class only: the Gradebook is a per-class view and never mixes rooms.
+      const entriesByStudentSubjectComponent = new Map<string, typeof entries>();
+      for (const entry of documentEntries) {
+        if (entry.classId !== input.classId || !entry.examComponentId) continue;
+        const key = [entry.studentId, entry.subjectId, entry.examComponentId].join("|");
+        const group = entriesByStudentSubjectComponent.get(key);
+        if (group) group.push(entry);
+        else entriesByStudentSubjectComponent.set(key, [entry]);
+      }
+      const totalByStudentSubjectComponent = new Map<string, number | null>();
+      for (const [key, group] of entriesByStudentSubjectComponent) {
+        const [studentId, subjectId, componentId] = key.split("|");
+        const columns = await structureFor(subjectId, componentId);
+        totalByStudentSubjectComponent.set(
+          key,
+          assessmentTotalForStudent({ entries: group, columns, studentId })
+        );
+      }
+      // Exact identity: one total per (component, subject) for each student.
+      // The sheet looks it up by the same ids, never by subject code or order.
+      const assessmentTotalsByStudent = new Map<
+        string,
+        Record<string, Record<string, number | null>>
+      >();
+      for (const [key, total] of totalByStudentSubjectComponent) {
+        const [studentId, subjectId, componentId] = key.split("|");
+        const perStudent = assessmentTotalsByStudent.get(studentId) || {};
+        (perStudent[componentId] ||= {})[subjectId] = total;
+        assessmentTotalsByStudent.set(studentId, perStudent);
+      }
+
       const latestBySlot = new Map<string, (typeof entries)[number]>();
-      for (const entry of entries) {
+      for (const entry of documentEntries) {
         const key = [
           entry.studentId,
           entry.subjectId,
@@ -233,11 +349,6 @@ export const documentRosterService = {
         gradesByStudent.set(entry.studentId, list);
       }
 
-      const releaseRows = await gradeReleaseService.releasesForStudents(
-        pageRows.map((student) => student.id),
-        input.schoolId
-      );
-
       const legends = await prisma.gradeLegend.findMany({
         where: { schoolId: input.schoolId },
         include: { scales: true },
@@ -259,10 +370,7 @@ export const documentRosterService = {
         },
         items: pageRows.map((student) => {
           const studentGrades = gradesByStudent.get(student.id) || [];
-          const studentReleases = releaseRows.filter(
-            (release: any) =>
-              !release.studentId || release.studentId === student.id
-          );
+          const studentReleases = releasesFor(student.id);
           const released = studentGrades.some((grade) =>
             isGradeVisibleToFamily(
               {
@@ -278,7 +386,14 @@ export const documentRosterService = {
               studentReleases
             )
           );
-          return { ...student, grades: studentGrades, released };
+          return {
+            ...student,
+            grades: studentGrades,
+            released,
+            // Gradebook totals by exact (component, subject) identity for the
+            // class this document is generated for.
+            assessmentTotals: assessmentTotalsByStudent.get(student.id) || {},
+          };
         }),
         assessments: components.map((component) => ({
           id: component.id,

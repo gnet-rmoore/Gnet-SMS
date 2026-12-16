@@ -45,6 +45,8 @@ export type StudentGradeSheetSource = {
   periodSettings?: AssembleGradeSheetInput["periodSettings"];
   academicYearLabel?: string | null;
   signatures?: GradeSheetData["signatures"];
+  /** Gradebook totals by exact [assessmentId][subjectId] identity. */
+  gradebookTotals?: AssembleGradeSheetInput["gradebookTotals"];
 };
 
 /** The exact data object every grade sheet template renders. */
@@ -74,6 +76,7 @@ export function buildStudentGradeSheetData(
     guardian: source.student.guardian ?? null,
     academicYearLabel: source.academicYearLabel ?? null,
     signatures: source.signatures,
+    gradebookTotals: source.gradebookTotals ?? null,
   });
 }
 
@@ -103,6 +106,8 @@ export type RankingRosterStudent = {
   stream?: string | null;
   studentNumber?: string | null;
   grades?: any[];
+  /** Gradebook totals by exact [assessmentId][subjectId] identity. */
+  assessmentTotals?: Record<string, Record<string, number | null>> | null;
 };
 
 export type RankedGradeSheet = {
@@ -202,6 +207,7 @@ export function buildRosterGradeSheets(input: {
         periodSettings: settings,
         academicYearLabel: input.academicYearLabel,
         signatures: input.signatures,
+        gradebookTotals: student.assessmentTotals ?? null,
       });
       sheets.set(studentId, { data, grades: sheetGrades, assessments });
     } catch (error: any) {

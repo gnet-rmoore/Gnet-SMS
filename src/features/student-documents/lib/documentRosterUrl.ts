@@ -15,6 +15,8 @@ export type DocumentRosterUrlInput = {
   pageSize?: number;
   types?: string[];
   assessmentIds?: string[];
+  /** false = family-facing copy: the server omits unreleased grades. */
+  includeUnreleased?: boolean;
 };
 
 export function buildDocumentRosterUrl(input: DocumentRosterUrlInput): string {
@@ -31,6 +33,7 @@ export function buildDocumentRosterUrl(input: DocumentRosterUrlInput): string {
   params.set("pageSize", String(pageSize));
   if (types.length) params.set("types", types.join(","));
   if (assessmentIds.length) params.set("assessmentIds", assessmentIds.join(","));
+  if (input.includeUnreleased === false) params.set("includeUnreleased", "false");
   if (input.cursor) params.set("cursor", input.cursor);
   return `/api/exams/${encodeURIComponent(input.examId)}/classes/${encodeURIComponent(
     input.classId

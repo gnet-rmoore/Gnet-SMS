@@ -93,6 +93,9 @@ export function DocumentCenter({
   const [stream, setStream] = React.useState("");
   const [includeGradeSheet, setIncludeGradeSheet] = React.useState(true);
   const [includeReportCard, setIncludeReportCard] = React.useState(true);
+  // Official copies are handed to families: unreleased marks are excluded
+  // unless a staff member explicitly opts out.
+  const [releasedOnly, setReleasedOnly] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [progress, setProgress] = React.useState<{
@@ -475,6 +478,9 @@ export function DocumentCenter({
           wantGradeSheet && periodSettings.mode === "MULTIPLE"
             ? periodSettings.assessmentIds
             : [],
+        // Family-facing copies: never print an unreleased mark (or a total
+        // that was computed from one).
+        includeUnreleased: wantGradeSheet ? !releasedOnly : true,
       });
       if (roster.truncated) {
         // Never truncate a roster silently.
@@ -622,7 +628,7 @@ export function DocumentCenter({
             if (!prepared) {
               const failure = rankingResult?.failures.get(student.id);
               studentErrors.push(
-                `Grade Sheet: ${failure || "no grades for this exam"}`
+                `Grade Sheet: ${failure || (releasedOnly ? "no released grades for this exam" : "no grades for this exam")}`
               );
             } else {
             try {
@@ -1073,6 +1079,21 @@ export function DocumentCenter({
               />
               {d("gradeSheet", "Grade Sheet")} · {school?.gradeSheetTemplate || "TEMPLATE_1"}
             </label>
+            {includeGradeSheet ? (
+              <label className="ms-6 flex items-center gap-2 text-xs font-medium text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={releasedOnly}
+                  disabled={busy}
+                  onChange={(event) => setReleasedOnly(event.target.checked)}
+                  className="h-4 w-4 rounded accent-indigo-600"
+                />
+                {d(
+                  "releasedOnly",
+                  "Only released grades (safe for family copies)"
+                )}
+              </label>
+            ) : null}
             <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
               <input
                 type="checkbox"

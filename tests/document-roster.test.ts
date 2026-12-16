@@ -54,6 +54,43 @@ check("no assessment parameter when nothing is selected", () => {
   assert.equal(params.get("pageSize"), "25");
 });
 
+check("family copies request released grades only", () => {
+  const family = queryOf(
+    buildDocumentRosterUrl({ examId: "e", classId: "c", includeUnreleased: false })
+  );
+  assert.equal(family.get("includeUnreleased"), "false");
+  const staff = queryOf(
+    buildDocumentRosterUrl({ examId: "e", classId: "c", includeUnreleased: true })
+  );
+  assert.equal(staff.get("includeUnreleased"), null, "staff keeps every status by default");
+});
+
+check("the roster service and controller enforce the released-only policy", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const service = fs.readFileSync(
+    path.join(root, "services/academic/src/services/documentRosterService.ts"),
+    "utf8"
+  );
+  assert.ok(
+    /isGradeVisibleToFamily\(/.test(service),
+    "unreleased rows are filtered with the one visibility resolver"
+  );
+  assert.ok(
+    service.indexOf("const documentEntries") <
+      service.indexOf("assessmentTotalForStudent({ entries: group"),
+    "filtering happens before totals so a total cannot leak a draft"
+  );
+  const controller = fs.readFileSync(
+    path.join(root, "services/academic/src/controllers/documentRosterController.ts"),
+    "utf8"
+  );
+  assert.ok(controller.includes("includeUnreleased"), "the controller forwards the flag");
+  assert.ok(
+    /FAMILY_ROLES/.test(controller),
+    "family roles can never request unreleased grades"
+  );
+});
+
 check("the roster service and controller carry the assessment filter", () => {
   const root = path.resolve(import.meta.dirname, "..");
   const service = fs.readFileSync(

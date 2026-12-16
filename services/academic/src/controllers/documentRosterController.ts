@@ -34,6 +34,14 @@ export const documentRosterController = {
       if (assessmentIds.length > 6) {
         return res.status(400).json({ error: "assessmentIds is limited to 6" });
       }
+      // Family-facing copies are always released-only; staff may opt out.
+      const FAMILY_ROLES = ["PARENT", "STUDENT", "GUARDIAN"];
+      const role = String(user?.role || "").toUpperCase();
+      const requested = String(req.query.includeUnreleased ?? "").toLowerCase();
+      const includeUnreleased =
+        !FAMILY_ROLES.includes(role) &&
+        requested !== "false" &&
+        requested !== "0";
       const payload = await documentRosterService.getRoster({
         schoolId: user.schoolId,
         examId,
@@ -43,6 +51,7 @@ export const documentRosterController = {
         stream,
         types: req.query.types ? String(req.query.types) : null,
         assessmentIds,
+        includeUnreleased,
       });
       res.json(payload);
     } catch (err: any) {

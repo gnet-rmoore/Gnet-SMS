@@ -19,6 +19,8 @@ export type DocumentRosterStudent = {
   gradeLevelId?: string | null;
   grades?: any[];
   released?: boolean;
+  /** Gradebook totals by exact [assessmentId][subjectId] identity. */
+  assessmentTotals?: Record<string, Record<string, number | null>> | null;
 };
 
 export type DocumentRosterResult = {
@@ -37,6 +39,8 @@ export async function fetchDocumentRoster(input: {
   types?: string[];
   /** Extra assessment components whose grades must be on the roster. */
   assessmentIds?: string[];
+  /** false = family-facing copy: only released grades (and totals) are used. */
+  includeUnreleased?: boolean;
   pageSize?: number;
   maxPages?: number;
 }): Promise<DocumentRosterResult> {
@@ -49,6 +53,7 @@ export async function fetchDocumentRoster(input: {
       pageSize: input.pageSize,
       types: input.types,
       assessmentIds: input.assessmentIds,
+      includeUnreleased: input.includeUnreleased,
     });
 
   const fetchPage = async (cursor: string | null) => {

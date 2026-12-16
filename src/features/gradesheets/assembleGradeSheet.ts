@@ -32,7 +32,7 @@ export type AssembleGradeEntry = {
   score: number | null | undefined;
   structureColumnId?: string | null;
   examComponentId?: string | null;
-  subject: { name: string; code: string };
+  subject: { id?: string; name: string; code: string };
   classroom?: { name?: string } | null;
   exam?: { id?: string; title?: string; startDate?: string } | null;
   examComponent?: {
@@ -51,6 +51,12 @@ export type AssembleGradeSheetInput = {
   grades: AssembleGradeEntry[];
   /** Assessment columns to show (totals only). Derived from grades when absent. */
   assessments?: GradeSheetAssessment[];
+  /**
+   * Gradebook totals shipped by the academic service, keyed by exact identity:
+   * `[assessmentId][subjectId]`. When present they are printed verbatim; the
+   * sheet never re-derives a different number for the same marks.
+   */
+  gradebookTotals?: Record<string, Record<string, number | null>> | null;
   school: {
     name?: string | null;
     address?: string | null;
@@ -181,6 +187,8 @@ type AssessmentAcc = {
 
 type SubjectAcc = {
   name: string; code: string; classroomName: string;
+  /** Exact subject identity - totals are matched by id, never by code. */
+  subjectId?: string;
   byCol: Record<string, number[]>;
   byAssessment: Record<string, AssessmentAcc>;
 };
@@ -449,8 +457,11 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
   const map = new Map<string, SubjectAcc>();
   for (const g of input.grades) {
     const code = g.subject?.code || g.subject?.name || "UNK";
-    if (!map.has(code)) map.set(code, { name: canonicalSubjectName(g.subject?.name) || code, code, classroomName: g.classroom?.name || "", byCol: {}, byAssessment: {} });
-    const row = map.get(code)!;
+    // The subject id is the identity when present (same subject, any code);
+    // the code is only a fallback for callers that do not send ids.
+    const subjectKey = g.subject?.id ? `id:${g.subject.id}` : `code:${code}`;
+    if (!map.has(subjectKey)) map.set(subjectKey, { name: canonicalSubjectName(g.subject?.name) || code, code, classroomName: g.classroom?.name || "", subjectId: g.subject?.id, byCol: {}, byAssessment: {} });
+    const row = map.get(subjectKey)!;
     if (typeof g.score !== "number" || Number.isNaN(g.score)) continue;
 
     // Per-assessment accumulation (totals-only grade sheet).
@@ -543,8 +554,25 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
         schoolConfigRaw,
         effectiveStream
       );
+      const subjectId = acc.subjectId;
+      const totalsProvided = input.gradebookTotals != null;
+      const gradebookTotal = subjectId
+        ? input.gradebookTotals?.[a.id]?.[subjectId]
+        : undefined;
       let v: number | null = null;
-      if (structure.length) {
+      if (gradebookTotal !== undefined) {
+        // Computed by the academic service for this exact (student, subject,
+        // class, assessment) identity with the Gradebook's own rules; print it
+        // verbatim (null = dash, never a guess).
+        v = gradebookTotal;
+      } else if (totalsProvided) {
+        // The roster is authoritative: a missing identity is a dash, never a
+        // locally re-derived number that could disagree with the Gradebook.
+        warn(
+          "GRADEBOOK_TOTAL_MISSING",
+          `The gradebook has no total for "${aa.component?.shortCode || aa.component?.label || a.label}"; the mark is left blank.`
+        );
+      } else if (structure.length) {
         const rawScores: Record<string, number | null> = {};
         for (const col of structure) rawScores[col.id] = avg(aa.byColumn[col.id] || []);
         const legacyByColumn: Record<string, number[]> = {};
@@ -574,12 +602,13 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
         );
         if (v == null) v = computeAssessmentTotal(rawScores, structure);
       }
-      if (v == null) {
-        const flat = [
-          ...Object.values(aa.byColumn).flat(),
-          ...aa.legacyEntries.map((e) => e.score),
-        ];
-        v = avg(flat);
+      if (v == null && !totalsProvided) {
+        // Never print an average of raw points and percentages as if it were a
+        // percentage: an unresolved assessment is a dash plus a warning.
+        warn(
+          "UNRESOLVED_ASSESSMENT_TOTAL",
+          `No gradebook column matched the marks of "${aa.component?.shortCode || aa.component?.label || a.label}"; the total is left blank.`
+        );
       }
       assessmentTotals[a.id] = v;
       if (v != null) assessmentValues.push(v);
