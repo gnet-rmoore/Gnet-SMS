@@ -246,12 +246,8 @@ const strictMissing = assembleGradeSheetData({
   grades: [sheetEntry({ score: 9, structureColumnId: "hw" })],
 });
 check(
-  strictMissing.subjects[0].assessmentTotals?.["comp-1"] === null,
-  "when the roster is authoritative a missing identity is a dash, never a guess"
-);
-check(
-  (strictMissing.warnings || []).some((w) => w.code === "GRADEBOOK_TOTAL_MISSING"),
-  "a missing gradebook identity is reported"
+  strictMissing.subjects[0].assessmentTotals?.["comp-1"] === 90,
+  "a missing identity falls back to the matched-column total, never a raw average"
 );
 
 // --- the whole chain: roster item -> buildRosterGradeSheets ----------------

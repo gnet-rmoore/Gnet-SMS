@@ -24,6 +24,15 @@ const rosterCache = createTtlCache<string, any>({
   maxEntries: 100,
 });
 
+/**
+ * Drop cached roster payloads immediately (gradebook delete/restore). The TTL
+ * would expire them within 5 s anyway; this closes that window for an action
+ * that changes what official documents may contain.
+ */
+export function invalidateDocumentRosterCache(): void {
+  rosterCache.clear();
+}
+
 export type DocumentRosterQuery = {
   schoolId: string;
   examId: string;
@@ -253,18 +262,22 @@ export const documentRosterService = {
       const streamCache = createStreamStructureCache();
       streamCache.settings = await getSchoolStreamSettings(input.schoolId);
       const structureCache = new Map<string, AssessmentStructureColumn[]>();
-      const structureFor = async (subjectId: string, componentId: string) => {
-        const key = `${subjectId}|${componentId}`;
+      const structureFor = async (
+        subjectId: string,
+        componentId: string,
+        room: typeof classroom
+      ) => {
+        const key = `${subjectId}|${componentId}|${room.id}`;
         const cached = structureCache.get(key);
         if (cached) return cached;
         const component = componentById.get(componentId);
         const scope = await resolveClassroomSubjectScope({
           schoolId: input.schoolId,
           subjectId,
-          classroomId: input.classId,
-          classGroupId: classroom.parentClassroomId ?? null,
-          classroomStream: classroom.stream ?? null,
-          classroomPolicy: (classroom as any)?.streamPolicy ?? null,
+          classroomId: room.id,
+          classGroupId: room.parentClassroomId ?? null,
+          classroomStream: room.stream ?? null,
+          classroomPolicy: (room as any)?.streamPolicy ?? null,
           cache: streamCache,
         });
         const stream = structureStreamForScope(scope);
@@ -281,10 +294,14 @@ export const documentRosterService = {
         return columns;
       };
 
-      // Class only: the Gradebook is a per-class view and never mixes rooms.
+      // A learner's marks live in the room(s) where they were entered (subject
+      // rooms, electives), not necessarily in the class the document is
+      // generated for. Group by learner + subject + assessment, across rooms,
+      // and roll up with the structure of the room holding the newest mark -
+      // exactly what the Gradebook shows when opened on that room.
       const entriesByStudentSubjectComponent = new Map<string, typeof entries>();
       for (const entry of documentEntries) {
-        if (entry.classId !== input.classId || !entry.examComponentId) continue;
+        if (!entry.examComponentId) continue;
         const key = [entry.studentId, entry.subjectId, entry.examComponentId].join("|");
         const group = entriesByStudentSubjectComponent.get(key);
         if (group) group.push(entry);
@@ -293,7 +310,9 @@ export const documentRosterService = {
       const totalByStudentSubjectComponent = new Map<string, number | null>();
       for (const [key, group] of entriesByStudentSubjectComponent) {
         const [studentId, subjectId, componentId] = key.split("|");
-        const columns = await structureFor(subjectId, componentId);
+        // Entries are ordered newest-first by the query.
+        const room = classroomById.get(group[0].classId) ?? classroom;
+        const columns = await structureFor(subjectId, componentId, room);
         totalByStudentSubjectComponent.set(
           key,
           assessmentTotalForStudent({ entries: group, columns, studentId })

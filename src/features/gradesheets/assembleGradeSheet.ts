@@ -555,23 +555,15 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
         effectiveStream
       );
       const subjectId = acc.subjectId;
-      const totalsProvided = input.gradebookTotals != null;
       const gradebookTotal = subjectId
         ? input.gradebookTotals?.[a.id]?.[subjectId]
         : undefined;
       let v: number | null = null;
       if (gradebookTotal !== undefined) {
         // Computed by the academic service for this exact (student, subject,
-        // class, assessment) identity with the Gradebook's own rules; print it
+        // assessment) identity with the Gradebook's own rules; print it
         // verbatim (null = dash, never a guess).
         v = gradebookTotal;
-      } else if (totalsProvided) {
-        // The roster is authoritative: a missing identity is a dash, never a
-        // locally re-derived number that could disagree with the Gradebook.
-        warn(
-          "GRADEBOOK_TOTAL_MISSING",
-          `The gradebook has no total for "${aa.component?.shortCode || aa.component?.label || a.label}"; the mark is left blank.`
-        );
       } else if (structure.length) {
         const rawScores: Record<string, number | null> = {};
         for (const col of structure) rawScores[col.id] = avg(aa.byColumn[col.id] || []);
@@ -602,7 +594,7 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
         );
         if (v == null) v = computeAssessmentTotal(rawScores, structure);
       }
-      if (v == null && !totalsProvided) {
+      if (v == null && gradebookTotal === undefined) {
         // Never print an average of raw points and percentages as if it were a
         // percentage: an unresolved assessment is a dash plus a warning.
         warn(
