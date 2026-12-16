@@ -104,6 +104,8 @@ export type TemplatePreviewOptions = {
   stream?: string | null;
   /** Stored assessment-column choice; null means "follow the calendar". */
   periodSettings?: import("../../gradesheets/assessments").GradeSheetPeriodSettings | null;
+  /** 0-100 transparency percent of the grade-sheet logo watermark. */
+  gradeSheetWatermarkOpacity?: number | null;
 };
 
 export type TemplatePreviewProps = {
@@ -813,6 +815,7 @@ export function renderTemplatePreview({
           logoUrl: school.logoUrl,
           gradebookConfig: opts?.gradebookConfig ?? null,
           streamEnforcement: Boolean(opts?.stream),
+          gradeSheetWatermarkOpacity: opts?.gradeSheetWatermarkOpacity ?? null,
         }}
         gradeLegends={opts?.gradeLegends}
         studentStream={opts?.stream ?? null}

@@ -37,6 +37,8 @@ interface School {
   gradeSheetTemplate?: string;
   /** JSON: { mode: "SINGLE" | "MULTIPLE", assessmentIds: string[] } */
   gradeSheetPeriodSettings?: string | null;
+  /** 0–100 transparency percent of the logo watermark on grade sheets. */
+  gradeSheetWatermarkOpacity?: number | null;
   reportCardTemplate?: string;
   transcriptTemplate?: string;
   certificateTemplate?: string;

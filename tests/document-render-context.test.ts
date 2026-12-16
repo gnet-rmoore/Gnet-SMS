@@ -486,9 +486,39 @@ check("missing fields render a dash with a warning, never a plausible fake", () 
   assert.equal(data.school.name, "—");
   assert.equal(data.term.examName, "—");
   assert.equal(data.student.name, "—");
-  assert.equal(data.term.issueDate, "—");
+  assert.match(
+    data.term.issueDate,
+    /^\d{2} [A-Z][a-z]{2} \d{4}$/,
+    "issued date is the real generation date, never a dash or the exam date"
+  );
   assert.ok(data.warnings?.some((warning) => warning.code === "MISSING_SCHOOL_NAME"));
   assert.ok(data.warnings?.some((warning) => warning.code === "MISSING_ASSESSMENT_LABEL"));
+});
+
+check("the issued date is the document date, never the exam start date", () => {
+  const withOverride = assembleGradeSheetData({
+    studentName: "Learner",
+    examTitle: "Midterm",
+    examDate: "2020-01-01T12:00:00.000Z",
+    issuedOn: "2026-05-01T12:00:00.000Z",
+    school: { name: "Test Academy" },
+    grades: [],
+  });
+  assert.equal(withOverride.term.issueDate, "01 May 2026");
+  assert.equal(withOverride.issuedOn, "01 May 2026");
+
+  const withoutOverride = assembleGradeSheetData({
+    studentName: "Learner",
+    examTitle: "Midterm",
+    examDate: "2020-01-01T12:00:00.000Z",
+    school: { name: "Test Academy" },
+    grades: [],
+  });
+  assert.notEqual(
+    withoutOverride.term.issueDate,
+    "01 Jan 2020",
+    "the exam start date is never printed as the issue date"
+  );
 });
 
 check("a subject with no marks stays blank: no zero average, no invented remark", () => {

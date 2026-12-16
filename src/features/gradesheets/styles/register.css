@@ -55,7 +55,7 @@
 .gs-register .marks .c-as { width: var(--aw); white-space: nowrap; }
 .gs-register .marks .c-tot { width: 15mm; }
 .gs-register .marks .c-gr { width: 13mm; }
-.gs-register .marks .c-pos { width: 11mm; }
+.gs-register .marks .c-pos { width: 16mm; }
 .gs-register .marks td.c-rem { text-align: left; font-size: 8pt; color: var(--mute); }
 .gs-register .marks .subj-name { display: block; font-weight: 700; }
 .gs-register .marks .subj-code { display: block; font-size: 6.5pt; color: var(--mute); letter-spacing: .06em; }

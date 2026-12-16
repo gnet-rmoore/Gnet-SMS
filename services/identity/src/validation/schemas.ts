@@ -278,6 +278,13 @@ export const schoolUpdateSchema = z
         },
         { message: "Invalid grade sheet period settings" }
       ),
+    gradeSheetWatermarkOpacity: z
+      .number()
+      .int()
+      .min(0)
+      .max(100)
+      .nullable()
+      .optional(),
     reportCardTemplate: z
       .string()
       .transform(normalizeReportCardTemplateId)

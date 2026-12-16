@@ -12,6 +12,7 @@
 
 .gs-transcript .stage { display: flex; justify-content: center; padding: 8mm 0; background: #eceef1; }
 .gs-transcript .sheet {
+  position: relative;
   width: 210mm; min-height: 297mm; margin: 0 auto; padding: 12mm 13mm 11mm;
   background: #fff; color: var(--ink);
   display: flex; flex-direction: column;
@@ -19,6 +20,17 @@
   box-shadow: 0 2px 18px rgba(20, 30, 60, .16);
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
+/* Tenant logo watermark, behind the content. Positive stacking (instead of a
+   negative z-index) keeps it captured correctly by html2canvas-pro in the PDF. */
+.gs-transcript .watermark {
+  position: absolute; inset: 0; z-index: 0;
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+.gs-transcript .watermark img {
+  max-width: 72%; max-height: 68%; width: auto; height: auto; display: block;
+}
+.gs-transcript .sheet > *:not(.watermark) { position: relative; z-index: 1; }
 .gs-transcript .eyebrow { font-size: 7pt; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
 
 /* Masthead: left-aligned */
@@ -46,14 +58,14 @@
 
 /* Table: hairlines only, no vertical rules */
 .gs-transcript .marks { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.gs-transcript .marks th { padding: 1.6mm 1.2mm; font-size: 7pt; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); text-align: center; border-bottom: .35mm solid var(--ink); }
+.gs-transcript .marks th { padding: 1.6mm 1.2mm; font-size: 7pt; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #000; text-align: center; border-bottom: .35mm solid var(--ink); }
 .gs-transcript .marks th.c-subj, .gs-transcript .marks th.c-rem { text-align: left; }
 .gs-transcript .marks td { padding: 1.9mm 1.2mm; font-size: 9pt; line-height: 1.25; text-align: center; vertical-align: middle; border-bottom: .15mm solid var(--hair); }
 .gs-transcript .marks .c-subj { width: 40mm; text-align: left; }
 .gs-transcript .marks .c-as { width: var(--aw); white-space: nowrap; }
 .gs-transcript .marks .c-tot { width: 15mm; }
 .gs-transcript .marks .c-gr { width: 13mm; }
-.gs-transcript .marks .c-pos { width: 11mm; }
+.gs-transcript .marks .c-pos { width: 16mm; }
 .gs-transcript .marks td.c-rem { text-align: left; color: var(--mute); font-size: 8pt; }
 .gs-transcript .marks .subj-name { display: block; font-weight: 600; }
 .gs-transcript .marks .subj-code { display: block; font-size: 6.5pt; color: var(--mute); letter-spacing: .08em; }
@@ -62,7 +74,7 @@
 .gs-transcript .marks .fail { text-decoration: underline; }
 .gs-transcript .marks .na { color: var(--mute); }
 .gs-transcript .marks tr.empty td { padding: 10mm 2mm; color: var(--mute); font-style: italic; }
-.gs-transcript .marks tfoot th { text-align: right; padding: 2mm 1.2mm; font-size: 7.5pt; color: var(--ink); border-bottom: .35mm solid var(--ink); }
+.gs-transcript .marks tfoot th { text-align: left; padding: 2mm 1.2mm; font-size: 7.5pt; color: var(--ink); border-bottom: .35mm solid var(--ink); }
 .gs-transcript .marks tfoot td { font-weight: 700; border-bottom: .35mm solid var(--ink); }
 .gs-transcript .table-note { margin: 1.6mm 0 0; font-size: 6.8pt; color: var(--mute); }
 
@@ -85,9 +97,9 @@
 .gs-transcript .sig-line { border-top: .25mm solid var(--ink); }
 .gs-transcript .sig-role { margin-top: .8mm; font-size: 7pt; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
 .gs-transcript .sig-name { font-size: 8pt; }
-.gs-transcript .signoff { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 9mm; break-inside: avoid; page-break-inside: avoid; }
+.gs-transcript .signoff { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 16mm; break-inside: avoid; page-break-inside: avoid; }
 .gs-transcript .signoff .sig { min-width: 0; }
-.gs-transcript .signoff .sig-box { height: 15mm; }
+.gs-transcript .signoff .sig-box { height: 17mm; }
 .gs-transcript .signoff .sig-box img { max-height: 15mm; }
 .gs-transcript .signoff .sig-role { color: var(--ink); font-size: 7.2pt; }
 .gs-transcript .signoff .sig-name { margin-top: .6mm; font-size: 8.5pt; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
@@ -118,7 +130,7 @@
 .gs-transcript.gs-dense .legend-wrap { margin-top: 3mm; }
 .gs-transcript.gs-dense .report-band { margin-bottom: 2mm; }
 .gs-transcript.gs-dense .report-title { font-size: 11pt; }
-.gs-transcript.gs-dense .signoff { margin-top: 5mm; gap: 7mm; }
+.gs-transcript.gs-dense .signoff { margin-top: 10mm; gap: 7mm; }
 .gs-transcript.gs-dense .issued-row { margin-top: 2mm; padding-top: 1.6mm; }
 .gs-transcript.gs-dense .foot { padding-top: 3.5mm; }
 .gs-transcript.gs-dense .foot-row { padding-top: 2.5mm; }

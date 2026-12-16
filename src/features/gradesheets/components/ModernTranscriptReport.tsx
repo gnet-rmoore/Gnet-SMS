@@ -2,6 +2,7 @@ import React from "react";
 import type { GradeSheetData } from "../types";
 import {
   DASH,
+  academicYearTitle,
   assessmentPeriodLabels,
   has,
   prepareSheet,
@@ -50,6 +51,15 @@ export function ModernTranscriptReport({ data, compact }: Props) {
     <div className={`gs-transcript ${density}`.trim()} id="grade-sheet" data-page-size="A4">
       <div className="stage" style={compact ? { padding: 0 } : undefined}>
         <section className="sheet">
+          {school.logoUrl ? (
+            <div
+              className="watermark"
+              aria-hidden="true"
+              style={{ opacity: school.watermarkOpacity ?? 0.08 }}
+            >
+              <img src={school.logoUrl} alt="" />
+            </div>
+          ) : null}
           <header className="masthead">
             <SchoolMark school={school} />
             <div className="identity">
@@ -61,7 +71,7 @@ export function ModernTranscriptReport({ data, compact }: Props) {
             <div className="doc-title">
               <div className="eyebrow">Grade sheet</div>
               <div className="period">{p.periodTitle}</div>
-              <div className="year">{p.yearLabel}</div>
+              <div className="year">{academicYearTitle(p.yearLabel)}</div>
             </div>
           </header>
 

@@ -72,6 +72,8 @@ export type GradeSheetData = {
     motto?: string;
     crestInitials: string;
     logoUrl?: string | null;
+    /** 0..1 opacity of the logo watermark; 0 hides it. */
+    watermarkOpacity?: number;
   };
   term: {
     label: string;

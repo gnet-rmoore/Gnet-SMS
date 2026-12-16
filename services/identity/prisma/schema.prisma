@@ -52,6 +52,8 @@ model School {
   gradeSheetTemplate String    @default("TEMPLATE_1")
   /// JSON: { mode: "SINGLE" | "MULTIPLE", assessmentIds: string[] }
   gradeSheetPeriodSettings String?
+  /// 0-100 transparency percent of the school logo watermark on grade sheets (null = default)
+  gradeSheetWatermarkOpacity Int?
   reportCardTemplate String    @default("TEMPLATE_1")
   /// School-wide transcript print template id
   transcriptTemplate String    @default("classic")

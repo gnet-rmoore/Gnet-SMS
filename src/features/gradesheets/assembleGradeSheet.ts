@@ -60,7 +60,11 @@ export type AssembleGradeSheetInput = {
     motto?: string | null;
     gradebookConfig?: string | null;
     streamEnforcement?: boolean;
+    /** 0–100 transparency percent for the logo watermark (null = default). */
+    gradeSheetWatermarkOpacity?: number | null;
   } | null;
+  /** Overrides the "Issued" date (defaults to the generation date). */
+  issuedOn?: string | null;
   gradeLegends?: GradeLegendLike[] | null;
   /** ARTS | SCIENCE - the viewed student's stream, when streams are enforced. */
   studentStream?: string | null;
@@ -145,6 +149,8 @@ const DEFAULT_COLUMNS: GradeSheetColumn[] = [
   { code: "CA", name: "Continuous Assessment", weightPct: 40 },
   { code: "EXAM", name: "Examination", weightPct: 60 },
 ];
+/** Faint logo watermark used when the school never set its transparency. */
+const DEFAULT_WATERMARK_OPACITY = 0.08;
 const DEFAULT_LEGEND: GradeSheetLegendBand[] = [
   { min: 90, max: 100, letter: "A", remark: "Excellent" },
   { min: 80, max: 89, letter: "B", remark: "Very good" },
@@ -621,11 +627,13 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
   const contactParts = [input.school?.contactPhone, input.school?.contactEmail].filter(Boolean);
   const classFromGrades = input.classLabel || [...map.values()].find((m) => m.classroomName)?.classroomName || "";
   const gradeLevelLabel = reportGradeLabel(input.classLabel, classFromGrades);
-  const issueIso = input.examDate?.trim() || "";
+  const examIso = input.examDate?.trim() || "";
+  // "Issued" is when the document is produced, not when the exam started.
+  const issueIso = input.issuedOn?.trim() || new Date().toISOString();
   let yearLabel = input.academicYearLabel?.trim() || "";
-  if (!yearLabel && issueIso) {
+  if (!yearLabel && examIso) {
     try {
-      yearLabel = String(new Date(issueIso).getFullYear());
+      yearLabel = String(new Date(examIso).getFullYear());
     } catch {
       yearLabel = "";
     }
@@ -659,15 +667,40 @@ export function assembleGradeSheetData(input: AssembleGradeSheetInput): GradeShe
   // for it yet: an empty column prints a dash, never a silently missing one.
   const finalAssessments = assessments;
 
+  // Official sheets list subjects alphabetically, not in grade-entry order.
+  subjects.sort(
+    (a, b) => a.name.localeCompare(b.name) || (a.code || "").localeCompare(b.code || "")
+  );
+
+  // Logo watermark: the school's transparency percent (0-100), clamped; a
+  // school that never configured it gets a faint default.
+  const rawWatermark = input.school?.gradeSheetWatermarkOpacity;
+  const watermarkOpacity =
+    rawWatermark == null || String(rawWatermark).trim() === "" || !Number.isFinite(Number(rawWatermark))
+      ? DEFAULT_WATERMARK_OPACITY
+      : Math.min(100, Math.max(0, Number(rawWatermark))) / 100;
+
+  // The printed period is the term, not the assessment: "Term 1", never
+  // "Mid-Term Exam". The assessment still prints as `examName`.
+  const termLabel =
+    [
+      ...new Set(
+        finalAssessments
+          .map((assessment) => (assessment.periodLabel || "").trim())
+          .filter(Boolean)
+      ),
+    ].join(" · ") || examTitle;
+
   return {
     school: {
       name: schoolName, address: dash(input.school?.address), contact: contactParts.join(" · ") || "—",
       phone: input.school?.contactPhone || undefined, email: input.school?.contactEmail || undefined,
       motto: input.school?.motto || undefined, crestInitials: schoolName === "—" ? "" : crestFromName(schoolName), logoUrl: input.school?.logoUrl,
+      watermarkOpacity,
     },
     term: {
       label: yearLabel ? `${examTitle} — ${yearLabel}` : examTitle,
-      periodLabel: examTitle === "—" ? undefined : examTitle, examName: examTitle,
+      periodLabel: termLabel === "—" ? undefined : termLabel, examName: examTitle,
       issueDate: formatIssueDate(issueIso), nextTermStart: dash(input.nextTermStart),
       academicYear: yearLabel || "—", schoolYear: yearLabel || undefined,
     },

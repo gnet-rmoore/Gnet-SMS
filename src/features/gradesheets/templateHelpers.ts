@@ -88,6 +88,21 @@ export function assessmentPeriodLabels(
   ];
 }
 
+/**
+ * "2025-2026 Term Plan" -> "2025-2026 Academic Year".
+ * The masthead names the academic year, never the calendar's internal plan
+ * name; a bare year span gets the same suffix.
+ */
+export function academicYearTitle(label: string): string {
+  const text = (label || "").trim();
+  if (!text || text === DASH) return text;
+  const span = text.match(/(\d{4})\s*[\/\-–]\s*(\d{4})/);
+  if (span) return `${span[1]}-${span[2]} Academic Year`;
+  if (/\bacademic year\b/i.test(text)) return text;
+  const single = text.match(/\b(\d{4})\b/);
+  return single ? `${single[1]} Academic Year` : text;
+}
+
 /** Prefer `total`; otherwise a weighted average over graded columns only. */
 export function subjectTotal(
   subject: GradeSheetSubject,
@@ -209,7 +224,7 @@ export function prepareSheet(data: GradeSheetData): PreparedSheet {
     },
     { key: "grade", label: "Overall grade", value: overallGrade ?? DASH },
   ];
-  if (positionText) kpis.push({ key: "position", label: "Rank", value: positionText });
+  if (positionText) kpis.push({ key: "position", label: "Rank in class", value: positionText });
   if (isNum(summary.gpa)) kpis.push({ key: "gpa", label: "GPA", value: fmtNum(summary.gpa) });
 
   const att = data.attendance;

@@ -17,6 +17,7 @@ import {
 } from "../src/features/gradesheets/density.ts";
 import { sampleGradeSheetData } from "../src/features/gradesheets/sampleData.ts";
 import {
+  academicYearTitle,
   has,
   isNum,
   prepareSheet,
@@ -111,6 +112,31 @@ const data = assembleGradeSheetData({
 });
 
 assert(data.subjects.length === 2, "two subjects assembled");
+assert(
+  data.subjects.map((s) => s.name).join(",") === "English,Math",
+  `subjects print alphabetically (${data.subjects.map((s) => s.name).join(",")})`
+);
+assert(data.school.watermarkOpacity === 0.08, "watermark defaults to a faint opacity");
+const watermark = (value: number | null) =>
+  assembleGradeSheetData({
+    studentName: "Ada",
+    examTitle: "Midterm",
+    examDate: "2026-03-01T00:00:00.000Z",
+    school: { name: "Test Academy", gradeSheetWatermarkOpacity: value },
+    grades: [],
+  }).school.watermarkOpacity;
+assert(watermark(25) === 0.25, "watermark follows the school percent");
+assert(watermark(0) === 0, "0% hides the watermark");
+assert(watermark(250) === 1, "watermark percent is clamped");
+assert(watermark(null) === 0.08, "unset watermark keeps the default");
+assert(
+  academicYearTitle("2025-2026 Term Plan") === "2025-2026 Academic Year" &&
+    academicYearTitle("2025-2026") === "2025-2026 Academic Year" &&
+    academicYearTitle("2025") === "2025 Academic Year" &&
+    academicYearTitle("Academic Year 2025-2026") === "2025-2026 Academic Year" &&
+    academicYearTitle("—") === "—",
+  "the masthead year label never keeps the calendar's plan name"
+);
 const math = data.subjects.find((s) => s.name === "Math");
 assert(!!math, "math row present");
 assert(math!.ca === 24, `math CA from CW (${math!.ca})`);

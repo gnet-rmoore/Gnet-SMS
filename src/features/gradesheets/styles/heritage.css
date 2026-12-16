@@ -63,7 +63,7 @@
 .gs-heritage .marks .c-as { width: var(--aw); white-space: nowrap; }
 .gs-heritage .marks .c-tot { width: 15mm; }
 .gs-heritage .marks .c-gr { width: 13mm; }
-.gs-heritage .marks .c-pos { width: 11mm; }
+.gs-heritage .marks .c-pos { width: 16mm; }
 .gs-heritage .marks td.c-rem { text-align: left; color: var(--mute); font-size: 8pt; }
 .gs-heritage .marks .subj-name { display: block; font-weight: 700; }
 .gs-heritage .marks .subj-code { display: block; font-size: 6.5pt; color: var(--mute); letter-spacing: .06em; }

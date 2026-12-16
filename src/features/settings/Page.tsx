@@ -255,6 +255,9 @@ export const Settings = () => {
   // "Auto" = no explicit choice stored: columns follow the Academic Calendar.
   const [periodSettingsAuto, setPeriodSettingsAuto] = React.useState(true);
   const [periodSettingsDirty, setPeriodSettingsDirty] = React.useState(false);
+  // 0-100 transparency percent of the logo watermark on grade sheets.
+  const [gradeSheetWatermarkOpacity, setGradeSheetWatermarkOpacity] =
+    React.useState(8);
   // The Academic Calendar owns the assessment columns now: derive the grade
   // sheet setting from the shape instead of keeping a competing setting.
   const derivedGradeSheetPeriodSettings = React.useMemo(() => {
@@ -332,6 +335,9 @@ export const Settings = () => {
     setGradeSheetPeriodSettings(parseGradeSheetPeriodSettings(s.gradeSheetPeriodSettings));
     setPeriodSettingsAuto(!s.gradeSheetPeriodSettings);
     setPeriodSettingsDirty(false);
+    setGradeSheetWatermarkOpacity(
+      s.gradeSheetWatermarkOpacity == null ? 8 : Number(s.gradeSheetWatermarkOpacity)
+    );
     setReportCardTemplate(s.reportCardTemplate || "TEMPLATE_1");
     setTranscriptTemplate(resolveSelectableTranscriptTemplateKey(s.transcriptTemplate));
     setCertificateTemplate(
@@ -768,6 +774,7 @@ export const Settings = () => {
         guideRequired,
         logoUrl: logoPreview,
         gradeSheetTemplate,
+        gradeSheetWatermarkOpacity,
         // Leave the stored choice untouched unless the user edited it; "auto"
         // saves as null so future calendar changes keep flowing through.
         ...(periodSettingsDirty
@@ -1186,6 +1193,8 @@ export const Settings = () => {
               brandColor={brandColor}
               gradeSheetTemplate={gradeSheetTemplate}
               gradeSheetPeriodSettings={gradeSheetPeriodSettings}
+              gradeSheetWatermarkOpacity={gradeSheetWatermarkOpacity}
+              setGradeSheetWatermarkOpacity={setGradeSheetWatermarkOpacity}
               derivedGradeSheetPeriodSettings={derivedGradeSheetPeriodSettings}
               academicCalendarHref={`/${slug}/settings/academic-calendar`}
               calendar={calendar}
@@ -1399,6 +1408,7 @@ export const Settings = () => {
               gradeLegends: legends,
               gradebookConfig: school?.gradebookConfig ?? null,
               periodSettings: periodSettingsAuto ? null : gradeSheetPeriodSettings,
+              gradeSheetWatermarkOpacity,
             }}
             setGradeSheetTemplate={setGradeSheetTemplate}
             setPreviewTemplate={setPreviewTemplate}

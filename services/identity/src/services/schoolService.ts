@@ -339,6 +339,9 @@ export const schoolService = {
         ...(data.gradeSheetPeriodSettings !== undefined
           ? { gradeSheetPeriodSettings: data.gradeSheetPeriodSettings }
           : {}),
+        ...(data.gradeSheetWatermarkOpacity !== undefined
+          ? { gradeSheetWatermarkOpacity: data.gradeSheetWatermarkOpacity }
+          : {}),
         reportCardTemplate: data.reportCardTemplate,
         ...(data.transcriptTemplate !== undefined
           ? { transcriptTemplate: String(data.transcriptTemplate || "classic") }
