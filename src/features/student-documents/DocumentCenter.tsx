@@ -6,28 +6,16 @@ import { useAuthStore } from "../../store/authStore";
 import { useTranslation } from "react-i18next";
 import { PageHeader, PageShell, Surface } from "../../components/ui";
 import { api } from "../../services/api";
-import { unwrapItems } from "../../lib/apiEnvelope";
 import { downloadBinary } from "../import-templates";
-import { classroomsApi } from "../classrooms/api";
-import { workspaceApi } from "../classroom-workspace/api";
-import { examsApi } from "../exams/api";
-import {
-  parseGradeSheetPeriodSettings,
-} from "../gradesheets";
 import { useAcademicCalendarQuery } from "../academics-shared/calendar/useAcademicCalendar";
 import { academicYearLabel } from "../academics-shared/calendar/selectors";
-import { buildDocumentRenderContext } from "../academics-shared/documentTemplates/renderContext";
 import { isTemplateFamilyEnabled, templateFamilyFor } from "../academics-shared/documentTemplates/rolloutFlags";
 import {
   checkTemplateCompatibility,
   getTemplateManifest,
 } from "../academics-shared/documentTemplates/manifest";
 import { useDocumentOfficialSignatures } from "../../hooks/useDocumentOfficialSignatures";
-import {
-  isIprepReportCardTemplate,
-  isLiberianReportCardTemplate,
-  resolveReportCardTemplateKey,
-} from "../report-cards";
+import { resolveReportCardTemplateKey } from "../report-cards";
 import { createZipWriter } from "../student-documents/lib/zipWriter";
 import {
   buildBundleManifest,
@@ -35,6 +23,12 @@ import {
 } from "../student-documents/lib/bundleManifest";
 import { fetchDocumentRoster } from "../student-documents/lib/documentRoster";
 import { buildRosterGradeSheets } from "../gradesheets/documentSheet";
+import { useDocumentScopeOptions } from "./hooks/useDocumentScopeOptions";
+import {
+  gradeSheetPeriodSettingsFor,
+  useDocumentScopePlan,
+} from "./hooks/useDocumentScopePlan";
+import { reportCardGradeScope } from "./lib/documentPreviewProps";
 import {
   collectStudentDocumentPages,
   type DocumentKind,
@@ -117,10 +111,8 @@ export function DocumentCenter({
     accessToken
   );
 
-  const [exams, setExams] = React.useState<any[]>([]);
-  const [classrooms, setClassrooms] = React.useState<any[]>([]);
-  const [examId, setExamId] = React.useState("");
-  const [classId, setClassId] = React.useState("");
+  const { exams, classrooms, examId, classId, setExamId, setClassId } =
+    useDocumentScopeOptions();
   const [scopeMode, setScopeMode] = React.useState<
     "ASSESSMENT" | "TERM" | "GROUP" | "YEAR"
   >("ASSESSMENT");
@@ -163,22 +155,8 @@ export function DocumentCenter({
   const periods: any[] = calendar?.periods || [];
   // One context assembler for shape + columns + period settings. The same
   // resolver feeds previews, single documents and bulk generation.
-  const documentContext = React.useMemo(
-    () =>
-      buildDocumentRenderContext({
-        calendar: calendar as any,
-        templateKind: "GRADE_SHEET",
-        templateId: school?.gradeSheetTemplate,
-        gradebookConfig: school?.gradebookConfig,
-        streamEnforcement: school?.streamEnforcement,
-        streams: school?.streamEnforcement ? [null, "ARTS", "SCIENCE"] : [null],
-        periodSettings: school?.gradeSheetPeriodSettings,
-        schoolId: school?.id,
-        yearId: (calendar as any)?.id,
-      }),
-    [calendar, school]
-  );
-  const academicShape = documentContext.shape;
+  const { documentContext, academicShape, gradeShapeEnabled } =
+    useDocumentScopePlan(calendar);
   const calendarComponentIds = React.useMemo(
     () =>
       new Set(
@@ -193,7 +171,6 @@ export function DocumentCenter({
   const reportFamilyEnabled = isTemplateFamilyEnabled(
     templateFamilyFor("REPORT_CARD", school?.reportCardTemplate)
   );
-  const gradeShapeEnabled = documentContext.familyEnabled;
   const templateCompatibility = React.useMemo(() => {
     const checks = [
       { label: "Grade sheet", templateId: school?.gradeSheetTemplate, kind: "GRADE_SHEET" as const },
@@ -397,37 +374,6 @@ export function DocumentCenter({
   };
 
   React.useEffect(() => {
-    if (!school?.id) return;
-    void examsApi
-      .list(school.id)
-      .then((raw: any) => {
-        const list = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
-        setExams(list);
-        setExamId((current) => current || list[0]?.id || "");
-      })
-      .catch(() => setExams([]));
-    void (user?.role === "TEACHER"
-      ? workspaceApi.fetchMyClassrooms()
-      : classroomsApi.fetchClassrooms(school.id))
-      .then((raw: any) => {
-        const allRooms = unwrapItems<any>(raw);
-        const byId = new Map(allRooms.map((room: any) => [room.id, room]));
-        const homeroomIds = new Set<string>();
-        for (const room of allRooms) {
-          if (!room.id) continue;
-          if (!room.subjectId) homeroomIds.add(room.id);
-          else if (room.parentClassroomId) homeroomIds.add(room.parentClassroomId);
-        }
-        const rooms = [...homeroomIds].map(
-          (id) => byId.get(id) || { id, name: id }
-        );
-        setClassrooms(rooms);
-        setClassId((current) => current || rooms[0]?.id || "");
-      })
-      .catch(() => setClassrooms([]));
-  }, [school?.id, user?.role]);
-
-  React.useEffect(() => {
     setResult(null);
     setError("");
   }, [examId, classId, stream, wantGradeSheet, wantReportCard]);
@@ -528,9 +474,7 @@ export function DocumentCenter({
         });
 
         try {
-      const periodSettings = gradeShapeEnabled
-        ? documentContext.periodSettings
-        : parseGradeSheetPeriodSettings(school.gradeSheetPeriodSettings);
+      const periodSettings = gradeSheetPeriodSettingsFor(school, documentContext);
       const roster = await fetchDocumentRoster({
         examId,
         classId,
@@ -752,10 +696,11 @@ export function DocumentCenter({
             const reportTemplate = resolveReportCardTemplateKey(
               school.reportCardTemplate
             );
-            const useAll =
-              isLiberianReportCardTemplate(reportTemplate) ||
-              isIprepReportCardTemplate(reportTemplate);
-            const reportGrades = useAll ? gradeList : scoped;
+            const { grades: reportGrades, usesAll: useAll } = reportCardGradeScope({
+              templateId: reportTemplate,
+              gradeList,
+              examScopedGrades: scoped,
+            });
             if (!useAll && !reportGrades.length) {
               studentErrors.push("Report Card: no grades for this exam");
             } else {

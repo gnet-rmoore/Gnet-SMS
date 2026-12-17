@@ -11,6 +11,7 @@ import {
   PromotionStatementReport,
   type ReportPeriod,
 } from "./components/PromotionStatementReport";
+import { parsePreviewSelection, previewParams } from "./lib/previewSelection";
 
 // The document generator pulls in QR codes and every PDF template - load it
 // only when its tab is opened.
@@ -19,12 +20,21 @@ const DocumentCenter = React.lazy(() =>
     default: m.DocumentCenter,
   }))
 );
+// Same templates, rendered on screen only - keep it out of the main bundle.
+const DocumentPreview = React.lazy(() =>
+  import("../student-documents/components/DocumentPreview").then((m) => ({
+    default: m.DocumentPreview,
+  }))
+);
 
-type View = "statement" | "gradesheet" | "report-card";
+type View = "statement" | "gradesheet" | "report-card" | "preview";
+
+/** Roles allowed to preview documents without generating a PDF. */
+const DOCUMENT_PREVIEW_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
 
 export function PromotionStatementPage() {
   const { t } = useTranslation("pages");
-  const { school, entitlements } = useAuthStore();
+  const { school, entitlements, user } = useAuthStore();
   const schoolId = school?.id || "";
   const slug = school?.slug || "";
   const [params, setParams] = useSearchParams();
@@ -33,7 +43,9 @@ export function PromotionStatementPage() {
 
   const view = ((): View => {
     const raw = params.get("view");
-    return raw === "gradesheet" || raw === "report-card" ? raw : "statement";
+    return raw === "gradesheet" || raw === "report-card" || raw === "preview"
+      ? raw
+      : "statement";
   })();
 
   const setView = (next: View) => {
@@ -43,6 +55,7 @@ export function PromotionStatementPage() {
     setParams(p, { replace: true });
   };
 
+  const canPreview = DOCUMENT_PREVIEW_ROLES.includes(user?.role || "");
   const views: Array<{ id: View; label: string }> = [
     {
       id: "statement",
@@ -64,6 +77,16 @@ export function PromotionStatementPage() {
               defaultValue: "Report cards",
             }),
           },
+          ...(canPreview
+            ? [
+                {
+                  id: "preview" as View,
+                  label: t("promotionStatement.tabs.preview", {
+                    defaultValue: "Preview",
+                  }),
+                },
+              ]
+            : []),
         ] as Array<{ id: View; label: string }>)
       : []),
   ];
@@ -141,6 +164,17 @@ export function PromotionStatementPage() {
             setParams(p, { replace: true });
           }}
         />
+      ) : effectiveView === "preview" ? (
+        <React.Suspense
+          fallback={<div className="h-48 animate-pulse rounded-[32px] bg-slate-100" />}
+        >
+          <DocumentPreview
+            selection={parsePreviewSelection(params)}
+            onSelectionChange={(patch) =>
+              setParams(previewParams(params, patch), { replace: true })
+            }
+          />
+        </React.Suspense>
       ) : (
         <React.Suspense
           fallback={<div className="h-48 animate-pulse rounded-[32px] bg-slate-100" />}
