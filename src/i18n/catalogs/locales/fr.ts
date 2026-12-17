@@ -4848,6 +4848,13 @@ export const frResources = {
       "documentSignaturesNone": "Aucun — ligne vide",
       "documentSignaturesBlank": "Vide",
       "documentSignaturesNoFile": "aucune signature enregistrée",
+      "gradeSheetSigneesTitle": "Signataires de la feuille de notes",
+      "gradeSheetSigneesHint": "Choisissez qui signe la feuille de notes. Leur nom est imprimé sous chaque intitulé et leur signature officielle au-dessus de la ligne.",
+      "gradeSheetSigneesVp": "Directeur adjoint",
+      "gradeSheetSigneesGm": "Directeur général/cofondateur",
+      "gradeSheetSigneesAdd": "Ajouter une signature",
+      "gradeSheetSigneesClose": "Fermer",
+      "gradeSheetSigneesReadOnly": "Seuls un administrateur scolaire, un directeur, un registraire ou un administrateur informatique peuvent modifier les signatures du personnel.",
       "general": {
         "schoolName": "Nom de l’école",
         "contactEmail": "E-mail de contact",

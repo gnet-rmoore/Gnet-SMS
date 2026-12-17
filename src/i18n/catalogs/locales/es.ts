@@ -4848,6 +4848,13 @@ export const esResources = {
       "documentSignaturesNone": "Ninguno — línea en blanco",
       "documentSignaturesBlank": "En blanco",
       "documentSignaturesNoFile": "sin firma registrada",
+      "gradeSheetSigneesTitle": "Firmantes de la hoja de calificaciones",
+      "gradeSheetSigneesHint": "Elige quién firma la hoja de calificaciones. Su nombre se imprime bajo cada cargo y su firma oficial sobre la línea.",
+      "gradeSheetSigneesVp": "Subdirector",
+      "gradeSheetSigneesGm": "Director general/cofundador",
+      "gradeSheetSigneesAdd": "Añadir firma",
+      "gradeSheetSigneesClose": "Cerrar",
+      "gradeSheetSigneesReadOnly": "Solo un administrador escolar, director, registrador o administrador de TI puede editar las firmas del personal.",
       "general": {
         "schoolName": "Nombre de la escuela",
         "contactEmail": "Correo de contacto",

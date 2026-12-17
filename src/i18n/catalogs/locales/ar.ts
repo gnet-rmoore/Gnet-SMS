@@ -4848,6 +4848,13 @@ export const arResources = {
       "documentSignaturesNone": "لا أحد — سطر فارغ",
       "documentSignaturesBlank": "فارغ",
       "documentSignaturesNoFile": "لا يوجد توقيع مسجّل",
+      "gradeSheetSigneesTitle": "الموقّعون على كشف الدرجات",
+      "gradeSheetSigneesHint": "اختر من يوقّع على كشف الدرجات. يُطبع الاسم تحت كل مسمى والتوقيع الرسمي فوق السطر.",
+      "gradeSheetSigneesVp": "نائب المدير",
+      "gradeSheetSigneesGm": "المدير العام/المؤسس المشارك",
+      "gradeSheetSigneesAdd": "إضافة توقيع",
+      "gradeSheetSigneesClose": "إغلاق",
+      "gradeSheetSigneesReadOnly": "يمكن فقط لمدير المدرسة أو المدير أو المسجّل أو مدير تقنية المعلومات تعديل توقيعات الموظفين.",
       "general": {
         "schoolName": "اسم المدرسة",
         "contactEmail": "البريد الإلكتروني للتواصل",

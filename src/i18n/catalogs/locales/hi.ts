@@ -4848,6 +4848,13 @@ export const hiResources = {
       "documentSignaturesNone": "कोई नहीं — खाली पंक्ति",
       "documentSignaturesBlank": "खाली",
       "documentSignaturesNoFile": "फ़ाइल में कोई हस्ताक्षर नहीं",
+      "gradeSheetSigneesTitle": "ग्रेड शीट हस्ताक्षरकर्ता",
+      "gradeSheetSigneesHint": "चुनें कि ग्रेड शीट पर कौन हस्ताक्षर करता है। नाम हर पद के नीचे और आधिकारिक हस्ताक्षर रेखा के ऊपर छपता है।",
+      "gradeSheetSigneesVp": "उप प्रधानाचार्य",
+      "gradeSheetSigneesGm": "महाप्रबंधक/सह-संस्थापक",
+      "gradeSheetSigneesAdd": "हस्ताक्षर जोड़ें",
+      "gradeSheetSigneesClose": "बंद करें",
+      "gradeSheetSigneesReadOnly": "केवल स्कूल व्यवस्थापक, प्रधानाचार्य, पंजीयक या आईटी व्यवस्थापक ही कर्मचारी हस्ताक्षर संपादित कर सकते हैं।",
       "general": {
         "schoolName": "स्कूल का नाम",
         "contactEmail": "संपर्क ईमेल",

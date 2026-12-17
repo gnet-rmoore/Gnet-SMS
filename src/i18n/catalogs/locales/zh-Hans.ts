@@ -4848,6 +4848,13 @@ export const zhHansResources = {
       "documentSignaturesNone": "无 — 空白行",
       "documentSignaturesBlank": "空白",
       "documentSignaturesNoFile": "档案中无签名",
+      "gradeSheetSigneesTitle": "成绩表签署人",
+      "gradeSheetSigneesHint": "选择成绩表的签署人。姓名会打印在各职称下方，官方签名会打印在横线上方。",
+      "gradeSheetSigneesVp": "副校长",
+      "gradeSheetSigneesGm": "总经理/联合创始人",
+      "gradeSheetSigneesAdd": "添加签名",
+      "gradeSheetSigneesClose": "关闭",
+      "gradeSheetSigneesReadOnly": "只有学校管理员、校长、教务主任或 IT 管理员可以编辑教职工签名。",
       "general": {
         "schoolName": "学校名称",
         "contactEmail": "联系邮箱",

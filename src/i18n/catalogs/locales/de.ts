@@ -4848,6 +4848,13 @@ export const deResources = {
       "documentSignaturesNone": "Keine — Leerzeile",
       "documentSignaturesBlank": "Leer",
       "documentSignaturesNoFile": "keine Signatur hinterlegt",
+      "gradeSheetSigneesTitle": "Unterschriften auf dem Notenblatt",
+      "gradeSheetSigneesHint": "Wählen Sie, wer das Notenblatt unterschreibt. Der Name wird unter jeder Bezeichnung gedruckt, die offizielle Unterschrift über der Linie.",
+      "gradeSheetSigneesVp": "Stellvertretender Schulleiter",
+      "gradeSheetSigneesGm": "Geschäftsführer/Mitgründer",
+      "gradeSheetSigneesAdd": "Unterschrift hinzufügen",
+      "gradeSheetSigneesClose": "Schließen",
+      "gradeSheetSigneesReadOnly": "Nur Schuladministrator, Schulleiter, Registrator oder IT-Administrator können Personalunterschriften bearbeiten.",
       "general": {
         "schoolName": "Schulname",
         "contactEmail": "Kontakt-E-Mail",
