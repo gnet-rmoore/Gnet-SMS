@@ -69,6 +69,7 @@ export function DocumentPreview({
   const [streamFilter, setStreamFilter] = React.useState("");
   const [query, setQuery] = React.useState("");
   const [releasedOnly, setReleasedOnly] = React.useState(false);
+  const [showAll, setShowAll] = React.useState(false);
   const [zoomMode, setZoomMode] = React.useState<"fit" | number>("fit");
   const [scale, setScale] = React.useState(1);
   const [roster, setRoster] = React.useState<DocumentRosterResult | null>(null);
@@ -208,43 +209,51 @@ export function DocumentPreview({
 
   const ranked = selectedStudent ? ranking?.sheets.get(selectedStudent.id) : null;
 
-  const reportCardProps = React.useMemo(() => {
-    if (kind !== "REPORT_CARD" || !roster || !selectedStudent) return null;
-    const gradeList = selectedStudent.grades || [];
-    const examScopedGrades = exam?.examComponentId
-      ? gradeList.filter(
-          (grade: any) =>
-            grade.examComponentId === exam.examComponentId ||
-            grade.examId === examId
-        )
-      : gradeList.filter((grade: any) => grade.examId === examId);
-    return buildReportCardTemplateProps({
-      student: {
-        id: selectedStudent.id,
-        name: selectedStudent.name || "",
-        gender: selectedStudent.gender,
-        stream: selectedStudent.stream,
-      },
-      gradeList,
-      examScopedGrades,
-      exam,
-      school,
-      templateId: school?.reportCardTemplate,
-      gradeLegends: roster.legends,
-      calendarPeriods: calendar?.periods || null,
-      calendar: {
-        patternType: calendar?.patternType ?? null,
-        periods: calendar?.periods || null,
-      },
-      shape: gradeShapeEnabled ? academicShape : null,
-      academicYearLabel: academicYearLabel(calendar) || undefined,
-      classroomName,
-      officialSignatures,
-    });
+  // One props object per learner: cheap to build, and only rendered documents
+  // actually assemble their report-card payload.
+  const reportCardPropsById = React.useMemo(() => {
+    const map = new Map<string, ReturnType<typeof buildReportCardTemplateProps>>();
+    if (kind !== "REPORT_CARD" || !roster) return map;
+    for (const student of roster.students) {
+      const gradeList = student.grades || [];
+      const examScopedGrades = exam?.examComponentId
+        ? gradeList.filter(
+            (grade: any) =>
+              grade.examComponentId === exam.examComponentId ||
+              grade.examId === examId
+          )
+        : gradeList.filter((grade: any) => grade.examId === examId);
+      map.set(
+        student.id,
+        buildReportCardTemplateProps({
+          student: {
+            id: student.id,
+            name: student.name || "",
+            gender: student.gender,
+            stream: student.stream,
+          },
+          gradeList,
+          examScopedGrades,
+          exam,
+          school,
+          templateId: school?.reportCardTemplate,
+          gradeLegends: roster.legends,
+          calendarPeriods: calendar?.periods || null,
+          calendar: {
+            patternType: calendar?.patternType ?? null,
+            periods: calendar?.periods || null,
+          },
+          shape: gradeShapeEnabled ? academicShape : null,
+          academicYearLabel: academicYearLabel(calendar) || undefined,
+          classroomName,
+          officialSignatures,
+        })
+      );
+    }
+    return map;
   }, [
     kind,
     roster,
-    selectedStudent,
     exam,
     examId,
     school,
@@ -255,6 +264,21 @@ export function DocumentPreview({
     officialSignatures,
   ]);
 
+  const reportCardProps = selectedStudent
+    ? reportCardPropsById.get(selectedStudent.id) ?? null
+    : null;
+
+  // One learner by default; the all-learners option stacks the whole class.
+  // Capped so a 200-learner roster cannot freeze the browser - the search and
+  // stream filters narrow it first.
+  const MAX_PREVIEW_ALL = 60;
+  const previewStudents = showAll
+    ? students.slice(0, MAX_PREVIEW_ALL)
+    : selectedStudent
+      ? [selectedStudent]
+      : [];
+  const previewTruncated = showAll && students.length > MAX_PREVIEW_ALL;
+
   // Multi-page booklets: count the rendered pages for the pager label.
   React.useEffect(() => {
     const host = documentRef.current;
@@ -264,7 +288,7 @@ export function DocumentPreview({
         ".sheet, .intl-a4-page, .report-card-sheet, .report-card-page, .a4-portrait-sheet"
       ).length
     );
-  }, [kind, selectedStudent?.id, ranked, reportCardProps]);
+  }, [kind, selectedStudent?.id, ranked, reportCardProps, showAll, previewStudents.length]);
 
   // Fit-to-width (or the chosen zoom) without touching the document's layout.
   // The document is measured at its current zoom and divided out, so fitting
@@ -291,12 +315,14 @@ export function DocumentPreview({
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [zoomMode, kind, selectedStudent?.id, ranked, reportCardProps]);
+  }, [zoomMode, kind, selectedStudent?.id, ranked, reportCardProps, showAll, previewStudents.length]);
 
   const selectClass =
     "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700";
-  const noDocument = !loading && !error && roster && selectedStudent && !ranked && kind === "GRADE_SHEET";
-  const noReportData = !loading && !error && roster && selectedStudent && !reportCardProps && kind === "REPORT_CARD";
+  const noDocument =
+    !showAll && !loading && !error && roster && selectedStudent && !ranked && kind === "GRADE_SHEET";
+  const noReportData =
+    !showAll && !loading && !error && roster && selectedStudent && !reportCardProps && kind === "REPORT_CARD";
 
   return (
     <div className="space-y-4">
@@ -414,6 +440,28 @@ export function DocumentPreview({
             </button>
           </div>
         </label>
+        <div className="flex h-10 items-center rounded-xl border border-slate-200 bg-white p-1">
+          <button
+            type="button"
+            aria-pressed={!showAll}
+            onClick={() => setShowAll(false)}
+            className={`h-8 rounded-lg px-3 text-xs font-bold ${
+              !showAll ? "bg-indigo-50 text-indigo-700" : "text-slate-500"
+            }`}
+          >
+            {d("oneLearner", "One learner")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={showAll}
+            onClick={() => setShowAll(true)}
+            className={`h-8 rounded-lg px-3 text-xs font-bold ${
+              showAll ? "bg-indigo-50 text-indigo-700" : "text-slate-500"
+            }`}
+          >
+            {d("allLearners", "All learners")}
+          </button>
+        </div>
         <label className="flex items-center gap-2 pb-2 text-xs font-medium text-slate-600">
           <input
             type="checkbox"
@@ -520,40 +568,71 @@ export function DocumentPreview({
               ref={documentRef}
               id="document-preview-print"
               style={{ zoom: scale }}
+              className="space-y-8"
             >
-              {kind === "GRADE_SHEET" && ranked ? (
-                <GradeSheetTemplate
-                  studentName={selectedStudent?.name || ""}
-                  examTitle={exam?.examComponent?.label || exam?.title || ""}
-                  examDate={exam?.startDate || ""}
-                  grades={(ranked.grades || []) as any}
-                  assessments={ranked.assessments}
-                  school={school}
-                  templateId={school?.gradeSheetTemplate || "TEMPLATE_1"}
-                  gradeLegends={roster?.legends}
-                  studentStream={selectedStudent?.stream || null}
-                  shape={gradeShapeEnabled ? academicShape : null}
-                  calendar={{
-                    patternType: calendar?.patternType ?? null,
-                    periods: calendar?.periods || null,
-                  }}
-                  periodSettings={periodSettings}
-                  data={ranked.data}
-                  academicYearLabel={academicYearLabel(calendar) || undefined}
-                  admissionNo={selectedStudent?.studentNumber || null}
-                  classLabel={classroomName}
-                  compact
-                  signatures={{
-                    principal: officialSignatures.principal,
-                    vicePrincipal: officialSignatures.gradeSheetVp,
-                    generalManager: officialSignatures.gradeSheetGm,
-                  }}
-                />
-              ) : null}
-              {kind === "REPORT_CARD" && reportCardProps ? (
-                <ReportCardTemplate {...reportCardProps} />
-              ) : null}
+              {previewStudents.map((student) => {
+                const sheet = ranking?.sheets.get(student.id);
+                const cardProps = reportCardPropsById.get(student.id);
+                return (
+                  <div key={student.id} className="space-y-2">
+                    {showAll ? (
+                      <p className="rounded-lg bg-white/80 px-3 py-1.5 text-xs font-bold text-slate-600">
+                        {student.name}
+                        {student.studentNumber ? ` · ${student.studentNumber}` : ""}
+                      </p>
+                    ) : null}
+                    {kind === "GRADE_SHEET" ? (
+                      sheet ? (
+                        <GradeSheetTemplate
+                          studentName={student.name || ""}
+                          examTitle={exam?.examComponent?.label || exam?.title || ""}
+                          examDate={exam?.startDate || ""}
+                          grades={(sheet.grades || []) as any}
+                          assessments={sheet.assessments}
+                          school={school}
+                          templateId={school?.gradeSheetTemplate || "TEMPLATE_1"}
+                          gradeLegends={roster?.legends}
+                          studentStream={student.stream || null}
+                          shape={gradeShapeEnabled ? academicShape : null}
+                          calendar={{
+                            patternType: calendar?.patternType ?? null,
+                            periods: calendar?.periods || null,
+                          }}
+                          periodSettings={periodSettings}
+                          data={sheet.data}
+                          academicYearLabel={academicYearLabel(calendar) || undefined}
+                          admissionNo={student.studentNumber || null}
+                          classLabel={classroomName}
+                          compact
+                          signatures={{
+                            principal: officialSignatures.principal,
+                            vicePrincipal: officialSignatures.gradeSheetVp,
+                            generalManager: officialSignatures.gradeSheetGm,
+                          }}
+                        />
+                      ) : (
+                        <p className="rounded-lg bg-white/80 px-3 py-2 text-xs font-semibold text-slate-500">
+                          {d("noLearnerGradeSheet", "No grades for this exam, so there is no grade sheet for this learner.")}
+                        </p>
+                      )
+                    ) : cardProps ? (
+                      <ReportCardTemplate {...cardProps} />
+                    ) : (
+                      <p className="rounded-lg bg-white/80 px-3 py-2 text-xs font-semibold text-slate-500">
+                        {d("noLearnerReportCard", "No report-card data for this learner.")}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
+            {previewTruncated ? (
+              <p className="mt-2 text-center text-xs font-bold text-amber-700">
+                {d("previewTruncated", "Showing the first")} {MAX_PREVIEW_ALL}{" "}
+                {d("previewTruncatedOf", "of")} {students.length}{" "}
+                {d("previewTruncatedHint", "learners - narrow it with search or the stream filter.")}
+              </p>
+            ) : null}
           </div>
         )}
         {pageCount > 1 ? (
