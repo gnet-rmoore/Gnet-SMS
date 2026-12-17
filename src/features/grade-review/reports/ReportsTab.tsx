@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "../../../store/authStore";
 import { useAcademicCalendarQuery } from "../../academics-shared/calendar/useAcademicCalendar";
+import { curriculumApi } from "../../curriculum/api";
+import { unwrapItems } from "../../../lib/apiEnvelope";
 import { gradeReviewApi } from "../api";
 import { useGradeReviewReportsQuery, type ReportSectionId } from "./useGradeReviewReportsQuery";
 import type {
@@ -446,6 +448,7 @@ export function ReportsTab() {
   });
   const [classrooms, setClassrooms] = React.useState<Array<{ id: string; name: string; subjectId?: string | null }>>([]);
   const [divisions, setDivisions] = React.useState<Array<{ id: string; name: string }>>([]);
+  const [subjects, setSubjects] = React.useState<Array<{ id: string; name: string; code?: string | null }>>([]);
 
   React.useEffect(() => {
     if (!filters.periodId && (activePeriod?.id || periods[0]?.id)) {
@@ -468,6 +471,22 @@ export function ReportsTab() {
       if (!cancelled) setDivisions(Array.isArray(rows) ? rows : []);
     }).catch(() => {
       if (!cancelled) setDivisions([]);
+    });
+    void curriculumApi.fetchSubjects(school.id, 1, 200).then((raw: any) => {
+      if (cancelled) return;
+      const list = Array.isArray(raw) ? raw : unwrapItems<any>(raw);
+      setSubjects(
+        (Array.isArray(list) ? list : [])
+          .filter((subject: any) => subject?.id)
+          .map((subject: any) => ({
+            id: String(subject.id),
+            name: String(subject.name || subject.code || subject.id),
+            code: subject.code ?? null,
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name))
+      );
+    }).catch(() => {
+      if (!cancelled) setSubjects([]);
     });
     return () => {
       cancelled = true;
@@ -627,6 +646,14 @@ export function ReportsTab() {
               <option value="">{r("allDivisions", "All divisions")}</option>
               {divisions.map((division) => (
                 <option key={division.id} value={division.id}>{division.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label={r("subject", "Subject")}>
+            <select className={inputClass} value={filters.subjectId || ""} onChange={(event) => update({ subjectId: event.target.value || null })}>
+              <option value="">{r("allSubjects", "All subjects")}</option>
+              {subjects.map((subject) => (
+                <option key={subject.id} value={subject.id}>{subject.name}</option>
               ))}
             </select>
           </Field>

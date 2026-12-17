@@ -9,6 +9,8 @@ export type ReportFilters = {
   classId?: string | null;
   gradeLevelId?: string | null;
   divisionId?: string | null;
+  /** One subject only (subject id); null/absent = every subject. */
+  subjectId?: string | null;
   stream?: "ARTS" | "SCIENCE" | null;
   gender?: "MALE" | "FEMALE" | null;
   statusMode?: "OFFICIAL" | "PROVISIONAL";

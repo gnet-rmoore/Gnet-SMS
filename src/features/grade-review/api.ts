@@ -15,6 +15,7 @@ function reportQuery(filters: ReportFilters & { section?: string }): string {
   if (filters.classId) q.set("classId", filters.classId);
   if (filters.gradeLevelId) q.set("gradeLevelId", filters.gradeLevelId);
   if (filters.divisionId) q.set("divisionId", filters.divisionId);
+  if (filters.subjectId) q.set("subjectId", filters.subjectId);
   if (filters.stream) q.set("stream", filters.stream);
   if (filters.gender) q.set("gender", filters.gender);
   if (filters.statusMode) q.set("statusMode", filters.statusMode);

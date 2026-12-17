@@ -393,10 +393,19 @@ async function loadContext(
   const allSubjectRooms = yearClassrooms.filter((room) => Boolean(room.subjectId));
   const subjectRooms = allSubjectRooms.filter(
     (room) =>
-      !input.classId ||
-      room.id === input.classId ||
-      room.parentClassroomId === input.classId
+      (!input.classId ||
+        room.id === input.classId ||
+        room.parentClassroomId === input.classId) &&
+      // One subject only; everything below (expected cells, entries, teacher
+      // stats, audits) is derived from these rooms, so the filter is uniform.
+      (!input.subjectId || String(room.subjectId) === input.subjectId)
   );
+  if (input.subjectId && !subjectRooms.length) {
+    warnings.push({
+      code: "SUBJECT_NOT_IN_SCOPE",
+      message: "The selected subject has no gradebook in this report scope.",
+    });
+  }
   const scopedRoomIds = new Set(subjectRooms.map((room) => room.id));
 
   const roomStudentIds = new Map<string, string[]>();
@@ -914,6 +923,7 @@ async function loadContext(
       classId: input.classId,
       gradeLevelId: input.gradeLevelId,
       divisionId: input.divisionId,
+      subjectId: input.subjectId,
       stream: input.stream,
       gender: input.gender,
     },
