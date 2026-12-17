@@ -9,6 +9,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import QRCode from "qrcode";
 import { useAuthStore } from "../../../store/authStore";
 import { GradeSheetTemplate } from "../../../components/GradeSheetTemplates";
 import { ReportCardTemplate } from "../../../components/ReportCardTemplates";
@@ -278,6 +279,78 @@ export function DocumentPreview({
       ? [selectedStudent]
       : [];
   const previewTruncated = showAll && students.length > MAX_PREVIEW_ALL;
+
+  // QR verification: the code is stable per (student, exam, assessment set),
+  // so issuing it here reuses exactly the code the printed sheet carries.
+  const verificationCache = React.useRef(
+    new Map<string, { code: string; url: string; qrDataUrl: string }>()
+  );
+  const [, bumpVerification] = React.useState(0);
+  const verificationKeyFor = (studentId: string, assessmentIds: string[]) =>
+    `${studentId}:${assessmentIds.join(",")}`;
+  React.useEffect(() => {
+    if (kind !== "GRADE_SHEET" || !examId || !accessToken || !ranking) return;
+    let cancelled = false;
+    const targets = previewStudents
+      .map((student) => ({
+        id: student.id,
+        assessmentIds:
+          ranking.sheets
+            .get(student.id)
+            ?.assessments.map((assessment) => assessment.id) || [],
+      }))
+      .filter((target) => target.assessmentIds.length > 0)
+      .filter(
+        (target) =>
+          !verificationCache.current.has(
+            verificationKeyFor(target.id, target.assessmentIds)
+          )
+      );
+    if (!targets.length) return;
+    (async () => {
+      for (let index = 0; index < targets.length; index += 4) {
+        const chunk = targets.slice(index, index + 4);
+        const results = await Promise.all(
+          chunk.map(async (target) => {
+            try {
+              const res = await fetch(`/api/exams/${examId}/gradesheet/verification`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${accessToken}`,
+                },
+                body: JSON.stringify({
+                  studentId: target.id,
+                  assessmentIds: target.assessmentIds,
+                }),
+              });
+              if (!res.ok) return null;
+              const data = await res.json();
+              if (!data?.url) return null;
+              const qrDataUrl = await QRCode.toDataURL(String(data.url), {
+                margin: 1,
+                width: 180,
+              });
+              return [
+                verificationKeyFor(target.id, target.assessmentIds),
+                { code: String(data.code || ""), url: String(data.url), qrDataUrl },
+              ] as const;
+            } catch {
+              return null;
+            }
+          })
+        );
+        if (cancelled) return;
+        for (const result of results) {
+          if (result) verificationCache.current.set(result[0], result[1]);
+        }
+        if (results.some(Boolean)) bumpVerification((value) => value + 1);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, examId, accessToken, ranking, previewStudents]);
 
   // Multi-page booklets: count the rendered pages for the pager label.
   React.useEffect(() => {
@@ -600,6 +673,12 @@ export function DocumentPreview({
                           }}
                           periodSettings={periodSettings}
                           data={sheet.data}
+                          verification={verificationCache.current.get(
+                            verificationKeyFor(
+                              student.id,
+                              (sheet.assessments || []).map((assessment) => assessment.id)
+                            )
+                          )}
                           academicYearLabel={academicYearLabel(calendar) || undefined}
                           admissionNo={student.studentNumber || null}
                           classLabel={classroomName}

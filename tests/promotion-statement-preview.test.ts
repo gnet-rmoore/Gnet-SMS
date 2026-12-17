@@ -87,9 +87,17 @@ check("the preview tab is gated to School Admin, Principal and VPI", () => {
   assert.ok(page.includes("parsePreviewSelection(params)"));
 });
 
-check("the preview never issues a verification code", () => {
+check("the preview shows the same stable verification QR as the printed sheet", () => {
   const preview = read("src/features/student-documents/components/DocumentPreview.tsx");
-  assert.ok(!/gradesheetVerification|issueFor/.test(preview));
+  assert.ok(
+    preview.includes("/gradesheet/verification"),
+    "uses the stable issue-or-fetch endpoint"
+  );
+  assert.ok(preview.includes("QRCode.toDataURL"), "renders the QR in-app");
+  assert.ok(
+    preview.includes("verificationKeyFor"),
+    "caches the code per learner and assessment set"
+  );
 });
 
 check("preview and generation share the same builders", () => {
