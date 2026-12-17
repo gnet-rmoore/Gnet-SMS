@@ -105,7 +105,11 @@ jobs:
                 sudo -n journalctl --vacuum-size=200M 2>/dev/null || true
                 docker builder prune -af || true
                 docker image prune -af || true
-                git pull --ff-only
+                git fetch origin main
+                git merge --ff-only origin/main || {
+                  echo '::warning::deploy checkout diverged from origin/main - resetting to the pushed state'
+                  git reset --hard origin/main
+                }
                 touch .env
                 if ! grep -Eq '^PARENT_PAC_SECRET=.+$' .env; then
                   sed -i '/^PARENT_PAC_SECRET=/d' .env
