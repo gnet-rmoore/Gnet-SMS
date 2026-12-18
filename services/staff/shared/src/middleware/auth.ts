@@ -175,6 +175,21 @@ export const requireCapability = (capabilityKey: string, legacyRoles: string[]) 
   };
 };
 
+/**
+ * Block account-security mutations (password, MFA, email, recovery codes…)
+ * from an impersonated session: the impersonator must never be able to change
+ * the target's credentials and lock them out.
+ */
+export const requireNotImpersonating = (req: any, res: Response, next: NextFunction) => {
+  if (req.user?.impersonatedBy) {
+    return res.status(403).json({
+      error: "This action is not available while impersonating.",
+      code: "IMPERSONATION_FORBIDDEN",
+    });
+  }
+  return next();
+};
+
 export const requireSelfOrRoles = (allowedRoles: string[]) => {
   return (req: any, res: Response, next: NextFunction) => {
     const user = req.user;
