@@ -16,7 +16,12 @@ import {
   DEFAULT_ROLE_CAPABILITIES as IDENTITY_DEFAULTS,
 } from "../services/identity/src/lib/capabilities.ts";
 import { DEFAULT_ROLE_CAPABILITIES as SPA_DEFAULTS } from "../src/lib/capabilities.ts";
-import { requireNotImpersonating } from "../services/shared/src/middleware/auth.ts";
+import {
+  requireCapability,
+  requireNotImpersonating,
+  requireRoles,
+  requireTenant,
+} from "../services/shared/src/middleware/auth.ts";
 import {
   SUPER_ADMIN_IMPERSONATION_END,
   impersonationEndPath,
@@ -176,38 +181,77 @@ assert(
 );
 assert(impersonationClaimsForRefresh(null) === null, "normal sessions refresh without claims");
 
-function runImpersonationGuard(user: any) {
+function runGuard(guard: any, user: any, extra: Record<string, any> = {}) {
   let status: number | null = null;
-  let body: any = null;
   let passed = false;
   const res = {
     status(code: number) {
       status = code;
       return this;
     },
-    json(payload: any) {
-      body = payload;
+    json() {
       return this;
     },
   };
-  requireNotImpersonating({ user }, res as any, () => {
+  guard({ user, ...extra }, res as any, () => {
     passed = true;
   });
-  return { status, body, passed };
+  return { status, passed };
 }
 
-assert(runImpersonationGuard({}).passed, "normal sessions pass the impersonation guard");
+const platformUser = {
+  id: "t1",
+  role: "TEACHER",
+  schoolId: "school-2",
+  impersonatedBy: "sa-1",
+  impersonationScope: "PLATFORM",
+  capabilities: [] as string[],
+};
+const schoolUser = {
+  id: "t1",
+  role: "TEACHER",
+  schoolId: "school-2",
+  impersonatedBy: "principal-1",
+  capabilities: [] as string[],
+};
+
+assert(runGuard(requireNotImpersonating, {}).passed, "normal sessions pass the impersonation guard");
 assert(
-  runImpersonationGuard({ impersonatedBy: "sa-1" }).status === 403,
+  runGuard(requireNotImpersonating, { impersonatedBy: "sa-1" }).status === 403,
   "school-level impersonation is blocked from credential changes"
 );
 assert(
-  runImpersonationGuard({ impersonatedBy: "sa-1", impersonationScope: "SCHOOL" }).status === 403,
+  runGuard(requireNotImpersonating, { impersonatedBy: "sa-1", impersonationScope: "SCHOOL" })
+    .status === 403,
   "an explicit school scope stays blocked"
 );
 assert(
-  runImpersonationGuard({ impersonatedBy: "sa-1", impersonationScope: "PLATFORM" }).passed,
+  runGuard(requireNotImpersonating, platformUser).passed,
   "Super Admin impersonation keeps full operator rights"
+);
+assert(
+  runGuard(requireRoles(["SCHOOL_ADMIN"]), platformUser).passed,
+  "platform impersonation bypasses role allow-lists"
+);
+assert(
+  !runGuard(requireRoles(["SCHOOL_ADMIN"]), schoolUser).passed,
+  "school impersonation still obeys role allow-lists"
+);
+assert(
+  runGuard(requireCapability("action.fees.manage", []), platformUser).passed,
+  "platform impersonation bypasses capability checks"
+);
+assert(
+  !runGuard(requireCapability("action.fees.manage", []), schoolUser).passed,
+  "school impersonation still obeys capability checks"
+);
+assert(
+  runGuard(requireTenant, platformUser, { params: { schoolId: "other-school" } }).passed,
+  "platform impersonation can reach any tenant"
+);
+assert(
+  !runGuard(requireTenant, schoolUser, { params: { schoolId: "other-school" } }).passed,
+  "school impersonation stays tenant-scoped"
 );
 assert(
   impersonationClaimsForRefresh({

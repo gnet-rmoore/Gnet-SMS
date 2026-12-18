@@ -50,10 +50,14 @@ export const ProtectedRoute = ({
   const { accessToken, user, school, capabilities, entitlements, logout, impersonation } = useAuthStore();
   const location = useLocation();
   const onChangePasswordRoute = location.pathname === CHANGE_PASSWORD_PATH;
+  // Super Admin impersonation keeps full platform authority: do not gate it by
+  // the target's role, capabilities, plan, or school status.
+  const platformImpersonation = impersonation?.scope === "PLATFORM";
 
   const schoolBlocked =
     Boolean(accessToken) &&
     user?.role !== "SUPER_ADMIN" &&
+    !platformImpersonation &&
     Boolean(school) &&
     !isSchoolLoginAllowed(school?.status, school?.trialEndsAt ?? null);
 
@@ -96,7 +100,7 @@ export const ProtectedRoute = ({
     return <Navigate to={CHANGE_PASSWORD_PATH} replace />;
   }
 
-  if (allowedRoles && user && !allowedRoles.includes(user.role)) {
+  if (!platformImpersonation && allowedRoles && user && !allowedRoles.includes(user.role)) {
     // Custom roles are validated by their granted capabilities below, not the
     // static built-in role allowlists baked into route definitions.
     if (!isCustomRoleValue(user.role)) {
@@ -111,7 +115,7 @@ export const ProtectedRoute = ({
   }
 
   // When session has capabilities, enforce nav/action caps (legacy sessions without caps skip).
-  if (user?.role !== "SUPER_ADMIN" && Array.isArray(capabilities)) {
+  if (user?.role !== "SUPER_ADMIN" && !platformImpersonation && Array.isArray(capabilities)) {
     const customRole = isCustomRoleValue(user.role);
     const cap =
       requiredCapability ||
@@ -170,7 +174,7 @@ export const ProtectedRoute = ({
     }
   }
 
-  if (user?.role !== "SUPER_ADMIN" && Array.isArray(entitlements)) {
+  if (user?.role !== "SUPER_ADMIN" && !platformImpersonation && Array.isArray(entitlements)) {
     const feature = entitlementForPath(location.pathname, school?.slug || undefined);
     if (feature && !hasPlanAccess(entitlements, feature)) {
       return (

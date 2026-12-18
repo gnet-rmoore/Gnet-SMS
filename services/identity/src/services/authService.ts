@@ -4,6 +4,7 @@ import prisma from "../lib/prisma";
 import { getJwtAccessSecret, getSuperAdminJwtSecret, ACCESS_TOKEN_TTL } from "../middleware/auth";
 import { isSchoolLoginAllowed, isTrialExpired } from "../domain/schoolStatus";
 import { capabilityService } from "./capabilityService";
+import { CAPABILITY_CATALOG } from "../lib/capabilities";
 import { normalizeSaPlatformRole, capabilitiesForSaRole } from "../domain/saCapabilities";
 import { getMaintenanceGate } from "./platformOpsService";
 import { emailAuthService } from "./emailAuthService";
@@ -247,7 +248,11 @@ export const authService = {
         }
       );
     }
-    const capabilities = await capabilityService.resolveEffective(user.schoolId, user.role);
+    let capabilities = await capabilityService.resolveEffective(user.schoolId, user.role);
+    if (impersonation?.impersonationScope === "PLATFORM") {
+      // Super Admin impersonation keeps the full platform capability set.
+      capabilities = CAPABILITY_CATALOG.map((c) => c.key);
+    }
     const commercial = user.schoolId ? await getSchoolCommercialContext(user.schoolId) : null;
     // A refresh of an impersonated session keeps the impersonation marker and
     // is capped by the original window. Without this the marker is silently

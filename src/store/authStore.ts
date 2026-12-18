@@ -86,6 +86,8 @@ export type ImpersonationMeta = {
   endPath?: string;
   /** Where to return after ending the impersonation. */
   returnTo?: string;
+  /** PLATFORM = Super Admin impersonation (full operator authority). */
+  scope?: "PLATFORM" | "SCHOOL";
 };
 
 type SessionSnapshot = {
@@ -135,6 +137,7 @@ interface AuthState {
     impersonationId?: string;
     endPath?: string;
     returnTo?: string;
+    scope?: "PLATFORM" | "SCHOOL";
   }) => void;
   endImpersonation: () => void;
   /** Clear a persisted impersonation that has no usable backup (browser restart). */
@@ -233,6 +236,7 @@ export const useAuthStore = create<AuthState>()(
               : {}),
             ...(payload.endPath ? { endPath: payload.endPath } : {}),
             ...(payload.returnTo ? { returnTo: payload.returnTo } : {}),
+            ...(payload.scope ? { scope: payload.scope } : {}),
           },
         });
       },

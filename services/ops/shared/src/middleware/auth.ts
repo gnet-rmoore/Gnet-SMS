@@ -95,10 +95,18 @@ export const authenticateSuperAdmin = (req: any, res: Response, next: NextFuncti
   }
 };
 
+/**
+ * Super Admin impersonation keeps full platform authority: the token carries a
+ * signed `impersonationScope: "PLATFORM"` claim. School-level impersonation
+ * never does, so tenant safety rules still apply to it.
+ */
+export const isPlatformImpersonation = (user: any): boolean =>
+  Boolean(user?.impersonatedBy && user?.impersonationScope === "PLATFORM");
+
 export const requireTenant = (req: any, res: Response, next: NextFunction) => {
   const user = req.user;
   if (!user) return res.status(401).json({ error: "Unauthorized" });
-  if (user.role === "SUPER_ADMIN") return next();
+  if (user.role === "SUPER_ADMIN" || isPlatformImpersonation(user)) return next();
 
   const schoolId = req.params.schoolId || req.query.schoolId || req.body?.schoolId;
   if (!schoolId) return res.status(403).json({ error: "Forbidden: Tenant context required" });
@@ -111,7 +119,7 @@ export const requireTenant = (req: any, res: Response, next: NextFunction) => {
 export const requireSchoolMembership = (req: any, res: Response, next: NextFunction) => {
   const user = req.user;
   if (!user) return res.status(401).json({ error: "Unauthorized" });
-  if (user.role === "SUPER_ADMIN") return next();
+  if (user.role === "SUPER_ADMIN" || isPlatformImpersonation(user)) return next();
   if (!user.schoolId) return res.status(403).json({ error: "Forbidden: Tenant context required" });
   next();
 };
@@ -123,7 +131,7 @@ export const requireResourceTenant = (
     try {
       const user = req.user;
       if (!user) return res.status(401).json({ error: "Unauthorized" });
-      if (user.role === "SUPER_ADMIN") return next();
+      if (user.role === "SUPER_ADMIN" || isPlatformImpersonation(user)) return next();
 
       const resourceSchoolId = await loadSchoolId(req);
       if (!resourceSchoolId) return res.status(404).json({ error: "Resource not found" });
@@ -149,6 +157,7 @@ export const requireRoles = (allowedRoles: string[]) => {
       }
       return next();
     }
+    if (isPlatformImpersonation(user)) return next();
     if (!allowedRoles.includes(user.role)) {
       return res.status(403).json({ error: "Forbidden: Insufficient privileges" });
     }
@@ -161,7 +170,7 @@ export const requireCapability = (capabilityKey: string, legacyRoles: string[]) 
   return (req: any, res: Response, next: NextFunction) => {
     const user = req.user;
     if (!user) return res.status(401).json({ error: "Unauthorized" });
-    if (user.role === "SUPER_ADMIN") return next();
+    if (user.role === "SUPER_ADMIN" || isPlatformImpersonation(user)) return next();
     if (Array.isArray(user.capabilities)) {
       if (!user.capabilities.includes(capabilityKey)) {
         return res.status(403).json({ error: "Forbidden: Insufficient privileges" });
@@ -199,7 +208,7 @@ export const requireSelfOrRoles = (allowedRoles: string[]) => {
   return (req: any, res: Response, next: NextFunction) => {
     const user = req.user;
     if (!user) return res.status(401).json({ error: "Unauthorized" });
-    if (user.role === "SUPER_ADMIN") return next();
+    if (user.role === "SUPER_ADMIN" || isPlatformImpersonation(user)) return next();
 
     const targetUserId =
       req.params.userId || req.params.studentId || req.params.parentId ||

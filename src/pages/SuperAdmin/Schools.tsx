@@ -88,6 +88,7 @@ export const Schools = () => {
         reason: data.reason,
         expiresAt: data.expiresAt,
         impersonationId: data.impersonationId,
+        scope: "PLATFORM",
       });
       window.location.href = typeof window !== "undefined"
         ? window.location.origin + "/" + (data.school?.slug || "") + "/dashboard"

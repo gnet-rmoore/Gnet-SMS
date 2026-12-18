@@ -5,6 +5,7 @@ import prisma from "../lib/prisma";
 import { logSystemEvent } from "../utils/logger";
 import { getJwtAccessSecret } from "../middleware/auth";
 import { capabilityService } from "./capabilityService";
+import { CAPABILITY_CATALOG } from "../lib/capabilities";
 import { backfillIdentityNumbers } from "./idNumberService";
 import { isSchoolLoginAllowed } from "../domain/schoolStatus";
 import { isRegistrationEmailConfirmationRequired } from "../domain/registrationEmailPolicy";
@@ -1412,7 +1413,8 @@ export const platformOpsService = {
       throw Object.assign(new Error("School is not login-allowed"), { status: 403 });
     }
 
-    const capabilities = await capabilityService.resolveEffective(target.schoolId, target.role);
+    // Platform impersonation is a Super Admin session: grant every capability.
+    const capabilities = CAPABILITY_CATALOG.map((c) => c.key);
     const expiresAt = new Date(Date.now() + minutes * 60 * 1000);
     const impersonationId = crypto.randomUUID();
     const accessToken = jwt.sign(
@@ -1507,7 +1509,8 @@ export const platformOpsService = {
       throw Object.assign(new Error("Target not found"), { status: 404 });
     }
 
-    const capabilities = await capabilityService.resolveEffective(schoolId, targetWithSchool.role);
+    // Platform impersonation is a Super Admin session: grant every capability.
+    const capabilities = CAPABILITY_CATALOG.map((c) => c.key);
     const expiresAt = new Date(Date.now() + minutes * 60 * 1000);
     const impersonationId = crypto.randomUUID();
     const accessToken = jwt.sign(

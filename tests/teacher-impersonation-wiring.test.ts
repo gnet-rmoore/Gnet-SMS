@@ -210,6 +210,32 @@ assert(
   "the platform scope survives a session refresh"
 );
 assert(
+  sharedAuth.includes("isPlatformImpersonation"),
+  "platform impersonation is recognized centrally"
+);
+assert(
+  (sharedAuth.match(/isPlatformImpersonation\(user\)/g) || []).length >= 5,
+  "tenant, role, capability and self guards exempt platform impersonation"
+);
+assert(
+  platformOps.includes("CAPABILITY_CATALOG.map"),
+  "platform impersonation receives the full capability set"
+);
+assert(
+  authService.includes('impersonationScope === "PLATFORM"'),
+  "refreshes keep the full capability set for platform impersonation"
+);
+
+const protectedRoute = read("src/components/ProtectedRoute.tsx");
+assert(
+  protectedRoute.includes("platformImpersonation"),
+  "the SPA bypasses role/capability/plan gates for platform impersonation"
+);
+assert(
+  store.includes('scope?: "PLATFORM" | "SCHOOL"'),
+  "the store persists the impersonation scope"
+);
+assert(
   impersonationDomain.includes("IMPERSONATION_BLOCKED_ACTOR_ROLES"),
   "non-staff roles are refused even when a custom role grants the capability"
 );
