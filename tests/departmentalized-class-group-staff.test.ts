@@ -72,6 +72,7 @@ const fakePrisma = {
       memberCreateCalls.push(args);
       return args;
     },
+    findUnique: async () => null,
     findMany: async () => [],
     deleteMany: async (args: any) => {
       memberDeleteCalls.push(args);
@@ -185,7 +186,12 @@ for (const role of ["TEACHER", "CO_TEACHER", "ASSISTANT"]) {
   );
 }
 existingClassroom = { ...existingClassroom, subjectId: "subject-1" };
-assert.equal((await classroomService.addMember("classroom-legacy", "t1", "TEACHER"))?.data.role, "TEACHER");
+await classroomService.addMember("classroom-legacy", "t1", "TEACHER");
+assert.equal(
+  memberUpsertCalls[memberUpsertCalls.length - 1]?.update.role,
+  "TEACHER",
+  "adding a member upserts the requested role"
+);
 
 existingClassroom = {
   id: "classroom-switch",
@@ -241,7 +247,10 @@ assert.deepEqual(prefixQuery.where.OR[1], {
 assert.equal(updateCalls.length, updateCountBeforePrefix + 1);
 assert.equal(updateCalls[updateCalls.length - 1].data.propagateSupportStaff, false);
 
-const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+// Normalize line endings: the assertions below match on "\n" and the checkout
+// may be CRLF (Windows) while CI is LF.
+const source = (path: string) =>
+  readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const createModal = source("../src/features/classrooms/components/CreateClassroomModal.tsx");
 const editModal = source("../src/features/classrooms/components/EditClassroomModal.tsx");
 const classroomsPage = source("../src/features/classrooms/Page.tsx");
