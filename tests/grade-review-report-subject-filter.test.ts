@@ -70,6 +70,18 @@ check("qualifications, rosters and promotion follow the subject report", () => {
     "breakdown rosters are scoped"
   );
   assert.ok(
+    /!input\.subjectId \|\| scopedRoomIds\.has\(entry\.classId\)/.test(service),
+    "raw entries follow the subject filter"
+  );
+  assert.ok(
+    /!input\.subjectId \|\| scopedRoomIds\.has\(batch\.classId\)/.test(service),
+    "submission batches follow the subject filter"
+  );
+  assert.ok(
+    service.includes("classMemberIds.has(dimension.studentId)"),
+    "the class roster includes the learners of the class's rooms"
+  );
+  assert.ok(
     service.includes("if (context.subjectScoped) return [];"),
     "a promotion is never recommended from one subject"
   );

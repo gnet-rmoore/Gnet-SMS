@@ -444,6 +444,8 @@ async function loadContext(
   }
 
   const studentIdsFromRooms = [...roomStudentIds.values()].flat();
+  /** Every learner sitting in one of the scoped class rooms. */
+  const classMemberIds = new Set(studentIdsFromRooms);
   const teacherIdsFromRooms = [...teacherRolesByRoom.values()]
     .flat()
     .map((member) => member.userId);
@@ -494,7 +496,10 @@ async function loadContext(
         !input.classId ||
         entry.classId === input.classId ||
         scopedRoomIds.has(entry.classId)
-    );
+    )
+    // The subject filter must reach the raw rows too: they feed teacher
+    // stats, incomplete checks and the audit, not only the outcomes.
+    .filter((entry) => !input.subjectId || scopedRoomIds.has(entry.classId));
 
   const batches = components.length
     ? (
@@ -511,9 +516,12 @@ async function loadContext(
         // Same class scope as the entries: a class filter must not leak other
         // classes' batches into review times or the backlog recommendation.
         (batch) =>
-          !input.classId ||
-          batch.classId === input.classId ||
-          scopedRoomIds.has(batch.classId)
+          (!input.classId ||
+            batch.classId === input.classId ||
+            scopedRoomIds.has(batch.classId)) &&
+          // Same subject scope as the entries: a subject report must not
+          // count other subjects' submissions in its backlog or review times.
+          (!input.subjectId || scopedRoomIds.has(batch.classId))
       )
     : [];
 
@@ -578,9 +586,14 @@ async function loadContext(
       .filter((dimension) => !input.divisionId || dimension.divisionId === input.divisionId)
       // A class report is about that class: without this, rates and the class
       // breakdown counted every student in the school matching the other
-      // filters. The class here is a homeroom (the class picker lists only
-      // homerooms) and `classId` on a dimension is its homeroom.
-      .filter((dimension) => !input.classId || dimension.classId === input.classId)
+      // filters. A learner counts when their homeroom is the class or they sit
+      // in one of its rooms.
+      .filter(
+        (dimension) =>
+          !input.classId ||
+          dimension.classId === input.classId ||
+          classMemberIds.has(dimension.studentId)
+      )
       .map((dimension) => dimension.studentId)
   );
 
