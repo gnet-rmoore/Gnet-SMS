@@ -15,6 +15,7 @@ function actorFrom(req: Request) {
     schoolId: user.schoolId,
     capabilities: user.capabilities,
     impersonatedBy: user.impersonatedBy,
+    impersonationScope: user.impersonationScope,
   };
 }
 

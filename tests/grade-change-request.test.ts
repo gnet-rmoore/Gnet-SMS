@@ -97,6 +97,22 @@ check("confirmation while impersonating is refused", () => {
   assert.equal((result as any).code, "IMPERSONATION_FORBIDDEN");
 });
 
+check("Super Admin platform impersonation keeps confirm authority", () => {
+  assert.deepEqual(
+    canConfirmRequest(ref(), ctx({ impersonating: true, platformImpersonation: true })),
+    { ok: true }
+  );
+});
+
+check("platform impersonation cannot confirm a request it made as the same user", () => {
+  const result = canConfirmRequest(
+    ref(),
+    ctx({ actorId: "staff-a", impersonating: true, platformImpersonation: true })
+  );
+  assert.equal(result.ok, false);
+  assert.equal((result as any).code, "SELF_CONFIRM_FORBIDDEN");
+});
+
 check("a request from another school cannot be confirmed", () => {
   const result = canConfirmRequest(ref(), ctx({ actorSchoolId: "school-2" }));
   assert.equal((result as any).code, "CROSS_TENANT");

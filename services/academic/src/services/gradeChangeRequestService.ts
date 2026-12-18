@@ -57,6 +57,8 @@ export type RequestActor = {
   schoolId?: string | null;
   capabilities?: string[];
   impersonatedBy?: string | null;
+  /** "PLATFORM" for Super Admin impersonation (full operator authority). */
+  impersonationScope?: string | null;
 };
 
 function httpError(
@@ -75,6 +77,7 @@ function actorContext(actor: RequestActor) {
     actorRole: actor.role,
     capabilities: actor.capabilities,
     impersonating: Boolean(actor.impersonatedBy),
+    platformImpersonation: actor.impersonationScope === "PLATFORM",
   };
 }
 
@@ -83,7 +86,8 @@ function assertRealIdentity(
   context: { schoolId?: string | null; requestId?: string; action: string }
 ) {
   // G4: impersonation must not let one operator play both staff members.
-  if (actor.impersonatedBy) {
+  // Super Admin impersonation keeps full platform authority, so it is exempt.
+  if (actor.impersonatedBy && actor.impersonationScope !== "PLATFORM") {
     // Leave a trace of the refused attempt before rejecting it.
     if (context.schoolId) {
       void (prisma as any).gradeAudit

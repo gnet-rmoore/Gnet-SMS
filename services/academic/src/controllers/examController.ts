@@ -599,6 +599,7 @@ export const examController = {
           schoolId: user.schoolId,
           capabilities: user.capabilities,
           impersonatedBy: user.impersonatedBy,
+          impersonationScope: user.impersonationScope,
         },
         String((req as any).resourceSchoolId || user.schoolId || ""),
         {

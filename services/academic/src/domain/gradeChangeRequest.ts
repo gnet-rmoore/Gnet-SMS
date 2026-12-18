@@ -66,6 +66,8 @@ export type DecisionContext = {
   actorRole: string;
   capabilities?: string[] | null;
   impersonating?: boolean;
+  /** True when the impersonation is a Super Admin platform session. */
+  platformImpersonation?: boolean;
   now?: Date;
 };
 
@@ -100,7 +102,8 @@ export function canConfirmRequest(
     return { ok: false, code: "FORBIDDEN", message: "You cannot confirm grade changes." };
   }
   // One operator must not be able to play both roles through impersonation.
-  if (ctx.impersonating) {
+  // Super Admin platform impersonation keeps full operator authority.
+  if (ctx.impersonating && !ctx.platformImpersonation) {
     return {
       ok: false,
       code: "IMPERSONATION_FORBIDDEN",
