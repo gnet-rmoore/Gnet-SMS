@@ -19,6 +19,8 @@ export type ReportScopeInput = {
   divisionId: string | null;
   /** One subject only (subject id); null = every subject. */
   subjectId: string | null;
+  /** One teacher only (user id); null = every teacher. */
+  teacherId: string | null;
   stream: "ARTS" | "SCIENCE" | null;
   gender: "MALE" | "FEMALE" | null;
   statusMode: ReportStatusMode;
@@ -49,6 +51,7 @@ export function parseReportScopeQuery(query: Record<string, unknown>): ReportSco
     "gradeLevelId",
     "divisionId",
     "subjectId",
+    "teacherId",
     "stream",
     "gender",
     "statusMode",
@@ -109,6 +112,7 @@ export function parseReportScopeQuery(query: Record<string, unknown>): ReportSco
     gradeLevelId: text(query.gradeLevelId),
     divisionId: text(query.divisionId),
     subjectId: text(query.subjectId),
+    teacherId: text(query.teacherId),
     stream: (streamRaw as "ARTS" | "SCIENCE" | null) ?? null,
     gender: (genderRaw as "MALE" | "FEMALE" | null) ?? null,
     statusMode: statusModeRaw,
@@ -130,6 +134,7 @@ export function reportScopeKey(scope: ReportScopeInput): string {
     gradeLevelId: scope.gradeLevelId,
     divisionId: scope.divisionId,
     subjectId: scope.subjectId,
+    teacherId: scope.teacherId,
     stream: scope.stream,
     gender: scope.gender,
     statusMode: scope.statusMode,

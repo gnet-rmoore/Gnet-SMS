@@ -1,13 +1,15 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
   ArrowRight,
   Award,
   BarChart3,
+  Bookmark,
   CalendarDays,
   CheckCircle2,
+  Copy,
   Download,
   FileText,
   GraduationCap,
@@ -16,7 +18,9 @@ import {
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Trash2,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import { useAuthStore } from "../../../store/authStore";
@@ -24,6 +28,21 @@ import { useAcademicCalendarQuery } from "../../academics-shared/calendar/useAca
 import { curriculumApi } from "../../curriculum/api";
 import { unwrapItems } from "../../../lib/apiEnvelope";
 import { gradeReviewApi } from "../api";
+import {
+  activeReportFilterChips,
+  clearReportFilter,
+  parseReportFilters,
+  resetReportFilters,
+  writeReportFilters,
+} from "./lib/reportFiltersUrl";
+import {
+  loadSavedViews,
+  removeSavedView,
+  savedViewsStorageKey,
+  storeSavedViews,
+  upsertSavedView,
+  type SavedReportView,
+} from "./lib/savedReportViews";
 import { useGradeReviewReportsQuery, type ReportSectionId } from "./useGradeReviewReportsQuery";
 import type {
   BreakdownRow,
@@ -435,29 +454,36 @@ export function ReportsTab() {
   const { t } = useTranslation("pages");
   const r = (key: string, fallback: string) =>
     t(`gradeReview.reports.${key}`, { defaultValue: fallback });
-  const { school } = useAuthStore();
+  const { school, user } = useAuthStore();
   const { periods, activePeriod, loading: calendarLoading } = useAcademicCalendarQuery();
-  const [filters, setFilters] = React.useState<ReportFilters>({
-    scopeType: "PERIOD",
-    // Review-time reporting: include marks that are submitted and still
-    // awaiting a decision so the numbers move as grades come in.
-    statusMode: "PROVISIONAL",
-    topN: 10,
-    page: 1,
-    pageSize: 25,
-  });
+  // Every filter lives in the URL: reports are shareable, bookmarkable and
+  // survive reload/Back exactly as shown.
+  const [params, setParams] = useSearchParams();
+  const filters = React.useMemo(() => parseReportFilters(params), [params]);
   const [classrooms, setClassrooms] = React.useState<Array<{ id: string; name: string; subjectId?: string | null }>>([]);
   const [divisions, setDivisions] = React.useState<Array<{ id: string; name: string }>>([]);
   const [subjects, setSubjects] = React.useState<Array<{ id: string; name: string; code?: string | null }>>([]);
+  const [gradeLevels, setGradeLevels] = React.useState<Array<{ id: string; name: string }>>([]);
+  const [teachers, setTeachers] = React.useState<Array<{ id: string; name: string }>>([]);
+  const [exportSection, setExportSection] = React.useState("");
+  const [copied, setCopied] = React.useState(false);
+  const storageKey = savedViewsStorageKey(school?.id || "", user?.id || "");
+  const [savedViews, setSavedViews] = React.useState<SavedReportView[]>([]);
+  const [viewName, setViewName] = React.useState("");
+  const [selectedViewId, setSelectedViewId] = React.useState("");
 
   React.useEffect(() => {
-    if (!filters.periodId && (activePeriod?.id || periods[0]?.id)) {
-      setFilters((previous) => ({
-        ...previous,
-        periodId: String(activePeriod?.id || periods[0]?.id),
-      }));
-    }
-  }, [activePeriod?.id, periods, filters.periodId]);
+    setSavedViews(loadSavedViews(storageKey));
+  }, [storageKey]);
+
+  React.useEffect(() => {
+    if (filters.periodId) return;
+    const next = String(activePeriod?.id || periods[0]?.id || "");
+    if (!next) return;
+    setParams(writeReportFilters(params, { ...filters, periodId: next }), {
+      replace: true,
+    });
+  }, [activePeriod?.id, periods, filters, params, setParams]);
 
   React.useEffect(() => {
     if (!school?.id) return;
@@ -471,6 +497,29 @@ export function ReportsTab() {
       if (!cancelled) setDivisions(Array.isArray(rows) ? rows : []);
     }).catch(() => {
       if (!cancelled) setDivisions([]);
+    });
+    void gradeReviewApi.fetchReportGradeLevels(school.id).then((raw: any) => {
+      if (cancelled) return;
+      const list = Array.isArray(raw) ? raw : unwrapItems<any>(raw);
+      setGradeLevels(
+        (Array.isArray(list) ? list : [])
+          .filter((level: any) => level?.id)
+          .map((level: any) => ({ id: String(level.id), name: String(level.name || level.id) }))
+          .sort((a, b) => a.name.localeCompare(b.name))
+      );
+    }).catch(() => {
+      if (!cancelled) setGradeLevels([]);
+    });
+    void gradeReviewApi.fetchReportTeachers(school.id).then((rows) => {
+      if (cancelled) return;
+      setTeachers(
+        (Array.isArray(rows) ? rows : [])
+          .filter((row) => String(row.role || "").toUpperCase() === "TEACHER")
+          .map((row) => ({ id: String(row.id), name: String(row.name || row.id) }))
+          .sort((a, b) => a.name.localeCompare(b.name))
+      );
+    }).catch(() => {
+      if (!cancelled) setTeachers([]);
     });
     void curriculumApi.fetchSubjects(school.id, 1, 200).then((raw: any) => {
       if (cancelled) return;
@@ -509,18 +558,104 @@ export function ReportsTab() {
   const selectedPeriod = periods.find((period: any) => String(period.id) === String(filters.periodId));
   const components: any[] = selectedPeriod?.examComponents || [];
 
-  const update = (patch: Partial<ReportFilters>) =>
-    setFilters((previous) => ({ ...previous, ...patch, page: patch.page ?? 1 }));
+  const update = React.useCallback(
+    (patch: Partial<ReportFilters>) => {
+      setParams(
+        writeReportFilters(params, { ...filters, ...patch, page: patch.page ?? 1 }),
+        { replace: true }
+      );
+    },
+    [params, filters, setParams]
+  );
 
-  const downloadCsv = async () => {
+  const chips = activeReportFilterChips(filters);
+  const chipLabel = (key: keyof ReportFilters, value: string): string => {
+    switch (key) {
+      case "periodId":
+        return periods.find((p: any) => String(p.id) === value)?.label || "Period";
+      case "examComponentId":
+        return (
+          periods
+            .flatMap((p: any) => p.examComponents || [])
+            .find((c: any) => String(c.id) === value)?.label || "Assessment"
+        );
+      case "classId":
+        return classrooms.find((room) => room.id === value)?.name || "Class";
+      case "divisionId":
+        return divisions.find((division) => division.id === value)?.name || "Division";
+      case "gradeLevelId":
+        return gradeLevels.find((level) => level.id === value)?.name || "Grade level";
+      case "subjectId":
+        return subjects.find((subject) => subject.id === value)?.name || "Subject";
+      case "teacherId":
+        return teachers.find((teacher) => teacher.id === value)?.name || "Teacher";
+      case "stream":
+        return value === "ARTS" ? "Arts" : "Science";
+      case "gender":
+        return value === "MALE" ? "Male" : "Female";
+      case "statusMode":
+        return "Official marks only";
+      case "auditFilter":
+        return `Audit: ${value}`;
+      case "includeInactive":
+        return "Includes inactive learners";
+      default:
+        return value;
+    }
+  };
+  const clearChip = (key: keyof ReportFilters) => {
+    setParams(writeReportFilters(params, clearReportFilter(filters, key)), {
+      replace: true,
+    });
+  };
+  const resetAllFilters = () => {
+    setParams(writeReportFilters(params, resetReportFilters()), { replace: true });
+  };
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* clipboard may be unavailable */
+    }
+  };
+  const applySavedView = (id: string) => {
+    const view = savedViews.find((item) => item.id === id);
+    if (view) setParams(writeReportFilters(params, view.filters), { replace: true });
+  };
+  const saveCurrentView = () => {
+    const name = viewName.trim();
+    if (!name) return;
+    const next = upsertSavedView(savedViews, {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name,
+      filters,
+    });
+    setSavedViews(next);
+    storeSavedViews(storageKey, next);
+    setViewName("");
+  };
+  const deleteSavedView = (id: string) => {
+    const next = removeSavedView(savedViews, id);
+    setSavedViews(next);
+    storeSavedViews(storageKey, next);
+  };
+
+  const downloadCsv = async (section?: string) => {
     if (!school?.id) return;
     try {
-      const text = await gradeReviewApi.exportReportsCsv(school.id, filters);
+      const text = await gradeReviewApi.exportReportsCsv(
+        school.id,
+        section ? { ...filters, section } : filters
+      );
       const blob = new Blob([String(text || "")], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `GNET_GradeReview_${scope?.schoolYearKey || "report"}.csv`;
+      anchor.download = `GNET_GradeReview${section ? `_${section}` : ""}_${
+        scope?.schoolYearKey || "report"
+      }.csv`;
       anchor.style.display = "none";
       document.body.appendChild(anchor);
       anchor.click();
@@ -559,9 +694,26 @@ export function ReportsTab() {
               <RefreshCw className={`h-4 w-4 ${progressive.isFetching ? "animate-spin" : ""}`} />
               {r("refresh", "Refresh")}
             </button>
+            <select
+              className="min-h-10 rounded-xl border border-slate-200 bg-white px-2 text-sm font-bold text-slate-600"
+              value={exportSection}
+              onChange={(event) => setExportSection(event.target.value)}
+              aria-label={r("exportSection", "Section to export")}
+            >
+              <option value="">{r("wholeReport", "Whole report")}</option>
+              <option value="submission">Submission</option>
+              <option value="teachers">Teachers</option>
+              <option value="passFail">Pass / fail</option>
+              <option value="breakdowns">Breakdowns</option>
+              <option value="performers">Top performers</option>
+              <option value="honorroll">Honor roll</option>
+              <option value="promotion">Promotion</option>
+              <option value="teacherperformance">Teacher performance</option>
+              <option value="audit">Audit</option>
+            </select>
             <button
               type="button"
-              onClick={() => void downloadCsv()}
+              onClick={() => void downloadCsv(exportSection || undefined)}
               disabled={progressive.preparingPdf}
               className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-600 hover:bg-slate-50"
             >
@@ -649,6 +801,14 @@ export function ReportsTab() {
               ))}
             </select>
           </Field>
+          <Field label={r("gradeLevel", "Grade level")}>
+            <select className={inputClass} value={filters.gradeLevelId || ""} onChange={(event) => update({ gradeLevelId: event.target.value || null })}>
+              <option value="">{r("allGradeLevels", "All grade levels")}</option>
+              {gradeLevels.map((level) => (
+                <option key={level.id} value={level.id}>{level.name}</option>
+              ))}
+            </select>
+          </Field>
           <Field label={r("subject", "Subject")}>
             <select className={inputClass} value={filters.subjectId || ""} onChange={(event) => update({ subjectId: event.target.value || null })}>
               <option value="">{r("allSubjects", "All subjects")}</option>
@@ -657,13 +817,23 @@ export function ReportsTab() {
               ))}
             </select>
           </Field>
-          <Field label={r("stream", "Stream")}>
-            <select className={inputClass} value={filters.stream || ""} onChange={(event) => update({ stream: (event.target.value || null) as ReportFilters["stream"] })}>
-              <option value="">{r("allStreams", "All streams")}</option>
-              <option value="ARTS">Arts</option>
-              <option value="SCIENCE">Science</option>
+          <Field label={r("teacher", "Teacher")}>
+            <select className={inputClass} value={filters.teacherId || ""} onChange={(event) => update({ teacherId: event.target.value || null })}>
+              <option value="">{r("allTeachers", "All teachers")}</option>
+              {teachers.map((teacher) => (
+                <option key={teacher.id} value={teacher.id}>{teacher.name}</option>
+              ))}
             </select>
           </Field>
+          {school?.streamEnforcement ? (
+            <Field label={r("stream", "Stream")}>
+              <select className={inputClass} value={filters.stream || ""} onChange={(event) => update({ stream: (event.target.value || null) as ReportFilters["stream"] })}>
+                <option value="">{r("allStreams", "All streams")}</option>
+                <option value="ARTS">Arts</option>
+                <option value="SCIENCE">Science</option>
+              </select>
+            </Field>
+          ) : null}
           <Field label={r("gender", "Gender")}>
             <select className={inputClass} value={filters.gender || ""} onChange={(event) => update({ gender: (event.target.value || null) as ReportFilters["gender"] })}>
               <option value="">{r("allGenders", "All genders")}</option>
@@ -680,6 +850,84 @@ export function ReportsTab() {
             </select>
           </Field>
         </fieldset>
+
+        {/* Active filters: one removable chip each, plus reset and share. */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {chips.map((chip) => (
+            <button
+              key={`${chip.key}:${chip.value}`}
+              type="button"
+              onClick={() => clearChip(chip.key)}
+              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-100 hover:bg-indigo-100"
+            >
+              {chipLabel(chip.key, chip.value)}
+              <X className="h-3 w-3" />
+            </button>
+          ))}
+          {chips.length ? (
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="text-[11px] font-bold text-slate-500 underline-offset-2 hover:underline"
+            >
+              {r("resetFilters", "Reset all")}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void copyLink()}
+            className="ms-auto inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+          >
+            <Copy className="h-3 w-3" />
+            {copied ? r("linkCopied", "Link copied") : r("copyLink", "Copy link")}
+          </button>
+        </div>
+
+        {/* Saved views: named filter sets on this device. */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Bookmark className="h-4 w-4 text-slate-400" />
+          <select
+            className="h-9 rounded-xl border border-slate-200 bg-white px-2 text-sm font-bold text-slate-700"
+            value={selectedViewId}
+            onChange={(event) => {
+              setSelectedViewId(event.target.value);
+              applySavedView(event.target.value);
+            }}
+          >
+            <option value="">{r("savedViews", "Saved views")}</option>
+            {savedViews.map((view) => (
+              <option key={view.id} value={view.id}>
+                {view.name}
+              </option>
+            ))}
+          </select>
+          <input
+            value={viewName}
+            onChange={(event) => setViewName(event.target.value)}
+            placeholder={r("viewName", "Name this view…")}
+            className="h-9 w-44 rounded-xl border border-slate-200 px-2 text-sm text-slate-700"
+          />
+          <button
+            type="button"
+            onClick={saveCurrentView}
+            disabled={!viewName.trim()}
+            className="h-9 rounded-xl bg-slate-900 px-3 text-xs font-bold text-white disabled:opacity-40"
+          >
+            {r("saveView", "Save view")}
+          </button>
+          {selectedViewId ? (
+            <button
+              type="button"
+              onClick={() => {
+                deleteSavedView(selectedViewId);
+                setSelectedViewId("");
+              }}
+              className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-200 px-2 text-xs font-bold text-slate-500 hover:text-rose-600"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+        </div>
         {scope ? (
           <p className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
             <CalendarDays className="h-3.5 w-3.5 text-indigo-500" />
@@ -845,6 +1093,9 @@ export function ReportsTab() {
           <SectionGate loaded={hasSection("demographics")} title="school demographics" error={errorFor("demographics")} onRetry={() => progressive.retrySection("demographics")}>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
               <h3 className="text-sm font-extrabold tracking-tight text-slate-900">School profile & demographics</h3>
+              <p className="mt-1 text-xs font-medium text-slate-500">
+                School-wide context – it does not follow the class/subject filters.
+              </p>
               <p className="mt-1 text-sm text-slate-600">
                 {sections.demographics?.totals?.activeStudents ?? 0} active students · {sections.demographics?.totals?.teachers ?? 0} teachers · {sections.demographics?.totals?.classes ?? 0} classes · {sections.demographics?.totals?.subjectRooms ?? 0} subject rooms
               </p>

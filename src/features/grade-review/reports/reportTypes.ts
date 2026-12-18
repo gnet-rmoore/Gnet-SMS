@@ -4,6 +4,8 @@ export type ReportScopeType = "YEAR" | "PERIOD" | "COMPONENT";
 
 export type ReportFilters = {
   scopeType: ReportScopeType;
+  /** Academic year (server defaults to the active one). */
+  schoolYearId?: string | null;
   periodId?: string | null;
   examComponentId?: string | null;
   classId?: string | null;
@@ -11,10 +13,13 @@ export type ReportFilters = {
   divisionId?: string | null;
   /** One subject only (subject id); null/absent = every subject. */
   subjectId?: string | null;
+  /** One teacher only (user id); null/absent = every teacher. */
+  teacherId?: string | null;
   stream?: "ARTS" | "SCIENCE" | null;
   gender?: "MALE" | "FEMALE" | null;
   statusMode?: "OFFICIAL" | "PROVISIONAL";
   auditFilter?: string | null;
+  includeInactive?: boolean;
   topN?: number;
   page?: number;
   pageSize?: number;

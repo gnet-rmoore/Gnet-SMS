@@ -137,6 +137,8 @@ type ReportContext = {
   allowedStudentIds: Set<string>;
   /** True when the report is narrowed to one subject. */
   subjectScoped: boolean;
+  /** One teacher only (user id); null = every teacher. */
+  teacherId: string | null;
   /**
    * Minimum graded subjects for qualification lists: 1 for a one-subject
    * report (otherwise every learner fails the 3-subject rule and the
@@ -961,6 +963,7 @@ async function loadContext(
       gradeLevelId: input.gradeLevelId,
       divisionId: input.divisionId,
       subjectId: input.subjectId,
+      teacherId: input.teacherId,
       stream: input.stream,
       gender: input.gender,
     },
@@ -988,6 +991,7 @@ async function loadContext(
     dimensions,
     allowedStudentIds,
     subjectScoped,
+    teacherId: input.teacherId,
     minSubjects,
     reportRosterIds,
     expectedCells,
@@ -2439,8 +2443,12 @@ async function ensureSection(
   switch (key) {
     case "submission":
       return (entry.sections.submission = buildSubmissionCompliance(entry.context));
-    case "teachers":
-      return (entry.sections.teachers = buildTeacherRows(entry.context));
+    case "teachers": {
+      const rows = buildTeacherRows(entry.context);
+      return (entry.sections.teachers = entry.context.teacherId
+        ? rows.filter((row: Any) => row.teacherId === entry.context.teacherId)
+        : rows);
+    }
     case "passFail":
       return (entry.sections.passFail = buildPassFail(entry.context));
     case "breakdowns":
@@ -2492,12 +2500,16 @@ async function ensureSection(
         pageSize: input.pageSize,
       });
     }
-    case "teacherPerformance":
-      return (entry.sections.teacherPerformance = buildTeacherPerformance(
+    case "teacherPerformance": {
+      const rows = buildTeacherPerformance(
         entry.context,
         entry.sections.teachers || [],
         entry.auditAllRows
-      ));
+      );
+      return (entry.sections.teacherPerformance = entry.context.teacherId
+        ? rows.filter((row: Any) => row.teacherId === entry.context.teacherId)
+        : rows);
+    }
     case "trend":
       return (entry.sections.trend = buildTrend(entry.context));
     case "recommendations":

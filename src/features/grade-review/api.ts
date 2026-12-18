@@ -16,6 +16,7 @@ function reportQuery(filters: ReportFilters & { section?: string }): string {
   if (filters.gradeLevelId) q.set("gradeLevelId", filters.gradeLevelId);
   if (filters.divisionId) q.set("divisionId", filters.divisionId);
   if (filters.subjectId) q.set("subjectId", filters.subjectId);
+  if (filters.teacherId) q.set("teacherId", filters.teacherId);
   if (filters.stream) q.set("stream", filters.stream);
   if (filters.gender) q.set("gender", filters.gender);
   if (filters.statusMode) q.set("statusMode", filters.statusMode);
@@ -249,6 +250,16 @@ export const gradeReviewApi = {
   fetchReportDivisions: (schoolId: string) =>
     api.get(`/api/schools/${schoolId}/divisions`) as Promise<
       Array<{ id: string; name: string }>
+    >,
+
+  fetchReportGradeLevels: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/grade-levels?page=1&pageSize=200`) as Promise<
+      any
+    >,
+
+  fetchReportTeachers: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/staff`) as Promise<
+      Array<{ id: string; name?: string | null; role?: string | null }>
     >,
 
   exportReportsUrl: (schoolId: string, filters: ReportFilters & { section?: string }) =>
