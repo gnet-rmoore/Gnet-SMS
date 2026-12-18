@@ -4,6 +4,7 @@ import {
   requireTenant,
   requireRoles,
   requireCapability,
+  requireNotImpersonating,
   requireSelfOrRoles,
   requireResourceTenant,
   authenticateInternal,
@@ -285,6 +286,7 @@ router.get(
 router.patch(
   "/api/users/:userId",
   authenticate,
+  requireNotImpersonating,
   requireSelfOrRoles(["SCHOOL_ADMIN", "IT_ADMIN", "REGISTRAR", "PRINCIPAL"]),
   requireResourceTenant(resourceLoaders.user),
   userController.updateUser

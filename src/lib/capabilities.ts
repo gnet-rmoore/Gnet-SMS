@@ -74,6 +74,12 @@ export const CAPABILITY_CATALOG: CapabilityDef[] = [
     "lockedForSchoolAdmin": false
   },
   {
+    "key": "action.impersonate.teacher",
+    "label": "Impersonate teacher accounts (support access)",
+    "category": "Actions \u00b7 Admin",
+    "lockedForSchoolAdmin": false
+  },
+  {
     "key": "action.leave.approve",
     "label": "Approve staff leave requests",
     "category": "Actions \u00b7 Staff",
@@ -502,6 +508,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "action.grade_records.edit",
     "action.grade_records.view",
     "action.grade_review.decide",
+    "action.impersonate.teacher",
     "action.leave.approve",
     "action.lesson_plans.approve",
     "action.payroll.run",
@@ -582,6 +589,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "action.grade_records.edit",
     "action.grade_records.view",
     "action.grade_review.decide",
+    "action.impersonate.teacher",
     "action.leave.approve",
     "action.lesson_plans.approve",
     "action.parent_access.manage",
@@ -671,6 +679,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "action.grade_records.edit",
     "action.grade_records.view",
     "action.grade_review.decide",
+    "action.impersonate.teacher",
     "action.lesson_plans.approve",
     "action.schedules.manage",
     "action.transcripts.approve",
@@ -693,6 +702,7 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
     "nav.question-bank",
     "nav.reports",
     "nav.schedules",
+    "nav.staff",
     "nav.staff-portal",
     "nav.transcripts",
     "nav.year-transition",

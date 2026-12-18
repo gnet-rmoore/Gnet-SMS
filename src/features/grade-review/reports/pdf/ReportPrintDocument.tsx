@@ -1299,8 +1299,9 @@ export function ReportPrintDocument({
         <SubHeading>Formulas & conventions</SubHeading>
         <div style={{ fontSize: 9.3, lineHeight: 1.55, color: palette.body }}>
           <p style={{ margin: "0 0 5px" }}>
-            <strong>Subject average:</strong> component percentages averaged within each component, then
-            weighted by assessment weight (equal weight when unset).
+            <strong>Subject average:</strong> each assessment's Gradebook total (weighted
+            structure columns), averaged equally - every assessment counts as one full mark,
+            e.g. (88 + 90) / 2 = 89.
           </p>
           <p style={{ margin: "0 0 5px" }}>
             <strong>Overall average:</strong> mean of the student's subject averages (each subject counts once).
@@ -1358,12 +1359,15 @@ export function ReportPrintDocument({
           minHeight: PAGE_HEIGHT,
           boxSizing: "border-box",
           padding: "54px 50px 40px",
-          background: "linear-gradient(160deg, #0f172a 0%, #1e1b4b 100%)",
-          color: "#fff",
+          // White cover: the document is printed on white paper, so the
+          // first page must not paint a dark background over it.
+          background: palette.white,
+          color: palette.ink,
           fontFamily: font,
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
+          borderTop: `6px solid ${palette.indigo}`,
         }}
       >
         <div>
@@ -1374,16 +1378,17 @@ export function ReportPrintDocument({
                 width: 52,
                 height: 52,
                 borderRadius: 14,
-                background: "#ffffff",
+                background: palette.white,
+                border: `1px solid ${palette.line}`,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 overflow: "hidden",
-                boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
+                boxShadow: "0 1px 2px rgba(15,23,42,0.06)",
                 flexShrink: 0,
               }}
             >
-              <span style={{ fontSize: 22, fontWeight: 800, color: "#1e1b4b" }}>
+              <span style={{ fontSize: 22, fontWeight: 800, color: palette.indigoInk }}>
                 {safeLogo ? "" : (scope?.schoolName || "S").trim().charAt(0).toUpperCase()}
               </span>
               {safeLogo ? (
@@ -1405,25 +1410,25 @@ export function ReportPrintDocument({
                   fontSize: 11,
                   letterSpacing: 2,
                   textTransform: "uppercase",
-                  color: "#a5b4fc",
+                  color: palette.indigo,
                   fontWeight: 800,
                 }}
               >
                 GNET SMS · Academic
               </div>
-              <div style={{ fontSize: 12, color: palette.yellow, fontWeight: 700, marginTop: 2 }}>
+              <div style={{ fontSize: 12, color: palette.body, fontWeight: 700, marginTop: 2 }}>
                 {scope?.schoolName || "School"}
               </div>
             </div>
           </div>
-          <h1 style={{ fontSize: 40, lineHeight: 1.1, margin: "26px 0 10px", letterSpacing: -1 }}>
+          <h1 style={{ fontSize: 40, lineHeight: 1.1, margin: "26px 0 10px", letterSpacing: -1, color: palette.ink }}>
             Grade Review Report
           </h1>
-          <p style={{ fontSize: 15, color: "#c7d2fe", margin: 0 }}>
-            <span style={{ color: palette.yellow }}>{scope?.schoolName || "School"}</span> ·{" "}
+          <p style={{ fontSize: 15, color: palette.body, margin: 0 }}>
+            <span style={{ color: palette.indigoInk, fontWeight: 700 }}>{scope?.schoolName || "School"}</span> ·{" "}
             {scope?.schoolYearLabel || scope?.schoolYearKey || "Active year"}
           </p>
-          <p style={{ fontSize: 12, color: "#a5b4fc", margin: "6px 0 0" }}>
+          <p style={{ fontSize: 12, color: palette.muted, margin: "6px 0 0" }}>
             {scopeLabel(scope)} · Pass mark {threshold}% ·{" "}
             {scope?.statusMode === "PROVISIONAL" ? "Provisional" : "Official"} grades
           </p>
@@ -1431,8 +1436,8 @@ export function ReportPrintDocument({
 
         <div
           style={{
-            background: "rgba(255,255,255,0.06)",
-            border: "1px solid rgba(255,255,255,0.14)",
+            background: palette.slate,
+            border: `1px solid ${palette.line}`,
             borderRadius: 16,
             padding: "18px 20px",
             margin: "26px 0",
@@ -1443,7 +1448,7 @@ export function ReportPrintDocument({
               fontSize: 9,
               letterSpacing: 1.4,
               textTransform: "uppercase",
-              color: "#a5b4fc",
+              color: palette.muted,
               fontWeight: 800,
               marginBottom: 8,
             }}
@@ -1459,13 +1464,13 @@ export function ReportPrintDocument({
                   justifyContent: "space-between",
                   gap: 8,
                   fontSize: 9.5,
-                  color: "#e2e8f0",
+                  color: palette.body,
                 }}
               >
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {page.title}
                 </span>
-                <span style={{ color: palette.yellow, fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ color: palette.indigoInk, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
                   {number}
                 </span>
               </div>
@@ -1487,19 +1492,19 @@ export function ReportPrintDocument({
                   fontWeight: 700,
                   padding: "3px 9px",
                   borderRadius: 999,
-                  background: "rgba(255,255,255,0.1)",
-                  border: "1px solid rgba(255,255,255,0.16)",
-                  color: "#e2e8f0",
+                  background: palette.indigoSoft,
+                  border: "1px solid #e0e7ff",
+                  color: palette.indigoInk,
                 }}
               >
                 {chip}
               </span>
             ))}
           </div>
-          <div style={{ fontSize: 10, lineHeight: 1.8, color: "#cbd5e1" }}>
+          <div style={{ fontSize: 10, lineHeight: 1.8, color: palette.body }}>
             <div>Generated: {new Date().toLocaleString()}</div>
             <div>Prepared for: School Leadership</div>
-            <div style={{ marginTop: 12, color: "#fda4af", fontWeight: 700 }}>
+            <div style={{ marginTop: 12, color: palette.rose, fontWeight: 700 }}>
               Staff confidential · Contains student-level records
             </div>
           </div>

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { CertificateDefaults } from "../features/certificates/types";
 import { DEFAULT_ROLE_CAPABILITIES } from "../lib/capabilities";
+import { impersonationEndPath, isImpersonationExpired } from "../lib/impersonation";
 
 export interface AuthUser {
   id: string;
@@ -23,7 +24,7 @@ export interface AuthUser {
   authMethod?: string | null;
 }
 
-interface School {
+export interface School {
   id: string;
   name: string;
   slug: string;
@@ -75,10 +76,16 @@ interface School {
   receiptTemplates?: Record<string, string> | string | null;
 }
 
-type ImpersonationMeta = {
+export type ImpersonationMeta = {
   reason: string;
   expiresAt: string;
   targetName: string;
+  /** Correlates the start/end audit rows. */
+  impersonationId?: string;
+  /** Endpoint for the end audit event; defaults to the Super Admin one. */
+  endPath?: string;
+  /** Where to return after ending the impersonation. */
+  returnTo?: string;
 };
 
 type SessionSnapshot = {
@@ -125,8 +132,13 @@ interface AuthState {
     quotas?: QuotaShape | null;
     reason: string;
     expiresAt: string;
+    impersonationId?: string;
+    endPath?: string;
+    returnTo?: string;
   }) => void;
   endImpersonation: () => void;
+  /** Clear a persisted impersonation that has no usable backup (browser restart). */
+  recoverImpersonation: () => void;
   logout: () => void;
 }
 
@@ -216,21 +228,30 @@ export const useAuthStore = create<AuthState>()(
             reason: payload.reason,
             expiresAt: payload.expiresAt,
             targetName: payload.user.name,
+            ...(payload.impersonationId
+              ? { impersonationId: payload.impersonationId }
+              : {}),
+            ...(payload.endPath ? { endPath: payload.endPath } : {}),
+            ...(payload.returnTo ? { returnTo: payload.returnTo } : {}),
           },
         });
       },
       endImpersonation: () => {
+        const meta = get().impersonation;
         try {
           const raw = sessionStorage.getItem(BACKUP_KEY);
-          sessionStorage.removeItem(BACKUP_KEY);
           if (raw) {
             const backup = JSON.parse(raw) as SessionSnapshot;
-            void fetch("/api/super-admin/impersonation/end", {
+            sessionStorage.removeItem(BACKUP_KEY);
+            void fetch(impersonationEndPath(meta), {
               method: "POST",
               headers: {
                 Authorization: `Bearer ${backup.accessToken}`,
                 "Content-Type": "application/json",
               },
+              body: JSON.stringify(
+                meta?.impersonationId ? { impersonationId: meta.impersonationId } : {}
+              ),
             }).catch(() => undefined);
             set({
               user: backup.user,
@@ -244,11 +265,50 @@ export const useAuthStore = create<AuthState>()(
             return;
           }
         } catch {
-          /* fall through */
+          try {
+            sessionStorage.removeItem(BACKUP_KEY);
+          } catch {
+            /* ignore */
+          }
         }
         set({ user: null, accessToken: null, school: null, capabilities: null, entitlements: null, quotas: null, impersonation: null });
       },
+      recoverImpersonation: () => {
+        const { impersonation } = get();
+        if (!impersonation) return;
+        let hasBackup = false;
+        try {
+          hasBackup = Boolean(sessionStorage.getItem(BACKUP_KEY));
+        } catch {
+          hasBackup = false;
+        }
+        if (hasBackup) {
+          // The token may have expired while the original session is still
+          // valid: restore instead of forcing a re-login.
+          if (isImpersonationExpired(impersonation)) get().endImpersonation();
+          return;
+        }
+        // Browser restarted (sessionStorage lost): the teacher token cannot be
+        // exited cleanly, so drop it and require a fresh login.
+        set({
+          user: null,
+          accessToken: null,
+          school: null,
+          capabilities: null,
+          entitlements: null,
+          quotas: null,
+          impersonation: null,
+        });
+      },
       logout: () => {
+        // While impersonating, "log out" means "end impersonation": it restores
+        // the original session instead of destroying its backup. The 401 path in
+        // services/api.ts also calls logout(), so an expired impersonation token
+        // recovers the backup automatically.
+        if (get().impersonation) {
+          get().endImpersonation();
+          return;
+        }
         try {
           sessionStorage.removeItem(BACKUP_KEY);
         } catch {

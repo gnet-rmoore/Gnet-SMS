@@ -620,8 +620,9 @@ export function Layout({ children }: { children?: React.ReactNode }) {
               type="button"
               className="text-sm font-bold text-amber-900 underline"
               onClick={() => {
+                const returnTo = impersonation.returnTo || "/super-admin";
                 endImpersonation();
-                navigate("/super-admin");
+                navigate(returnTo);
               }}
             >
               End impersonation

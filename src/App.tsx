@@ -213,7 +213,13 @@ const LogoutAction = () => {
 };
 
 export default function App() {
-  const { accessToken, user, school, logout } = useAuthStore();
+  const { accessToken, user, school, logout, recoverImpersonation } = useAuthStore();
+
+  // Never resume an impersonation that has no backup (browser restarted) or
+  // that expired while the original session is still valid.
+  React.useEffect(() => {
+    recoverImpersonation();
+  }, [recoverImpersonation]);
 
   React.useEffect(() => {
     if (school && (school.id === "default-school-id" || school.id === "demo-school-id")) {

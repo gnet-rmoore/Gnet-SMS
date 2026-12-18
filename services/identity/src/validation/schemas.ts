@@ -408,3 +408,16 @@ export const parentStudentUnlinkSchema = z.object({
   studentIds: uniqueStudentIds,
   reason: z.string().trim().max(PARENT_STUDENT_LINK_REASON_MAX).optional(),
 });
+
+/* --------------------------------------------------------------------------
+ * Teacher impersonation (school leadership support access)
+ * ------------------------------------------------------------------------ */
+
+export const impersonateTeacherSchema = z.object({
+  reason: z.string().trim().min(10).max(300),
+  minutes: z.coerce.number().int().min(15).max(120).optional(),
+});
+
+export const endImpersonationSchema = z.object({
+  impersonationId: z.string().uuid().optional(),
+});

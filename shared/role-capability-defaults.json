@@ -7,6 +7,12 @@
       "lockedForSchoolAdmin": false
     },
     {
+      "key": "action.impersonate.teacher",
+      "label": "Impersonate teacher accounts (support access)",
+      "category": "Actions \u00b7 Admin",
+      "lockedForSchoolAdmin": false
+    },
+    {
       "key": "action.leave.approve",
       "label": "Approve staff leave requests",
       "category": "Actions \u00b7 Staff",
@@ -352,6 +358,7 @@
   "defaults": {
     "SCHOOL_ADMIN": [
       "action.admissions.manage",
+      "action.impersonate.teacher",
       "action.leave.approve",
       "action.lesson_plans.approve",
       "action.roles.assign",
@@ -396,6 +403,7 @@
     ],
     "PRINCIPAL": [
       "action.admissions.manage",
+      "action.impersonate.teacher",
       "action.leave.approve",
       "action.lesson_plans.approve",
       "action.transcripts.approve",
@@ -442,6 +450,7 @@
       "nav.year-transition"
     ],
     "VPI": [
+      "action.impersonate.teacher",
       "action.lesson_plans.approve",
       "action.transcripts.approve",
       "nav.attendance",
@@ -458,6 +467,7 @@
       "nav.promotion-statement",
       "nav.reports",
       "nav.schedules",
+      "nav.staff",
       "nav.staff-portal",
       "nav.transcripts",
       "nav.year-transition"

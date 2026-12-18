@@ -16,7 +16,7 @@ import {
   parentPhoneLoginRateLimiter,
   parentPhoneSendRateLimiter,
 } from "../middleware/rateLimit";
-import { authenticate } from "../middleware/auth";
+import { authenticate, requireNotImpersonating } from "../middleware/auth";
 import { mfaController } from "../controllers/mfaController";
 
 const router = express.Router();
@@ -72,13 +72,15 @@ router.post(
   authController.superAdminLogin
 );
 
-router.post("/api/auth/mfa/enroll/start", authenticate, mfaController.enrollStart);
-router.post("/api/auth/mfa/enroll/confirm", authenticate, mfaController.enrollConfirm);
+// Credential/security mutations are refused from an impersonated session:
+// an impersonator must never be able to lock the target out of their account.
+router.post("/api/auth/mfa/enroll/start", authenticate, requireNotImpersonating, mfaController.enrollStart);
+router.post("/api/auth/mfa/enroll/confirm", authenticate, requireNotImpersonating, mfaController.enrollConfirm);
 router.post("/api/auth/mfa/verify", loginRateLimiter, mfaController.verify);
 router.get("/api/auth/mfa/status", authenticate, mfaController.status);
-router.delete("/api/auth/mfa", authenticate, mfaController.disable);
-router.post("/api/auth/mfa/enroll/sms/start", authenticate, mfaController.enrollSmsStart);
-router.post("/api/auth/mfa/enroll/sms/confirm", authenticate, mfaController.enrollSmsConfirm);
+router.delete("/api/auth/mfa", authenticate, requireNotImpersonating, mfaController.disable);
+router.post("/api/auth/mfa/enroll/sms/start", authenticate, requireNotImpersonating, mfaController.enrollSmsStart);
+router.post("/api/auth/mfa/enroll/sms/confirm", authenticate, requireNotImpersonating, mfaController.enrollSmsConfirm);
 router.post("/api/auth/mfa/send-sms", loginRateLimiter, mfaController.sendLoginSms);
 
 export default router;

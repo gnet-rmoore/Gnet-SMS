@@ -9,6 +9,7 @@ import superAdminRoutes from "./routes/superAdminRoutes";
 import apiKeyRoutes from "./routes/apiKeyRoutes";
 import publicRoutes from "./routes/publicRoutes";
 import parentAccessRoutes from "./routes/parentAccessRoutes";
+import impersonationRoutes from "./routes/impersonationRoutes";
 import prisma from "./lib/prisma";
 
 const app = express();
@@ -39,6 +40,7 @@ app.use(authRoutes);
 app.use(userRoutes);
 app.use(parentAccessRoutes);
 app.use(apiKeyRoutes);
+app.use(impersonationRoutes);
 app.use(schoolRoutes);
 app.use(superAdminRoutes);
 

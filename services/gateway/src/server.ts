@@ -69,6 +69,7 @@ const SCHOOL_SUFFIX_TO_SERVICE: Record<string, ServiceKey> = {
   "parent-access": "identity",
   "parent-student-links": "identity",
   parents: "identity",
+  impersonation: "identity",
   "admission-policy": "identity",
   "admission-background": "identity",
   setup: "identity",

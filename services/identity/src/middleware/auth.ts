@@ -9,6 +9,7 @@ export {
   requireResourceTenant,
   requireRoles,
   requireCapability,
+  requireNotImpersonating,
   requireSelfOrRoles,
   authenticateInternal,
 } from "../../../shared/src/middleware/auth";

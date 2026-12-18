@@ -35,6 +35,7 @@ import {
   resetReportFilters,
   writeReportFilters,
 } from "./lib/reportFiltersUrl";
+import { buildHtmlReport } from "./lib/htmlReport";
 import {
   loadSavedViews,
   removeSavedView,
@@ -642,6 +643,51 @@ export function ReportsTab() {
     storeSavedViews(storageKey, next);
   };
 
+  const downloadHtml = () => {
+    const html = buildHtmlReport({
+      scope: scope || undefined,
+      sections,
+      recommendations: sections.recommendations || [],
+    });
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `GNET_GradeReview_${scope?.schoolYearKey || "report"}.html`;
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  };
+
+  const downloadExcel = async () => {
+    try {
+      // Excel support is loaded on demand: it is a large library and only
+      // used when someone actually downloads a workbook.
+      const { excelReportBytes } = await import("./lib/excelReport");
+      const bytes = excelReportBytes({
+        scope: scope || undefined,
+        sections,
+        recommendations: sections.recommendations || [],
+      });
+      const blob = new Blob([bytes as unknown as BlobPart], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `GNET_GradeReview_${scope?.schoolYearKey || "report"}.xlsx`;
+      anchor.style.display = "none";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (err) {
+      console.error("Excel export failed", err);
+    }
+  };
+
   const downloadCsv = async (section?: string) => {
     if (!school?.id) return;
     try {
@@ -719,6 +765,32 @@ export function ReportsTab() {
             >
               <Download className="h-4 w-4" />
               {r("csv", "CSV")}
+            </button>
+            <button
+              type="button"
+              onClick={downloadHtml}
+              disabled={progressive.preparingPdf || !scope}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              title={r(
+                "htmlHint",
+                "Styled report with charts and a chart/table toggle (opens in any browser, printable)"
+              )}
+            >
+              <Download className="h-4 w-4" />
+              {r("html", "HTML report")}
+            </button>
+            <button
+              type="button"
+              onClick={() => void downloadExcel()}
+              disabled={progressive.preparingPdf || !scope}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              title={r(
+                "excelHint",
+                "Every section as a formatted Excel sheet (titles, filters, column widths)"
+              )}
+            >
+              <Download className="h-4 w-4" />
+              {r("excel", "Excel")}
             </button>
             <button
               type="button"

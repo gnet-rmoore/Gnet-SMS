@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   UserPlus,
   Plus,
@@ -14,11 +15,14 @@ import {
   Users,
   GraduationCap,
   Info,
+  LogIn,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../store/authStore";
 import { motion, AnimatePresence } from "motion/react";
 import { AddStaffModal } from "../../features/staff-management/components/AddStaffModal";
+import { ImpersonateTeacherModal } from "../../features/staff-management/components/ImpersonateTeacherModal";
+import { impersonationApi } from "../../features/impersonation/api";
 import { StaffPhotoField } from "../../features/staff-management/components/StaffPhotoField";
 import { ImportRosterModal } from "../../features/bulk-import/ImportRosterModal";
 import { bulkImportApi } from "../../features/bulk-import/api";
@@ -40,7 +44,9 @@ import {
 
 export const StaffManagement = () => {
   const { t } = useTranslation(["pages", "common"]);
-  const { school, accessToken, user, capabilities } = useAuthStore();
+  const navigate = useNavigate();
+  const { school, accessToken, user, capabilities, beginImpersonation, impersonation } =
+    useAuthStore();
   const [staffList, setStaffList] = useState<any[]>([]);
   const [staffTotal, setStaffTotal] = useState(0);
   const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
@@ -64,6 +70,8 @@ export const StaffManagement = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showTemporaryPasswordModal, setShowTemporaryPasswordModal] = useState(false);
   const [temporaryPasswordTarget, setTemporaryPasswordTarget] = useState<any | null>(null);
+  const [impersonateTarget, setImpersonateTarget] = useState<any | null>(null);
+  const [startingImpersonation, setStartingImpersonation] = useState(false);
   const [showViewDetailsDrawer, setShowViewDetailsDrawer] = useState(false);
   const [selectedViewStaff, setSelectedViewStaff] = useState<any>(null);
   const [editFormData, setEditFormData] = useState({
@@ -123,6 +131,17 @@ export const StaffManagement = () => {
     user?.role === "PRINCIPAL" ||
     user?.role === "VPA" ||
     user?.role === "IT_ADMIN";
+  // Independent from canManage: VPI and custom roles are not in that list.
+  // Super Admin uses the platform impersonation tools, not this school action.
+  const canImpersonate =
+    !impersonation &&
+    user?.role !== "SUPER_ADMIN" &&
+    hasCapabilityOrRole(
+      capabilities,
+      "action.impersonate.teacher",
+      ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"],
+      user?.role
+    );
   const canImportStaff =
     user?.role === "SCHOOL_ADMIN" ||
     user?.role === "PRINCIPAL" ||
@@ -219,6 +238,37 @@ export const StaffManagement = () => {
   const showToast = (message: string, type: "success" | "error" | "info" = "success") => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const handleImpersonate = async (reason: string, minutes: number) => {
+    if (!impersonateTarget || !school) return;
+    setStartingImpersonation(true);
+    try {
+      const data = await impersonationApi.impersonateTeacher(
+        school.id,
+        impersonateTarget.id,
+        { reason, minutes }
+      );
+      beginImpersonation({
+        accessToken: data.accessToken,
+        user: data.user,
+        school: data.school,
+        capabilities: data.capabilities,
+        entitlements: data.entitlements,
+        quotas: data.quotas,
+        reason: data.reason,
+        expiresAt: data.expiresAt,
+        impersonationId: data.impersonationId,
+        endPath: `/api/schools/${school.id}/impersonation/end`,
+        returnTo: "/staff",
+      });
+      setImpersonateTarget(null);
+      navigate(`/${data.school.slug}/dashboard`);
+    } catch (err: any) {
+      showToast(err?.message || "Failed to start impersonation", "error");
+    } finally {
+      setStartingImpersonation(false);
+    }
   };
 
   const openAssignDrawer = (staff: any) => {
@@ -628,6 +678,21 @@ export const StaffManagement = () => {
         )}
       </AnimatePresence>
 
+      <AnimatePresence>
+        {impersonateTarget && (
+          <ImpersonateTeacherModal
+            teacher={{
+              id: impersonateTarget.id,
+              name: impersonateTarget.name || "Teacher",
+              email: impersonateTarget.email,
+            }}
+            busy={startingImpersonation}
+            onClose={() => setImpersonateTarget(null)}
+            onConfirm={handleImpersonate}
+          />
+        )}
+      </AnimatePresence>
+
       <DetailDrawerShell
         open={showAssignModal}
         onClose={closeAssignDrawer}
@@ -927,23 +992,23 @@ export const StaffManagement = () => {
                 <th className={`${dataTableClass.th} w-[10%]`}>
                   {t("pages:staff.directory.colStatus")}
                 </th>
-                {canManage && (
+                {canManage || canImpersonate ? (
                   <th className={`${dataTableClass.thEnd} w-[16%]`}>
                     {t("pages:staff.directory.colActions")}
                   </th>
-                )}
+                ) : null}
               </tr>
             </thead>
             <tbody className={dataTableClass.tbody}>
               {loading ? (
                 [1, 2, 3].map((i) => (
                   <tr key={i}>
-                    <td colSpan={canManage ? 6 : 5} className={`${dataTableClass.td} animate-pulse bg-slate-50/50 h-16`} />
+                    <td colSpan={canManage || canImpersonate ? 6 : 5} className={`${dataTableClass.td} animate-pulse bg-slate-50/50 h-16`} />
                   </tr>
                 ))
               ) : filteredStaff.length === 0 ? (
                 <tr>
-                  <td colSpan={canManage ? 6 : 5} className={dataTableClass.tdEmpty}>
+                  <td colSpan={canManage || canImpersonate ? 6 : 5} className={dataTableClass.tdEmpty}>
                     <div className="mx-auto max-w-sm rounded-2xl border border-dashed border-slate-200 p-8 space-y-2">
                       <p className="font-extrabold tracking-tight text-slate-900">{t("pages:staff.directory.noStaffTitle")}</p>
                       <p className="text-sm text-slate-500">
@@ -1037,10 +1102,25 @@ export const StaffManagement = () => {
                         {staff.isActive !== false ? t("common:active") : t("common:inactive")}
                       </span>
                     </td>
-                    {canManage && (
+                    {(canManage || canImpersonate) && (
                       <td className={dataTableClass.td}>
                         <div className="flex items-center justify-end gap-1">
-                          {staff.role === "TEACHER" && (
+                          {canImpersonate &&
+                            staff.role === "TEACHER" &&
+                            staff.isActive !== false &&
+                            staff.id !== user?.id && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="compact"
+                                onClick={() => setImpersonateTarget(staff)}
+                                title="Sign in as this teacher"
+                                className="hover:bg-indigo-50 hover:text-indigo-700"
+                              >
+                                <LogIn className="w-4 h-4" />
+                              </Button>
+                            )}
+                          {canManage && staff.role === "TEACHER" && (
                             <Button
                               type="button"
                               variant="ghost"
@@ -1055,50 +1135,54 @@ export const StaffManagement = () => {
                               <Plus className="w-4 h-4" />
                             </Button>
                           )}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="compact"
-                            onClick={() => handleOpenEdit(staff)}
-                            title={t("pages:staff.directory.editTitle")}
-                          >
-                            <Edit className="w-4 h-4" />
-                          </Button>
-                          {canRevealTemporaryPassword && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="compact"
-                              onClick={() => {
-                                setTemporaryPasswordTarget(staff);
-                                setShowTemporaryPasswordModal(true);
-                              }}
-                              title="View temporary password"
-                              className="hover:bg-amber-50 hover:text-amber-600"
-                            >
-                              <KeyRound className="w-4 h-4" />
-                            </Button>
-                          )}                          
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="compact"
-                            onClick={() => setShowViewDetailsDrawer(true)}
-                            title="View details"
-                            className="hover:bg-slate-50 hover:text-slate-800"
-                          >
-                            <Info className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="compact"
-                            onClick={() => handleDeleteStaff(staff.id)}
-                            title={t("pages:staff.confirm.deleteTitle")}
-                            className="hover:bg-rose-50 hover:text-rose-600"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
+                          {canManage && (
+                            <>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="compact"
+                                onClick={() => handleOpenEdit(staff)}
+                                title={t("pages:staff.directory.editTitle")}
+                              >
+                                <Edit className="w-4 h-4" />
+                              </Button>
+                              {canRevealTemporaryPassword && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="compact"
+                                  onClick={() => {
+                                    setTemporaryPasswordTarget(staff);
+                                    setShowTemporaryPasswordModal(true);
+                                  }}
+                                  title="View temporary password"
+                                  className="hover:bg-amber-50 hover:text-amber-600"
+                                >
+                                  <KeyRound className="w-4 h-4" />
+                                </Button>
+                              )}
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="compact"
+                                onClick={() => setShowViewDetailsDrawer(true)}
+                                title="View details"
+                                className="hover:bg-slate-50 hover:text-slate-800"
+                              >
+                                <Info className="w-4 h-4" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="compact"
+                                onClick={() => handleDeleteStaff(staff.id)}
+                                title={t("pages:staff.confirm.deleteTitle")}
+                                className="hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </td>
                     )}
