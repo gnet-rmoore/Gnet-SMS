@@ -214,7 +214,8 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   assert(
     service.includes("validateTeacherRows") &&
       service.includes("staffQuotaHeadroom(schoolId, tx)") &&
-      service.includes("bcrypt.hash(row.temporaryPassword, 10)") &&
+      // Cost 12 is the app-wide bcrypt standard (auth, MFA, API keys...).
+      service.includes("bcrypt.hash(row.temporaryPassword, 12)") &&
       service.includes("mustChangePassword: true"),
     "teacher import validates, rechecks quota in the transaction, and pre-hashes passwords"
   );
