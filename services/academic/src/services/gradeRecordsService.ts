@@ -187,13 +187,45 @@ async function facets(
     },
     context
   );
+  // A selected Term must not zero out the other terms in its own dropdown:
+  // compute the period counts without the period filter (facet self-exclusion).
+  const periodFacetWhere =
+    filter.periodId != null
+      ? (
+          await buildWhere(
+            schoolId,
+            { ...filter, periodId: null },
+            { ...opts, ignoreStatus: true },
+            context
+          )
+        ).where
+      : where;
+  // Every academic year reuses labels like "Term 1": list only the selected
+  // (or active) year's periods so the Term filter has one option per term.
+  const yearPatternId = context.yearId
+    ? (
+        await prisma.academicYear.findFirst({
+          where: { id: context.yearId, schoolId },
+          select: { calendarPatternId: true },
+        })
+      )?.calendarPatternId ?? null
+    : null;
   const statusWhere = { ...where, status: { in: DEFAULT_STATUSES } };
   const componentFacetWhere = { ...where } as any;
   if (!componentFacetWhere.examComponentId) componentFacetWhere.examComponentId = { not: null };
   const examFacetWhere = { ...where } as any;
   if (!examFacetWhere.examId) examFacetWhere.examId = { not: null };
-  const [statusGroups, teacherGroups, classGroups, subjectGroups, componentGroups, examGroups, years, periodRows] =
-    await Promise.all([
+  const [
+    statusGroups,
+    teacherGroups,
+    classGroups,
+    subjectGroups,
+    componentGroups,
+    examGroups,
+    years,
+    periodRows,
+    periodComponentGroups,
+  ] = await Promise.all([
       prisma.gradeEntry.groupBy({ by: ["status"], where: statusWhere, _count: { _all: true } }),
       prisma.gradeEntry.groupBy({ by: ["enteredBy"], where, _count: { _all: true } }),
       prisma.gradeEntry.groupBy({ by: ["classId"], where, _count: { _all: true } }),
@@ -214,13 +246,34 @@ async function facets(
         orderBy: { startsAt: "desc" },
       }),
       prisma.academicPeriod.findMany({
-        where: { schoolId },
+        where: {
+          schoolId,
+          ...(yearPatternId ? { calendarPatternId: yearPatternId } : {}),
+        },
         select: { id: true, label: true, shortCode: true, orderIndex: true },
         orderBy: { orderIndex: "asc" },
       }),
+      filter.periodId != null
+        ? prisma.gradeEntry.groupBy({
+            by: ["examComponentId"],
+            where: periodFacetWhere,
+            _count: { _all: true },
+          })
+        : Promise.resolve(
+            [] as Array<{ examComponentId: string | null; _count: { _all: number } }>
+          ),
     ]);
 
   const teacherIds = teacherGroups.map((g) => g.enteredBy).filter(Boolean) as string[];
+  // The period facet deliberately ignores the period filter, so its component
+  // ids can fall outside componentGroups; include them in the label lookup.
+  const componentIdsForFacets = [
+    ...new Set(
+      [...componentGroups, ...periodComponentGroups]
+        .map((group) => group.examComponentId)
+        .filter(Boolean) as string[]
+    ),
+  ];
   const [users, schoolClassrooms, subjects, components, exams] = await Promise.all([
     getIdentityUsersByIds(teacherIds),
     // One internal call for every class instead of one per facet group.
@@ -231,7 +284,7 @@ async function facets(
     }),
     prisma.examComponent.findMany({
       where: {
-        id: { in: componentGroups.map((g) => g.examComponentId).filter(Boolean) as string[] },
+        id: { in: componentIdsForFacets },
         schoolId,
       },
       select: { id: true, label: true, shortCode: true, periodId: true },
@@ -253,7 +306,7 @@ async function facets(
   for (const group of statusGroups) statusCounts[group.status] = group._count._all;
 
   const periodCounts = new Map<string, number>();
-  for (const group of componentGroups) {
+  for (const group of filter.periodId != null ? periodComponentGroups : componentGroups) {
     const periodId = group.examComponentId
       ? componentMap.get(group.examComponentId)?.periodId
       : null;
@@ -266,7 +319,10 @@ async function facets(
     statusCounts,
     periods: periodRows.map((period) => ({
       id: period.id,
-      name: period.label || period.shortCode || period.id,
+      name:
+        period.label ||
+        period.shortCode ||
+        `Period ${Number(period.orderIndex) + 1}`,
       count: periodCounts.get(period.id) || 0,
     })),
     teachers: teacherGroups

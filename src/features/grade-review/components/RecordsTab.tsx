@@ -31,10 +31,16 @@ import type {
   GradeRecord,
   RecordsResponse,
   ReturnTarget,
+  StructureColumnInfo,
 } from "../types";
+import { buildReviewMatrix, displayScore } from "../types";
 import { RecordDrawer, StatusPill } from "./RecordDrawer";
 import { GradeReviewLoading } from "./GradeReviewLoading";
 import { MarkScore } from "./MarkScore";
+import { gradebookApi } from "../../gradebook/api";
+import { defaultMaxScoreForColumn } from "../../../lib/assessmentStructure";
+import { UserAvatar } from "../../../components/UserAvatar";
+import { StudentStreamBadge } from "../../../components/StudentStreamBadge";
 import {
   EditScoreModal,
   RejectGradesModal,
@@ -598,7 +604,10 @@ export function RecordsTab({
               facets?.schoolYears.find((year) => year.status === "ACTIVE")?.id ||
               ""
             }
-            onChange={(value) => patch({ schoolYearId: value })}
+            onChange={(value) =>
+              // Periods belong to a year: a stale term would filter to nothing.
+              patch({ schoolYearId: value, periodId: null })
+            }
             options={[
               { value: "ALL", label: t("gradeReview.records.allYears", { defaultValue: "All years" }) },
               ...(facets?.schoolYears || []).map((year) => ({
@@ -1160,21 +1169,119 @@ function GradebookCardView({
 }) {
   const { t } = useTranslation("pages");
   const [open, setOpen] = React.useState(false);
+
+  const canLoadStructure = Boolean(
+    card.classroom.id && card.filters.examComponentId
+  );
+  // The records API returns raw entries without the gradebook column metadata.
+  // Read the real structure from the same endpoint the Gradebook uses so the
+  // card can print every header, including columns with no approved mark.
+  const structureQuery = useQuery({
+    queryKey: ["gradebook-structure", schoolId, card.key],
+    enabled: open && canLoadStructure,
+    staleTime: STALE_TIME.reference,
+    queryFn: () =>
+      gradebookApi.fetchAssessmentGrades(schoolId, {
+        classId: card.classroom.id,
+        examComponentId: card.filters.examComponentId as string,
+        subjectId: card.filters.subjectId || undefined,
+      }),
+  });
+
   const entriesQuery = useQuery({
     queryKey: ["gradebook-entries", schoolId, card.key],
     enabled: open,
     staleTime: STALE_TIME.reviewQueue,
-    queryFn: () =>
-      gradeReviewApi.fetchRecords(schoolId, {
-        ...(card.batchId
-          ? { submissionBatchId: card.batchId }
-          : (card.selection.filter as RecordsQuery)),
-        status: "ACCEPTED,RELEASED",
-        page: 1,
-        limit: 100,
-      }) as Promise<RecordsResponse>,
+    queryFn: async (): Promise<{
+      rows: GradeRecord[];
+      total: number;
+      truncated: boolean;
+    }> => {
+      const base: RecordsQuery = card.batchId
+        ? { submissionBatchId: card.batchId }
+        : card.selection.filter
+          ? (card.selection.filter as RecordsQuery)
+          : { ...card.filters };
+      const rows: GradeRecord[] = [];
+      let total = card.approvedCount;
+      // The records endpoint caps a page at 100. Load every page (the card is
+      // capped at 500 marks) so per-student totals are never computed from a
+      // partial gradebook.
+      for (let page = 1; page <= 5; page += 1) {
+        const response = (await gradeReviewApi.fetchRecords(schoolId, {
+          ...base,
+          status: "ACCEPTED,RELEASED",
+          page,
+          limit: 100,
+        })) as RecordsResponse;
+        const pageRows = Array.isArray(response?.rows) ? response.rows : [];
+        rows.push(...pageRows);
+        total = Number(response?.total) || rows.length;
+        if (!pageRows.length || rows.length >= total) break;
+      }
+      return { rows, total, truncated: rows.length < total };
+    },
   });
   const entries = entriesQuery.data?.rows ?? [];
+  const entriesTotal = entriesQuery.data?.total ?? card.approvedCount;
+  const entriesTruncated = entriesQuery.data?.truncated ?? false;
+
+  const columnById = React.useMemo(() => {
+    const map = new Map<string, StructureColumnInfo>();
+    const structure = structureQuery.data?.assessment?.gradebookStructure ?? [];
+    structure.forEach((column, index) => {
+      map.set(column.id, {
+        id: column.id,
+        shortCode: column.shortCode || column.code || "",
+        label: column.label || column.name || "",
+        maxScore: defaultMaxScoreForColumn(column),
+        weightPct: Number(column.weightPct) || 0,
+        order: index,
+        isActive: column.isActive !== false,
+      });
+    });
+    return map;
+  }, [structureQuery.data]);
+
+  // Enrich entries with the real column metadata before pivoting, then add the
+  // columns that have no approved mark so every gradebook header is printed.
+  const matrix = React.useMemo(() => {
+    const enriched = entries.map((entry) => ({
+      ...entry,
+      structureColumn:
+        entry.structureColumn ||
+        (entry.structureColumnId
+          ? columnById.get(entry.structureColumnId) ?? null
+          : null),
+    }));
+    return buildReviewMatrix(enriched);
+  }, [entries, columnById]);
+
+  const matrixColumns = React.useMemo(() => {
+    const columns = [...matrix.columns];
+    const present = new Set(columns.map((column) => column.columnId));
+    for (const column of columnById.values()) {
+      if (column.isActive === false || present.has(column.id)) continue;
+      columns.push({ key: column.id, columnId: column.id, column });
+    }
+    return columns.sort((a, b) => {
+      const aOrder = a.column?.order;
+      const bOrder = b.column?.order;
+      if (aOrder != null && bOrder != null && aOrder !== bOrder) return aOrder - bOrder;
+      if (aOrder != null && bOrder == null) return -1;
+      if (aOrder == null && bOrder != null) return 1;
+      return (a.column?.shortCode || a.columnId).localeCompare(
+        b.column?.shortCode || b.columnId
+      );
+    });
+  }, [matrix.columns, columnById]);
+
+  const showStream = React.useMemo(
+    () =>
+      entries.some((entry) => entry.subjectStreamScoped) &&
+      matrix.rows.some((row) => Boolean(row.stream)),
+    [entries, matrix.rows]
+  );
 
   return (
     <article
@@ -1332,65 +1439,121 @@ function GradebookCardView({
               <AlertCircle className="h-4 w-4" />
               {(entriesQuery.error as Error)?.message || "Failed to load the marks"}
             </p>
-          ) : entries.length === 0 ? (
+          ) : matrix.rows.length === 0 ? (
             <p className="text-sm font-semibold text-slate-500">
               {t("gradeReview.records.noMarks", { defaultValue: "No marks in this gradebook." })}
             </p>
           ) : (
             <>
               <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                <table className="w-full min-w-[520px] text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    <tr>
-                      <th className="px-3 py-2.5">
+                <table className="w-full min-w-[720px] text-left text-sm">
+                  <thead>
+                    <tr className="border-y border-slate-100 bg-slate-50/80 text-[10px] uppercase tracking-[0.12em] text-slate-500">
+                      <th className="sticky left-0 z-20 min-w-[15rem] bg-slate-50/95 px-4 py-3 font-extrabold">
                         {t("gradeReview.records.student", { defaultValue: "Student" })}
                       </th>
-                      <th className="px-3 py-2.5">
-                        {t("gradeReview.records.column", { defaultValue: "Column" })}
-                      </th>
-                      <th className="px-3 py-2.5">
-                        {t("gradeReview.records.score", { defaultValue: "Score" })}
-                      </th>
-                      <th className="px-3 py-2.5">
-                        {t("gradeReview.records.status", { defaultValue: "Status" })}
+                      {showStream ? (
+                        <th className="px-3 py-3 font-extrabold">
+                          {t("gradeReview.records.stream", { defaultValue: "Stream" })}
+                        </th>
+                      ) : null}
+                      {matrixColumns.map((column) => (
+                        <th
+                          key={column.key}
+                          className="min-w-[7rem] px-3 py-3 text-center font-extrabold"
+                        >
+                          <span className="block text-slate-700" title={column.columnId}>
+                            {column.column?.shortCode || column.column?.label || "Legacy"}
+                          </span>
+                          {column.column?.label ? (
+                            <span className="mx-auto block max-w-[8rem] truncate text-[10px] font-semibold normal-case tracking-normal text-slate-400">
+                              {column.column.label}
+                            </span>
+                          ) : null}
+                          {column.column ? (
+                            <span className="block font-mono text-[10px] font-bold normal-case tracking-normal text-slate-400">
+                              /{column.column.maxScore} · {column.column.weightPct}%
+                            </span>
+                          ) : null}
+                        </th>
+                      ))}
+                      <th className="min-w-[6rem] px-3 py-3 text-center font-extrabold">
+                        {t("gradeReview.records.total", { defaultValue: "Total" })}
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {entries.map((entry) => {
-                      const max = entry.structureColumn?.maxScore ?? entry.maxScore ?? null;
-                      return (
-                        <tr key={entry.id}>
-                          <td className="max-w-[200px] truncate px-3 py-2.5 font-semibold text-slate-800">
-                            {entry.student?.name || "Student"}
+                  <tbody className="divide-y divide-slate-50">
+                    {matrix.rows.map((row) => (
+                      <tr
+                        key={row.studentId}
+                        className="group transition-colors hover:bg-slate-50/80"
+                      >
+                        <td className="sticky left-0 z-10 bg-white px-4 py-3 group-hover:bg-slate-50">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <UserAvatar
+                              name={row.student?.name || "Student"}
+                              userId={row.student?.id}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-extrabold tracking-tight text-slate-900">
+                                {row.student?.name || "Student"}
+                              </p>
+                              <p className="truncate text-xs font-medium text-slate-500">
+                                {row.student?.email || "—"}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        {showStream ? (
+                          <td className="px-3 py-3">
+                            <StudentStreamBadge stream={row.stream} />
                           </td>
-                          <td className="max-w-[160px] truncate px-3 py-2.5 text-slate-500">
-                            {entry.structureColumn?.label ||
-                              entry.structureColumn?.shortCode ||
-                              "—"}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 font-mono text-xs text-slate-700">
-                            <MarkScore mark={entry}>
-                              {entry.score ?? "—"}
-                              {max ? ` / ${max}` : ""}
-                            </MarkScore>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <StatusPill status={entry.status} />
-                          </td>
-                        </tr>
-                      );
-                    })}
+                        ) : null}
+                        {matrixColumns.map((column) => {
+                          const grade = row.cells[column.columnId];
+                          if (!grade) {
+                            return (
+                              <td
+                                key={column.key}
+                                className="px-3 py-3 text-center text-slate-300"
+                              >
+                                –
+                              </td>
+                            );
+                          }
+                          return (
+                            <td key={column.key} className="px-3 py-3 text-center">
+                              <span className="rounded-lg bg-indigo-50 px-2 py-0.5 font-mono text-xs font-extrabold text-indigo-700">
+                                <MarkScore mark={grade}>{displayScore(grade)}</MarkScore>
+                              </span>
+                            </td>
+                          );
+                        })}
+                        <td className="px-3 py-3 text-center">
+                          <p className="font-mono text-sm font-extrabold text-slate-900">
+                            {row.total.weighted != null
+                              ? `${row.total.weighted.toFixed(1)}%`
+                              : "—"}
+                          </p>
+                          <p className="font-mono text-[10px] font-bold text-slate-400">
+                            {row.total.possible > 0
+                              ? `${row.total.earned}/${row.total.possible}`
+                              : `${row.total.entered} entered`}
+                          </p>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
-              {card.approvedCount > entries.length ? (
+              {entriesTruncated ? (
                 <p className="mt-2 text-xs font-semibold text-slate-400">
                   {t("gradeReview.records.previewCapped", {
                     defaultValue:
-                      "Showing {{shown}} of {{count}} marks - the return covers all of them.",
+                      "Showing {{shown}} of {{count}} marks - the table is a preview; the return covers all of them.",
                     shown: entries.length,
-                    count: card.approvedCount,
+                    count: entriesTotal,
                   })}
                 </p>
               ) : null}
