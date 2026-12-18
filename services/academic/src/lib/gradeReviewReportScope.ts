@@ -21,6 +21,10 @@ export type ReportScopeInput = {
   subjectId: string | null;
   /** One teacher only (user id); null = every teacher. */
   teacherId: string | null;
+  /** Qualification minimum for honor/performance lists (null = 3, or 1 for one subject). */
+  minSubjects: number | null;
+  /** Attendance minimum for promotion criteria (null = 95). */
+  attendanceMin: number | null;
   stream: "ARTS" | "SCIENCE" | null;
   gender: "MALE" | "FEMALE" | null;
   statusMode: ReportStatusMode;
@@ -52,6 +56,8 @@ export function parseReportScopeQuery(query: Record<string, unknown>): ReportSco
     "divisionId",
     "subjectId",
     "teacherId",
+    "minSubjects",
+    "attendanceMin",
     "stream",
     "gender",
     "statusMode",
@@ -102,6 +108,12 @@ export function parseReportScopeQuery(query: Record<string, unknown>): ReportSco
   const topN = Math.min(50, Math.max(1, Number(query.topN) || 10));
   const page = Math.max(1, Number(query.page) || 1);
   const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 25));
+  const optionalInt = (value: unknown, min: number, max: number): number | null => {
+    if (value == null || String(value).trim() === "") return null;
+    const number = Number(value);
+    if (!Number.isFinite(number)) return null;
+    return Math.min(max, Math.max(min, Math.round(number)));
+  };
 
   return {
     schoolYearId: text(query.schoolYearId),
@@ -113,6 +125,8 @@ export function parseReportScopeQuery(query: Record<string, unknown>): ReportSco
     divisionId: text(query.divisionId),
     subjectId: text(query.subjectId),
     teacherId: text(query.teacherId),
+    minSubjects: optionalInt(query.minSubjects, 1, 10),
+    attendanceMin: optionalInt(query.attendanceMin, 0, 100),
     stream: (streamRaw as "ARTS" | "SCIENCE" | null) ?? null,
     gender: (genderRaw as "MALE" | "FEMALE" | null) ?? null,
     statusMode: statusModeRaw,
@@ -135,6 +149,8 @@ export function reportScopeKey(scope: ReportScopeInput): string {
     divisionId: scope.divisionId,
     subjectId: scope.subjectId,
     teacherId: scope.teacherId,
+    minSubjects: scope.minSubjects,
+    attendanceMin: scope.attendanceMin,
     stream: scope.stream,
     gender: scope.gender,
     statusMode: scope.statusMode,

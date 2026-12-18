@@ -145,6 +145,8 @@ type ReportContext = {
    * "best student in this subject" list is always empty), 3 otherwise.
    */
   minSubjects: number;
+  /** Attendance minimum used by promotion criteria (school policy). */
+  attendanceMin: number;
   /** Roster for rates: the subject's learners when subject-scoped. */
   reportRosterIds: Set<string>;
   expectedCells: ExpectedCell[];
@@ -736,7 +738,8 @@ async function loadContext(
   // (nobody could ever qualify) and rates must use the subject's learners,
   // not every student in the class. Other filters still apply on top.
   const subjectScoped = Boolean(input.subjectId);
-  const minSubjects = subjectScoped ? 1 : 3;
+  const minSubjects = input.minSubjects ?? (subjectScoped ? 1 : 3);
+  const attendanceMin = input.attendanceMin ?? 95;
   const reportRosterIds = subjectScoped
     ? new Set(expectedCells.map((cell) => cell.studentId))
     : allowedStudentIds;
@@ -993,6 +996,7 @@ async function loadContext(
     subjectScoped,
     teacherId: input.teacherId,
     minSubjects,
+    attendanceMin,
     reportRosterIds,
     expectedCells,
     expectedBySlot,
@@ -1685,9 +1689,9 @@ function buildDoublePromotion(context: ReportContext) {
       {
         key: "ATTENDANCE",
         label: "Attendance",
-        met: !attendance || attendance.attendanceRate >= 95,
+        met: !attendance || attendance.attendanceRate >= context.attendanceMin,
         value: attendance ? `${attendance.attendanceRate}%` : "No records",
-        required: ">= 95% when available",
+        required: `>= ${context.attendanceMin}% when available`,
       },
       {
         key: "LADDER",

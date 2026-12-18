@@ -25,6 +25,8 @@ const FILTER_KEYS = [
   "divisionId",
   "subjectId",
   "teacherId",
+  "minSubjects",
+  "attendanceMin",
   "stream",
   "gender",
   "statusMode",
@@ -50,6 +52,14 @@ function intIn(params: URLSearchParams, key: string, fallback: number, min: numb
   return Math.min(max, Math.max(min, Math.round(raw)));
 }
 
+function optionalIntIn(params: URLSearchParams, key: string, min: number, max: number) {
+  const rawParam = params.get(key);
+  if (rawParam == null || rawParam === "") return null;
+  const raw = Number(rawParam);
+  if (!Number.isFinite(raw)) return null;
+  return Math.min(max, Math.max(min, Math.round(raw)));
+}
+
 export function parseReportFilters(params: URLSearchParams): ReportFilters {
   const scopeRaw = String(params.get("scopeType") || "").toUpperCase();
   const scopeType =
@@ -67,6 +77,8 @@ export function parseReportFilters(params: URLSearchParams): ReportFilters {
     divisionId: text(params, "divisionId"),
     subjectId: text(params, "subjectId"),
     teacherId: text(params, "teacherId"),
+    minSubjects: optionalIntIn(params, "minSubjects", 1, 10),
+    attendanceMin: optionalIntIn(params, "attendanceMin", 0, 100),
     stream: stream === "ARTS" || stream === "SCIENCE" ? stream : null,
     gender: gender === "MALE" || gender === "FEMALE" ? gender : null,
     statusMode: statusRaw === "OFFICIAL" ? "OFFICIAL" : "PROVISIONAL",
@@ -98,6 +110,8 @@ export function writeReportFilters(
   put("divisionId", filters.divisionId);
   put("subjectId", filters.subjectId);
   put("teacherId", filters.teacherId);
+  put("minSubjects", filters.minSubjects);
+  put("attendanceMin", filters.attendanceMin);
   put("stream", filters.stream);
   put("gender", filters.gender);
   put("statusMode", filters.statusMode);

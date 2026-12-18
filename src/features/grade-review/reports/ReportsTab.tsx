@@ -897,6 +897,38 @@ export function ReportsTab() {
               ))}
             </select>
           </Field>
+          <Field label={r("minSubjects", "Min. subjects (honors)")}>
+            <input
+              type="number"
+              min={1}
+              max={10}
+              inputMode="numeric"
+              className={inputClass}
+              value={filters.minSubjects ?? ""}
+              placeholder={filters.subjectId ? "1" : "3"}
+              onChange={(event) =>
+                update({
+                  minSubjects: event.target.value === "" ? null : Number(event.target.value),
+                })
+              }
+            />
+          </Field>
+          <Field label={r("attendanceMin", "Attendance min (%)")}>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              inputMode="numeric"
+              className={inputClass}
+              value={filters.attendanceMin ?? ""}
+              placeholder="95"
+              onChange={(event) =>
+                update({
+                  attendanceMin: event.target.value === "" ? null : Number(event.target.value),
+                })
+              }
+            />
+          </Field>
           {school?.streamEnforcement ? (
             <Field label={r("stream", "Stream")}>
               <select className={inputClass} value={filters.stream || ""} onChange={(event) => update({ stream: (event.target.value || null) as ReportFilters["stream"] })}>

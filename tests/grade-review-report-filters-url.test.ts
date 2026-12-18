@@ -47,6 +47,8 @@ check("filters round-trip through the URL", () => {
     divisionId: "d1",
     subjectId: "s1",
     teacherId: "t1",
+    minSubjects: 5,
+    attendanceMin: 90,
     stream: "ARTS" as const,
     gender: "FEMALE" as const,
     statusMode: "OFFICIAL" as const,
@@ -91,6 +93,15 @@ check("invalid enum values are sanitized, numbers clamped", () => {
   assert.equal(filters.pageSize, 100);
   // Case does not matter for known values.
   assert.equal(parseReportFilters(new URLSearchParams("stream=arts")).stream, "ARTS");
+});
+
+check("a zero attendance minimum survives the round-trip", () => {
+  const params = writeReportFilters(new URLSearchParams(), {
+    ...DEFAULT_REPORT_FILTERS,
+    attendanceMin: 0,
+  });
+  assert.equal(params.get("attendanceMin"), "0", "zero is a value, not 'empty'");
+  assert.equal(parseReportFilters(params).attendanceMin, 0);
 });
 
 check("chips list every non-default filter and nothing else", () => {

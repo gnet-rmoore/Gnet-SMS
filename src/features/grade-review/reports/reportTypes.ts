@@ -15,6 +15,10 @@ export type ReportFilters = {
   subjectId?: string | null;
   /** One teacher only (user id); null/absent = every teacher. */
   teacherId?: string | null;
+  /** Qualification minimum for honor/performance lists (server default 3, 1 for one subject). */
+  minSubjects?: number | null;
+  /** Attendance minimum for promotion criteria (server default 95). */
+  attendanceMin?: number | null;
   stream?: "ARTS" | "SCIENCE" | null;
   gender?: "MALE" | "FEMALE" | null;
   statusMode?: "OFFICIAL" | "PROVISIONAL";
