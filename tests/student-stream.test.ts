@@ -29,9 +29,8 @@ assert(
   "unknown stream values are rejected"
 );
 assert(
-  codeOf(() => assertStudentStream({ role: "STUDENT", rawStream: null, enforcement: true })) ===
-    "STREAM_REQUIRED",
-  "enforcement requires a stream"
+  assertStudentStream({ role: "STUDENT", rawStream: null, enforcement: true }) === null,
+  "a learner without a stream is allowed even when streams are enforced"
 );
 assert(
   assertStudentStream({ role: "STUDENT", rawStream: "arts", enforcement: true }) === "ARTS",

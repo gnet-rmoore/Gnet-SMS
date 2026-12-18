@@ -302,8 +302,8 @@ export function EditStudentModal({
                   disabled={!canEdit}
                 >
                   <option value="">
-                    {t("pages:students.streamChoose", {
-                      defaultValue: "Choose Arts or Science",
+                    {t("pages:students.streamNoStream", {
+                      defaultValue: "No stream (default)",
                     })}
                   </option>
                   <option value="ARTS">
@@ -314,8 +314,9 @@ export function EditStudentModal({
                   </option>
                 </select>
                 <p className="text-[11px] font-medium text-slate-500">
-                  {t("pages:students.streamRequiredHint", {
-                    defaultValue: "Streams are enabled. Choose Arts or Science.",
+                  {t("pages:students.streamOptionalHint", {
+                    defaultValue:
+                      "Optional. Leave it empty for learners without an Arts/Science stream.",
                   })}
                 </p>
               </div>

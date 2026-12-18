@@ -26,13 +26,18 @@ export function isStudentStream(value: unknown): value is StudentStream {
 /**
  * Validate a stream value for a user being created/updated.
  * Throws an HttpError-shaped error with a stable `code`.
+ *
+ * A learner may have no stream even when the school enforces streams: not
+ * every student is Arts or Science. The Gradebook flags such a learner as
+ * "needs stream" instead of inventing one. `enforcement` is kept in the
+ * signature so every caller passes the same context.
  */
 export function assertStudentStream(input: {
   role: string;
   rawStream: unknown;
   enforcement: boolean;
 }): StudentStream | null {
-  const { role, rawStream, enforcement } = input;
+  const { role, rawStream } = input;
   if (rawStream === undefined) return null;
 
   const isBlank = rawStream === null || String(rawStream).trim() === "";
@@ -52,12 +57,6 @@ export function assertStudentStream(input: {
     throw Object.assign(new Error("Stream must be Arts or Science"), {
       status: 400,
       code: "STREAM_INVALID",
-    });
-  }
-  if (enforcement && !stream) {
-    throw Object.assign(new Error("Streams are enabled. Choose Arts or Science."), {
-      status: 400,
-      code: "STREAM_REQUIRED",
     });
   }
   return stream;
