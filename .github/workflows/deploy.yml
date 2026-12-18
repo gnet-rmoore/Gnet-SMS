@@ -167,8 +167,9 @@ jobs:
                 fi
                 echo '--- academic readiness ---'
                 academic_ready=0
+                ready_body=''
                 for attempt in \$(seq 1 60); do
-                  if dc exec -T academic wget -qO- http://127.0.0.1:3015/health/ready >/dev/null 2>&1; then
+                  if ready_body=\$(dc exec -T academic wget -qO- -T 10 http://127.0.0.1:3015/health/ready 2>&1); then
                     academic_ready=1
                     break
                   fi
@@ -176,8 +177,14 @@ jobs:
                 done
                 if [ \"\$academic_ready\" -ne 1 ]; then
                   echo 'academic readiness check failed'
+                  echo \"last readiness response: \$ready_body\"
                   dc ps -a || true
                   dc logs --no-color --tail=200 academic api-gateway frontend-spa || true
+                  echo '=== postgres ==='
+                  dc ps -a postgres || true
+                  dc logs --no-color --tail=200 postgres || true
+                  echo '=== disk ==='
+                  df -h / || true
                   exit 1
                 fi
                 echo 'academic readiness check passed'
