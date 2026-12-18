@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authenticate } from "../middleware/auth";
+import { authenticate, requireSchoolQueryTenant } from "../middleware/auth";
 import { inAppNotificationController } from "../controllers/inAppNotificationController";
 
 const router = Router();
@@ -16,18 +16,21 @@ function requireInternal(req: any, res: any, next: any) {
 router.get(
   "/api/notifications",
   authenticate,
+  requireSchoolQueryTenant,
   inAppNotificationController.list
 );
 
 router.get(
   "/api/notifications/unread-count",
   authenticate,
+  requireSchoolQueryTenant,
   inAppNotificationController.unreadCount
 );
 
 router.get(
   "/api/notifications/nav-badges",
   authenticate,
+  requireSchoolQueryTenant,
   inAppNotificationController.navBadges
 );
 

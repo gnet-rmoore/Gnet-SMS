@@ -21,7 +21,12 @@
     tls {
         on_demand
     }
-    reverse_proxy frontend-spa:80
+    # Containers are recreated on deploy; Docker DNS can briefly fail for the
+    # upstream name ("server misbehaving"). Retry instead of returning 502.
+    reverse_proxy frontend-spa:80 {
+        lb_try_duration 10s
+        lb_try_interval 500ms
+    }
 }
 
 # Object storage for presigned uploads and public file GETs. Without this,
@@ -32,5 +37,8 @@ files.{$APP_DOMAIN} {
 }
 
 :80 {
-    reverse_proxy frontend-spa:80
+    reverse_proxy frontend-spa:80 {
+        lb_try_duration 10s
+        lb_try_interval 500ms
+    }
 }
