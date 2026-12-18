@@ -8,6 +8,7 @@ import { LandingPageSkeleton } from "./features/landing/components/skeletons";
 import { isSchoolLoginAllowed, buildSchoolUnavailableUrl } from "./lib/schoolUnavailable";
 import { scrollAppToTop } from "./lib/scrollToTop";
 import { getPostLoginPath, requiresPasswordChange } from "./lib/postLoginPath";
+import { isImpersonationExpired } from "./lib/impersonation";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { OfflineGate } from "./components/OfflineGate";
 import { ParentChildProvider } from "./context/ParentChildContext";
@@ -216,9 +217,18 @@ export default function App() {
   const { accessToken, user, school, logout, recoverImpersonation } = useAuthStore();
 
   // Never resume an impersonation that has no backup (browser restarted) or
-  // that expired while the original session is still valid.
+  // that expired while the original session is still valid. The interval also
+  // ends a live impersonation the moment its window closes, instead of waiting
+  // for the next 401.
   React.useEffect(() => {
     recoverImpersonation();
+    const timer = setInterval(() => {
+      const state = useAuthStore.getState();
+      if (state.impersonation && isImpersonationExpired(state.impersonation)) {
+        state.endImpersonation();
+      }
+    }, 15_000);
+    return () => clearInterval(timer);
   }, [recoverImpersonation]);
 
   React.useEffect(() => {

@@ -415,6 +415,7 @@ export const SchoolDetail = () => {
       capabilities: data.capabilities,
       reason: data.reason,
       expiresAt: data.expiresAt,
+      impersonationId: data.impersonationId,
     });
     setImpersonateTarget(null);
     navigate(typeof window !== "undefined" ? window.location.origin + "/" + (data.school?.slug || "") + "/dashboard" : "/" + (data.school?.slug || "") + "/dashboard");

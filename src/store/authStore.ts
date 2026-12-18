@@ -249,6 +249,8 @@ export const useAuthStore = create<AuthState>()(
                 Authorization: `Bearer ${backup.accessToken}`,
                 "Content-Type": "application/json",
               },
+              // Keep the audit call alive across the navigation that follows.
+              keepalive: true,
               body: JSON.stringify(
                 meta?.impersonationId ? { impersonationId: meta.impersonationId } : {}
               ),
@@ -271,6 +273,9 @@ export const useAuthStore = create<AuthState>()(
             /* ignore */
           }
         }
+        // Nothing to end and no backup: never destroy a live session by
+        // accident (e.g. a duplicated end call after the restore).
+        if (!meta) return;
         set({ user: null, accessToken: null, school: null, capabilities: null, entitlements: null, quotas: null, impersonation: null });
       },
       recoverImpersonation: () => {

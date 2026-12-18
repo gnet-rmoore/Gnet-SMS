@@ -295,6 +295,7 @@ router.patch(
 router.post(
   "/api/users/:userId/temporary-password/reveal",
   authenticate,
+  requireNotImpersonating,
   requireResourceTenant(resourceLoaders.user),
   requireRoles([...TEMPORARY_PASSWORD_REVEAL_ROLES, "SUPER_ADMIN"]),
   requireCapability(TEMPORARY_PASSWORD_REVEAL_CAPABILITY, [...TEMPORARY_PASSWORD_REVEAL_ROLES]),
@@ -304,6 +305,7 @@ router.post(
 router.patch(
   "/api/users/:userId/role",
   authenticate,
+  requireNotImpersonating,
   requireRoles(["SCHOOL_ADMIN"]),
   requireResourceTenant(resourceLoaders.user),
   userController.changeUserRole
@@ -312,6 +314,7 @@ router.patch(
 router.delete(
   "/api/users/:userId",
   authenticate,
+  requireNotImpersonating,
   requireRoles(["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
   requireResourceTenant(resourceLoaders.user),
   userController.deleteUser

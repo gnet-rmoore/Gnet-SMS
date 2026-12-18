@@ -214,6 +214,13 @@ export function Layout({ children }: { children?: React.ReactNode }) {
         );
         setCapabilities(session.capabilities);
       } catch (err: any) {
+        // A session refresh that fails while impersonating must end the
+        // impersonation (restoring the operator's session). Logging out here
+        // would destroy the backup and strand the operator on the login page.
+        if (useAuthStore.getState().impersonation) {
+          endImpersonation();
+          return;
+        }
         if (
           err?.code === "SCHOOL_SUSPENDED" ||
           err?.code === "TRIAL_EXPIRED" ||
@@ -233,7 +240,7 @@ export function Layout({ children }: { children?: React.ReactNode }) {
         /* keep persisted session without photo until next login */
       }
     })();
-  }, [accessToken, user?.role, setAuth, setCapabilities, logout, school?.name, school?.slug, school?.status]);
+  }, [accessToken, user?.role, setAuth, setCapabilities, logout, endImpersonation, school?.name, school?.slug, school?.status]);
 
   React.useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {

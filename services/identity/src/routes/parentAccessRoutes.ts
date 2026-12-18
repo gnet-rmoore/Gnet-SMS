@@ -9,6 +9,7 @@ import {
   authenticate,
   authenticateSuperAdmin,
   requireCapability,
+  requireNotImpersonating,
   requireResourceTenant,
   requireRoles,
   requireTenant,
@@ -77,6 +78,7 @@ router.get(
 router.post(
   "/api/parent-phone-login-requests/:id/approve",
   authenticate,
+  requireNotImpersonating,
   requireResourceTenant((req) => parentAccessService.getRequestSchoolId(String(req.params.id || ""))),
   requireRoles(ADMIN_ROLES),
   requireCapability(ADMIN_CAPABILITY, ADMIN_ROLES),
@@ -86,6 +88,7 @@ router.post(
 router.post(
   "/api/parent-phone-login-requests/:id/reject",
   authenticate,
+  requireNotImpersonating,
   requireResourceTenant((req) => parentAccessService.getRequestSchoolId(String(req.params.id || ""))),
   requireRoles(ADMIN_ROLES),
   requireCapability(ADMIN_CAPABILITY, ADMIN_ROLES),
@@ -95,6 +98,7 @@ router.post(
 router.patch(
   "/api/users/:userId/parent-login",
   authenticate,
+  requireNotImpersonating,
   requireResourceTenant((req) =>
     parentAccessService.getUserSchoolId(String(req.params.userId || ""), String(req.user?.schoolId || ""))
   ),
@@ -106,6 +110,7 @@ router.patch(
 router.post(
   "/api/users/:userId/parent-access-code/regenerate",
   authenticate,
+  requireNotImpersonating,
   requireResourceTenant((req) =>
     parentAccessService.getUserSchoolId(String(req.params.userId || ""), String(req.user?.schoolId || ""))
   ),
@@ -116,6 +121,7 @@ router.post(
 router.post(
   "/api/users/:userId/parent-access-code/reveal",
   authenticate,
+  requireNotImpersonating,
   requireResourceTenant((req) =>
     parentAccessService.getUserSchoolId(String(req.params.userId || ""), String(req.user?.schoolId || ""))
   ),
@@ -126,6 +132,7 @@ router.post(
 router.post(
   "/api/users/:userId/parent-password/reset",
   authenticate,
+  requireNotImpersonating,
   requireResourceTenant((req) =>
     parentAccessService.getUserSchoolId(String(req.params.userId || ""), String(req.user?.schoolId || ""))
   ),
@@ -137,6 +144,7 @@ router.post(
 router.post(
   "/api/users/:userId/parent-login/reset-lockout",
   authenticate,
+  requireNotImpersonating,
   requireResourceTenant((req) =>
     parentAccessService.getUserSchoolId(String(req.params.userId || ""), String(req.user?.schoolId || ""))
   ),

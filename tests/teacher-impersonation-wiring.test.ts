@@ -29,6 +29,14 @@ const modal = read("src/features/staff-management/components/ImpersonateTeacherM
 const layout = read("src/components/Layout.tsx");
 const identityCatalog = read("services/identity/src/lib/capabilities.ts");
 const spaCatalog = read("src/lib/capabilities.ts");
+const authService = read("services/identity/src/services/authService.ts");
+const authController = read("services/identity/src/controllers/authController.ts");
+const apiClient = read("src/services/api.ts");
+const apiKeyRoutes = read("services/identity/src/routes/apiKeyRoutes.ts");
+const parentAccessRoutes = read("services/identity/src/routes/parentAccessRoutes.ts");
+const impersonationDomain = read("services/identity/src/domain/teacherImpersonation.ts");
+const userRoutes = read("services/identity/src/routes/userRoutes.ts");
+const impersonationSession = read("services/identity/src/domain/impersonationSession.ts");
 
 /* ------------------------------ backend ------------------------------ */
 
@@ -108,6 +116,10 @@ assert(
   "the app recovers a stale impersonation on boot"
 );
 assert(
+  app.includes("isImpersonationExpired") && app.includes("endImpersonation()"),
+  "the app ends an impersonation when its window closes"
+);
+assert(
   staff.includes("canImpersonate") &&
     staff.includes("ImpersonateTeacherModal") &&
     staff.includes("impersonationApi.impersonateTeacher") &&
@@ -130,6 +142,63 @@ assert(
   identityCatalog.includes('"key": "action.impersonate.teacher"') &&
     spaCatalog.includes('"key": "action.impersonate.teacher"'),
   "both TypeScript capability catalogs carry the new capability"
+);
+
+/* --------------------- session refresh / hard guards --------------------- */
+
+assert(
+  impersonationSession.includes("remainingImpersonationSeconds") &&
+    impersonationSession.includes("impersonationClaimsForRefresh"),
+  "impersonation window helpers exist"
+);
+assert(
+  authService.includes("remainingImpersonationSeconds") &&
+    authService.includes("IMPERSONATION_EXPIRED") &&
+    authService.includes("impersonationExpiresAt") &&
+    authService.includes("expiresIn: impersonationSeconds"),
+  "refreshing keeps the impersonation claims and never extends the window"
+);
+assert(
+  authController.includes("impersonationExpiresAt") &&
+    authController.includes("IMPERSONATION_EXPIRED"),
+  "the refresh endpoint forwards the claims and maps expiry explicitly"
+);
+assert(
+  layout.includes("useAuthStore.getState().impersonation") &&
+    layout.includes("endImpersonation()"),
+  "a failed refresh while impersonating ends the impersonation instead of logging out"
+);
+assert(
+  apiClient.includes("wasImpersonating"),
+  "a 401 while impersonating does not redirect the restored operator to login"
+);
+assert(
+  apiClient.includes("current.accessToken === token"),
+  "a late 401 from a replaced token cannot destroy the restored session"
+);
+assert(
+  store.includes("if (!meta) return;"),
+  "ending twice cannot clear a live session"
+);
+assert(
+  staff.includes("returnTo: `/${school.slug}/staff`"),
+  "ending returns to the real school-scoped Staff route"
+);
+assert(
+  (apiKeyRoutes.match(/requireNotImpersonating/g) || []).length >= 2,
+  "API key creation/revocation is blocked while impersonating"
+);
+assert(
+  (parentAccessRoutes.match(/requireNotImpersonating/g) || []).length >= 7,
+  "parent access credential mutations are blocked while impersonating"
+);
+assert(
+  (userRoutes.match(/requireNotImpersonating/g) || []).length >= 4,
+  "profile, role, deletion and temporary-password routes are blocked while impersonating"
+);
+assert(
+  impersonationDomain.includes("IMPERSONATION_BLOCKED_ACTOR_ROLES"),
+  "non-staff roles are refused even when a custom role grants the capability"
 );
 
 summary("teacher-impersonation-wiring");

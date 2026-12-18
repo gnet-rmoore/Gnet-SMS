@@ -110,9 +110,22 @@ async function request(
 
   if (!res.ok) {
     if (res.status === 401 && token) {
-      useAuthStore.getState().logout();
-      if (typeof window !== "undefined" && window.location.pathname !== "/login") {
-        window.location.assign("/login?expired=true");
+      const current = useAuthStore.getState();
+      // Ignore a late 401 from a token that was already replaced (for example
+      // the impersonation ended while this request was in flight): logging out
+      // here would destroy the freshly restored session.
+      if (!current.accessToken || current.accessToken === token) {
+        // While impersonating, logout() restores the operator's own session:
+        // do not send them to the login page afterwards.
+        const wasImpersonating = Boolean(current.impersonation);
+        current.logout();
+        if (
+          !wasImpersonating &&
+          typeof window !== "undefined" &&
+          window.location.pathname !== "/login"
+        ) {
+          window.location.assign("/login?expired=true");
+        }
       }
     }
     const message =

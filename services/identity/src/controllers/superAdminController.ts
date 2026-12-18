@@ -601,7 +601,13 @@ export const superAdminController = {
 
   async endImpersonation(req: Request, res: Response) {
     try {
-      res.json(await platformOpsService.endImpersonation(actorFromReq(req), req));
+      res.json(
+        await platformOpsService.endImpersonation(
+          actorFromReq(req),
+          req,
+          req.body?.impersonationId
+        )
+      );
     } catch (err: any) {
       sendErr(res, err, "Failed to end impersonation");
     }

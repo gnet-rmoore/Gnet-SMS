@@ -3,49 +3,151 @@
     {
       "key": "action.admissions.manage",
       "label": "Manage / approve admissions",
-      "category": "Actions \u00b7 Admissions",
+      "category": "Actions · Admissions",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.bulk_import.roster",
+      "label": "Bulk import students or staff",
+      "category": "Actions · Directory",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.exam_admission.manage",
+      "label": "Issue, revoke, and check in exam admit cards",
+      "category": "Actions · Academics",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.exam_paper.approve",
+      "label": "Approve exam paper packages",
+      "category": "Actions · Academics",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.exam_venues.manage",
+      "label": "Manage exam venues",
+      "category": "Actions · Academics",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.fees.manage",
+      "label": "Manage fees, invoices, and payments",
+      "category": "Actions · Finance",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.grade_change.confirm",
+      "label": "Confirm or decline grade returns requested by another staff member",
+      "category": "Actions · Academics",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.grade_change.request",
+      "label": "Request returning or un-approving approved grades",
+      "category": "Actions · Academics",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.grade_records.edit",
+      "label": "Edit approved grade scores",
+      "category": "Actions · Academics",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.grade_records.view",
+      "label": "View all grade records",
+      "category": "Actions · Academics",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.grade_review.decide",
+      "label": "Accept or return submitted grade sheets",
+      "category": "Actions · Academics",
       "lockedForSchoolAdmin": false
     },
     {
       "key": "action.impersonate.teacher",
       "label": "Impersonate teacher accounts (support access)",
-      "category": "Actions \u00b7 Admin",
+      "category": "Actions · Admin",
       "lockedForSchoolAdmin": false
     },
     {
       "key": "action.leave.approve",
       "label": "Approve staff leave requests",
-      "category": "Actions \u00b7 Staff",
+      "category": "Actions · Staff",
       "lockedForSchoolAdmin": false
     },
     {
       "key": "action.lesson_plans.approve",
       "label": "Approve or return lesson plans",
-      "category": "Actions \u00b7 Academics",
+      "category": "Actions · Academics",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.payroll.run",
+      "label": "Run and finalize payroll",
+      "category": "Actions · Finance",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.parent_access.manage",
+      "label": "Manage parent access codes and phone sign-in",
+      "category": "Actions · Admin",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.parent_student_link.manage",
+      "label": "Link parent accounts to students",
+      "category": "Actions · Admin",
       "lockedForSchoolAdmin": false
     },
     {
       "key": "action.roles.assign",
       "label": "Assign user roles",
-      "category": "Actions \u00b7 Admin",
+      "category": "Actions · Admin",
       "lockedForSchoolAdmin": true
     },
     {
       "key": "action.roles.customize",
       "label": "Customize role capabilities",
-      "category": "Actions \u00b7 Admin",
+      "category": "Actions · Admin",
       "lockedForSchoolAdmin": true
+    },
+    {
+      "key": "action.users.reveal_temporary_password",
+      "label": "View temporary passwords for student, staff, and parent accounts",
+      "category": "Actions · Admin",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.schedules.manage",
+      "label": "Create and edit class schedules",
+      "category": "Actions · Academics",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.settings.grade_policy",
+      "label": "Manage grade approval policy (second-staff confirmation)",
+      "category": "Actions · Settings",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "action.settings.templates",
+      "label": "Manage report card / document templates",
+      "category": "Actions · Settings",
+      "lockedForSchoolAdmin": false
     },
     {
       "key": "action.transcripts.approve",
       "label": "Approve student transcripts",
-      "category": "Actions \u00b7 Academics",
+      "category": "Actions · Academics",
       "lockedForSchoolAdmin": false
     },
     {
       "key": "action.transcripts.prepare",
       "label": "Prepare and submit student transcripts",
-      "category": "Actions \u00b7 Academics",
+      "category": "Actions · Academics",
       "lockedForSchoolAdmin": false
     },
     {
@@ -205,6 +307,12 @@
       "lockedForSchoolAdmin": false
     },
     {
+      "key": "nav.grade-import",
+      "label": "School-wide grade import",
+      "category": "Navigation",
+      "lockedForSchoolAdmin": false
+    },
+    {
       "key": "nav.grades",
       "label": "Grades",
       "category": "Navigation",
@@ -253,6 +361,12 @@
       "lockedForSchoolAdmin": false
     },
     {
+      "key": "nav.notifications",
+      "label": "Notifications",
+      "category": "Navigation",
+      "lockedForSchoolAdmin": false
+    },
+    {
       "key": "nav.onboarding",
       "label": "Setup",
       "category": "Navigation",
@@ -261,6 +375,12 @@
     {
       "key": "nav.online-exams",
       "label": "Online exams",
+      "category": "Navigation",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "nav.parent-access",
+      "label": "Parent Access",
       "category": "Navigation",
       "lockedForSchoolAdmin": false
     },
@@ -279,6 +399,12 @@
     {
       "key": "nav.pta",
       "label": "PTA",
+      "category": "Navigation",
+      "lockedForSchoolAdmin": false
+    },
+    {
+      "key": "nav.question-bank",
+      "label": "Question bank",
       "category": "Navigation",
       "lockedForSchoolAdmin": false
     },
@@ -331,6 +457,12 @@
       "lockedForSchoolAdmin": false
     },
     {
+      "key": "nav.student-records",
+      "label": "Student Records",
+      "category": "Navigation",
+      "lockedForSchoolAdmin": false
+    },
+    {
       "key": "nav.students",
       "label": "Students",
       "category": "Navigation",
@@ -358,138 +490,249 @@
   "defaults": {
     "SCHOOL_ADMIN": [
       "action.admissions.manage",
+      "action.bulk_import.roster",
+      "action.exam_admission.manage",
+      "action.exam_paper.approve",
+      "action.exam_venues.manage",
+      "action.fees.manage",
+      "action.grade_change.confirm",
+      "action.grade_change.request",
+      "action.grade_records.edit",
+      "action.grade_records.view",
+      "action.grade_review.decide",
       "action.impersonate.teacher",
       "action.leave.approve",
       "action.lesson_plans.approve",
+      "action.payroll.run",
+      "action.parent_access.manage",
+      "action.parent_student_link.manage",
+      "action.users.reveal_temporary_password",
       "action.roles.assign",
       "action.roles.customize",
+      "action.schedules.manage",
+      "action.settings.grade_policy",
+      "action.settings.templates",
       "action.transcripts.approve",
       "action.transcripts.prepare",
       "nav.admissions",
       "nav.api-docs",
       "nav.announcements",
+      "nav.athletics",
       "nav.attendance",
+      "nav.bus-routes",
+      "nav.cafeteria",
       "nav.calendar",
+      "nav.classroom",
       "nav.classrooms",
+      "nav.clinic",
+      "nav.counseling",
       "nav.curriculum",
       "nav.dashboard",
       "nav.documents",
+      "nav.drivers",
       "nav.enrollment",
-      "nav.year-transition",
-      "nav.promotion-statement",
       "nav.exam-paper-review",
       "nav.exams",
       "nav.expenses",
       "nav.fees",
+      "nav.grade-import",
       "nav.grade-review",
       "nav.gradebook",
+      "nav.grades",
+      "nav.hostel",
+      "nav.inventory",
       "nav.leave-approval",
       "nav.lesson-plans",
+      "nav.library",
       "nav.maintenance",
+      "nav.my-schedule",
+      "nav.notifications",
       "nav.onboarding",
       "nav.online-exams",
+      "nav.parent-access",
       "nav.payroll",
+      "nav.procurement",
+      "nav.promotion-statement",
       "nav.pta",
+      "nav.question-bank",
       "nav.reports",
       "nav.roles",
       "nav.schedules",
+      "nav.security",
       "nav.settings",
       "nav.settings/academic-calendar",
       "nav.staff",
       "nav.staff-portal",
+      "nav.student-records",
       "nav.students",
       "nav.transcripts",
-      "nav.work-orders"
+      "nav.vehicle-maintenance",
+      "nav.work-orders",
+      "nav.year-transition"
     ],
     "PRINCIPAL": [
       "action.admissions.manage",
+      "action.bulk_import.roster",
+      "action.exam_admission.manage",
+      "action.exam_paper.approve",
+      "action.exam_venues.manage",
+      "action.grade_change.confirm",
+      "action.grade_change.request",
+      "action.grade_records.edit",
+      "action.grade_records.view",
+      "action.grade_review.decide",
       "action.impersonate.teacher",
       "action.leave.approve",
       "action.lesson_plans.approve",
+      "action.parent_access.manage",
+      "action.users.reveal_temporary_password",
+      "action.schedules.manage",
+      "action.settings.templates",
       "action.transcripts.approve",
       "nav.admissions",
       "nav.api-docs",
       "nav.announcements",
+      "nav.athletics",
       "nav.attendance",
+      "nav.bus-routes",
+      "nav.cafeteria",
       "nav.calendar",
+      "nav.classroom",
       "nav.classrooms",
+      "nav.clinic",
+      "nav.counseling",
       "nav.curriculum",
       "nav.dashboard",
       "nav.documents",
+      "nav.drivers",
       "nav.exam-paper-review",
       "nav.exams",
+      "nav.grade-import",
       "nav.grade-review",
       "nav.gradebook",
+      "nav.grades",
+      "nav.hostel",
+      "nav.inventory",
       "nav.leave-approval",
       "nav.lesson-plans",
+      "nav.library",
       "nav.maintenance",
+      "nav.my-schedule",
+      "nav.notifications",
       "nav.online-exams",
-      "nav.promotion-statement",
+      "nav.parent-access",
+      "nav.procurement",
+      "nav.pta",
+      "nav.question-bank",
       "nav.reports",
       "nav.schedules",
+      "nav.security",
+      "nav.settings",
       "nav.settings/academic-calendar",
       "nav.staff",
       "nav.staff-portal",
+      "nav.student-records",
       "nav.students",
       "nav.transcripts",
+      "nav.vehicle-maintenance",
       "nav.work-orders",
-      "nav.year-transition"
+      "nav.year-transition",
+      "nav.promotion-statement"
     ],
     "REGISTRAR": [
       "action.admissions.manage",
+      "action.bulk_import.roster",
+      "action.parent_access.manage",
+      "action.parent_student_link.manage",
+      "action.users.reveal_temporary_password",
+      "action.settings.templates",
       "action.transcripts.prepare",
       "nav.admissions",
       "nav.calendar",
       "nav.dashboard",
       "nav.enrollment",
+      "nav.notifications",
+      "nav.parent-access",
       "nav.promotion-statement",
       "nav.schedules",
+      "nav.settings",
       "nav.staff-portal",
+      "nav.student-records",
       "nav.students",
       "nav.transcripts",
       "nav.year-transition"
     ],
     "VPI": [
+      "action.exam_admission.manage",
+      "action.exam_paper.approve",
+      "action.exam_venues.manage",
+      "action.grade_change.confirm",
+      "action.grade_change.request",
+      "action.grade_records.edit",
+      "action.grade_records.view",
+      "action.grade_review.decide",
       "action.impersonate.teacher",
       "action.lesson_plans.approve",
+      "action.schedules.manage",
       "action.transcripts.approve",
       "nav.attendance",
       "nav.calendar",
+      "nav.classroom",
       "nav.classrooms",
       "nav.curriculum",
       "nav.dashboard",
       "nav.exam-paper-review",
       "nav.exams",
+      "nav.grade-import",
       "nav.grade-review",
       "nav.gradebook",
+      "nav.grades",
       "nav.lesson-plans",
+      "nav.my-schedule",
+      "nav.notifications",
       "nav.online-exams",
-      "nav.promotion-statement",
+      "nav.question-bank",
       "nav.reports",
       "nav.schedules",
       "nav.staff",
       "nav.staff-portal",
       "nav.transcripts",
-      "nav.year-transition"
+      "nav.year-transition",
+      "nav.promotion-statement"
     ],
     "VPA": [
+      "action.bulk_import.roster",
+      "action.exam_admission.manage",
+      "action.exam_venues.manage",
+      "action.grade_change.confirm",
+      "action.grade_change.request",
+      "action.grade_records.edit",
+      "action.grade_records.view",
+      "action.grade_review.decide",
       "action.leave.approve",
       "action.transcripts.approve",
       "nav.attendance",
+      "nav.bus-routes",
       "nav.calendar",
       "nav.dashboard",
+      "nav.drivers",
+      "nav.inventory",
+      "nav.leave-approval",
       "nav.maintenance",
       "nav.my-schedule",
+      "nav.notifications",
       "nav.procurement",
       "nav.security",
       "nav.staff",
       "nav.staff-portal",
-      "nav.transcripts",
+      "nav.vehicle-maintenance",
       "nav.work-orders",
+      "nav.transcripts",
       "nav.year-transition",
       "nav.promotion-statement"
     ],
     "TEACHER": [
+      "action.grade_records.view",
       "nav.attendance",
       "nav.calendar",
       "nav.classroom",
@@ -500,7 +743,9 @@
       "nav.gradebook",
       "nav.lesson-plans",
       "nav.my-schedule",
+      "nav.notifications",
       "nav.online-exams",
+      "nav.question-bank",
       "nav.staff-portal",
       "nav.students"
     ],
@@ -510,9 +755,9 @@
       "nav.classroom",
       "nav.dashboard",
       "nav.exams",
-      "nav.fees",
       "nav.grades",
       "nav.my-schedule",
+      "nav.notifications",
       "nav.online-exams"
     ],
     "PARENT": [
@@ -526,15 +771,21 @@
       "nav.fees",
       "nav.grades",
       "nav.my-schedule",
+      "nav.notifications",
       "nav.online-exams",
       "nav.pta"
     ],
     "ACCOUNTANT": [
+      "action.fees.manage",
+      "action.payroll.run",
+      "action.settings.templates",
       "nav.calendar",
       "nav.dashboard",
       "nav.expenses",
       "nav.fees",
+      "nav.notifications",
       "nav.payroll",
+      "nav.settings",
       "nav.staff-portal"
     ],
     "TRANSPORTATION": [
@@ -542,6 +793,7 @@
       "nav.calendar",
       "nav.dashboard",
       "nav.drivers",
+      "nav.notifications",
       "nav.staff-portal",
       "nav.vehicle-maintenance"
     ],
@@ -549,6 +801,7 @@
       "nav.calendar",
       "nav.dashboard",
       "nav.maintenance",
+      "nav.notifications",
       "nav.staff-portal",
       "nav.work-orders"
     ],
@@ -557,6 +810,7 @@
       "nav.dashboard",
       "nav.inventory",
       "nav.library",
+      "nav.notifications",
       "nav.staff-portal"
     ],
     "NURSE": [
@@ -564,6 +818,7 @@
       "nav.clinic",
       "nav.dashboard",
       "nav.inventory",
+      "nav.notifications",
       "nav.staff-portal"
     ],
     "COUNSELOR": [
@@ -571,21 +826,29 @@
       "nav.counseling",
       "nav.dashboard",
       "nav.my-schedule",
+      "nav.notifications",
       "nav.staff-portal",
       "nav.students"
     ],
     "SECURITY": [
       "nav.calendar",
       "nav.dashboard",
+      "nav.notifications",
       "nav.security",
       "nav.staff",
       "nav.staff-portal"
     ],
     "IT_ADMIN": [
+      "action.parent_access.manage",
+      "action.users.reveal_temporary_password",
+      "action.settings.templates",
       "nav.api-docs",
       "nav.calendar",
       "nav.dashboard",
       "nav.my-schedule",
+      "nav.notifications",
+      "nav.onboarding",
+      "nav.parent-access",
       "nav.reports",
       "nav.roles",
       "nav.settings",
@@ -596,6 +859,7 @@
       "nav.calendar",
       "nav.dashboard",
       "nav.inventory",
+      "nav.notifications",
       "nav.procurement",
       "nav.staff-portal"
     ],
@@ -603,6 +867,7 @@
       "nav.athletics",
       "nav.calendar",
       "nav.dashboard",
+      "nav.notifications",
       "nav.staff",
       "nav.staff-portal"
     ],
@@ -611,6 +876,7 @@
       "nav.calendar",
       "nav.dashboard",
       "nav.hostel",
+      "nav.notifications",
       "nav.staff-portal"
     ],
     "CAFETERIA_MANAGER": [
@@ -618,6 +884,7 @@
       "nav.calendar",
       "nav.dashboard",
       "nav.inventory",
+      "nav.notifications",
       "nav.staff-portal"
     ]
   },

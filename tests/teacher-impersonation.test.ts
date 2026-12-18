@@ -9,6 +9,10 @@ import {
   clampMinutes,
 } from "../services/identity/src/domain/teacherImpersonation.ts";
 import {
+  impersonationClaimsForRefresh,
+  remainingImpersonationSeconds,
+} from "../services/identity/src/domain/impersonationSession.ts";
+import {
   DEFAULT_ROLE_CAPABILITIES as IDENTITY_DEFAULTS,
 } from "../services/identity/src/lib/capabilities.ts";
 import { DEFAULT_ROLE_CAPABILITIES as SPA_DEFAULTS } from "../src/lib/capabilities.ts";
@@ -127,6 +131,49 @@ assert(
   superAdmin.ok === false && superAdmin.code === "USE_PLATFORM_IMPERSONATION",
   "Super Admin is routed to the platform tools instead of bypassing operator sub-role checks"
 );
+
+for (const role of ["STUDENT", "PARENT", "API_CLIENT"]) {
+  const denied = canImpersonateTeacher({
+    actor: { ...actor, role, capabilities: [IMPERSONATE_TEACHER_CAPABILITY] },
+    target: teacher,
+    ...base,
+  });
+  assert(
+    denied.ok === false && denied.code === "FORBIDDEN",
+    `${role} cannot impersonate even when a custom role grants the capability`
+  );
+}
+
+const now = Date.parse("2026-01-01T00:00:00.000Z");
+assert(remainingImpersonationSeconds(null, now) === null, "a normal session has no impersonation window");
+assert(
+  remainingImpersonationSeconds(
+    { impersonatedBy: "sa-1", impersonationExpiresAt: "2026-01-01T00:10:00.000Z" },
+    now
+  ) === 600,
+  "the remaining window is computed from the original expiry"
+);
+assert(
+  remainingImpersonationSeconds(
+    { impersonatedBy: "sa-1", impersonationExpiresAt: "2025-12-31T23:59:00.000Z" },
+    now
+  )! <= 0,
+  "a past expiry yields no remaining time"
+);
+assert(
+  remainingImpersonationSeconds({ impersonatedBy: "sa-1" }, now) === 0,
+  "a missing expiry is treated as expired instead of being extended"
+);
+const refreshClaims = impersonationClaimsForRefresh({
+  impersonatedBy: "sa-1",
+  impersonationId: "imp-1",
+  impersonationExpiresAt: "2026-01-01T00:10:00.000Z",
+});
+assert(
+  refreshClaims?.impersonatedBy === "sa-1" && refreshClaims?.impersonationId === "imp-1",
+  "refreshing keeps the impersonator and correlation id"
+);
+assert(impersonationClaimsForRefresh(null) === null, "normal sessions refresh without claims");
 
 assert(clampMinutes(5) === 15, "minutes clamp to the 15 min floor");
 assert(clampMinutes(500) === 120, "minutes clamp to the 120 min ceiling");

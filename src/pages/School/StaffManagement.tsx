@@ -260,7 +260,9 @@ export const StaffManagement = () => {
         expiresAt: data.expiresAt,
         impersonationId: data.impersonationId,
         endPath: `/api/schools/${school.id}/impersonation/end`,
-        returnTo: "/staff",
+        // Staff lives under /:schoolSlug/* - a bare "/staff" would be parsed
+        // as a school slug after the operator session is restored.
+        returnTo: `/${school.slug}/staff`,
       });
       setImpersonateTarget(null);
       navigate(`/${data.school.slug}/dashboard`);

@@ -337,9 +337,18 @@ export const authController = {
 
   async me(req: any, res: Response) {
     try {
-      const result = await authService.sessionForUserId(req.user.id, req.user.authMethod);
+      const result = await authService.sessionForUserId(req.user.id, req.user.authMethod, {
+        impersonatedBy: req.user.impersonatedBy,
+        impersonationId: req.user.impersonationId,
+        impersonationExpiresAt: req.user.impersonationExpiresAt,
+      });
       res.json(result);
     } catch (err: any) {
+      // The SPA ends the impersonation gracefully on this code; it must not be
+      // treated as a normal session expiry (that would drop the operator).
+      if (err.code === "IMPERSONATION_EXPIRED") {
+        return res.status(401).json({ error: err.message, code: err.code });
+      }
       if (err.status === 403 || err.code === "SCHOOL_SUSPENDED" || err.code === "TRIAL_EXPIRED") {
         return res.status(403).json({
           error: err.message,

@@ -11,6 +11,11 @@ import { getSchoolCommercialContext } from "../lib/quotaEnforcement";
 import { mfaService } from "./mfaService";
 import { parentAccessService } from "./parentAccessService";
 import { isParentPhoneLoginEnabled, normalizePhone } from "../domain/parentAccess";
+import {
+  impersonationClaimsForRefresh,
+  remainingImpersonationSeconds,
+  type ImpersonationClaims,
+} from "../domain/impersonationSession";
 
 function invalidCredentialsError(message = "Invalid credentials") {
   return Object.assign(new Error(message), {
@@ -169,8 +174,17 @@ export const authService = {
     }
   },
 
-  /** Refresh session payload (capabilities) for an authenticated user. */
-  async sessionForUserId(userId: string, authMethod = "PASSWORD") {
+  /**
+   * Refresh session payload (capabilities) for an authenticated user.
+   *
+   * `impersonation` carries the claims of the *current* token: a refresh must
+   * preserve them and must never extend the impersonation window.
+   */
+  async sessionForUserId(
+    userId: string,
+    authMethod = "PASSWORD",
+    impersonation?: ImpersonationClaims | null
+  ) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: { school: true },
@@ -182,6 +196,14 @@ export const authService = {
     // Super Admin tokens must stay signed with SUPER_ADMIN_JWT_SECRET.
     // Re-minting with JWT_ACCESS_SECRET breaks /api/super-admin/* (authenticateSuperAdmin).
     if (user.role === "SUPER_ADMIN") {
+      // The target was promoted to Super Admin while being impersonated:
+      // never mint a real platform token from an impersonation session.
+      if (impersonation?.impersonatedBy) {
+        throw Object.assign(new Error("Your impersonation session is no longer valid."), {
+          code: "IMPERSONATION_EXPIRED",
+          status: 401,
+        });
+      }
       const platformRole = normalizeSaPlatformRole(user.platformRole);
       const accessToken = jwt.sign(
         { id: user.id, email: user.email, role: user.role, platformRole, authMethod },
@@ -227,6 +249,17 @@ export const authService = {
     }
     const capabilities = await capabilityService.resolveEffective(user.schoolId, user.role);
     const commercial = user.schoolId ? await getSchoolCommercialContext(user.schoolId) : null;
+    // A refresh of an impersonated session keeps the impersonation marker and
+    // is capped by the original window. Without this the marker is silently
+    // dropped (guards stop working) and the token would live a full 8 hours.
+    const impersonationSeconds = remainingImpersonationSeconds(impersonation);
+    if (impersonationSeconds !== null && impersonationSeconds <= 0) {
+      throw Object.assign(new Error("Your impersonation session has expired."), {
+        code: "IMPERSONATION_EXPIRED",
+        status: 401,
+      });
+    }
+    const refreshClaims = impersonationClaimsForRefresh(impersonation);
     const accessToken = jwt.sign(
       {
         id: user.id,
@@ -236,9 +269,18 @@ export const authService = {
         schoolStatus: user.school?.status || null,
         capabilities,
         authMethod,
+        ...(refreshClaims
+          ? {
+              impersonatedBy: refreshClaims.impersonatedBy,
+              ...(refreshClaims.impersonationId
+                ? { impersonationId: refreshClaims.impersonationId }
+                : {}),
+              impersonationExpiresAt: refreshClaims.impersonationExpiresAt,
+            }
+          : {}),
       },
       getJwtAccessSecret(),
-      { expiresIn: ACCESS_TOKEN_TTL }
+      { expiresIn: impersonationSeconds ?? ACCESS_TOKEN_TTL }
     );
     return {
       accessToken,

@@ -11,6 +11,13 @@ export const IMPERSONATE_TEACHER_CAPABILITY = "action.impersonate.teacher";
 /** Legacy fallback when the JWT carries no capability array. */
 export const IMPERSONATION_LEGACY_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"] as const;
 
+/**
+ * Roles that must never hold impersonation power, even if a custom role was
+ * granted `action.impersonate.teacher`. Capabilities alone are not an identity
+ * check: a school could otherwise hand a student a role with the capability.
+ */
+export const IMPERSONATION_BLOCKED_ACTOR_ROLES = ["STUDENT", "PARENT", "API_CLIENT"] as const;
+
 export const IMPERSONATION_DEFAULT_MINUTES = 30;
 export const IMPERSONATION_MIN_MINUTES = 15;
 export const IMPERSONATION_MAX_MINUTES = 120;
@@ -69,6 +76,14 @@ export function canImpersonateTeacher(input: {
       status: 403,
       code: "USE_PLATFORM_IMPERSONATION",
       message: "Use the Super Admin impersonation tools for platform access.",
+    };
+  }
+  if ((IMPERSONATION_BLOCKED_ACTOR_ROLES as readonly string[]).includes(actor.role)) {
+    return {
+      ok: false,
+      status: 403,
+      code: "FORBIDDEN",
+      message: "You cannot impersonate teacher accounts.",
     };
   }
   const hasCapability = Array.isArray(actor.capabilities)

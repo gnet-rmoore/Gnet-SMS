@@ -4,6 +4,7 @@ import { validateBody } from "../middleware/validate";
 import { credentialCreateSchema } from "../validation/schemas";
 import { superAdminController } from "../controllers/superAdminController";
 import { databaseMaintenanceController } from "../controllers/databaseMaintenanceController";
+import { loginRateLimiter } from "../middleware/rateLimit";
 
 const router = express.Router();
 const sa = authenticateSuperAdmin;
@@ -76,8 +77,19 @@ router.get("/api/super-admin/users", sa, superAdminController.getUsers);
 router.get("/api/super-admin/users/export.csv", sa, superAdminController.exportUsersCsv);
 router.post("/api/super-admin/users/:id/reset-password", sa, superAdminController.resetUserPassword);
 router.patch("/api/super-admin/users/:id/active", sa, superAdminController.setUserActive);
-router.post("/api/super-admin/users/:id/impersonate", sa, superAdminController.impersonate);
-router.post("/api/super-admin/schools/:id/impersonate", sa, superAdminController.impersonateSchool);
+// Starting is rate-limited; ending must never be, so an operator can always exit.
+router.post(
+  "/api/super-admin/users/:id/impersonate",
+  sa,
+  loginRateLimiter,
+  superAdminController.impersonate
+);
+router.post(
+  "/api/super-admin/schools/:id/impersonate",
+  sa,
+  loginRateLimiter,
+  superAdminController.impersonateSchool
+);
 router.post("/api/super-admin/impersonation/end", sa, superAdminController.endImpersonation);
 
 router.get("/api/super-admin/operators", sa, superAdminController.listOperators);

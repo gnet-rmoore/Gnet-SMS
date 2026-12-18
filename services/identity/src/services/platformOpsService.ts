@@ -1414,6 +1414,7 @@ export const platformOpsService = {
 
     const capabilities = await capabilityService.resolveEffective(target.schoolId, target.role);
     const expiresAt = new Date(Date.now() + minutes * 60 * 1000);
+    const impersonationId = crypto.randomUUID();
     const accessToken = jwt.sign(
       {
         id: target.id,
@@ -1423,6 +1424,7 @@ export const platformOpsService = {
         schoolStatus: target.school.status,
         capabilities,
         impersonatedBy: actor.id,
+        impersonationId,
         impersonationExpiresAt: expiresAt.toISOString(),
       },
       getJwtAccessSecret(),
@@ -1432,7 +1434,7 @@ export const platformOpsService = {
     await logSystemEvent(
       "impersonation_start",
       "SUPER_ADMIN",
-      `Impersonation of ${target.email} (${target.id}) by ${actor.id}; reason=${reason}; minutes=${minutes}`,
+      `Impersonation of ${target.email} (${target.id}) by ${actor.id}; impersonationId=${impersonationId}; reason=${reason}; minutes=${minutes}`,
       "WARN",
       { ...req, user: { id: actor.id, schoolId: target.schoolId } }
     );
@@ -1440,6 +1442,7 @@ export const platformOpsService = {
     return {
       accessToken,
       expiresAt: expiresAt.toISOString(),
+      impersonationId,
       reason,
       impersonatedBy: actor.id,
       user: {
@@ -1504,6 +1507,7 @@ export const platformOpsService = {
 
     const capabilities = await capabilityService.resolveEffective(schoolId, targetWithSchool.role);
     const expiresAt = new Date(Date.now() + minutes * 60 * 1000);
+    const impersonationId = crypto.randomUUID();
     const accessToken = jwt.sign(
       {
         id: targetWithSchool.id,
@@ -1513,6 +1517,7 @@ export const platformOpsService = {
         schoolStatus: targetWithSchool.school?.status || school.status,
         capabilities,
         impersonatedBy: actor.id,
+        impersonationId,
         impersonationExpiresAt: expiresAt.toISOString(),
       },
       getJwtAccessSecret(),
@@ -1522,7 +1527,7 @@ export const platformOpsService = {
     await logSystemEvent(
       "impersonation_start",
       "SUPER_ADMIN",
-      `Impersonation of ${targetWithSchool.email} (${targetWithSchool.id}) by ${actor.id}; reason=${reason}; minutes=${minutes}; via=school:${schoolId}`,
+      `Impersonation of ${targetWithSchool.email} (${targetWithSchool.id}) by ${actor.id}; impersonationId=${impersonationId}; reason=${reason}; minutes=${minutes}; via=school:${schoolId}`,
       "WARN",
       { ...req, user: { id: actor.id, schoolId } }
     );
@@ -1530,6 +1535,7 @@ export const platformOpsService = {
     return {
       accessToken,
       expiresAt: expiresAt.toISOString(),
+      impersonationId,
       reason,
       impersonatedBy: actor.id,
       user: {
@@ -1545,12 +1551,16 @@ export const platformOpsService = {
     };
   },
 
-  async endImpersonation(actor: Actor, req?: any) {
+  async endImpersonation(actor: Actor, req?: any, impersonationId?: string | null) {
     await requireCap(actor, "impersonate");
+    // Support tokens are short-lived by design, so ending is an audit event
+    // rather than server-side revocation: the minted token expires on its own.
     await logSystemEvent(
       "impersonation_end",
       "SUPER_ADMIN",
-      `Impersonation ended by operator ${actor.id}`,
+      `Impersonation ended by operator ${actor.id}${
+        impersonationId ? `; impersonationId=${impersonationId}` : ""
+      }`,
       "WARN",
       req
     );
