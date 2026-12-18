@@ -135,6 +135,16 @@ type ReportContext = {
   studentHomeroomTally: Map<string, Map<string, number>>;
   dimensions: Map<string, StudentDimension>;
   allowedStudentIds: Set<string>;
+  /** True when the report is narrowed to one subject. */
+  subjectScoped: boolean;
+  /**
+   * Minimum graded subjects for qualification lists: 1 for a one-subject
+   * report (otherwise every learner fails the 3-subject rule and the
+   * "best student in this subject" list is always empty), 3 otherwise.
+   */
+  minSubjects: number;
+  /** Roster for rates: the subject's learners when subject-scoped. */
+  reportRosterIds: Set<string>;
   expectedCells: ExpectedCell[];
   expectedBySlot: Map<string, ExpectedCell>;
   expectedByStudent: Map<string, ExpectedCell[]>;
@@ -566,6 +576,11 @@ async function loadContext(
       .filter((dimension) => !input.gender || dimension.gender === input.gender)
       .filter((dimension) => !input.gradeLevelId || dimension.gradeLevelId === input.gradeLevelId)
       .filter((dimension) => !input.divisionId || dimension.divisionId === input.divisionId)
+      // A class report is about that class: without this, rates and the class
+      // breakdown counted every student in the school matching the other
+      // filters. The class here is a homeroom (the class picker lists only
+      // homerooms) and `classId` on a dimension is its homeroom.
+      .filter((dimension) => !input.classId || dimension.classId === input.classId)
       .map((dimension) => dimension.studentId)
   );
 
@@ -701,6 +716,15 @@ async function loadContext(
       message: "No expected grade cells for this scope. Check the calendar, rosters, and structures.",
     });
   }
+
+  // One-subject reports: qualification lists must not require three subjects
+  // (nobody could ever qualify) and rates must use the subject's learners,
+  // not every student in the class. Other filters still apply on top.
+  const subjectScoped = Boolean(input.subjectId);
+  const minSubjects = subjectScoped ? 1 : 3;
+  const reportRosterIds = subjectScoped
+    ? new Set(expectedCells.map((cell) => cell.studentId))
+    : allowedStudentIds;
 
   const latestEntries = new Map<string, Any>();
   const slotCounts = new Map<string, number>();
@@ -950,6 +974,9 @@ async function loadContext(
     studentHomeroomTally,
     dimensions,
     allowedStudentIds,
+    subjectScoped,
+    minSubjects,
+    reportRosterIds,
     expectedCells,
     expectedBySlot,
     expectedByStudent,
@@ -1223,12 +1250,12 @@ export function buildTeacherRows(context: ReportContext) {
 }
 
 function buildPassFail(context: ReportContext) {
-  const roster = context.allowedStudentIds.size;
+  const roster = context.reportRosterIds.size;
   const graded = [...context.outcomes.values()];
   const passed = graded.filter((item) => item.passed).length;
   const failed = graded.length - passed;
   const ungraded = Math.max(0, roster - graded.length);
-  const incompleteOnly = [...context.allowedStudentIds].filter((studentId) => {
+  const incompleteOnly = [...context.reportRosterIds].filter((studentId) => {
     if (context.outcomes.has(studentId)) return false;
     const entries = context.entriesByStudent.get(studentId) || [];
     return (
@@ -1251,7 +1278,7 @@ function buildPassFail(context: ReportContext) {
     passed,
     failed,
     ungraded,
-    partiallyGraded: graded.filter((item) => item.subjectsGraded < 3).length,
+    partiallyGraded: graded.filter((item) => item.subjectsGraded < context.minSubjects).length,
     incompleteOnly,
     passPctOfGraded: pct(passed, graded.length),
     failPctOfGraded: pct(failed, graded.length),
@@ -1294,7 +1321,7 @@ function buildBreakdowns(context: ReportContext) {
       string,
       { label: string; roster: number; graded: number; passed: number; failed: number; ungraded: number; sum: number }
     >();
-    for (const id of context.allowedStudentIds) {
+    for (const id of context.reportRosterIds) {
       const dim = context.dimensions.get(id);
       if (!dim) continue;
       const key =
@@ -1502,7 +1529,7 @@ function buildPerformers(context: ReportContext) {
   const byName = (a: PromotionPerformer, b: PromotionPerformer) =>
     a.name.localeCompare(b.name);
   const school = rankGroups<PromotionPerformer>(rows, () => "ALL", {
-    minSubjects: 3,
+    minSubjects: context.minSubjects,
     topN: context.scope.topN,
     tieBreak: byName,
   });
@@ -1510,7 +1537,7 @@ function buildPerformers(context: ReportContext) {
     rows,
     (row) => row.divisionId || "unassigned",
     {
-      minSubjects: 3,
+      minSubjects: context.minSubjects,
       topN: context.scope.topN,
       tieBreak: byName,
     }
@@ -1519,13 +1546,13 @@ function buildPerformers(context: ReportContext) {
     rows,
     (row) => row.classId || "unassigned",
     {
-      minSubjects: 3,
+      minSubjects: context.minSubjects,
       topN: context.scope.topN,
       tieBreak: byName,
     }
   );
   return {
-    qualifications: { minSubjects: 3, minAverage: 0 },
+    qualifications: { minSubjects: context.minSubjects, minAverage: 0 },
     schoolWide: withRank(school, "ALL"),
     byDivision: Object.fromEntries([...byDivision.keys()].map((key) => [key, withRank(byDivision, key)])),
     byClass: Object.fromEntries([...byClass.keys()].map((key) => [key, withRank(byClass, key)])),
@@ -1534,7 +1561,7 @@ function buildPerformers(context: ReportContext) {
 
 function buildHonorRoll(context: ReportContext) {
   const rows = [...context.outcomes.values()]
-    .filter((outcome) => outcome.subjectsGraded >= 3)
+    .filter((outcome) => outcome.subjectsGraded >= context.minSubjects)
     .filter(
       (outcome) =>
         !(context.entriesByStudent.get(outcome.studentId) || []).some(
@@ -1549,7 +1576,7 @@ function buildHonorRoll(context: ReportContext) {
           outcome.overallAverage >= scale.minScore && outcome.overallAverage <= scale.maxScore
       );
       const blockers = [
-        ...(outcome.subjectsGraded < 3 ? ["MIN_SUBJECTS"] : []),
+        ...(outcome.subjectsGraded < context.minSubjects ? ["MIN_SUBJECTS"] : []),
         ...(outcome.lowestSubjectAverage != null && outcome.lowestSubjectAverage < 70
           ? ["LOW_SUBJECT"]
           : []),
@@ -1594,6 +1621,8 @@ function buildHonorRoll(context: ReportContext) {
 }
 
 function buildDoublePromotion(context: ReportContext) {
+  // A promotion must never be recommended from one subject's report.
+  if (context.subjectScoped) return [];
   const divisionById = new Map(context.divisions.map((division) => [division.id, division]));
 
   const rows = [...context.outcomes.values()].map((outcome) => {

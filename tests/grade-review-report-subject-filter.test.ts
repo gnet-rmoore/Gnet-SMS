@@ -9,6 +9,7 @@ import {
   parseReportScopeQuery,
   reportScopeKey,
 } from "../services/academic/src/lib/gradeReviewReportScope.ts";
+import { rankGroups } from "../services/academic/src/lib/gradeReviewReportMath.ts";
 
 let passed = 0;
 function check(label: string, fn: () => void) {
@@ -36,6 +37,42 @@ check("the subject filter is part of the scope cache key", () => {
 
 check("unknown filters are still rejected", () => {
   assert.throws(() => parseReportScopeQuery({ scopeType: "PERIOD", bogus: "1" }));
+});
+
+check("a single-subject learner can rank when the report is subject-scoped", () => {
+  const rows = [
+    { id: "a", overallAverage: 91, subjectsGraded: 1 },
+    { id: "b", overallAverage: 78, subjectsGraded: 1 },
+  ];
+  assert.equal(
+    rankGroups(rows, () => "ALL", { minSubjects: 3 }).get("ALL")?.length ?? 0,
+    0,
+    "the 3-subject rule empties the best-student list"
+  );
+  assert.deepEqual(
+    rankGroups(rows, () => "ALL", { minSubjects: 1 }).get("ALL")?.map((row) => row.id),
+    ["a", "b"],
+    "one subject is enough for a subject report"
+  );
+});
+
+check("qualifications, rosters and promotion follow the subject report", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const service = fs.readFileSync(
+    path.join(root, "services/academic/src/services/gradeReviewReportService.ts"),
+    "utf8"
+  );
+  assert.ok(/minSubjects: context\.minSubjects/.test(service), "performers use the scaled minimum");
+  assert.ok(service.includes("subjectsGraded >= context.minSubjects"), "honor roll uses it");
+  assert.ok(service.includes("context.reportRosterIds.size"), "pass/fail roster is scoped");
+  assert.ok(
+    /for \(const id of context\.reportRosterIds\)/.test(service),
+    "breakdown rosters are scoped"
+  );
+  assert.ok(
+    service.includes("if (context.subjectScoped) return [];"),
+    "a promotion is never recommended from one subject"
+  );
 });
 
 check("the service filters subject rooms and the SPA sends the filter", () => {

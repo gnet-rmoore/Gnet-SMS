@@ -683,7 +683,11 @@ export function ReportsTab() {
         {scope ? (
           <p className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
             <CalendarDays className="h-3.5 w-3.5 text-indigo-500" />
-            {scope.schoolYearLabel || scope.schoolYearKey} · {scope.scopeType === "YEAR" ? "Full year" : scope.componentLabel || scope.periodLabel} · Pass mark {scope.threshold}% ·{" "}
+            {scope.schoolYearLabel || scope.schoolYearKey} · {scope.scopeType === "YEAR" ? "Full year" : scope.componentLabel || scope.periodLabel}
+            {scope.filters?.subjectId
+              ? ` · ${subjects.find((subject) => subject.id === scope.filters.subjectId)?.name || "Subject"}`
+              : ""}{" "}
+            · Pass mark {scope.threshold}% ·{" "}
             <span className={scope.statusMode === "OFFICIAL" ? "text-emerald-700" : "text-amber-700"}>
               {scope.statusMode === "OFFICIAL" ? "Official" : "Provisional"}
             </span>
