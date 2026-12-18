@@ -161,7 +161,8 @@ services:
       # H5 + L7 fix: http-level nginx tuning (inherited — default.conf sets neither).
       - ./docker/nginx/00-tuning.conf:/etc/nginx/conf.d/00-tuning.conf:ro
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/"]
+      # nginx:alpine has no curl; busybox wget is always present.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
       interval: 30s
       timeout: 5s
       retries: 3

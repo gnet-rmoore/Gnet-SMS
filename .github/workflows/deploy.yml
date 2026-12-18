@@ -136,14 +136,27 @@ jobs:
                   exit 1
                 fi
                 started=0
-                for attempt in \$(seq 1 3); do
+                for attempt in \$(seq 1 5); do
                   if dc up -d; then started=1; break; fi
-                  echo \"::warning::compose up failed (attempt \$attempt/3); retrying in \$((attempt * 15))s\"
+                  echo \"::warning::compose up failed (attempt \$attempt/5); retrying in \$((attempt * 15))s\"
                   sleep \$((attempt * 15))
                 done
                 if [ \"\$started\" -ne 1 ]; then
+                  echo '=== compose config check ==='
+                  dc config --quiet || true
                   echo '=== compose ps ==='
                   dc ps -a || true
+                  echo '=== container health (name state health exit) ==='
+                  for cid in \$(dc ps -aq); do
+                    docker inspect --format '{{.Name}} state={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}} exit={{.State.ExitCode}}' \"\$cid\" 2>/dev/null || true
+                  done
+                  echo '=== logs of unhealthy / exited containers ==='
+                  for cid in \$(dc ps -aq); do
+                    state=\$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \"\$cid\" 2>/dev/null || true)
+                    case \"\$state\" in
+                      *unhealthy*|*exited*) docker logs --tail=120 \"\$cid\" 2>&1 || true ;;
+                    esac
+                  done
                   echo '=== compose logs (tail 300) ==='
                   dc logs --no-color --tail=300 || true
                   echo '=== academic and gateway startup logs ==='
@@ -180,16 +193,17 @@ jobs:
           PUBLIC_URL: ${{ vars.PUBLIC_URL || 'https://gnetsms.com' }}
         run: |
           set -euo pipefail
-          echo "Checking ${PUBLIC_URL} over HTTPS (valid cert + HTTP 200) ..."
+          echo "Checking ${PUBLIC_URL} over HTTPS (valid cert + final HTTP 200) ..."
           code=""
-          for attempt in $(seq 1 12); do
-            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "${PUBLIC_URL}" || true)"
+          # -L: the canonical URL may redirect (apex -> www, http -> https).
+          for attempt in $(seq 1 24); do
+            code="$(curl -sSL -o /dev/null -w '%{http_code}' --max-time 10 "${PUBLIC_URL}" || true)"
             if [ "$code" = "200" ]; then
               echo "OK  ${PUBLIC_URL} -> HTTP ${code}"
               exit 0
             fi
-            echo "attempt ${attempt}/12: ${PUBLIC_URL} -> HTTP ${code:-none}; retrying in 5s"
+            echo "attempt ${attempt}/24: ${PUBLIC_URL} -> HTTP ${code:-none}; retrying in 5s"
             sleep 5
           done
-          echo "::error::${PUBLIC_URL} did not return HTTP 200 over HTTPS (last: ${code:-none}). Check DNS, Caddy TLS issuance, and that the port-80 ACME challenge is reachable."
+          echo "::error::${PUBLIC_URL} did not return HTTP 200 over HTTPS (last: ${code:-none}). Check DNS, edge TLS issuance, and that the port-80 ACME challenge is reachable."
           exit 1
