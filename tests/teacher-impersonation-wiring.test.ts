@@ -37,6 +37,7 @@ const parentAccessRoutes = read("services/identity/src/routes/parentAccessRoutes
 const impersonationDomain = read("services/identity/src/domain/teacherImpersonation.ts");
 const userRoutes = read("services/identity/src/routes/userRoutes.ts");
 const impersonationSession = read("services/identity/src/domain/impersonationSession.ts");
+const platformOps = read("services/identity/src/services/platformOpsService.ts");
 
 /* ------------------------------ backend ------------------------------ */
 
@@ -195,6 +196,18 @@ assert(
 assert(
   (userRoutes.match(/requireNotImpersonating/g) || []).length >= 4,
   "profile, role, deletion and temporary-password routes are blocked while impersonating"
+);
+assert(
+  sharedAuth.includes('impersonationScope !== "PLATFORM"'),
+  "the credential guard exempts platform impersonation only"
+);
+assert(
+  (platformOps.match(/impersonationScope: "PLATFORM"/g) || []).length >= 2,
+  "both Super Admin impersonation paths mark the platform scope"
+);
+assert(
+  authService.includes("impersonationScope"),
+  "the platform scope survives a session refresh"
 );
 assert(
   impersonationDomain.includes("IMPERSONATION_BLOCKED_ACTOR_ROLES"),

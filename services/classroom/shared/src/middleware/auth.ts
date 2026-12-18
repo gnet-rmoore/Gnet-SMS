@@ -181,7 +181,12 @@ export const requireCapability = (capabilityKey: string, legacyRoles: string[]) 
  * the target's credentials and lock them out.
  */
 export const requireNotImpersonating = (req: any, res: Response, next: NextFunction) => {
-  if (req.user?.impersonatedBy) {
+  // Platform (Super Admin) impersonation keeps full operator power - Super
+  // Admins already hold every platform privilege. The restriction exists to
+  // stop tenant-level impersonators from locking the target out of their own
+  // account. `impersonationScope` is a signed claim, so school-level
+  // impersonation cannot claim it.
+  if (req.user?.impersonatedBy && req.user?.impersonationScope !== "PLATFORM") {
     return res.status(403).json({
       error: "This action is not available while impersonating.",
       code: "IMPERSONATION_FORBIDDEN",

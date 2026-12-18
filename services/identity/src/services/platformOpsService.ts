@@ -1425,6 +1425,8 @@ export const platformOpsService = {
         capabilities,
         impersonatedBy: actor.id,
         impersonationId,
+        // Super Admin impersonation keeps full operator privileges.
+        impersonationScope: "PLATFORM",
         impersonationExpiresAt: expiresAt.toISOString(),
       },
       getJwtAccessSecret(),
@@ -1518,6 +1520,8 @@ export const platformOpsService = {
         capabilities,
         impersonatedBy: actor.id,
         impersonationId,
+        // Super Admin impersonation keeps full operator privileges.
+        impersonationScope: "PLATFORM",
         impersonationExpiresAt: expiresAt.toISOString(),
       },
       getJwtAccessSecret(),

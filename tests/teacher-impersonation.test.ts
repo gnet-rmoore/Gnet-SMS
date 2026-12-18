@@ -16,6 +16,7 @@ import {
   DEFAULT_ROLE_CAPABILITIES as IDENTITY_DEFAULTS,
 } from "../services/identity/src/lib/capabilities.ts";
 import { DEFAULT_ROLE_CAPABILITIES as SPA_DEFAULTS } from "../src/lib/capabilities.ts";
+import { requireNotImpersonating } from "../services/shared/src/middleware/auth.ts";
 import {
   SUPER_ADMIN_IMPERSONATION_END,
   impersonationEndPath,
@@ -174,6 +175,47 @@ assert(
   "refreshing keeps the impersonator and correlation id"
 );
 assert(impersonationClaimsForRefresh(null) === null, "normal sessions refresh without claims");
+
+function runImpersonationGuard(user: any) {
+  let status: number | null = null;
+  let body: any = null;
+  let passed = false;
+  const res = {
+    status(code: number) {
+      status = code;
+      return this;
+    },
+    json(payload: any) {
+      body = payload;
+      return this;
+    },
+  };
+  requireNotImpersonating({ user }, res as any, () => {
+    passed = true;
+  });
+  return { status, body, passed };
+}
+
+assert(runImpersonationGuard({}).passed, "normal sessions pass the impersonation guard");
+assert(
+  runImpersonationGuard({ impersonatedBy: "sa-1" }).status === 403,
+  "school-level impersonation is blocked from credential changes"
+);
+assert(
+  runImpersonationGuard({ impersonatedBy: "sa-1", impersonationScope: "SCHOOL" }).status === 403,
+  "an explicit school scope stays blocked"
+);
+assert(
+  runImpersonationGuard({ impersonatedBy: "sa-1", impersonationScope: "PLATFORM" }).passed,
+  "Super Admin impersonation keeps full operator rights"
+);
+assert(
+  impersonationClaimsForRefresh({
+    impersonatedBy: "sa-1",
+    impersonationScope: "PLATFORM",
+  })?.impersonationScope === "PLATFORM",
+  "the platform scope survives a session refresh"
+);
 
 assert(clampMinutes(5) === 15, "minutes clamp to the 15 min floor");
 assert(clampMinutes(500) === 120, "minutes clamp to the 120 min ceiling");

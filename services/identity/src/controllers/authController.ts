@@ -341,6 +341,7 @@ export const authController = {
         impersonatedBy: req.user.impersonatedBy,
         impersonationId: req.user.impersonationId,
         impersonationExpiresAt: req.user.impersonationExpiresAt,
+        impersonationScope: req.user.impersonationScope,
       });
       res.json(result);
     } catch (err: any) {

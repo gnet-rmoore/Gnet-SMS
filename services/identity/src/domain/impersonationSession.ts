@@ -11,6 +11,8 @@ export type ImpersonationClaims = {
   impersonatedBy?: string | null;
   impersonationId?: string | null;
   impersonationExpiresAt?: string | null;
+  /** "PLATFORM" for Super Admin impersonation, absent/"SCHOOL" otherwise. */
+  impersonationScope?: string | null;
 };
 
 /**
@@ -39,5 +41,6 @@ export function impersonationClaimsForRefresh(
     impersonatedBy: claims.impersonatedBy,
     ...(claims.impersonationId ? { impersonationId: claims.impersonationId } : {}),
     impersonationExpiresAt: claims.impersonationExpiresAt ?? null,
+    ...(claims.impersonationScope ? { impersonationScope: claims.impersonationScope } : {}),
   };
 }

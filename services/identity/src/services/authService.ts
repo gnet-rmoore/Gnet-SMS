@@ -276,6 +276,9 @@ export const authService = {
                 ? { impersonationId: refreshClaims.impersonationId }
                 : {}),
               impersonationExpiresAt: refreshClaims.impersonationExpiresAt,
+              ...(refreshClaims.impersonationScope
+                ? { impersonationScope: refreshClaims.impersonationScope }
+                : {}),
             }
           : {}),
       },
