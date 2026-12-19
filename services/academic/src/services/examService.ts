@@ -43,6 +43,7 @@ import { planForkEntries, type ForkGradeRow } from "../lib/columnFork";
 import { resolveActiveCalendarPattern } from "../lib/activeCalendar";
 import { buildSubmissionSummary } from "../lib/submissionSummary";
 import { syncSubmissionBatchStatus } from "../lib/submissionBatch";
+import { submissionLockKey } from "../lib/submissionLock";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
 
@@ -445,6 +446,8 @@ export async function enrichGradeRows(rows: any[], context: ReviewEnrichContext 
   });
 }
 
+type SubmissionBatchTx = NonNullable<Parameters<typeof syncSubmissionBatchStatus>[2]>;
+
 async function createSubmissionBatch(opts: {
   schoolId: string;
   classId: string;
@@ -456,70 +459,94 @@ async function createSubmissionBatch(opts: {
   feedback?: string | null;
 }) {
   if (!opts.entryIds.length) return null;
+  const lockKey = submissionLockKey(opts);
 
-  // Reuse an open batch for the same submission context. Creating a new batch
-  // on every save left the previous one permanently "pending" with zero rows.
-  const open = await prisma.gradeSubmissionBatch.findFirst({
-    where: {
-      schoolId: opts.schoolId,
-      classId: opts.classId,
-      examId: opts.examId || null,
-      examComponentId: opts.examComponentId || null,
-      subjectId: opts.subjectId || null,
-      teacherId: opts.teacherId,
-      status: "SUBMITTED",
+  // One submission at a time per gradebook. The previous find-then-create let
+  // two concurrent saves both miss the open batch and each create one, leaving
+  // duplicate SUBMITTED gradebooks in the database.
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+
+      // Never reuse a pending batch from another school year: the batch model
+      // has no year column, so match through its entries.
+      const submittedYearId = (
+        await tx.gradeEntry.findFirst({
+          where: { id: { in: opts.entryIds }, schoolId: opts.schoolId },
+          select: { schoolYearId: true },
+        })
+      )?.schoolYearId ?? null;
+
+      // Reuse an open batch for the same submission context. Creating a new
+      // batch on every save left the previous one permanently "pending".
+      const open = await tx.gradeSubmissionBatch.findFirst({
+        where: {
+          schoolId: opts.schoolId,
+          classId: opts.classId,
+          examId: opts.examId || null,
+          examComponentId: opts.examComponentId || null,
+          subjectId: opts.subjectId || null,
+          teacherId: opts.teacherId,
+          status: "SUBMITTED",
+          ...(submittedYearId
+            ? { entries: { some: { schoolYearId: submittedYearId } } }
+            : {}),
+        },
+        orderBy: { submittedAt: "desc" },
+      });
+      const batch =
+        open ??
+        (await tx.gradeSubmissionBatch.create({
+          data: {
+            schoolId: opts.schoolId,
+            classId: opts.classId,
+            examId: opts.examId || null,
+            examComponentId: opts.examComponentId || null,
+            subjectId: opts.subjectId || null,
+            teacherId: opts.teacherId,
+            status: "SUBMITTED",
+            gradeCount: opts.entryIds.length,
+            feedback: opts.feedback || null,
+          },
+        }));
+
+      const previousBatches = await tx.gradeEntry.findMany({
+        where: {
+          id: { in: opts.entryIds },
+          schoolId: opts.schoolId,
+          submissionBatchId: { not: null },
+        },
+        select: { submissionBatchId: true },
+        distinct: ["submissionBatchId"],
+      });
+
+      await tx.gradeEntry.updateMany({
+        where: { id: { in: opts.entryIds }, schoolId: opts.schoolId },
+        data: { submissionBatchId: batch.id },
+      });
+      const gradeCount = await tx.gradeEntry.count({
+        where: { submissionBatchId: batch.id },
+      });
+      await tx.gradeSubmissionBatch.update({
+        where: { id: batch.id },
+        data: { gradeCount, status: "SUBMITTED", reviewedBy: null, reviewedAt: null },
+      });
+
+      for (const { submissionBatchId } of previousBatches) {
+        if (submissionBatchId && submissionBatchId !== batch.id) {
+          // The transaction client sees the entries we just moved, so an
+          // emptied batch is deleted instead of lingering as a duplicate.
+          await syncSubmissionBatchStatus(
+            submissionBatchId,
+            undefined,
+            tx as unknown as SubmissionBatchTx
+          );
+        }
+      }
+      return batch;
     },
-    orderBy: { submittedAt: "desc" },
-  });
-  const batch =
-    open ??
-    (await prisma.gradeSubmissionBatch.create({
-      data: {
-        schoolId: opts.schoolId,
-        classId: opts.classId,
-        examId: opts.examId || null,
-        examComponentId: opts.examComponentId || null,
-        subjectId: opts.subjectId || null,
-        teacherId: opts.teacherId,
-        status: "SUBMITTED",
-        gradeCount: opts.entryIds.length,
-        feedback: opts.feedback || null,
-      },
-    }));
-
-  const previousBatches = await prisma.gradeEntry.findMany({
-    where: { id: { in: opts.entryIds }, submissionBatchId: { not: null } },
-    select: { submissionBatchId: true },
-    distinct: ["submissionBatchId"],
-  });
-
-  try {
-    await prisma.gradeEntry.updateMany({
-      where: { id: { in: opts.entryIds } },
-      data: { submissionBatchId: batch.id },
-    });
-    const gradeCount = await prisma.gradeEntry.count({
-      where: { submissionBatchId: batch.id },
-    });
-    await prisma.gradeSubmissionBatch.update({
-      where: { id: batch.id },
-      data: { gradeCount, status: "SUBMITTED", reviewedBy: null, reviewedAt: null },
-    });
-  } catch (err) {
-    if (!open) {
-      await prisma.gradeSubmissionBatch
-        .deleteMany({ where: { id: batch.id } })
-        .catch(() => {});
-    }
-    throw err;
-  }
-
-  for (const { submissionBatchId } of previousBatches) {
-    if (submissionBatchId && submissionBatchId !== batch.id) {
-      await syncSubmissionBatchStatus(submissionBatchId);
-    }
-  }
-  return batch;
+    { maxWait: 10_000, timeout: 20_000 }
+  );
 }
 
 /**
