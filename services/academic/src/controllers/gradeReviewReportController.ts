@@ -20,11 +20,20 @@ const REPORT_SECTIONS = new Set([
   "all",
 ]);
 
+/**
+ * Spreadsheet apps execute cells that start with =, +, -, @, tab or CR. Prefix
+ * an apostrophe so a student name like `=HYPERLINK(...)` is exported as text.
+ */
+function neutralizeFormula(raw: string): string {
+  return /^\s*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+}
+
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
   const raw =
     typeof value === "object" ? JSON.stringify(value) : String(value);
-  return /[",\r\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
+  const safe = neutralizeFormula(raw);
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 function csvBlocks(value: unknown, path = "report"): string[] {

@@ -38,6 +38,9 @@ model AdmissionApplication {
   evaluation        String?
   studentUserId     String?
   parentUserId      String?
+  /// Server-only returning match. Never written from applicant input.
+  matchedStudentUserId String?
+  matchConfirmedAt  DateTime?
   classroomId       String?
   feePaymentId      String?
   statusTokenHash   String?   @unique
@@ -47,6 +50,13 @@ model AdmissionApplication {
   entranceToken     String?
   entranceTokenExpiresAt DateTime?
   entranceStatus    String    @default("NOT_SCHEDULED")
+  /// NONE | REQUESTED | APPROVED | DECLINED - school review of the booked entrance.
+  entranceApprovalStatus String @default("NONE")
+  entranceApprovedBy String?
+  entranceApprovedAt DateTime?
+  entranceDeclineReason String?
+  /// PAPER | CBT - how the exam is delivered (venue is on the slot).
+  entranceDeliveryMode String?
   entranceSlotId    String?
   entranceScheduledAt DateTime?
   entranceLocation  String?
@@ -57,10 +67,23 @@ model AdmissionApplication {
   entranceCompletedBy String?
   admissionDecision String?
   entranceMode      String?
+  entranceStartedAt DateTime?
+  entranceSubmittedAt DateTime?
+  entranceTotalMarks Decimal?
+  entranceObtainedMarks Decimal?
   entrancePublishedAt DateTime?
   entrancePassedAt  DateTime?
   entranceInviteSentAt DateTime?
   parentEmailVerifiedAt DateTime?
+  /// Review state is first-class; applicant notes are never parsed for it.
+  testScore         Int?
+  interviewRating   Int?
+  reviewCompleted   Boolean   @default(false)
+  reviewCompletedBy String?
+  reviewCompletedAt DateTime?
+  pendingPhotoUrl   String?
+  /// Login email assigned to the provisioned student account (durable after enrollment).
+  studentLoginEmail String?
   documentsRequestedAt DateTime?
   credentialsSentAt DateTime?
   reviewedBy        String?
@@ -130,6 +153,10 @@ model AdmissionEntranceQuestion {
   subjectId        String
   source           String
   sourceQuestionId String?
+  /// APPROVED | PENDING | REJECTED - teacher submissions await staff review.
+  reviewStatus     String    @default("APPROVED")
+  reviewedBy       String?
+  reviewedAt       DateTime?
   snapshotJson     Json
   sortOrder        Int      @default(0)
   createdBy        String?
@@ -151,6 +178,39 @@ model AdmissionEntranceResult {
   notes         String?
   recordedBy    String
   recordedAt    DateTime  @default(now())
+
+  @@unique([applicationId, subjectId, attempt])
+  @@index([schoolId, applicationId])
+  @@schema("lifecycle")
+}
+
+/// A snapshot of the questions issued to one applicant for one subject.
+model AdmissionEntrancePaper {
+  id              String    @id @default(uuid())
+  schoolId        String
+  applicationId   String
+  subjectId       String
+  subjectName     String
+  attempt         Int       @default(1)
+  /// ISSUED | IN_PROGRESS | SUBMITTED | GRADED | VOID
+  status          String    @default("ISSUED")
+  /// PAPER | CBT
+  delivery        String    @default("CBT")
+  /// Full snapshot including correct answers. Never returned to the applicant.
+  questionsJson   Json?
+  answersJson     Json?
+  gradesJson      Json?
+  durationMinutes Int?
+  maxMarks        Decimal?
+  obtainedMarks   Decimal?
+  late            Boolean   @default(false)
+  startedAt       DateTime?
+  submittedAt     DateTime?
+  gradedBy        String?
+  gradedAt        DateTime?
+  createdBy       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@unique([applicationId, subjectId, attempt])
   @@index([schoolId, applicationId])
@@ -218,6 +278,24 @@ model AdmissionEntranceInvite {
 
   @@index([schoolId, applicationId])
   @@index([applicationId, recipient])
+  @@schema("lifecycle")
+}
+
+model AdmissionUpload {
+  id            String    @id @default(uuid())
+  schoolId      String
+  applicationId String
+  storageKey    String
+  fileName      String?
+  mimeType      String
+  maxSizeBytes  Int
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  createdBy     String?
+  createdAt     DateTime  @default(now())
+
+  @@index([applicationId])
+  @@index([schoolId])
   @@schema("lifecycle")
 }
 

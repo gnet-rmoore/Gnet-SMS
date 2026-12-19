@@ -1,4 +1,5 @@
 import prisma from "../lib/prisma";
+import { randomUUID } from "node:crypto";
 import {
   computeEndsAt,
   summarizeAttemptScore,
@@ -24,6 +25,7 @@ import { assertStudentEligibleForSubject } from "../lib/subjectEligibility";
 import { mapLimit } from "../lib/concurrency";
 import {
   computeScorePercent,
+  planBulkGradebookPush,
   resolveExamGradeColumn,
   resolvePublishScore,
   scaleScoreToColumn,
@@ -61,11 +63,26 @@ import { getClassroomsByMember, getClassroomById } from "../lib/classroomClient"
 import { resolveStudentWindow } from "../lib/examSchedule";
 import { emitLiveExamEvent } from "../lib/liveExamEvents";
 import {
+  answerKeyViewerAllowed,
   assertCanConfigureExamSettings,
   assertTeacherCanAuthorExam,
   isQuizComponentType,
+  paperAuthorAllows,
 } from "../lib/examAuthorScope";
 import { resolveExamComponentType } from "../lib/examComponentType";
+import {
+  commitPaperMutation,
+  parseBaseContentVersion,
+} from "../lib/paperAuthority";
+import {
+  evaluateAttemptSession,
+  paperVersionChanged,
+  resumeChangedDevice,
+} from "../lib/attemptSession";
+import {
+  canForceQuestionOverride,
+  questionRetireMode,
+} from "../lib/questionArchive";
 
 export type ExamAuthorActor = { id: string; role: string };
 
@@ -124,7 +141,8 @@ type PreviewExamMeta = {
 function buildPreviewResult(
   questions: any[],
   answersInput: any[],
-  exam: PreviewExamMeta
+  exam: PreviewExamMeta,
+  includeKeys = true
 ) {
   const qById = new Map(questions.map((q) => [q.id, q]));
   const clean: ScoreableAnswer[] = [];
@@ -179,7 +197,7 @@ function buildPreviewResult(
       const a = answerByQ.get(q.id);
       const row = scoreByQ.get(q.id);
       return {
-        ...stripCorrectFromQuestion(q, true),
+        ...stripCorrectFromQuestion(q, includeKeys),
         answer: {
           selectedChoiceId: a?.selectedChoiceId ?? null,
           textAnswer: a?.textAnswer ?? null,
@@ -200,6 +218,23 @@ async function loadExamOrThrow(examId: string) {
 }
 
 /**
+ * Service-level mirror of `requirePaperAuthor()`: the route must already have
+ * checked it, but question-write paths are reachable from several routes and
+ * must not depend on route wiring alone.
+ */
+async function assertPaperAuthorForQuestions(examId: string, actor?: ExamAuthorActor) {
+  if (!actor) return;
+  const pkg = await prisma.examPaperPackage.findFirst({
+    where: { examId },
+    orderBy: { revision: "desc" },
+    select: { authorId: true },
+  });
+  if (!paperAuthorAllows(actor.role, pkg?.authorId, actor.id)) {
+    throw httpError("You are not the author of this exam paper", 403, "NOT_PAPER_AUTHOR");
+  }
+}
+
+/**
  * Load a real exam plus its questions for a non-persisting preview run.
  * Used by the staff dry run and by shared demo links.
  */
@@ -207,7 +242,7 @@ async function loadPreviewExam(examId: string, schoolId: string) {
   const exam = await loadExamOrThrow(examId);
   if (exam.schoolId !== schoolId) throw httpError("Forbidden", 403);
   const questions = await prisma.examQuestion.findMany({
-    where: { examId, schoolId: exam.schoolId },
+    where: { examId, schoolId: exam.schoolId, archivedAt: null },
     include: { choices: { orderBy: { orderIndex: "asc" } } },
     orderBy: { orderIndex: "asc" },
   });
@@ -254,6 +289,158 @@ async function loadAttemptOrThrow(attemptId: string) {
   return attempt;
 }
 
+/** Request fingerprint used for attempt session binding (EP-09). */
+export type AttemptClient = {
+  ip?: string | null;
+  userAgent?: string | null;
+  sessionId?: string | null;
+};
+
+function normalizeFingerprint(client?: AttemptClient) {
+  return {
+    ip: client?.ip ? String(client.ip).slice(0, 100) : null,
+    userAgent: client?.userAgent ? String(client.userAgent).slice(0, 400) : null,
+  };
+}
+
+/**
+ * Session binding guard for attempt writes.
+ * A wrong session id is always rejected. A missing one is rejected only when
+ * EXAM_ATTEMPT_SESSION_ENABLED=true, so older clients keep working during the
+ * pilot rollout described in the paper plan.
+ */
+async function assertAttemptSession(
+  attempt: {
+    id: string;
+    examId: string;
+    studentId: string;
+    sessionId?: string | null;
+  },
+  client?: AttemptClient
+) {
+  const decision = evaluateAttemptSession({
+    attemptSessionId: attempt.sessionId,
+    providedSessionId: client?.sessionId,
+    enforce: process.env.EXAM_ATTEMPT_SESSION_ENABLED === "true",
+  });
+  // Explicit comparison: truthiness narrowing is disabled without strictNullChecks.
+  if (decision.ok === true) return;
+  if (decision.code === "ATTEMPT_SESSION_MISMATCH") {
+    // A second live session is a proctor-visible integrity event, not just a 409.
+    await prisma.examAttempt
+      .update({
+        where: { id: attempt.id },
+        data: {
+          integrityFlagged: true,
+          integrityNote: "A second session tried to use this attempt",
+          concurrentSessionCount: { increment: 1 },
+        },
+      })
+      .catch(() => undefined);
+    emitLiveExamEvent({
+      type: "attempt.integrity",
+      payload: {
+        examId: attempt.examId,
+        attemptId: attempt.id,
+        studentId: attempt.studentId,
+        note: "Concurrent session rejected",
+      },
+    });
+  }
+  throw httpError(decision.message, 409, decision.code);
+}
+
+/**
+ * Rotate the attempt session on an explicit resume. A resume from a different
+ * IP/user-agent flags the attempt for proctor review instead of hard-failing a
+ * legitimate reload (paper plan C-03).
+ */
+async function rotateAttemptSession(
+  attempt: {
+    id: string;
+    sessionId?: string | null;
+    startedIp?: string | null;
+    startedUserAgent?: string | null;
+  },
+  client?: AttemptClient
+) {
+  const fingerprint = normalizeFingerprint(client);
+  const changedDevice = resumeChangedDevice({
+    startedIp: attempt.startedIp,
+    startedUserAgent: attempt.startedUserAgent,
+    ip: fingerprint.ip,
+    userAgent: fingerprint.userAgent,
+  });
+  const updated = await prisma.examAttempt.update({
+    where: { id: attempt.id },
+    data: {
+      sessionId: randomUUID(),
+      lastSeenAt: new Date(),
+      ...(changedDevice
+        ? {
+            integrityFlagged: true,
+            integrityNote: `Resumed from a different device (${fingerprint.ip || "unknown IP"})`,
+            concurrentSessionCount: { increment: 1 },
+          }
+        : {}),
+      // Backfill the fingerprint for rows created before session binding.
+      ...(fingerprint.ip && !attempt.startedIp ? { startedIp: fingerprint.ip } : {}),
+      ...(fingerprint.userAgent && !attempt.startedUserAgent
+        ? { startedUserAgent: fingerprint.userAgent }
+        : {}),
+    },
+  });
+  if (changedDevice) {
+    emitLiveExamEvent({
+      type: "attempt.integrity",
+      payload: {
+        examId: updated.examId,
+        attemptId: updated.id,
+        studentId: updated.studentId,
+        note: updated.integrityNote || "Concurrent session",
+        concurrentSessionCount: updated.concurrentSessionCount,
+      },
+    });
+  }
+  return updated;
+}
+
+/**
+ * Paper-change snapshot check: if the paper was edited after the attempt
+ * started, flag the attempt for review instead of silently scoring against a
+ * different paper. Never rejects the write.
+ */
+async function flagAttemptIfPaperChanged(attempt: {
+  id: string;
+  examId: string;
+  studentId: string;
+  paperContentVersion?: number | null;
+}) {
+  if (attempt.paperContentVersion == null) return;
+  const head = await prisma.examPaperPackage.findFirst({
+    where: { examId: attempt.examId },
+    orderBy: { revision: "desc" },
+    select: { contentVersion: true },
+  });
+  if (!paperVersionChanged(attempt.paperContentVersion, head?.contentVersion)) return;
+  await prisma.examAttempt.update({
+    where: { id: attempt.id },
+    data: {
+      integrityFlagged: true,
+      integrityNote: `Paper changed during the attempt (started v${attempt.paperContentVersion}, now v${head?.contentVersion ?? "?"})`,
+    },
+  });
+  emitLiveExamEvent({
+    type: "attempt.integrity",
+    payload: {
+      examId: attempt.examId,
+      attemptId: attempt.id,
+      studentId: attempt.studentId,
+      note: "Paper changed during the attempt",
+    },
+  });
+}
+
 async function finalizeAttempt(
   attemptId: string,
   reason: string,
@@ -261,32 +448,12 @@ async function finalizeAttempt(
 ) {
   const attempt = await prisma.examAttempt.findUnique({
     where: { id: attemptId },
-    include: {
-      exam: true,
-      answers: true,
-    },
+    include: { exam: true },
   });
   if (!attempt) throw httpError("Attempt not found", 404);
   if (attempt.status !== "IN_PROGRESS") {
     return attempt;
   }
-
-  const questions = await prisma.examQuestion.findMany({
-    where: { examId: attempt.examId, schoolId: attempt.schoolId },
-    include: { choices: true },
-    orderBy: { orderIndex: "asc" },
-  });
-
-  const summary = summarizeAttemptScore(
-    toScoreable(questions),
-    attempt.answers.map(
-      (a): ScoreableAnswer => ({
-        questionId: a.questionId,
-        selectedChoiceId: a.selectedChoiceId,
-        textAnswer: a.textAnswer,
-      })
-    )
-  );
 
   const finalized = await prisma.$transaction(async (tx) => {
     // Claim the attempt atomically: the sweep and a student submit (or two
@@ -297,6 +464,40 @@ async function finalizeAttempt(
         status,
         submittedAt: new Date(),
         submitReason: reason,
+      },
+    });
+    if (claimed.count === 0) return null;
+
+    // Score AFTER the claim, from committed rows: a concurrent autosave that
+    // landed before the claim must be included, and one arriving after it is
+    // rejected because saveAnswers requires IN_PROGRESS.
+    const [questions, answers] = await Promise.all([
+      tx.examQuestion.findMany({
+        // Score live questions plus any archived question this attempt
+        // actually answered (a forced paper replace retires old rows).
+        where: {
+          examId: attempt.examId,
+          schoolId: attempt.schoolId,
+          OR: [{ archivedAt: null }, { answers: { some: { attemptId } } }],
+        },
+        include: { choices: true },
+        orderBy: { orderIndex: "asc" },
+      }),
+      tx.examAnswer.findMany({ where: { attemptId } }),
+    ]);
+    const summary = summarizeAttemptScore(
+      toScoreable(questions),
+      answers.map(
+        (a): ScoreableAnswer => ({
+          questionId: a.questionId,
+          selectedChoiceId: a.selectedChoiceId,
+          textAnswer: a.textAnswer,
+        })
+      )
+    );
+    await tx.examAttempt.update({
+      where: { id: attemptId },
+      data: {
         score: summary.score,
         maxScore: summary.maxScore,
         passedCount: summary.passedCount,
@@ -304,8 +505,6 @@ async function finalizeAttempt(
         pendingCount: summary.pendingCount,
       },
     });
-    if (claimed.count === 0) return false;
-
     for (const row of summary.perQuestion) {
       await tx.examAnswer.updateMany({
         where: {
@@ -319,7 +518,7 @@ async function finalizeAttempt(
         },
       });
     }
-    return true;
+    return summary;
   });
   if (!finalized) {
     return prisma.examAttempt.findUnique({
@@ -327,6 +526,7 @@ async function finalizeAttempt(
       include: { exam: true, answers: true, violations: true },
     });
   }
+  const summary = finalized;
 
     emitLiveExamEvent({
       type: "attempt.submitted",
@@ -485,6 +685,16 @@ type GradebookPushResult = {
   gradeEntry?: any;
 };
 
+/** Row shape the bulk push plans over (retakes are grouped by student). */
+type BulkPushAttemptRow = {
+  id: string;
+  studentId: string;
+  attemptNumber: number;
+  score: number | null;
+  maxScore: number | null;
+  pendingCount: number | null;
+};
+
 async function pushAttemptToGradebook(
   db: any,
   exam: any,
@@ -621,37 +831,54 @@ async function pushAttemptToGradebook(
     scorePercent,
   };
 
-  const gradeEntry = existing
-    ? await db.gradeEntry.update({
-        where: { id: existing.id },
+  const gradeData = {
+    score: finalScore,
+    status: "SUBMITTED",
+    enteredBy: teacherId,
+    examComponentId: exam.examComponentId ?? null,
+    structureColumnId,
+    isIncomplete: false,
+    ...provenance,
+  };
+  const gradeKey = {
+    examId: exam.id,
+    studentId: attempt.studentId,
+    subjectId: exam.subjectId,
+    classId: exam.classId,
+    examComponentId: exam.examComponentId ?? null,
+    structureColumnId,
+  };
+  let gradeEntry;
+  if (existing) {
+    gradeEntry = await db.gradeEntry.update({
+      where: { id: existing.id },
+      data: { ...gradeData, updatedAt: new Date() },
+    });
+  } else {
+    try {
+      gradeEntry = await db.gradeEntry.create({
         data: {
-          score: finalScore,
-          status: "SUBMITTED",
-          enteredBy: teacherId,
-          examComponentId: exam.examComponentId ?? null,
-          structureColumnId,
-          isIncomplete: false,
-          updatedAt: new Date(),
-          ...provenance,
-        },
-      })
-    : await db.gradeEntry.create({
-        data: {
-          examId: exam.id,
-          studentId: attempt.studentId,
-          subjectId: exam.subjectId,
-          classId: exam.classId,
+          ...gradeKey,
           schoolId: exam.schoolId,
           schoolYearId: schoolYear.id,
-          score: finalScore,
-          status: "SUBMITTED",
-          enteredBy: teacherId,
-          examComponentId: exam.examComponentId ?? null,
-          structureColumnId,
-          isIncomplete: false,
-          ...provenance,
+          ...gradeData,
         },
       });
+    } catch (err: any) {
+      // N-18: a concurrent auto-post can win between the read and the insert.
+      // Re-read the winner and update it instead of failing the attempt.
+      if (err?.code !== "P2002") throw err;
+      const winner = await db.gradeEntry.findFirst({
+        where: gradeKey,
+        orderBy: { updatedAt: "desc" },
+      });
+      if (!winner) throw err;
+      gradeEntry = await db.gradeEntry.update({
+        where: { id: winner.id },
+        data: { ...gradeData, updatedAt: new Date() },
+      });
+    }
+  }
 
   await db.examAttempt.update({
     where: { id: attempt.id },
@@ -742,7 +969,11 @@ async function recomputeAttemptTotals(attemptId: string) {
 
   const [questions, answers] = await Promise.all([
     prisma.examQuestion.findMany({
-      where: { examId: attempt.examId, schoolId: attempt.schoolId },
+      where: {
+        examId: attempt.examId,
+        schoolId: attempt.schoolId,
+        OR: [{ archivedAt: null }, { answers: { some: { attemptId } } }],
+      },
       select: { id: true, points: true },
     }),
     prisma.examAnswer.findMany({
@@ -870,51 +1101,137 @@ export const onlineExamService = {
           ? String(data.proctorLevel)
           : "MONITOR";
 
-    return prisma.exam.update({
-      where: { id: examId },
-      data: {
-        isOnline: data.isOnline === undefined ? exam.isOnline : Boolean(data.isOnline),
-        duration,
-        maxViolations,
-        paperDueAt,
-        retakePolicy,
-        kioskConfig,
-        proctorLevel,
-        autoPostGrades:
-          data.autoPostGrades === undefined
-            ? exam.autoPostGrades
-            : Boolean(data.autoPostGrades),
-        showResultsImmediately:
-          data.showResultsImmediately === undefined
-            ? exam.showResultsImmediately
-            : Boolean(data.showResultsImmediately),
-        instructions:
-          data.instructions === undefined
-            ? exam.instructions
-            : data.instructions
-              ? String(data.instructions).slice(0, 5000)
-              : null,
-        classId:
-          data.classId === undefined
-            ? exam.classId
-            : data.classId
-              ? String(data.classId)
-              : null,
-        subjectId:
-          data.subjectId === undefined
-            ? exam.subjectId
-            : data.subjectId
-              ? String(data.subjectId)
-              : null,
-      },
+    const nextClassId =
+      data.classId === undefined
+        ? exam.classId
+        : data.classId
+          ? String(data.classId)
+          : null;
+    const nextSubjectId =
+      data.subjectId === undefined
+        ? exam.subjectId
+        : data.subjectId
+          ? String(data.subjectId)
+          : null;
+    const nextIsOnline =
+      data.isOnline === undefined ? exam.isOnline : Boolean(data.isOnline);
+    const nextShowResults =
+      data.showResultsImmediately === undefined
+        ? exam.showResultsImmediately
+        : Boolean(data.showResultsImmediately);
+
+    // Scope check against the TARGET class/subject, not the old ones: a teacher
+    // must not move an exam into a class they do not teach.
+    if (actor?.role === "TEACHER") {
+      await assertTeacherCanAuthorExam({
+        userId: actor.id,
+        schoolId,
+        role: actor.role,
+        exam: { ...exam, classId: nextClassId, subjectId: nextSubjectId },
+      });
+    }
+
+    // EP-11: after approval, integrity-affecting settings are locked. An admin
+    // override needs a reason, is recorded as an OVERRIDE revision, and sends
+    // the paper back to RETURNED so the change is reviewed again.
+    const head = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+    });
+    const integrityChanged =
+      head?.status === "APPROVED" &&
+      (duration !== exam.duration ||
+        maxViolations !== exam.maxViolations ||
+        kioskConfig !== exam.kioskConfig ||
+        retakePolicy !== exam.retakePolicy ||
+        proctorLevel !== exam.proctorLevel ||
+        nextShowResults !== exam.showResultsImmediately ||
+        nextClassId !== exam.classId ||
+        nextSubjectId !== exam.subjectId ||
+        nextIsOnline !== exam.isOnline);
+
+    const overrideReason = String(data.overrideReason || "").trim();
+    if (integrityChanged) {
+      if (!overrideReason) {
+        throw httpError(
+          "This paper is approved. Reopen the paper or ask an administrator to override with a reason.",
+          409,
+          "PAPER_APPROVED_LOCKED"
+        );
+      }
+      if (!PAPER_AUTHOR_BYPASS_ROLES.includes(String(actor?.role || ""))) {
+        throw httpError(
+          "Only an administrator can override the settings of an approved paper",
+          403,
+          "FORCE_OVERRIDE_FORBIDDEN"
+        );
+      }
+    }
+
+    const updateData = {
+      isOnline: nextIsOnline,
+      duration,
+      maxViolations,
+      paperDueAt,
+      retakePolicy,
+      kioskConfig,
+      proctorLevel,
+      autoPostGrades:
+        data.autoPostGrades === undefined
+          ? exam.autoPostGrades
+          : Boolean(data.autoPostGrades),
+      showResultsImmediately: nextShowResults,
+      instructions:
+        data.instructions === undefined
+          ? exam.instructions
+          : data.instructions
+            ? String(data.instructions).slice(0, 5000)
+            : null,
+      classId: nextClassId,
+      subjectId: nextSubjectId,
+    };
+
+    if (!integrityChanged || !head) {
+      return prisma.exam.update({ where: { id: examId }, data: updateData });
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.exam.update({ where: { id: examId }, data: updateData });
+      await commitPaperMutation(tx, {
+        pkg: head,
+        actor: actor ?? { id: "system", role: "" },
+        action: "OVERRIDE",
+        reason: overrideReason,
+        baseContentVersion: parseBaseContentVersion(data.baseContentVersion),
+        data: { status: "RETURNED", overrideReason: overrideReason.slice(0, 2000) },
+      });
+      await tx.exam.update({
+        where: { id: examId },
+        data: { paperStatus: "RETURNED" },
+      });
+      return updated;
     });
   },
 
-  async getQuestions(examId: string, includeKeys: boolean) {
+  async getQuestions(
+    examId: string,
+    includeKeys: boolean,
+    viewer?: { id: string; role: string }
+  ) {
     const exam = await loadExamOrThrow(examId);
+    let keysAllowed = includeKeys;
+    if (viewer && includeKeys) {
+      // Answer keys are not school-wide: the paper author and exam staff only.
+      const head = await prisma.examPaperPackage.findFirst({
+        where: { examId },
+        orderBy: { revision: "desc" },
+        select: { authorId: true },
+      });
+      keysAllowed = answerKeyViewerAllowed(viewer.role, head?.authorId, viewer.id);
+    }
     const componentType = await resolveExamComponentType(exam.examComponentId);
     const questions = await prisma.examQuestion.findMany({
-      where: { examId, schoolId: exam.schoolId },
+      where: { examId, schoolId: exam.schoolId, archivedAt: null },
       include: { choices: { orderBy: { orderIndex: "asc" } } },
       orderBy: { orderIndex: "asc" },
     });
@@ -939,8 +1256,18 @@ export const onlineExamService = {
         kioskConfig: parseKioskConfig(exam.kioskConfig, exam.maxViolations),
         autoPostGrades: exam.autoPostGrades,
       },
-      questions: questions.map((q) => stripCorrectFromQuestion(q, includeKeys)),
+      questions: questions.map((q) => stripCorrectFromQuestion(q, keysAllowed)),
     };
+  },
+
+  /** Whether this actor may see answer keys for the exam's current paper. */
+  async canViewAnswerKeys(examId: string, viewer: { id: string; role: string }) {
+    const head = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+      select: { authorId: true },
+    });
+    return answerKeyViewerAllowed(viewer.role, head?.authorId, viewer.id);
   },
 
   /** Staff-only dry run of a real exam: no answer keys until the score response. */
@@ -955,17 +1282,27 @@ export const onlineExamService = {
   },
 
   /** Staff-only scoring of a real exam dry run: no attempt rows, no notifications. */
-  async scoreExamPreview(examId: string, schoolId: string, answersInput: any[]) {
+  async scoreExamPreview(
+    examId: string,
+    schoolId: string,
+    answersInput: any[],
+    includeKeys = true
+  ) {
     const { exam, questions } = await loadPreviewExam(examId, schoolId);
-    return buildPreviewResult(questions, answersInput, {
-      source: "exam",
-      id: exam.id,
-      title: exam.title,
-      instructions: exam.instructions,
-      duration: exam.duration,
-      maxViolations: exam.maxViolations,
-      showResultsImmediately: exam.showResultsImmediately,
-    });
+    return buildPreviewResult(
+      questions,
+      answersInput,
+      {
+        source: "exam",
+        id: exam.id,
+        title: exam.title,
+        instructions: exam.instructions,
+        duration: exam.duration,
+        maxViolations: exam.maxViolations,
+        showResultsImmediately: exam.showResultsImmediately,
+      },
+      includeKeys
+    );
   },
 
   /** Built-in demo paper for the student-experience preview. */
@@ -1028,15 +1365,21 @@ export const onlineExamService = {
   async scoreDemoPreview(token: string, schoolId: string, answersInput: any[]) {
     const payload = resolveDemoExam(token, schoolId);
     const { exam, questions } = await loadPreviewExam(payload.examId, payload.schoolId);
-    return buildPreviewResult(questions, answersInput, {
-      source: "demo",
-      id: exam.id,
-      title: exam.title,
-      instructions: exam.instructions,
-      duration: exam.duration,
-      maxViolations: exam.maxViolations,
-      showResultsImmediately: exam.showResultsImmediately,
-    });
+    // A demo link is handed to students: never return the real exam's keys.
+    return buildPreviewResult(
+      questions,
+      answersInput,
+      {
+        source: "demo",
+        id: exam.id,
+        title: exam.title,
+        instructions: exam.instructions,
+        duration: exam.duration,
+        maxViolations: exam.maxViolations,
+        showResultsImmediately: exam.showResultsImmediately,
+      },
+      false
+    );
   },
 
   /** Score the built-in demo paper without touching any attempt records. */
@@ -1056,9 +1399,17 @@ export const onlineExamService = {
   /**
    * Shared guard for question edits (manual save + spreadsheet import).
    * Returns the exam after checking tenant, legacy paper approval, the paper
-   * approval lock, and in-progress attempts.
+   * approval lock, and attempts.
+   *
+   * Attempts normally block the edit (historical ExamAnswer rows point at the
+   * current questions). An administrator can force with a reason: the old
+   * questions are then archived instead of deleted (EP-04 Stage B).
    */
-  async assertQuestionsEditable(examId: string, schoolId: string) {
+  async assertQuestionsEditable(
+    examId: string,
+    schoolId: string,
+    opts: { force?: boolean; reason?: string; actor?: ExamAuthorActor } = {}
+  ) {
     const exam = await loadExamOrThrow(examId);
     if (exam.schoolId !== schoolId) throw httpError("Forbidden", 403);
 
@@ -1076,29 +1427,87 @@ export const onlineExamService = {
       );
     }
 
-    const inProgress = await prisma.examAttempt.count({
-      where: { examId, status: "IN_PROGRESS" },
-    });
-    if (inProgress > 0) {
-      throw httpError(
-        "Cannot edit questions while students have an in-progress attempt",
-        409,
-        "ATTEMPTS_IN_PROGRESS"
-      );
+    // Any attempt (not just in-progress) protects historical answers: question
+    // replacement deletes and recreates rows, and ExamAnswer references the
+    // question FK. Editing after a finished attempt would erase its answers
+    // unless the old rows are archived.
+    const attempts = await prisma.examAttempt.count({ where: { examId } });
+    if (attempts > 0) {
+      if (!opts.force) {
+        throw httpError(
+          "Questions cannot be changed after any student attempt exists. Duplicate the exam to make a new version.",
+          409,
+          "ATTEMPTS_EXIST"
+        );
+      }
+      if (!canForceQuestionOverride(opts.actor?.role)) {
+        throw httpError(
+          "Only a school or platform administrator can force a change after attempts exist",
+          403,
+          "FORCE_OVERRIDE_FORBIDDEN"
+        );
+      }
+      if (!String(opts.reason || "").trim()) {
+        throw httpError(
+          "A reason is required to force a question change after attempts exist",
+          400,
+          "REASON_REQUIRED"
+        );
+      }
+      // Force requires a paper head so the override is recorded as a revision.
+      if (!head) {
+        throw httpError(
+          "This exam has no paper to revise. Duplicate the exam instead.",
+          409,
+          "ATTEMPTS_EXIST"
+        );
+      }
     }
 
     return exam;
   },
 
-  /** Destructive replace of an exam's question set inside one transaction. */
+  /**
+   * Destructive replace of an exam's question set inside one transaction.
+   * When answers reference the old questions they are archived, never deleted.
+   */
   async persistQuestions(
     examId: string,
     schoolId: string,
     normalized: NormalizedQuestion[],
-    forceOnline: boolean
+    opts: {
+      actor?: ExamAuthorActor;
+      baseContentVersion?: number | string | null;
+      action?: "QUESTIONS_REPLACED" | "QUESTIONS_IMPORTED";
+      force?: boolean;
+      reason?: string;
+    } = {}
   ) {
     await prisma.$transaction(async (tx) => {
-      await tx.examQuestion.deleteMany({ where: { examId, schoolId } });
+      const head = await tx.examPaperPackage.findFirst({
+        where: { examId, schoolId },
+        orderBy: { revision: "desc" },
+      });
+      const oldIds = (
+        await tx.examQuestion.findMany({
+          where: { examId, schoolId, archivedAt: null },
+          select: { id: true },
+        })
+      ).map((q) => q.id);
+      const answerCount = oldIds.length
+        ? await tx.examAnswer.count({ where: { questionId: { in: oldIds } } })
+        : 0;
+      if (questionRetireMode(answerCount) === "ARCHIVE") {
+        // Keep the rows historical answers point at; live surfaces filter
+        // archivedAt out.
+        await tx.examQuestion.updateMany({
+          where: { id: { in: oldIds } },
+          data: { archivedAt: new Date() },
+        });
+      } else {
+        // Never touch already-archived rows: they may still back answers.
+        await tx.examQuestion.deleteMany({ where: { id: { in: oldIds } } });
+      }
       for (const q of normalized) {
         await tx.examQuestion.create({
           data: {
@@ -1124,19 +1533,31 @@ export const onlineExamService = {
           },
         });
       }
-      if (forceOnline) {
-        await tx.exam.update({
-          where: { id: examId },
-          data: { isOnline: true },
+      // Version bump + revision in the same transaction as the replace: a
+      // conflict or failed revision insert restores the previous questions.
+      if (head) {
+        await commitPaperMutation(tx, {
+          pkg: head,
+          actor: opts.actor
+            ? { id: opts.actor.id, role: opts.actor.role }
+            : { id: "system", role: "" },
+          action: opts.force ? "OVERRIDE" : opts.action || "QUESTIONS_REPLACED",
+          reason: opts.force ? opts.reason : null,
+          baseContentVersion: parseBaseContentVersion(opts.baseContentVersion),
+          data: {},
         });
       }
     });
   },
 
   /** Non-throwing edit blockers for the import preview (403 still propagates). */
-  async collectQuestionEditBlockers(examId: string, schoolId: string) {
+  async collectQuestionEditBlockers(
+    examId: string,
+    schoolId: string,
+    opts: { force?: boolean; reason?: string; actor?: ExamAuthorActor } = {}
+  ) {
     try {
-      await this.assertQuestionsEditable(examId, schoolId);
+      await this.assertQuestionsEditable(examId, schoolId, opts);
       return { blockers: [] as string[], code: null as string | null };
     } catch (err: any) {
       if (err?.status === 403) throw err;
@@ -1148,9 +1569,15 @@ export const onlineExamService = {
     examId: string,
     schoolId: string,
     questionsInput: any[],
-    actor?: ExamAuthorActor
+    actor?: ExamAuthorActor,
+    baseContentVersion?: number | string | null,
+    override?: { force?: boolean; reason?: string }
   ) {
-    const exam = await this.assertQuestionsEditable(examId, schoolId);
+    const exam = await this.assertQuestionsEditable(examId, schoolId, {
+      force: override?.force,
+      reason: override?.reason,
+      actor,
+    });
 
     if (actor?.role === "TEACHER") {
       await assertTeacherCanAuthorExam({
@@ -1160,6 +1587,7 @@ export const onlineExamService = {
         exam,
       });
     }
+    await assertPaperAuthorForQuestions(examId, actor);
 
     if (!Array.isArray(questionsInput)) {
       throw httpError("questions must be an array", 400);
@@ -1176,9 +1604,21 @@ export const onlineExamService = {
       return result.normalized;
     });
 
-    await this.persistQuestions(examId, schoolId, normalized, !exam.isOnline);
+    await this.persistQuestions(examId, schoolId, normalized, {
+      actor,
+      baseContentVersion,
+      action: "QUESTIONS_REPLACED",
+      force: override?.force,
+      reason: override?.reason,
+    });
 
-    return this.getQuestions(examId, true);
+    const result = await this.getQuestions(examId, true);
+    const head = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+      select: { contentVersion: true },
+    });
+    return { ...result, contentVersion: head?.contentVersion ?? null };
   },
 
   /**
@@ -1186,8 +1626,13 @@ export const onlineExamService = {
    * per-row results plus human-readable blockers (paper locked, attempts in
    * progress, too many questions) so the UI can explain why import is blocked.
    */
-  async previewQuestionImport(examId: string, schoolId: string, rows: Record<string, unknown>[]) {
-    const { blockers, code } = await this.collectQuestionEditBlockers(examId, schoolId);
+  async previewQuestionImport(
+    examId: string,
+    schoolId: string,
+    rows: Record<string, unknown>[],
+    override?: { force?: boolean; reason?: string; actor?: ExamAuthorActor }
+  ) {
+    const { blockers, code } = await this.collectQuestionEditBlockers(examId, schoolId, override);
     const validation = validateImportRows(rows);
 
     let blockingCode = code;
@@ -1218,9 +1663,15 @@ export const onlineExamService = {
     examId: string,
     schoolId: string,
     rows: Record<string, unknown>[],
-    actor?: ExamAuthorActor
+    actor?: ExamAuthorActor,
+    baseContentVersion?: number | string | null,
+    override?: { force?: boolean; reason?: string }
   ) {
-    const exam = await this.assertQuestionsEditable(examId, schoolId);
+    const exam = await this.assertQuestionsEditable(examId, schoolId, {
+      force: override?.force,
+      reason: override?.reason,
+      actor,
+    });
 
     if (actor?.role === "TEACHER") {
       await assertTeacherCanAuthorExam({
@@ -1230,6 +1681,7 @@ export const onlineExamService = {
         exam,
       });
     }
+    await assertPaperAuthorForQuestions(examId, actor);
 
     const validation = validateImportRows(rows);
 
@@ -1253,9 +1705,21 @@ export const onlineExamService = {
       throw httpError("No questions were found in the file", 400, "EMPTY_IMPORT");
     }
 
-    await this.persistQuestions(examId, schoolId, validation.validQuestions, !exam.isOnline);
+    await this.persistQuestions(examId, schoolId, validation.validQuestions, {
+      actor,
+      baseContentVersion,
+      action: "QUESTIONS_IMPORTED",
+      force: override?.force,
+      reason: override?.reason,
+    });
 
-    return this.getQuestions(examId, true);
+    const result = await this.getQuestions(examId, true);
+    const head = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+      select: { contentVersion: true },
+    });
+    return { ...result, contentVersion: head?.contentVersion ?? null };
   },
 
   async listOnlineExamsForStudent(schoolId: string, studentId: string) {
@@ -1270,7 +1734,7 @@ export const onlineExamService = {
         endDate: { gte: now },
       },
       include: {
-        _count: { select: { questions: true } },
+        _count: { select: { questions: { where: { archivedAt: null } } } },
         schedules: { select: { classId: true, startAt: true, endAt: true } },
         attempts: {
           where: { studentId },
@@ -1485,11 +1949,16 @@ export const onlineExamService = {
       flagged: true,
       flagNote: true,
       lastSeenAt: true,
+      integrityFlagged: true,
+      integrityNote: true,
+      concurrentSessionCount: true,
+      startedIp: true,
+      startedUserAgent: true,
     },
   });
   const attemptIds = attempts.map((a) => a.id);
   const [totalQuestions, answerCounts] = await Promise.all([
-    prisma.examQuestion.count({ where: { examId, schoolId } }),
+    prisma.examQuestion.count({ where: { examId, schoolId, archivedAt: null } }),
     attemptIds.length
       ? prisma.examAnswer.groupBy({
           by: ["attemptId"],
@@ -1522,6 +1991,11 @@ export const onlineExamService = {
         warningCount: a.warningCount,
         flagged: a.flagged,
         flagNote: a.flagNote,
+        integrityFlagged: a.integrityFlagged,
+        integrityNote: a.integrityNote,
+        concurrentSessionCount: a.concurrentSessionCount,
+        startedIp: a.startedIp,
+        startedUserAgent: a.startedUserAgent,
         answeredCount: acMap.get(a.id) || 0,
         totalQuestions,
         lastSeenAt: a.lastSeenAt,
@@ -1963,13 +2437,55 @@ export const onlineExamService = {
     return { eligible: true, nextAttemptNumber: completedAttempts.length + 1, isFirstAttempt: false };
   },
 
+  /**
+   * Safe exam metadata for the student start screen. Mirrors what the kiosk
+   * needs before an attempt exists - never questions, answer keys or staff
+   * configuration.
+   */
+  async getStudentIntro(examId: string, schoolId: string, studentId: string) {
+    const exam = await loadExamOrThrow(examId);
+    if (exam.schoolId !== schoolId) throw httpError("Forbidden", 403);
+
+    const [questionAgg, activeAttempt] = await Promise.all([
+      prisma.examQuestion.aggregate({
+        where: { examId, schoolId },
+        _count: { _all: true },
+        _sum: { points: true },
+      }),
+      prisma.examAttempt.findFirst({
+        where: { examId, studentId, status: "IN_PROGRESS" },
+        orderBy: { attemptNumber: "desc" },
+        select: { id: true },
+      }),
+    ]);
+
+    return {
+      exam: {
+        id: exam.id,
+        title: exam.title,
+        instructions: exam.instructions,
+        duration: exam.duration,
+        startDate: exam.startDate,
+        endDate: exam.endDate,
+        deliveryMode: exam.deliveryMode,
+        maxViolations: exam.maxViolations,
+        proctorLevel: exam.proctorLevel,
+        kioskConfig: parseKioskConfig(exam.kioskConfig, exam.maxViolations),
+      },
+      questionCount: questionAgg._count._all,
+      totalPoints: questionAgg._sum.points ?? 0,
+      activeAttemptId: activeAttempt?.id ?? null,
+    };
+  },
+
   /** Start a new attempt (first or retake). Returns existing in-progress attempt if any. */
   async startAttempt(
     examId: string,
     studentId: string,
     schoolId: string,
     accepted: boolean = false,
-    screenShareConsented: boolean = false
+    screenShareConsented: boolean = false,
+    client?: AttemptClient
   ) {
     const { examPaperService } = await import("./examPaperService");
     await examPaperService.assertCanStartOnline(examId, schoolId, studentId);
@@ -2003,7 +2519,7 @@ export const onlineExamService = {
     if (now > exam.endDate) throw httpError("Exam window has ended", 400);
 
     const questionCount = await prisma.examQuestion.count({
-      where: { examId, schoolId },
+      where: { examId, schoolId, archivedAt: null },
     });
     if (questionCount === 0) {
       throw httpError("Exam has no questions yet", 400);
@@ -2089,10 +2605,9 @@ export const onlineExamService = {
         await finalizeAttempt(inProgress.id, "TIME_EXPIRED", "EXPIRED");
         throw httpError("Previous attempt expired", 409, "ATTEMPT_EXPIRED");
       }
-      await prisma.examAttempt.update({
-        where: { id: inProgress.id },
-        data: { lastSeenAt: now },
-      });
+      // Explicit resume: rotate the session (flags a different device) and
+      // hand the new id back to the client.
+      await rotateAttemptSession(inProgress, client);
       return this.getAttemptForStudent(inProgress.id, studentId);
     }
 
@@ -2103,6 +2618,12 @@ export const onlineExamService = {
     }
 
     const endsAt = computeEndsAt(now, exam.duration, win.endAt);
+    const fingerprint = normalizeFingerprint(client);
+    const paperHead = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+      select: { contentVersion: true },
+    });
     let attempt;
     try {
       attempt = await prisma.examAttempt.create({
@@ -2117,6 +2638,10 @@ export const onlineExamService = {
           instructionsAcceptedAt: now,
           screenShareConsentedAt: needsScreenConsent ? now : null,
           lastSeenAt: now,
+          sessionId: randomUUID(),
+          startedIp: fingerprint.ip,
+          startedUserAgent: fingerprint.userAgent,
+          paperContentVersion: paperHead?.contentVersion ?? null,
         },
       });
     } catch (err: any) {
@@ -2127,7 +2652,10 @@ export const onlineExamService = {
           where: { examId, studentId, status: "IN_PROGRESS" },
           orderBy: { attemptNumber: "desc" },
         });
-        if (existing) return this.getAttemptForStudent(existing.id, studentId);
+        if (existing) {
+          await rotateAttemptSession(existing, client);
+          return this.getAttemptForStudent(existing.id, studentId);
+        }
       }
       throw err;
     }
@@ -2170,7 +2698,13 @@ export const onlineExamService = {
     }
 
     const questions = await prisma.examQuestion.findMany({
-      where: { examId: attempt.examId, schoolId: attempt.schoolId },
+      // Keep archived questions this attempt answered so a forced paper
+      // replace does not make saved answers disappear from the kiosk.
+      where: {
+        examId: attempt.examId,
+        schoolId: attempt.schoolId,
+        OR: [{ archivedAt: null }, { answers: { some: { attemptId } } }],
+      },
       include: { choices: { orderBy: { orderIndex: "asc" } } },
       orderBy: { orderIndex: "asc" },
     });
@@ -2185,6 +2719,9 @@ export const onlineExamService = {
         id: attempt.id,
         examId: attempt.examId,
         status: attempt.status,
+        // Returned only on the student path; the kiosk stores it and sends it
+        // as X-Attempt-Session on writes.
+        sessionId: attempt.sessionId,
         startedAt: attempt.startedAt,
         endsAt: attempt.endsAt,
         submittedAt: attempt.submittedAt,
@@ -2241,10 +2778,12 @@ export const onlineExamService = {
   async saveAnswers(
     attemptId: string,
     studentId: string,
-    answersInput: { questionId: string; selectedChoiceId?: string | null; textAnswer?: string | null }[]
+    answersInput: { questionId: string; selectedChoiceId?: string | null; textAnswer?: string | null }[],
+    client?: AttemptClient
   ) {
     const attempt = await loadAttemptOrThrow(attemptId);
     if (attempt.studentId !== studentId) throw httpError("Forbidden", 403);
+    await assertAttemptSession(attempt, client);
     if (attempt.status !== "IN_PROGRESS") {
       throw httpError("Attempt is no longer editable", 409);
     }
@@ -2254,6 +2793,7 @@ export const onlineExamService = {
       await finalizeAttempt(attempt.id, "TIME_EXPIRED", "EXPIRED");
       throw httpError("Time expired", 409, "TIME_EXPIRED");
     }
+    await flagAttemptIfPaperChanged(attempt);
 
     if (!Array.isArray(answersInput) || answersInput.length === 0) {
       return { ok: true };
@@ -2267,6 +2807,16 @@ export const onlineExamService = {
     const qById = new Map(questions.map((q) => [q.id, q]));
 
     await prisma.$transaction(async (tx) => {
+      // Save-side conditional claim (D-05): takes the attempt row lock and
+      // refuses the write when a finalize committed first. If this save wins
+      // the lock, finalize waits and grades these answers.
+      const alive = await tx.examAttempt.updateMany({
+        where: { id: attemptId, status: "IN_PROGRESS" },
+        data: { lastSeenAt: now },
+      });
+      if (alive.count === 0) {
+        throw httpError("Attempt was finalized; answers were not saved", 409, "ATTEMPT_FINALIZED");
+      }
       for (const row of answersInput) {
         const q = qById.get(row.questionId);
         if (!q) continue;
@@ -2426,9 +2976,10 @@ export const onlineExamService = {
   },
 
   /** Persist a lightweight heartbeat so proctors can show connection state. */
-  async heartbeat(attemptId: string, studentId: string) {
+  async heartbeat(attemptId: string, studentId: string, client?: AttemptClient) {
     const attempt = await prisma.examAttempt.findUnique({ where: { id: attemptId } });
     if (!attempt || attempt.studentId !== studentId) throw httpError("Forbidden", 403);
+    await assertAttemptSession(attempt, client);
     if (attempt.status !== "IN_PROGRESS") {
       return { status: attempt.status, serverNow: new Date().toISOString() };
     }
@@ -2474,7 +3025,7 @@ export const onlineExamService = {
   },
 
   /** Return the student's active (in-progress) attempt for an exam, if any. */
-  async getActiveAttempt(examId: string, studentId: string) {
+  async getActiveAttempt(examId: string, studentId: string, client?: AttemptClient) {
     const attempt = await prisma.examAttempt.findFirst({
       where: { examId, studentId, status: "IN_PROGRESS" },
       orderBy: { attemptNumber: "desc" },
@@ -2484,13 +3035,17 @@ export const onlineExamService = {
       await finalizeAttempt(attempt.id, "TIME_EXPIRED", "EXPIRED");
       return { inProgress: false as const, expired: true };
     }
+    // Explicit resume: rotate the session and hand the new id to the client.
+    await rotateAttemptSession(attempt, client);
     const data = await this.getAttemptForStudent(attempt.id, studentId);
     return { inProgress: true as const, ...data };
   },
 
-  async submitAttempt(attemptId: string, studentId: string) {
+  async submitAttempt(attemptId: string, studentId: string, client?: AttemptClient) {
     const attempt = await loadAttemptOrThrow(attemptId);
     if (attempt.studentId !== studentId) throw httpError("Forbidden", 403);
+    await assertAttemptSession(attempt, client);
+    await flagAttemptIfPaperChanged(attempt);
     if (attempt.status !== "IN_PROGRESS") {
       return this.getResults(attemptId, { id: studentId, role: "STUDENT" });
     }
@@ -2540,37 +3095,59 @@ export const onlineExamService = {
       throw httpError("Exam must have subjectId and classId to push to gradebook", 400);
     }
 
-    const attempts = await prisma.examAttempt.findMany({
+    const attempts = (await prisma.examAttempt.findMany({
       where: { examId, status: { in: ["SUBMITTED", "AUTO_SUBMITTED", "EXPIRED"] } },
-      select: { id: true, studentId: true },
-    });
+      select: {
+        id: true,
+        studentId: true,
+        attemptNumber: true,
+        score: true,
+        maxScore: true,
+        pendingCount: true,
+      },
+      // Deterministic: retakes are grouped per student and the newest attempt
+      // represents them; iteration order must never change the published row.
+      orderBy: [{ studentId: "asc" }, { attemptNumber: "asc" }],
+    })) as BulkPushAttemptRow[];
 
     const streamSettings = await getSchoolStreamSettings(exam.schoolId);
     const schoolGradebookConfigRaw = streamSettings.gradebookConfig;
 
     const results: {
       studentId: string;
+      attemptId: string;
+      attemptNumber: number;
       status: "PUSHED" | "SKIPPED" | "FAILED";
       success: boolean;
       reason?: string;
       error?: string;
     }[] = [];
 
-    for (const a of attempts) {
+    // One push per student: pushAttemptToGradebook resolves best/last/average
+    // across all of their attempts, so pushing each attempt would overwrite the
+    // same GradeEntry with a different retention result (G-02).
+    for (const { studentId, attempt: chosen, skipReason } of planBulkGradebookPush(
+      attempts,
+      { force: opts.force }
+    )) {
+      const base = { studentId, attemptId: chosen.id, attemptNumber: chosen.attemptNumber };
+      if (skipReason) {
+        results.push({ ...base, status: "SKIPPED", success: false, reason: skipReason });
+        continue;
+      }
       if (opts.dryRun) {
-        results.push({ studentId: a.studentId, status: "PUSHED", success: true, reason: "DRY_RUN" });
+        results.push({ ...base, status: "PUSHED", success: true, reason: "DRY_RUN" });
         continue;
       }
       try {
-        const attempt = await prisma.examAttempt.findUniqueOrThrow({ where: { id: a.id } });
         const result = await pushAttemptToGradebook(
           prisma,
           exam,
           {
-            id: attempt.id,
-            studentId: attempt.studentId,
-            score: attempt.score,
-            maxScore: attempt.maxScore,
+            id: chosen.id,
+            studentId,
+            score: chosen.score,
+            maxScore: chosen.maxScore,
           },
           teacherId,
           schoolGradebookConfigRaw,
@@ -2581,12 +3158,12 @@ export const onlineExamService = {
           }
         );
         if (result.skipped) {
-          results.push({ studentId: a.studentId, status: "SKIPPED", success: false, reason: result.reason });
+          results.push({ ...base, status: "SKIPPED", success: false, reason: result.reason });
         } else {
-          results.push({ studentId: a.studentId, status: "PUSHED", success: true });
+          results.push({ ...base, status: "PUSHED", success: true });
         }
       } catch (err: any) {
-        results.push({ studentId: a.studentId, status: "FAILED", success: false, error: err.message });
+        results.push({ ...base, status: "FAILED", success: false, error: err.message });
       }
     }
     return results;
@@ -2623,6 +3200,11 @@ export const onlineExamService = {
     const canSeeScore =
       attempt.status !== "IN_PROGRESS" &&
       (attempt.exam.showResultsImmediately || attempt.exam.isGradesReleased);
+    // Keys (and per-question correctness, which is a key oracle) are withheld
+    // from families until the exam window closes or grades are released.
+    const keysVisible =
+      canSeeScore &&
+      (staffViewer || attempt.exam.isGradesReleased || new Date() > attempt.exam.endDate);
     if (
       !canSeeScore &&
       (viewer.role === "STUDENT" || viewer.role === "PARENT")
@@ -2640,7 +3222,13 @@ export const onlineExamService = {
     }
 
     const questions = await prisma.examQuestion.findMany({
-      where: { examId: attempt.examId, schoolId: attempt.schoolId },
+      // Historical results must still resolve questions retired after this
+      // attempt (EP-04 Stage B archives them instead of deleting).
+      where: {
+        examId: attempt.examId,
+        schoolId: attempt.schoolId,
+        OR: [{ archivedAt: null }, { answers: { some: { attemptId } } }],
+      },
       include: { choices: { orderBy: { orderIndex: "asc" } } },
       orderBy: { orderIndex: "asc" },
     });
@@ -2703,12 +3291,16 @@ export const onlineExamService = {
       questions: questions.map((q) => {
         const a = answerByQ.get(q.id);
         return {
-          ...stripCorrectFromQuestion(q, true),
+          ...stripCorrectFromQuestion(q, keysVisible),
           answer: {
             selectedChoiceId: a?.selectedChoiceId ?? null,
             textAnswer: a?.textAnswer ?? null,
-            isCorrect: scoreByQ.get(q.id)?.isCorrect ?? a?.isCorrect ?? null,
-            pointsAwarded: scoreByQ.get(q.id)?.pointsAwarded ?? a?.pointsAwarded ?? null,
+            ...(keysVisible
+              ? {
+                  isCorrect: scoreByQ.get(q.id)?.isCorrect ?? a?.isCorrect ?? null,
+                  pointsAwarded: scoreByQ.get(q.id)?.pointsAwarded ?? a?.pointsAwarded ?? null,
+                }
+              : {}),
             pending: Boolean(scoreByQ.get(q.id)?.pending),
             answered: Boolean(a),
           },

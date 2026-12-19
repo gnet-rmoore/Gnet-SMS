@@ -1437,26 +1437,36 @@ export const userService = {
         { status: 404, code: "STUDENT_NOT_FOUND" }
       );
     }
-    if (dob && user.dob) {
-      const want = new Date(dob);
-      const have = new Date(user.dob);
-      if (
-        !isNaN(want.getTime()) &&
-        (want.getUTCFullYear() !== have.getUTCFullYear() ||
-          want.getUTCMonth() !== have.getUTCMonth() ||
-          want.getUTCDate() !== have.getUTCDate())
-      ) {
-        throw Object.assign(new Error("Date of birth does not match our records"), {
-          status: 403,
-          code: "DOB_MISMATCH",
-        });
-      }
-    } else if (dob && !user.dob) {
-      // School has no DOB on file — allow ID/email-only match but note it
-    } else if (!dob && user.dob) {
+    // DOB is mandatory: student IDs are sequential and cannot be the only factor.
+    const suppliedDob = String(dob || "").trim();
+    if (!suppliedDob) {
       throw Object.assign(new Error("Date of birth is required to verify this student"), {
         status: 400,
         code: "DOB_REQUIRED",
+      });
+    }
+    if (!user.dob) {
+      throw Object.assign(
+        new Error("This student record has no date of birth on file. Please contact the school."),
+        { status: 409, code: "DOB_NOT_ON_FILE" }
+      );
+    }
+    const want = new Date(suppliedDob);
+    if (Number.isNaN(want.getTime())) {
+      throw Object.assign(new Error("Invalid date of birth"), {
+        status: 400,
+        code: "INVALID_DOB",
+      });
+    }
+    const have = new Date(user.dob);
+    if (
+      want.getUTCFullYear() !== have.getUTCFullYear() ||
+      want.getUTCMonth() !== have.getUTCMonth() ||
+      want.getUTCDate() !== have.getUTCDate()
+    ) {
+      throw Object.assign(new Error("Date of birth does not match our records"), {
+        status: 403,
+        code: "DOB_MISMATCH",
       });
     }
     return {

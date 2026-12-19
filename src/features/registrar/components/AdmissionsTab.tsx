@@ -172,7 +172,7 @@ export function AdmissionsTab({
                 </div>
                 <p className="break-words text-xs font-medium text-slate-500">
                   {app.parentName || t("admissions.admissionsTab.noGuardian")} ·{" "}
-                  {app.studentEmail || t("admissions.overview.noEmail")}
+                  {app.parentEmail || t("admissions.overview.noEmail")}
                   {notes.testScore
                     ? ` · ${t("admissions.admissionsTab.score", { score: notes.testScore })}`
                     : ""}

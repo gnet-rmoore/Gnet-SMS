@@ -63,6 +63,37 @@ export function resolveExamGradeColumn(
 }
 
 /**
+ * One representative attempt per student for a bulk gradebook push. Retakes
+ * share a single GradeEntry, so the newest attempt represents the student and
+ * the retention policy (best/last/average) is resolved once across all of
+ * them. The result is sorted by student id, so input order never matters.
+ */
+export function planBulkGradebookPush<
+  T extends { studentId: string; attemptNumber: number; pendingCount?: number | null },
+>(
+  attempts: T[],
+  opts: { force?: boolean } = {}
+): Array<{ studentId: string; attempt: T; skipReason: "PENDING_ESSAYS" | null }> {
+  const byStudent = new Map<string, T[]>();
+  for (const attempt of attempts) {
+    const list = byStudent.get(attempt.studentId);
+    if (list) list.push(attempt);
+    else byStudent.set(attempt.studentId, [attempt]);
+  }
+  return [...byStudent.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([studentId, list]) => {
+      const attempt = [...list].sort((a, b) => b.attemptNumber - a.attemptNumber)[0];
+      return {
+        studentId,
+        attempt,
+        skipReason:
+          (attempt.pendingCount ?? 0) > 0 && !opts.force ? ("PENDING_ESSAYS" as const) : null,
+      };
+    });
+}
+
+/**
  * Resolve the score to publish to the gradebook, honouring the retake policy
  * (best | last | average). Always returns raw points plus their denominator so
  * the caller can scale onto the target column and keep the conversion

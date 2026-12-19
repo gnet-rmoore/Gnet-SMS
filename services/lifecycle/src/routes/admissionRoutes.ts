@@ -4,11 +4,13 @@ import {
   requireTenant,
   requireResourceTenant,
   requireCapability,
+  requireRoles,
   authenticateInternal,
 } from "../middleware/auth";
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { admissionController } from "../controllers/admissionController";
 import { entranceController } from "../controllers/entranceController";
+import { entranceExamController } from "../controllers/entranceExamController";
 
 const router = express.Router();
 
@@ -76,6 +78,22 @@ router.get(
   requireCapability("action.admissions.manage", STAFF),
   requireResourceTenant(resourceLoaders.application),
   admissionController.getNextAction
+);
+
+router.get(
+  "/api/applications/:id/events",
+  authenticate,
+  requireCapability("action.admissions.manage", STAFF),
+  requireResourceTenant(resourceLoaders.application),
+  admissionController.getEvents
+);
+
+router.get(
+  "/api/applications/:id/emails",
+  authenticate,
+  requireCapability("action.admissions.manage", STAFF),
+  requireResourceTenant(resourceLoaders.application),
+  admissionController.getEmails
 );
 
 router.patch(
@@ -158,10 +176,18 @@ router.patch(
   admissionController.reviewDocument
 );
 
+router.get(
+  "/api/applications/:id/documents/:docId/url",
+  authenticate,
+  requireCapability("action.admissions.manage", STAFF),
+  requireResourceTenant(resourceLoaders.application),
+  admissionController.getDocumentUrl
+);
+
 router.post(
   "/api/applications/:id/create-entrance-fee",
   authenticate,
-  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "ACCOUNTANT"]),
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "ACCOUNTANT"]),
   requireResourceTenant(resourceLoaders.application),
   admissionController.createEntranceFee
 );
@@ -181,12 +207,131 @@ router.get(
   admissionController.getMyApplications
 );
 
+// Entrance exam: subject/question catalog (staff; teachers may submit questions)
+router.get(
+  "/api/schools/:schoolId/entrance-subjects",
+  authenticate,
+  requireTenant,
+  requireCapability("action.admissions.manage", STAFF),
+  entranceExamController.listSubjects
+);
+router.post(
+  "/api/schools/:schoolId/entrance-subjects",
+  authenticate,
+  requireTenant,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  entranceExamController.createSubject
+);
+router.patch(
+  "/api/schools/:schoolId/entrance-subjects/:subjectId",
+  authenticate,
+  requireTenant,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  entranceExamController.updateSubject
+);
+router.get(
+  "/api/schools/:schoolId/entrance-subjects/:subjectId/questions",
+  authenticate,
+  requireTenant,
+  requireCapability("action.admissions.manage", STAFF),
+  entranceExamController.listQuestions
+);
+router.post(
+  "/api/schools/:schoolId/entrance-subjects/:subjectId/questions",
+  authenticate,
+  requireTenant,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  entranceExamController.createQuestion
+);
+router.post(
+  "/api/schools/:schoolId/entrance-subjects/:subjectId/questions/import",
+  authenticate,
+  requireTenant,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  entranceExamController.importQuestions
+);
+router.post(
+  "/api/schools/:schoolId/entrance-subjects/:subjectId/questions/submit",
+  authenticate,
+  requireTenant,
+  requireRoles(["TEACHER", "SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  entranceExamController.submitQuestion
+);
+router.patch(
+  "/api/schools/:schoolId/entrance-subjects/:subjectId/questions/:questionId",
+  authenticate,
+  requireTenant,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  entranceExamController.updateQuestion
+);
+router.delete(
+  "/api/schools/:schoolId/entrance-subjects/:subjectId/questions/:questionId",
+  authenticate,
+  requireTenant,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  entranceExamController.deleteQuestion
+);
+router.post(
+  "/api/schools/:schoolId/entrance-subjects/:subjectId/questions/:questionId/review",
+  authenticate,
+  requireTenant,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  entranceExamController.reviewQuestion
+);
+
+// Entrance exam: per-application schedule approval, papers, results, decision
+router.post(
+  "/api/applications/:id/entrance/approve",
+  authenticate,
+  requireCapability("action.admissions.manage", STAFF),
+  requireResourceTenant(resourceLoaders.application),
+  entranceExamController.reviewSchedule
+);
+router.get(
+  "/api/applications/:id/entrance/papers",
+  authenticate,
+  requireCapability("action.admissions.manage", STAFF),
+  requireResourceTenant(resourceLoaders.application),
+  entranceExamController.listPapers
+);
+router.post(
+  "/api/applications/:id/entrance/papers",
+  authenticate,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  requireResourceTenant(resourceLoaders.application),
+  entranceExamController.issuePaper
+);
+router.post(
+  "/api/applications/:id/entrance/papers/:paperId/grade",
+  authenticate,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  requireResourceTenant(resourceLoaders.application),
+  entranceExamController.gradePaper
+);
+router.post(
+  "/api/applications/:id/entrance/results",
+  authenticate,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  requireResourceTenant(resourceLoaders.application),
+  entranceExamController.recordResult
+);
+router.post(
+  "/api/applications/:id/entrance/decision",
+  authenticate,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  requireResourceTenant(resourceLoaders.application),
+  entranceExamController.decide
+);
+
 // Public applicant endpoints
 router.get("/api/public/schools/:slug/classrooms", admissionController.publicClassrooms);
 router.get("/api/public/entrance/:token", entranceController.getEntrance);
 router.post("/api/public/entrance/:token/book", entranceController.book);
 router.post("/api/public/entrance/:token/reschedule", entranceController.reschedule);
 router.post("/api/public/entrance/:token/cancel", entranceController.cancel);
+router.get("/api/public/entrance/:token/papers", entranceExamController.applicantPapers);
+router.post("/api/public/entrance/:token/papers/:paperId/start", entranceExamController.applicantStart);
+router.post("/api/public/entrance/:token/papers/:paperId/submit", entranceExamController.applicantSubmit);
 router.post("/api/public/applications", admissionController.publicCreate);
 router.post(
   "/api/public/applications/:id/email-verification/send",
@@ -207,6 +352,12 @@ router.post(
   "/api/internal/applications/fee-paid",
   authenticateInternal,
   admissionController.feePaidInternal
+);
+
+router.post(
+  "/api/internal/applications/reconcile-fees",
+  authenticateInternal,
+  admissionController.reconcileFeesInternal
 );
 
 router.get(

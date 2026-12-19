@@ -2,6 +2,7 @@
  * Pure helpers for consent-gated live screen view (Phase 3).
  * Kept DB/S3-free so they can be unit-tested.
  */
+import { randomBytes } from "node:crypto";
 
 export type ProctorLevel = "OFF" | "MONITOR" | "SCREEN_VIEW";
 
@@ -42,7 +43,10 @@ export function computeFrameExpiry(capturedAt: Date, retentionDays: number): Dat
   return new Date(capturedAt.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
-/** Deterministic object key for a frame (best-effort timestamp slug). */
+/**
+ * Deterministic object key for a frame, with a random suffix so two frames
+ * captured in the same millisecond can never overwrite each other in storage.
+ */
 export function proctorFrameStorageKey(opts: {
   schoolId: string;
   examId: string;
@@ -58,7 +62,7 @@ export function proctorFrameStorageKey(opts: {
     opts.schoolId,
     opts.examId,
     opts.attemptId,
-    `${opts.at.getTime()}`,
+    `${opts.at.getTime()}-${randomBytes(6).toString("hex")}`,
   ];
   return `${parts.join("/")}.${ext}`;
 }

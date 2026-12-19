@@ -1,5 +1,6 @@
 import express from "express";
 import { authenticate, requireTenant, requireRoles, requireResourceTenant } from "../middleware/auth";
+import { requirePaperAuthor } from "../middleware/examAccess";
 import { validateBody } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { onlineExamController } from "../controllers/onlineExamController";
@@ -26,15 +27,27 @@ const EXAM_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT
 const EXAM_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
 const EXAM_AUTHOR_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
 
-const RL_ENABLED = process.env.EXAM_RATE_LIMIT_ENABLED === "true";
-async function rlOrPass(key: string, limit: number, windowSec: number, req: any, res: any) {
+// Enabled by default; set EXAM_RATE_LIMIT_ENABLED=false only for local dev.
+const RL_ENABLED = process.env.EXAM_RATE_LIMIT_ENABLED !== "false";
+async function rlOrPass(
+  key: string,
+  limit: number,
+  windowSec: number,
+  req: any,
+  res: any,
+  opts: { failClosed?: boolean } = {}
+) {
   if (!RL_ENABLED) return true;
-  const r = await examRateLimit(key, limit, windowSec);
+  const r = await examRateLimit(key, limit, windowSec, opts);
   if (!r.allowed) {
     res.setHeader("Retry-After", String(r.retryAfter));
     res.setHeader("X-RateLimit-Limit", String(r.limit));
     res.setHeader("X-RateLimit-Remaining", String(r.remaining));
-    res.status(429).json({ error: "Too many requests" });
+    res.status(429).json({
+      error: "Too many requests. Wait a moment and try again.",
+      code: "RATE_LIMITED",
+      retryAfter: r.retryAfter,
+    });
     return false;
   }
   return true;
@@ -137,6 +150,7 @@ router.put(
   authenticate,
   requireRoles(EXAM_AUTHOR_ROLES),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   validateBody(onlineExamQuestionsSchema),
   onlineExamController.replaceQuestions
 );
@@ -146,6 +160,7 @@ router.post(
   authenticate,
   requireRoles(EXAM_AUTHOR_ROLES),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   validateBody(questionImportRowsSchema),
   onlineExamController.previewQuestionImport
 );
@@ -155,6 +170,7 @@ router.post(
   authenticate,
   requireRoles(EXAM_AUTHOR_ROLES),
   requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
   validateBody(questionImportRowsSchema),
   onlineExamController.importQuestions
 );
@@ -188,7 +204,24 @@ router.get(
   authenticate,
   requireRoles(["STUDENT"]),
   requireResourceTenant(resourceLoaders.exam),
+  async (req, res, next) => {
+    const key = `start:${(req as any).user?.id || req.ip}`;
+    // Starting an attempt is expensive (paper, eligibility, seat checks):
+    // fail closed when Redis is configured but broken.
+    const ok = await rlOrPass(key, 10, 60, req, res, { failClosed: true });
+    if (!ok) return;
+    next();
+  },
   onlineExamController.startAttempt
+);
+
+// Student-safe exam intro: never exposes questions, keys or staff settings.
+router.get(
+  "/api/exams/:id/student-intro",
+  authenticate,
+  requireRoles(["STUDENT"]),
+  requireResourceTenant(resourceLoaders.exam),
+  onlineExamController.getStudentIntro
 );
 
 router.get(
@@ -215,7 +248,10 @@ router.patch(
   validateBody(onlineExamAnswersSchema),
   async (req, res, next) => {
     const key = `answers:${req.params.attemptId}`;
-    const ok = await rlOrPass(key, 10, 60, req, res);
+    // Autosave flushes are frequent by design; bucket per attempt (student ×
+    // exam) and keep the limit far above a normal kiosk cadence. Fail open:
+    // a limiter outage must never drop answers (N-05).
+    const ok = await rlOrPass(key, 240, 60, req, res);
     if (!ok) return;
     next();
   },
@@ -258,7 +294,8 @@ router.post(
   requireResourceTenant(resourceLoaders.examAttempt),
   async (req, res, next) => {
     const key = `submit:${req.params.attemptId}`;
-    const ok = await rlOrPass(key, 6, 60, req, res);
+    // Submits are final: fail closed when the limiter itself is broken.
+    const ok = await rlOrPass(key, 6, 60, req, res, { failClosed: true });
     if (!ok) return;
     next();
   },
@@ -287,6 +324,12 @@ router.post(
   authenticate,
   requireRoles(["STUDENT"]),
   requireResourceTenant(resourceLoaders.exam),
+  async (req, res, next) => {
+    const key = `retake:${(req as any).user?.id || req.ip}`;
+    const ok = await rlOrPass(key, 6, 60, req, res, { failClosed: true });
+    if (!ok) return;
+    next();
+  },
   onlineExamController.startRetakeAttempt
 );
 

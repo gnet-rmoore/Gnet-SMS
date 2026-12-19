@@ -28,10 +28,7 @@ import { unwrapItems } from "../lib/apiEnvelope";
 type PublicClassroom = {
   id: string;
   name: string;
-  gradeLevelId: string;
-  gradeLevelName: string;
-  capacity: number | null;
-  occupied: number;
+  gradeLevelName: string | null;
   seatsLeft: number | null;
 };
 

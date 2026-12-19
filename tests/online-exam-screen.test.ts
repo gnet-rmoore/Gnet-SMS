@@ -62,9 +62,18 @@ const key = proctorFrameStorageKey({
   ext: "jpg",
 });
 assert(
-  key === "proctor-frames/sch1/ex1/at1/1767225600000.jpg",
-  "deterministic storage key"
+  key.startsWith("proctor-frames/sch1/ex1/at1/1767225600000-"),
+  "storage key carries the timestamp prefix"
 );
+assert(key.endsWith(".jpg"), "storage key keeps the extension");
+const keyAgain = proctorFrameStorageKey({
+  schoolId: "sch1",
+  examId: "ex1",
+  attemptId: "at1",
+  at,
+  ext: "jpg",
+});
+assert(key !== keyAgain, "same-millisecond frames get distinct keys");
 assert(
   proctorFrameStorageKey({
     schoolId: "s",

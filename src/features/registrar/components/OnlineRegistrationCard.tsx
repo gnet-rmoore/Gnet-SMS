@@ -47,6 +47,8 @@ type EntranceDraft = {
   entranceAvailabilityNote: string;
   entranceBookingDeadline: string;
   entranceRescheduleCutoffHours: number;
+  entranceOnCampusEnabled: boolean;
+  entranceOnlineEnabled: boolean;
   entranceSlots: AdmissionEntranceSlotPayload[];
 };
 
@@ -76,6 +78,8 @@ function draftFromPolicy(policy: AdmissionPolicyPayload): EntranceDraft {
     entranceAvailabilityNote: policy.entranceAvailabilityNote || "",
     entranceBookingDeadline: toDateTimeLocal(policy.entranceBookingDeadline),
     entranceRescheduleCutoffHours: Number(policy.entranceRescheduleCutoffHours ?? 24),
+    entranceOnCampusEnabled: policy.entranceOnCampusEnabled !== false,
+    entranceOnlineEnabled: policy.entranceOnlineEnabled === true,
     entranceSlots: Array.isArray(policy.entranceSlots) ? policy.entranceSlots : [],
   };
 }
@@ -91,11 +95,14 @@ function emptySlot(): AdmissionEntranceSlotPayload {
   };
 }
 
-function validateEntranceDraft(draft: EntranceDraft): "" | "RANGE" | "WEEKDAYS" | "SLOT" | "OUTSIDE" | "PAST" {
+function validateEntranceDraft(draft: EntranceDraft): "" | "RANGE" | "WEEKDAYS" | "SLOT" | "OUTSIDE" | "PAST" | "MODES" | "JOIN_URL" {
   if (draft.entranceAvailableFrom && draft.entranceAvailableTo) {
     if (draft.entranceAvailableTo < draft.entranceAvailableFrom) return "RANGE";
   }
   if (draft.entranceAvailableWeekdays.length === 0) return "WEEKDAYS";
+  if (draft.entranceSchedulingEnabled && !draft.entranceOnCampusEnabled && !draft.entranceOnlineEnabled) {
+    return "MODES";
+  }
   for (const slot of draft.entranceSlots) {
     const start = new Date(slot.startAt);
     const end = new Date(slot.endAt);
@@ -107,6 +114,9 @@ function validateEntranceDraft(draft: EntranceDraft): "" | "RANGE" | "WEEKDAYS" 
       Number(slot.capacity) < 1
     ) {
       return "SLOT";
+    }
+    if (slot.mode === "ONLINE" && !String(slot.joinUrl || "").trim()) {
+      return "JOIN_URL";
     }
     const date = String(slot.startAt).slice(0, 10);
     if (
@@ -145,6 +155,8 @@ export function OnlineRegistrationCard({ onMessage }: Props) {
     entranceAvailableTo: null,
     entranceAvailableWeekdays: [1, 2, 3, 4, 5],
     entranceAvailabilityNote: null,
+    entranceOnCampusEnabled: true,
+    entranceOnlineEnabled: false,
   };
   const [policy, setPolicy] = useState<AdmissionPolicyPayload>(initialPolicy);
   const [entranceDraft, setEntranceDraft] = useState<EntranceDraft>(() => draftFromPolicy(initialPolicy));
@@ -242,6 +254,14 @@ export function OnlineRegistrationCard({ onMessage }: Props) {
           "A slot falls outside the available date range or chosen weekdays."
         ),
         PAST: t("admissions.onlineRegistration.entrance.pastSlot", "A slot is in the past. Remove or update it."),
+        MODES: t(
+          "admissions.onlineRegistration.entrance.modesRequired",
+          "Enable at least one entrance mode (on campus or online)."
+        ),
+        JOIN_URL: t(
+          "admissions.onlineRegistration.entrance.joinUrlRequired",
+          "Every online slot needs a meeting link."
+        ),
       };
       onMessage?.(messages[problem], "error");
       return;
@@ -254,6 +274,8 @@ export function OnlineRegistrationCard({ onMessage }: Props) {
       entranceAvailabilityNote: entranceDraft.entranceAvailabilityNote.trim() || null,
       entranceBookingDeadline: fromDateTimeLocal(entranceDraft.entranceBookingDeadline) || null,
       entranceRescheduleCutoffHours: Number(entranceDraft.entranceRescheduleCutoffHours) || 0,
+      entranceOnCampusEnabled: entranceDraft.entranceOnCampusEnabled,
+      entranceOnlineEnabled: entranceDraft.entranceOnlineEnabled,
       entranceSlots: entranceDraft.entranceSlots.map((slot) => ({
         ...slot,
         startAt: fromDateTimeLocal(slot.startAt) || slot.startAt,
@@ -504,6 +526,33 @@ export function OnlineRegistrationCard({ onMessage }: Props) {
               </label>
             </div>
 
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  checked={entranceDraft.entranceOnCampusEnabled}
+                  disabled={saving}
+                  onChange={(e) =>
+                    setEntranceDraft((prev) => ({ ...prev, entranceOnCampusEnabled: e.target.checked }))
+                  }
+                />
+                {t("admissions.onlineRegistration.entrance.onCampus", "On-campus entrance")}
+              </label>
+              <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  checked={entranceDraft.entranceOnlineEnabled}
+                  disabled={saving}
+                  onChange={(e) =>
+                    setEntranceDraft((prev) => ({ ...prev, entranceOnlineEnabled: e.target.checked }))
+                  }
+                />
+                {t("admissions.onlineRegistration.entrance.online", "Online entrance")}
+              </label>
+            </div>
+
             <div
               className={`space-y-4 ${
                 entranceDraft.entranceSchedulingEnabled ? "" : "opacity-60 pointer-events-none"
@@ -698,6 +747,34 @@ export function OnlineRegistrationCard({ onMessage }: Props) {
                           placeholder={t("admissions.onlineRegistration.entrance.location", "Location")}
                           className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm"
                         />
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <select
+                          value={slot.mode || "ON_CAMPUS"}
+                          disabled={saving}
+                          onChange={(e) =>
+                            updateSlot(slot.id, { mode: e.target.value as "ON_CAMPUS" | "ONLINE" })
+                          }
+                          className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm"
+                          aria-label={t("admissions.onlineRegistration.entrance.mode", "Mode")}
+                        >
+                          <option value="ON_CAMPUS">
+                            {t("admissions.onlineRegistration.entrance.onCampus", "On-campus entrance")}
+                          </option>
+                          <option value="ONLINE">
+                            {t("admissions.onlineRegistration.entrance.online", "Online entrance")}
+                          </option>
+                        </select>
+                        {slot.mode === "ONLINE" ? (
+                          <input
+                            type="url"
+                            value={slot.joinUrl || ""}
+                            disabled={saving}
+                            onChange={(e) => updateSlot(slot.id, { joinUrl: e.target.value })}
+                            placeholder={t("admissions.onlineRegistration.entrance.joinUrl", "Meeting link")}
+                            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm"
+                          />
+                        ) : null}
                       </div>
                       <input
                         type="text"

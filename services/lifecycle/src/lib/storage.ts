@@ -1,6 +1,8 @@
 import {
   S3Client,
   PutObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
   HeadBucketCommand,
   CreateBucketCommand,
 } from "@aws-sdk/client-s3";
@@ -52,6 +54,52 @@ function getBrowserSigningClient(): S3Client | null {
 
 export function storageEnabled(): boolean {
   return Boolean(getClient());
+}
+
+/** Recover the object key from a stored public-style file URL (legacy rows). */
+export function storageKeyFromFileUrl(fileUrl: string): string | null {
+  const value = String(fileUrl || "");
+  const prefix = PUBLIC_BASE ? `${PUBLIC_BASE}/${BUCKET}/` : "";
+  if (prefix && value.startsWith(prefix)) return value.slice(prefix.length);
+  if (value.startsWith("local://")) return value.slice("local://".length);
+  return null;
+}
+
+/** Short-lived signed GET for reviewing an admission document. */
+export async function createAdmissionDownloadUrl(storageKey: string): Promise<string | null> {
+  const key = String(storageKey || "").trim();
+  if (!key) return null;
+  const s3 = getClient();
+  if (!s3) return null;
+  const command = new GetObjectCommand({ Bucket: BUCKET, Key: key });
+  const signingClient = getBrowserSigningClient() || s3;
+  return getSignedUrl(signingClient, command, { expiresIn: 300 });
+}
+
+/**
+ * Verify what was actually uploaded. Returns null when S3 is not configured
+ * (development fallback) or the object is missing.
+ */
+export async function headAdmissionObject(
+  storageKey: string
+): Promise<{ size: number | null; contentType: string | null } | null> {
+  const key = String(storageKey || "").trim();
+  if (!key) return null;
+  const s3 = getClient();
+  if (!s3) return null;
+  try {
+    const head = await s3.send(new HeadObjectCommand({ Bucket: BUCKET, Key: key }));
+    return {
+      size: typeof head.ContentLength === "number" ? head.ContentLength : null,
+      contentType: head.ContentType || null,
+    };
+  } catch (err: any) {
+    if (Number(err?.$metadata?.httpStatusCode) === 404) return null;
+    throw Object.assign(new Error("Could not verify the uploaded object"), {
+      status: 502,
+      code: "UPLOAD_VERIFY_FAILED",
+    });
+  }
 }
 
 async function ensureBucket(s3: S3Client) {

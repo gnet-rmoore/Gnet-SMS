@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { admissionService } from "../services/admissionService";
 import {
   allowPublicApply,
+  allowRequest,
   applicationsToCsv,
 } from "../domain/admissionReporting";
 import {
@@ -13,7 +14,19 @@ import {
 
 function publicApplicationPayload(application: any) {
   if (!application) return application;
-  const { statusToken, accessToken, entranceToken, ...safe } = application;
+  const {
+    statusToken,
+    accessToken,
+    entranceToken,
+    statusTokenHash,
+    entranceTokenHash,
+    ...safe
+  } = application;
+  void statusToken;
+  void accessToken;
+  void entranceToken;
+  void statusTokenHash;
+  void entranceTokenHash;
   return safe;
 }
 
@@ -36,7 +49,7 @@ export const admissionController = {
     const { schoolId } = req.params;
     const user = (req as any).user;
 
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR"].includes(user.role)) {
+    if (!["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR", "SUPER_ADMIN"].includes(user.role)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
@@ -104,18 +117,18 @@ export const admissionController = {
   async exportCsv(req: Request, res: Response) {
     const { schoolId } = req.params;
     try {
+      const status = String(req.query.status || "").trim();
       const { items: applications } = await admissionService.getApplications(schoolId, {
+        q: req.query.q ? String(req.query.q) : undefined,
+        status: status && status !== "ALL" ? status : undefined,
+        gradeLevelId: req.query.gradeLevelId ? String(req.query.gradeLevelId) : undefined,
         page: 1,
         pageSize: 5000,
         maxPageSize: 5000,
       });
-      const status = String(req.query.status || "").trim();
-      const filtered =
-        status && status !== "ALL"
-          ? applications.filter((a) => a.status === status)
-          : applications;
-      const csv = applicationsToCsv(filtered);
+      const csv = applicationsToCsv(applications);
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
       res.setHeader(
         "Content-Disposition",
         `attachment; filename="applications-${schoolId.slice(0, 8)}.csv"`
@@ -149,12 +162,12 @@ export const admissionController = {
     const { id } = req.params;
     const user = (req as any).user;
 
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR"].includes(user.role)) {
+    if (!["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR", "SUPER_ADMIN"].includes(user.role)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
     try {
-      const application = await admissionService.updateApplication(id, req.body);
+      const application = await admissionService.updateApplication(id, req.body, user);
       res.json(application);
     } catch (err: any) {
       console.error(err);
@@ -167,10 +180,14 @@ export const admissionController = {
 
   async transition(req: Request, res: Response) {
     try {
-      const result = await admissionService.transition(req.params.id, String(req.body?.to || ""), {
-        ...req.body,
-        reviewedBy: (req as any).user?.id,
-      });
+      const result = await admissionService.transition(
+        req.params.id,
+        String(req.body?.to || ""),
+        {
+          reason: req.body?.reason,
+          actor: (req as any).user,
+        }
+      );
       res.json(result);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message, code: err.code });
@@ -183,6 +200,10 @@ export const admissionController = {
         classroomId: req.body?.classroomId,
         waiveFee: !!req.body?.waiveFee,
         waiveDocs: !!req.body?.waiveDocs,
+        waiveEntrance: !!req.body?.waiveEntrance,
+        force: !!req.body?.force,
+        reason: req.body?.reason,
+        actor: (req as any).user,
         idempotencyKey: req.headers["idempotency-key"] as string,
       });
       res.json(result);
@@ -222,7 +243,10 @@ export const admissionController = {
 
   async withdraw(req: Request, res: Response) {
     try {
-      const result = await admissionService.withdraw(req.params.id);
+      const result = await admissionService.withdraw(req.params.id, {
+        reason: req.body?.reason,
+        actor: (req as any).user,
+      });
       res.json(result);
     } catch (err: any) {
       res.status(err.status || 500).json({
@@ -273,24 +297,66 @@ export const admissionController = {
     try {
       const amount = Number(req.body?.amount || 0);
       if (!(amount > 0)) return res.status(400).json({ error: "amount required" });
-      const result = await admissionService.createEntranceFeeForApplication(req.params.id, amount);
+      const result = await admissionService.createEntranceFeeForApplication(
+        req.params.id,
+        amount,
+        (req as any).user
+      );
       res.json(result);
     } catch (err: any) {
-      res.status(err.status || 500).json({ error: err.message });
+      res.status(err.status || 500).json({ error: err.message, code: err.code });
     }
   },
 
   async assignClassroom(req: Request, res: Response) {
     try {
-      const result = await admissionService.assignClassroom(req.params.id, String(req.body?.classroomId || ""));
+      const result = await admissionService.assignClassroom(
+        req.params.id,
+        String(req.body?.classroomId || ""),
+        (req as any).user
+      );
       res.json(result);
     } catch (err: any) {
-      res.status(err.status || 500).json({ error: err.message });
+      res.status(err.status || 500).json({ error: err.message, code: err.code });
+    }
+  },
+
+  async getEvents(req: Request, res: Response) {
+    try {
+      const result = await admissionService.getEvents(req.params.id);
+      res.json({ items: result });
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to load events" });
+    }
+  },
+
+  async getEmails(req: Request, res: Response) {
+    try {
+      const result = await admissionService.getEmailDeliveries(req.params.id);
+      res.json({ items: result });
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to load emails" });
+    }
+  },
+
+  async getDocumentUrl(req: Request, res: Response) {
+    try {
+      const result = await admissionService.getDocumentDownloadUrl(
+        req.params.id,
+        req.params.docId
+      );
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message, code: err.code });
     }
   },
 
   async publicStatus(req: Request, res: Response) {
     try {
+      const ip = String(req.ip || "unknown");
+      if (!allowRequest(`status:${ip}`, 30)) {
+        return res.status(429).json({ error: "Too many requests. Try again shortly." });
+      }
       const token = String(
         req.query.token || req.body?.token || req.body?.accessToken || req.query.accessToken || ""
       );
@@ -303,6 +369,10 @@ export const admissionController = {
 
   async publicStatusLookup(req: Request, res: Response) {
     try {
+      const ip = String(req.ip || "unknown");
+      if (!allowRequest(`lookup:${ip}`, 20)) {
+        return res.status(429).json({ error: "Too many requests. Try again shortly." });
+      }
       const schoolId = String(req.query.schoolId || "");
       const number = String(req.query.number || "");
       const result = await admissionService.publicStatusByReference(schoolId, number);
@@ -347,8 +417,8 @@ export const admissionController = {
   async publicSendApplicationEmailVerification(req: Request, res: Response) {
     try {
       if (req.body?.website) return res.status(400).json({ error: "Invalid submission" });
-      const ip = String(req.ip || req.headers["x-forwarded-for"] || "unknown");
-      if (!allowPublicApply(ip)) {
+      const ip = String(req.ip || "unknown");
+      if (!allowRequest(`verify-send:${ip}`, 5)) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       const result = await sendApplicationEmailVerification({
@@ -368,6 +438,10 @@ export const admissionController = {
 
   async publicConfirmApplicationEmailVerification(req: Request, res: Response) {
     try {
+      const ip = String(req.ip || "unknown");
+      if (!allowRequest(`verify-confirm:${ip}`, 10)) {
+        return res.status(429).json({ error: "Too many requests. Try again shortly." });
+      }
       const result = await confirmApplicationEmailVerification({
         applicationId: String(req.params.id || ""),
         recipient: String(req.body?.recipient || ""),
@@ -408,6 +482,10 @@ export const admissionController = {
 
   async publicClassrooms(req: Request, res: Response) {
     try {
+      const ip = String(req.ip || "unknown");
+      if (!allowRequest(`classrooms:${ip}`, 30)) {
+        return res.status(429).json({ error: "Too many requests. Try again shortly." });
+      }
       const result = await admissionService.listPublicClassrooms(
         String(req.params.slug || ""),
         req.query.gradeLevelId ? String(req.query.gradeLevelId) : null
@@ -420,6 +498,10 @@ export const admissionController = {
 
   async publicAddDocument(req: Request, res: Response) {
     try {
+      const ip = String(req.ip || "unknown");
+      if (!allowRequest(`doc:${ip}`, 20)) {
+        return res.status(429).json({ error: "Too many requests. Try again shortly." });
+      }
       const token = String(
         req.body?.token || req.body?.accessToken || req.query.token || req.query.accessToken || ""
       );
@@ -437,6 +519,10 @@ export const admissionController = {
 
   async publicConfirmUpload(req: Request, res: Response) {
     try {
+      const ip = String(req.ip || "unknown");
+      if (!allowRequest(`doc:${ip}`, 20)) {
+        return res.status(429).json({ error: "Too many requests. Try again shortly." });
+      }
       const token = String(
         req.body?.token || req.body?.accessToken || req.query.token || req.query.accessToken || ""
       );
@@ -477,6 +563,10 @@ export const admissionController = {
 
   async publicCreateUpload(req: Request, res: Response) {
     try {
+      const ip = String(req.ip || "unknown");
+      if (!allowRequest(`doc:${ip}`, 20)) {
+        return res.status(429).json({ error: "Too many requests. Try again shortly." });
+      }
       const token = String(req.body?.token || req.body?.accessToken || "");
       await admissionService.publicStatus(req.params.id, token);
       const result = await admissionService.createDocumentUpload(req.params.id, req.body);
@@ -494,6 +584,17 @@ export const admissionController = {
       );
       res.json(result || { ok: true });
     } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message, code: err.code });
+    }
+  },
+
+  async reconcileFeesInternal(req: Request, res: Response) {
+    try {
+      const result = await admissionService.reconcilePendingFees(
+        req.body?.schoolId ? String(req.body.schoolId) : undefined
+      );
+      res.json(result);
+    } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message });
     }
   },
@@ -501,7 +602,7 @@ export const admissionController = {
   async getPlacementSummary(req: Request, res: Response) {
     const { schoolId } = req.params;
     const user = (req as any).user;
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR"].includes(user.role)) {
+    if (!["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR", "SUPER_ADMIN"].includes(user.role)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
     try {
@@ -515,11 +616,14 @@ export const admissionController = {
   async bulkTransition(req: Request, res: Response) {
     const { schoolId } = req.params;
     const user = (req as any).user;
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR"].includes(user.role)) {
+    if (!["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR", "SUPER_ADMIN"].includes(user.role)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
     try {
-      const result = await admissionService.bulkTransition(schoolId, req.body || {});
+      const result = await admissionService.bulkTransition(schoolId, {
+        ...(req.body || {}),
+        actor: user,
+      });
       res.json(result);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message, code: err.code });
@@ -529,11 +633,14 @@ export const admissionController = {
   async bulkEnroll(req: Request, res: Response) {
     const { schoolId } = req.params;
     const user = (req as any).user;
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR"].includes(user.role)) {
+    if (!["SCHOOL_ADMIN", "PRINCIPAL", "REGISTRAR", "SUPER_ADMIN"].includes(user.role)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
     try {
-      const result = await admissionService.bulkEnroll(schoolId, req.body || {});
+      const result = await admissionService.bulkEnroll(schoolId, {
+        ...(req.body || {}),
+        actor: user,
+      });
       res.json(result);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message, code: err.code });

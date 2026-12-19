@@ -66,6 +66,56 @@ export const questionBankController = {
     }
   },
 
+  // ---------------------------------------------------------------------------
+  // Internal (service-to-service, e.g. admissions entrance papers)
+  // ---------------------------------------------------------------------------
+  async listInternal(req: Request, res: Response) {
+    try {
+      const data = await questionBankService.listItems(
+        req.params.schoolId,
+        { id: "internal-admissions", role: "SCHOOL_ADMIN" },
+        {
+          subjectId: req.query.subjectId as string | undefined,
+          gradeLevelId: req.query.gradeLevelId as string | undefined,
+          search: req.query.search as string | undefined,
+          page: req.query.page as string | undefined,
+          pageSize: req.query.pageSize as string | undefined,
+        }
+      );
+      res.json(data);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to list bank items" });
+    }
+  },
+
+  async getInternal(req: Request, res: Response) {
+    try {
+      const data = await questionBankService.getItem(
+        req.params.itemId,
+        req.params.schoolId,
+        { id: "internal-admissions", role: "SCHOOL_ADMIN" }
+      );
+      res.json(data);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to load bank item", code: err.code });
+    }
+  },
+
+  async createInternal(req: Request, res: Response) {
+    try {
+      const { questions, ...taxonomy } = req.body || {};
+      const data = await questionBankService.createItems(
+        req.params.schoolId,
+        { id: "internal-admissions", role: "SCHOOL_ADMIN" },
+        questions,
+        taxonomy
+      );
+      res.status(201).json(data);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to save bank items", code: err.code });
+    }
+  },
+
   async update(req: Request, res: Response) {
     const user = (req as any).user;
     if (!staffCanAuthor(user.role)) return res.status(403).json({ error: "Unauthorized" });

@@ -11,6 +11,8 @@ import {
   examPaperReviewSchema,
   examPaperRosterSchema,
   examPaperDuplicateSchema,
+  examPaperRestoreSchema,
+  examPaperLifecycleSchema,
 } from "../validation/schemas";
 
 const router = express.Router();
@@ -43,6 +45,14 @@ router.get(
   examPaperController.getPaper
 );
 
+router.post(
+  "/api/exams/:id/paper/claim",
+  authenticate,
+  requireRoles(WRITE),
+  requireResourceTenant(resourceLoaders.exam),
+  examPaperController.claimPaper
+);
+
 router.put(
   "/api/exams/:id/paper",
   authenticate,
@@ -60,6 +70,35 @@ router.post(
   requireResourceTenant(resourceLoaders.exam),
   requirePaperAuthor(),
   examPaperController.submit
+);
+
+router.post(
+  "/api/exams/:id/paper/withdraw",
+  authenticate,
+  requireRoles(WRITE),
+  requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
+  validateBody(examPaperLifecycleSchema),
+  examPaperController.withdraw
+);
+
+router.post(
+  "/api/exams/:id/paper/reopen",
+  authenticate,
+  requireRoles(WRITE),
+  requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
+  validateBody(examPaperLifecycleSchema),
+  examPaperController.reopen
+);
+
+router.post(
+  "/api/exam-papers/:packageId/reopen",
+  authenticate,
+  requireResourceTenant(resourceLoaders.examPaperPackage),
+  requireExamCapability("action.exam_paper.approve", REVIEW),
+  validateBody(examPaperLifecycleSchema),
+  examPaperController.reopenPackage
 );
 
 router.post(
@@ -135,6 +174,7 @@ router.post(
   requireRoles(WRITE),
   requireResourceTenant(resourceLoaders.exam),
   requirePaperAuthor(),
+  validateBody(examPaperRestoreSchema),
   examPaperController.restoreRevision
 );
 

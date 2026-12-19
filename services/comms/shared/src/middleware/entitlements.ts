@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
 import type { Express, Request, Response, NextFunction } from "express";
 import { getJwtAccessSecret, getSuperAdminJwtSecret } from "./auth";
 
@@ -13,6 +14,46 @@ const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
 const INVENTORY_ALSO_KEYS = ["library", "clinic", "cafeteria", "athletics", "hostel"];
 const cache = new Map<string, { at: number; keys: string[] }>();
 const TTL_MS = 60_000;
+
+/** Configured service-to-service tokens (legacy single token + per-service map). */
+function configuredInternalTokens(): string[] {
+  const tokens: string[] = [];
+  const legacy = process.env.INTERNAL_SERVICE_TOKEN?.trim();
+  if (legacy) tokens.push(legacy);
+  const raw = process.env.INTERNAL_SERVICE_TOKENS;
+  if (!raw) return tokens;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const value of Object.values(parsed)) {
+        const token = String(value || "").trim();
+        if (token) tokens.push(token);
+      }
+      return tokens;
+    }
+  } catch {
+    /* fall back to the pair list */
+  }
+  for (const pair of raw.split(",")) {
+    const idx = pair.indexOf(":");
+    if (idx > 0) {
+      const token = pair.slice(idx + 1).trim();
+      if (token) tokens.push(token);
+    }
+  }
+  return tokens;
+}
+
+/** True only when the header carries a configured internal token (never just any value). */
+function isValidInternalToken(provided: string): boolean {
+  if (!provided) return false;
+  const actual = Buffer.from(provided);
+  for (const expected of configuredInternalTokens()) {
+    const want = Buffer.from(expected);
+    if (actual.length === want.length && crypto.timingSafeEqual(actual, want)) return true;
+  }
+  return false;
+}
 
 function internalHeaders(): Record<string, string> {
   const h: Record<string, string> = { "Content-Type": "application/json" };
@@ -114,7 +155,7 @@ export function mountEntitlementGate(
     try {
       const path = req.path || "";
       if (allSkips.some((prefix) => path.startsWith(prefix))) return next();
-      if (req.headers["x-internal-token"]) return next();
+      if (isValidInternalToken(String(req.headers["x-internal-token"] || ""))) return next();
 
       const rule = matchRule(rules, path, req.method || "GET");
       if (!rule) return next();

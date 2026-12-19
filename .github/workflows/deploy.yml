@@ -188,6 +188,12 @@ jobs:
                   exit 1
                 fi
                 echo 'academic readiness check passed'
+                echo '--- admission maintenance (non-destructive) ---'
+                if dc exec -T lifecycle node dist/scripts/admissionMaintenance.cjs postdeploy; then
+                  echo 'admission maintenance completed'
+                else
+                  echo '::warning::admission maintenance reported an issue (deployment continues)'
+                fi
                 docker image prune -af || true
                 docker builder prune -af || true
                 echo '--- disk after deploy ---'

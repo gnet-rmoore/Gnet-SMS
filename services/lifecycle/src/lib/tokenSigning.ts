@@ -1,11 +1,27 @@
 import crypto from "node:crypto";
 
-const TOKEN_SECRET =
-  process.env.APPLICATION_TOKEN_SECRET || process.env.INTERNAL_SERVICE_TOKEN || "dev-only-admission-token-secret";
+const DEV_TOKEN_SECRET = "dev-only-admission-token-secret";
 const CHECKOUT_TOKEN_TTL_MS = 30 * 60_000;
 
+/**
+ * Resolve the admission signing secret lazily. Production must configure a
+ * dedicated secret: silently signing with a well-known default would let anyone
+ * forge fee checkout tokens and brute-force verification-code hashes offline.
+ */
+function tokenSecret(): string {
+  const secret = process.env.APPLICATION_TOKEN_SECRET || process.env.INTERNAL_SERVICE_TOKEN;
+  if (secret && secret.trim()) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "APPLICATION_TOKEN_SECRET (or INTERNAL_SERVICE_TOKEN) is required in production"
+    );
+  }
+  console.warn("[tokenSigning] Using insecure development token secret");
+  return DEV_TOKEN_SECRET;
+}
+
 export function signingDigest(value: string): string {
-  return crypto.createHmac("sha256", TOKEN_SECRET).update(value).digest("hex");
+  return crypto.createHmac("sha256", tokenSecret()).update(value).digest("hex");
 }
 
 export function hashVerificationCode(code: string): string {

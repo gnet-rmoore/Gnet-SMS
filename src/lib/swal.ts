@@ -41,6 +41,11 @@ export const showSwal = Swal.mixin({
   width: "28rem",
 });
 
+/** Inline validation message for a SweetAlert preConfirm that must not close. */
+export function showValidationMessage(message: string) {
+  return Swal.showValidationMessage(message);
+}
+
 export const toast = showSwal.mixin({
   toast: true,
   position: "top-end",

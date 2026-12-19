@@ -114,10 +114,11 @@ export default function ExamPaperPreviewPage() {
   const examId = (params.get("examId") || "").trim();
   const demoMode = params.get("demo") === "1";
   const autoDownload = params.get("download") === "1";
-  const { school } = useAuthStore();
+  const { school, user } = useAuthStore();
   const [loading, setLoading] = React.useState(!demoMode);
   const [downloading, setDownloading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [pdfUrl, setPdfUrl] = React.useState<string | null>(null);
   const [paper, setPaper] = React.useState<any>(demoMode ? buildDemoPaper() : null);
   const [questions, setQuestions] = React.useState<PaperQuestion[]>(
     demoMode ? buildDemoQuestions() : []
@@ -199,7 +200,36 @@ export default function ExamPaperPreviewPage() {
     return () => window.clearTimeout(t);
   }, [autoDownload, loading, error, paper, handleDownload]);
 
-  const backTo = `/${school?.slug}/exam-paper-review`;
+  const backTo = React.useMemo(() => {
+    const slug = school?.slug;
+    if (!slug) return "/dashboard";
+    if (["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(user?.role || "")) {
+      return `/${slug}/exam-paper-review`;
+    }
+    if (examId) return `/${slug}/exams/${examId}/paper`;
+    return `/${slug}/exams`;
+  }, [school?.slug, user?.role, examId]);
+
+  // A PDF-only paper has no structured questions to render: show the original
+  // uploaded PDF instead of an empty document.
+  React.useEffect(() => {
+    if (demoMode || !examId || questions.length > 0) {
+      setPdfUrl(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await examPaperApi.pdfDownload(examId);
+        if (!cancelled && data?.downloadUrl) setPdfUrl(String(data.downloadUrl));
+      } catch {
+        /* no PDF or not allowed to read it */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [demoMode, examId, questions.length]);
 
   if (loading) {
     return (
@@ -263,34 +293,58 @@ export default function ExamPaperPreviewPage() {
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-sm hover:bg-indigo-700 disabled:opacity-60"
             >
               {downloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-              {downloading ? "Generating PDF…" : "Download PDF"}
+              {downloading ? "Generating PDF…" : "Download formatted PDF"}
             </button>
           </div>
         </div>
       </div>
 
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8">
-        <div className="flex justify-center overflow-x-auto pb-6">
-          <div
-            className="shadow-[0_1px_2px_rgba(15,23,42,0.06),0_24px_60px_rgba(15,23,42,0.12)] rounded-sm ring-1 ring-slate-200/70"
-            style={{ background: "#fff" }}
-          >
-            <ExamPaperDocument
-              ref={docRef}
-              school={{
-                name: school?.name,
-                logoUrl: school?.logoUrl,
-                address: school?.address,
-                contactPhone: school?.contactPhone,
-                contactEmail: school?.contactEmail,
-                brandColor: school?.brandColor,
-              }}
-              exam={paper.exam || { id: "demo-exam", title: "Examination" }}
-              pkg={paper.package}
-              questions={questions}
+        {pdfUrl ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm">
+              <span className="font-bold text-slate-700">
+                Original uploaded PDF
+              </span>
+              <a
+                href={pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-indigo-700 hover:text-indigo-900"
+              >
+                Open in new tab
+              </a>
+            </div>
+            <iframe
+              title="Uploaded exam paper PDF"
+              src={pdfUrl}
+              className="w-full rounded-2xl border border-slate-200 bg-white"
+              style={{ height: "75vh" }}
             />
           </div>
-        </div>
+        ) : (
+          <div className="flex justify-center overflow-x-auto pb-6">
+            <div
+              className="shadow-[0_1px_2px_rgba(15,23,42,0.06),0_24px_60px_rgba(15,23,42,0.12)] rounded-sm ring-1 ring-slate-200/70"
+              style={{ background: "#fff" }}
+            >
+              <ExamPaperDocument
+                ref={docRef}
+                school={{
+                  name: school?.name,
+                  logoUrl: school?.logoUrl,
+                  address: school?.address,
+                  contactPhone: school?.contactPhone,
+                  contactEmail: school?.contactEmail,
+                  brandColor: school?.brandColor,
+                }}
+                exam={paper.exam || { id: "demo-exam", title: "Examination" }}
+                pkg={paper.package}
+                questions={questions}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       <style>{`

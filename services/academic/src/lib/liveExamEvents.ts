@@ -13,6 +13,7 @@ export type LiveExamEvent =
   | { type: "attempt.flagged"; payload: { examId: string; attemptId: string; flagged: boolean; note?: string } }
   | { type: "attempt.extended"; payload: { examId: string; attemptId: string; endsAt: Date; extraMinutes: number } }
   | { type: "attempt.force_submitted"; payload: { examId: string; attemptId: string; at: Date } }
+  | { type: "attempt.integrity"; payload: { examId: string; attemptId: string; studentId: string; note: string; concurrentSessionCount?: number } }
   | { type: "screen.frame"; payload: { examId: string; attemptId: string; storageKey: string; capturedAt: Date } };
 
 const emitter = new EventEmitter();

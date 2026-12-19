@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowDown,
   ArrowUp,
+  AlertTriangle,
   ChevronDown,
   Copy,
   FileUp,
@@ -20,6 +21,8 @@ import {
   Download,
   Upload,
   Pencil,
+  RotateCcw,
+  Undo2,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { examPaperApi } from "./api";
@@ -43,6 +46,16 @@ const TYPE_LABELS: Record<QuestionType, string> = {
   ESSAY: "Essay",
 };
 
+function deriveTrueFalseAnswer(choices: any[] | undefined): "true" | "false" | "" {
+  const correct = (choices || []).find((c) => c?.isCorrect);
+  if (!correct) return "";
+  const text = String(correct.text || "").trim().toLowerCase();
+  const label = String(correct.label || "").trim().toUpperCase();
+  if (["true", "t", "yes", "y", "1"].includes(text) || label === "T") return "true";
+  if (["false", "f", "no", "n", "0"].includes(text) || label === "F") return "false";
+  return "";
+}
+
 function fromApiQuestions(rows: any[]): DraftQuestion[] {
   return (rows || []).map((q) => {
     const base = emptyQuestion(q.type as QuestionType);
@@ -53,12 +66,7 @@ function fromApiQuestions(rows: any[]): DraftQuestion[] {
       prompt: q.prompt || "",
       points: String(q.points ?? 1),
       correctAnswer: q.correctAnswer || "",
-      correctBoolean:
-        q.type === "TRUE_FALSE"
-          ? q.choices?.find((c: any) => c.isCorrect)?.text === "True"
-            ? "true"
-            : "false"
-          : "",
+      correctBoolean: q.type === "TRUE_FALSE" ? deriveTrueFalseAnswer(q.choices) : "",
       caseSensitive: Boolean(q.caseSensitive),
       choices:
         q.type === "MULTIPLE_CHOICE"
@@ -122,12 +130,18 @@ export default function ExamPaperPage() {
   const { school, user } = useAuthStore();
   const { toast, showToast } = usePageToast();
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [serverQuestionCount, setServerQuestionCount] = React.useState(0);
+  const [savedQuestionsJson, setSavedQuestionsJson] = React.useState("[]");
   const [saving, setSaving] = React.useState(false);
   const [duplicating, setDuplicating] = React.useState(false);
   const [title, setTitle] = React.useState("");
   const [canEdit, setCanEdit] = React.useState(true);
+  const [canClaim, setCanClaim] = React.useState(false);
+  const [isAuthor, setIsAuthor] = React.useState(false);
   const [isQuiz, setIsQuiz] = React.useState(false);
   const [status, setStatus] = React.useState("DRAFT");
+  const [paperDueAt, setPaperDueAt] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<string | null>(null);
   const [deliveryMode, setDeliveryMode] = React.useState("ONLINE");
   const [maxViolations, setMaxViolations] = React.useState("3");
@@ -140,6 +154,23 @@ export default function ExamPaperPage() {
   const [revisions, setRevisions] = React.useState<any[]>([]);
   const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
   const fileRef = React.useRef<HTMLInputElement>(null);
+  // Optimistic-lock token for paper mutations (EP-07). Kept in a ref so the
+  // sequential save flows always send the version returned by the last call.
+  const contentVersionRef = React.useRef<number | null>(null);
+  const [contentConflict, setContentConflict] = React.useState(false);
+  const readVersion = (payload: any): number | null =>
+    payload?.contentVersion ?? payload?.package?.contentVersion ?? null;
+  const applyVersion = (payload: any) => {
+    const version = readVersion(payload);
+    if (typeof version === "number") contentVersionRef.current = version;
+  };
+  const handleMutationError = async (title: string, err: any) => {
+    if (err?.code === "PAPER_CONTENT_CHANGED") {
+      setContentConflict(true);
+      return;
+    }
+    await alertError(title, err?.message);
+  };
 
   // Max violations is a school-administration setting for exams; teachers may
   // set it for quizzes only.
@@ -151,14 +182,24 @@ export default function ExamPaperPage() {
   const canEditDeliveryMode = !isTeacher;
 
   const load = React.useCallback(async () => {
-    if (!examId) return;
+    if (!examId) {
+      setLoadError("No exam selected.");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await examPaperApi.get(examId);
       setTitle(data.exam?.title || "Exam paper");
+      contentVersionRef.current = data.package?.contentVersion ?? null;
+      setContentConflict(false);
       setCanEdit(Boolean(data.canEdit));
+      setCanClaim(Boolean(data.canClaim));
+      setIsAuthor(Boolean(data.isAuthor));
       setIsQuiz(Boolean(data.exam?.isQuiz));
       setStatus(data.package?.status || data.exam?.paperStatus || "DRAFT");
+      setPaperDueAt(data.exam?.paperDueAt ? String(data.exam.paperDueAt) : null);
       setFeedback(data.package?.feedback || null);
       setDeliveryMode(data.package?.deliveryMode || data.exam?.deliveryMode || "ONLINE");
       setMaxViolations(String(data.exam?.maxViolations ?? 3));
@@ -166,6 +207,8 @@ export default function ExamPaperPage() {
       setPdfName(data.package?.pdfFileName || null);
       const q = await examPaperApi.getQuestions(examId);
       const drafts = fromApiQuestions(q.questions || []);
+      setServerQuestionCount(drafts.length);
+      setSavedQuestionsJson(JSON.stringify(toApiQuestions(drafts)));
       setQuestions(drafts.length ? drafts : [emptyQuestion()]);
       try {
         const revs = await examPaperApi.listRevisions(examId);
@@ -178,7 +221,9 @@ export default function ExamPaperPage() {
         roster.map((r: any) => `${r.studentId},${r.leg}`).join("\n")
       );
     } catch (err: any) {
-      await alertError("Could not load exam paper", err?.message);
+      // Never render the editor after a failed load: saving from a blank
+      // editor would replace the paper's questions with an empty list.
+      setLoadError(err?.message || "Could not load exam paper");
     } finally {
       setLoading(false);
     }
@@ -188,11 +233,52 @@ export default function ExamPaperPage() {
     void load();
   }, [load]);
 
+  // Unsaved-changes protection (EP-22): at minimum, reload/close prompts.
+  const isDirty = React.useMemo(
+    () => JSON.stringify(toApiQuestions(questions)) !== savedQuestionsJson,
+    [questions, savedQuestionsJson]
+  );
+  React.useEffect(() => {
+    if (!isDirty) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [isDirty]);
+
+  const claimPaper = async () => {
+    if (!examId) return;
+    try {
+      const claimed = await examPaperApi.claim(examId);
+      applyVersion(claimed);
+      showToast(t("examPaper.claimSuccess", "Paper started"));
+      await load();
+    } catch (err: any) {
+      await alertError(t("examPaper.claimFailed", "Could not start paper"), err?.message);
+    }
+  };
+
   const updateQuestion = (key: string, patch: Partial<DraftQuestion>) => {
     setQuestions((prev) => prev.map((q) => (q.key === key ? { ...q, ...patch } : q)));
   };
 
-  const changeType = (key: string, type: QuestionType) => {
+  const changeType = async (key: string, type: QuestionType) => {
+    const current = questions.find((q) => q.key === key);
+    if (current && current.type !== type) {
+      const hasContent =
+        current.choices.some((c) => c.text.trim() || c.isCorrect) ||
+        Boolean(current.correctAnswer?.trim());
+      if (hasContent) {
+        const ok = await confirmAction({
+          title: "Change question type?",
+          text: "Changing the type clears this question's choices and correct answer.",
+          confirmText: "Change type",
+        });
+        if (!ok) return;
+      }
+    }
     setQuestions((prev) =>
       prev.map((q) => {
         if (q.key !== key) return q;
@@ -253,16 +339,24 @@ export default function ExamPaperPage() {
     if (!examId || !canEdit) return;
     const ok = await confirmAction({
       title: "Reopen this version?",
-      text: "Your current questions and settings will be replaced by this saved version. The current state stays in the version history.",
+      text: "Your current questions and instructions will be replaced by this saved version. Admin-only settings are only restored for administrators. The current state stays in the version history.",
       confirmText: "Reopen version",
     });
     if (!ok) return;
     try {
-      const result = await examPaperApi.restoreRevision(examId, rev.id);
-      showToast(`Version reopened (${result.questionCount} questions)`);
+      const result = await examPaperApi.restoreRevision(
+        examId,
+        rev.id,
+        contentVersionRef.current
+      );
+      applyVersion(result);
+      const fields = (result.restoredFields || []).join(", ");
+      showToast(
+        `Version reopened (${result.questionCount} questions${fields ? `; restored: ${fields}` : ""})`
+      );
       await load();
     } catch (err: any) {
-      await alertError("Could not reopen version", err?.message);
+      await handleMutationError("Could not reopen version", err);
     }
   };
 
@@ -271,10 +365,9 @@ export default function ExamPaperPage() {
     if (canEdit) {
       try {
         // Test the exact paper on screen: persist the current edits first.
-        await examPaperApi.saveQuestions(examId, toApiQuestions(questions));
-        await examPaperApi.update(examId, paperSettingsPayload());
+        await persistPaperEdits();
       } catch (err: any) {
-        await alertError("Could not save before testing", err?.message);
+        await handleMutationError("Could not save before testing", err);
         return;
       }
     }
@@ -289,34 +382,118 @@ export default function ExamPaperPage() {
   });
 
   const saveHybridRoster = async () => {
-    if (!examId || !canEditDeliveryMode || deliveryMode !== "HYBRID" || !rosterText.trim()) return;
-    const entries = rosterText
+    if (!examId || !canEditDeliveryMode || deliveryMode !== "HYBRID") return;
+    const entries: { studentId: string; leg: string }[] = [];
+    const lines = rosterText
       .split("\n")
       .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const [studentId, leg] = line.split(",").map((s) => s.trim());
-        return {
-          studentId,
-          leg: (leg || "ONLINE").toUpperCase(),
-        };
-      })
-      .filter((e) => e.studentId && (e.leg === "ONLINE" || e.leg === "OFFLINE"));
-    if (entries.length) await examPaperApi.setRoster(examId, entries);
+      .filter(Boolean);
+    for (const line of lines) {
+      const [studentId, legRaw] = line.split(",").map((s) => s.trim());
+      const leg = (legRaw || "ONLINE").toUpperCase();
+      if (!studentId || (leg !== "ONLINE" && leg !== "OFFLINE")) {
+        throw Object.assign(
+          new Error(
+            `Invalid roster line "${line}". Use studentId,ONLINE or studentId,OFFLINE.`
+          ),
+          { code: "ROSTER_ROW_INVALID" }
+        );
+      }
+      entries.push({ studentId, leg });
+    }
+    // An empty list is a deliberate clear, not a no-op.
+    const result = await examPaperApi.setRoster(examId, entries, contentVersionRef.current);
+    applyVersion(result);
+  };
+
+  /**
+   * Persist the editor's questions, settings and hybrid roster in order. Each
+   * call returns the new contentVersion, which the next call sends, so the
+   * sequence never conflicts with itself while still detecting other tabs.
+   */
+  const persistPaperEdits = async () => {
+    if (!examId) return;
+    const saved = await examPaperApi.saveQuestions(
+      examId,
+      toApiQuestions(questions),
+      contentVersionRef.current
+    );
+    applyVersion(saved);
+    const updated = await examPaperApi.update(examId, {
+      ...paperSettingsPayload(),
+      baseContentVersion: contentVersionRef.current,
+    });
+    applyVersion(updated);
+    await saveHybridRoster();
+  };
+
+  const handleClearPdf = async () => {
+    if (!examId) return;
+    const ok = await confirmAction({
+      title: "Remove the PDF?",
+      text: "The uploaded PDF will be removed from the paper and deleted from storage.",
+      confirmText: "Remove PDF",
+    });
+    if (!ok) return;
+    try {
+      const cleared = await examPaperApi.clearPdf(examId, contentVersionRef.current);
+      applyVersion(cleared);
+      showToast(t("examPaper.toast.pdfRemoved"));
+      await load();
+    } catch (err: any) {
+      await handleMutationError("Could not remove the PDF", err);
+    }
+  };
+
+  const openImport = async () => {
+    const dirty = JSON.stringify(toApiQuestions(questions)) !== savedQuestionsJson;
+    if (dirty) {
+      const ok = await confirmAction({
+        title: "Unsaved changes",
+        text: "Importing replaces this paper's questions and will discard your unsaved edits.",
+        confirmText: "Continue to import",
+      });
+      if (!ok) return;
+    }
+    setShowImport(true);
+  };
+
+  const confirmEmptyReplacement = async () => {    if (serverQuestionCount === 0) return true;
+    if (toApiQuestions(questions).length > 0) return true;
+    return confirmAction({
+      title: "Remove every question?",
+      text: `This paper has ${serverQuestionCount} saved question(s). Saving now will delete all of them.`,
+      confirmText: "Remove all questions",
+    });
+  };
+
+  const questionValidationError = (): string | null => {
+    for (let i = 0; i < questions.length; i += 1) {
+      const q = questions[i];
+      if (!q.prompt.trim()) continue;
+      if (q.type === "TRUE_FALSE" && q.correctBoolean === "") {
+        return `Question ${i + 1}: choose True or False as the correct answer.`;
+      }
+    }
+    return null;
   };
 
   const handleSaveDraft = async () => {
     if (!examId || !canEdit) return;
+    if (!(await confirmEmptyReplacement())) return;
+    const invalid = questionValidationError();
+    if (invalid) {
+      await alertError("Check the questions", invalid);
+      return;
+    }
     setSaving(true);
     try {
       // Save questions first so the version snapshot captures this edit.
-      await examPaperApi.saveQuestions(examId, toApiQuestions(questions));
-      await examPaperApi.update(examId, paperSettingsPayload());
-      await saveHybridRoster();
+      await persistPaperEdits();
       showToast(t("examPaper.toast.draftSaved"));
       await load();
     } catch (err: any) {
-      await alertError("Could not save draft", err?.message);
+      await handleMutationError("Could not save draft", err);
     } finally {
       setSaving(false);
     }
@@ -338,11 +515,12 @@ export default function ExamPaperPage() {
         });
         if (!put.ok) throw new Error("Upload to storage failed");
       }
-      await examPaperApi.confirmPdf(examId, {
+      const confirmed = await examPaperApi.confirmPdf(examId, {
         storageKey: presign.storageKey,
-        fileUrl: presign.fileUrl,
         fileName: file.name,
+        baseContentVersion: contentVersionRef.current,
       });
+      applyVersion(confirmed);
       showToast(t("examPaper.toast.pdfAttached"));
       await load();
     } catch (err: any) {
@@ -352,6 +530,12 @@ export default function ExamPaperPage() {
 
   const handleSubmit = async () => {
     if (!examId) return;
+    if (!(await confirmEmptyReplacement())) return;
+    const invalid = questionValidationError();
+    if (invalid) {
+      await alertError("Check the questions", invalid);
+      return;
+    }
     const ok = await confirmAction({
       title: t("examPaper.confirm.submitTitle"),
       text: t("examPaper.confirm.submitText"),
@@ -360,14 +544,80 @@ export default function ExamPaperPage() {
     if (!ok) return;
     setSaving(true);
     try {
-      await examPaperApi.saveQuestions(examId, toApiQuestions(questions));
-      await examPaperApi.update(examId, paperSettingsPayload());
-      await saveHybridRoster();
-      await examPaperApi.submit(examId);
+      await persistPaperEdits();
+      const submitted = await examPaperApi.submit(examId, contentVersionRef.current);
+      applyVersion(submitted);
       showToast(t("examPaper.toast.submittedForReview"));
       await load();
     } catch (err: any) {
-      await alertError("Submit failed", err?.message);
+      await handleMutationError("Submit failed", err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleWithdraw = async () => {
+    if (!examId) return;
+    const ok = await confirmAction({
+      title: "Withdraw submission?",
+      text: "The paper goes back to Draft so you can edit it. Reviewers will be notified.",
+      confirmText: "Withdraw",
+    });
+    if (!ok) return;
+    setSaving(true);
+    try {
+      const result = await examPaperApi.withdraw(examId, {
+        baseContentVersion: contentVersionRef.current,
+      });
+      applyVersion(result);
+      showToast("Submission withdrawn");
+      await load();
+    } catch (err: any) {
+      await handleMutationError("Could not withdraw", err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReopen = async (force = false) => {
+    if (!examId) return;
+    const reason = window.prompt(
+      force
+        ? "Reason for forcing reopen (admit cards were issued):"
+        : "Reason for reopening this approved paper:"
+    );
+    if (reason === null) return;
+    if (!reason.trim()) {
+      await alertError("Reason required", "A reason is required to reopen a paper.");
+      return;
+    }
+    const ok = await confirmAction({
+      title: force ? "Force reopen?" : "Reopen paper?",
+      text: "Students will not be able to start until the paper is re-approved.",
+      confirmText: "Reopen",
+    });
+    if (!ok) return;
+    setSaving(true);
+    try {
+      const result = await examPaperApi.reopen(examId, {
+        reason: reason.trim(),
+        force,
+        baseContentVersion: contentVersionRef.current,
+      });
+      applyVersion(result);
+      showToast("Paper reopened for changes");
+      await load();
+    } catch (err: any) {
+      if (
+        !force &&
+        err?.code === "ADMIT_CARDS_ISSUED" &&
+        ["SCHOOL_ADMIN", "SUPER_ADMIN"].includes(user?.role || "")
+      ) {
+        await alertError("Admit cards issued", err?.message);
+        await handleReopen(true);
+        return;
+      }
+      await handleMutationError("Could not reopen", err);
     } finally {
       setSaving(false);
     }
@@ -419,6 +669,35 @@ export default function ExamPaperPage() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="max-w-2xl mx-auto py-20 px-6 text-center">
+        <div className="w-16 h-16 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-5">
+          <AlertTriangle className="w-8 h-8" />
+        </div>
+        <h1 className="text-xl font-extrabold tracking-tight text-slate-900 mb-2">
+          Could not load exam paper
+        </h1>
+        <p className="text-slate-500 mb-8">{loadError}</p>
+        <div className="flex items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded-xl bg-indigo-600 px-5 py-3 font-bold text-white hover:bg-indigo-700"
+          >
+            Retry
+          </button>
+          <Link
+            to={`/${school?.slug}/exams`}
+            className="rounded-xl border border-slate-200 px-5 py-3 font-bold text-slate-700 hover:bg-slate-50"
+          >
+            Back to exams
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto space-y-8 w-full min-w-0 pb-16">
       <PageToast toast={toast} />
@@ -463,6 +742,36 @@ export default function ExamPaperPage() {
           <p className="text-slate-500 font-medium">
             {title} · <span className="font-mono">{status}</span>
             {!isTeacher && deliveryMode ? ` · ${deliveryMode}` : ""}
+            {isDirty && (
+              <span className="ml-2 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-700">
+                Unsaved changes
+              </span>
+            )}
+            {paperDueAt &&
+              (() => {
+                const due = new Date(paperDueAt);
+                if (Number.isNaN(due.getTime())) return null;
+                const hours = (due.getTime() - Date.now()) / 3_600_000;
+                const tone =
+                  hours <= 2
+                    ? "border-rose-200 bg-rose-50 text-rose-700"
+                    : hours <= 24
+                      ? "border-amber-200 bg-amber-50 text-amber-700"
+                      : "border-slate-200 bg-slate-50 text-slate-600";
+                const label =
+                  hours <= 0
+                    ? "Deadline passed"
+                    : hours <= 48
+                      ? `Due in ${Math.max(1, Math.round(hours))}h`
+                      : `Due ${due.toLocaleDateString()}`;
+                return (
+                  <span
+                    className={`ml-2 rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${tone}`}
+                  >
+                    {label}
+                  </span>
+                );
+              })()}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -489,6 +798,28 @@ export default function ExamPaperPage() {
             )}
             {t("examPaper.duplicate")}
           </button>
+          {status === "SUBMITTED" && (isAuthor || !isTeacher) && (
+            <button
+              type="button"
+              onClick={() => void handleWithdraw()}
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              <Undo2 className="w-4 h-4" />
+              Withdraw submission
+            </button>
+          )}
+          {status === "APPROVED" && (isAuthor || !isTeacher) && (
+            <button
+              type="button"
+              onClick={() => void handleReopen(false)}
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-60"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Reopen for changes
+            </button>
+          )}
           {canEdit && (
             <>
               <button
@@ -519,11 +850,45 @@ export default function ExamPaperPage() {
         </div>
       )}
 
-      {!canEdit && (
+      {contentConflict && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900 text-sm flex flex-wrap items-center justify-between gap-3">
+          <span>
+            This paper changed in another tab or session. Reload to see the latest
+            version before saving again.
+          </span>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded-xl bg-amber-600 px-4 py-2 font-bold text-white hover:bg-amber-700"
+          >
+            Reload
+          </button>
+        </div>
+      )}
+
+      {canClaim && (
+        <div className="rounded-2xl border border-amber-100 bg-amber-50 px-4 py-3 text-amber-900 text-sm flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {t(
+              "examPaper.claimHint",
+              "No paper has been started for this exam yet. Starting it makes you the paper author."
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => void claimPaper()}
+            className="rounded-xl bg-amber-600 px-4 py-2 font-bold text-white hover:bg-amber-700"
+          >
+            {t("examPaper.claimAction", "Start paper")}
+          </button>
+        </div>
+      )}
+
+      {!canEdit && !canClaim && (
         <div className="rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3 text-slate-600 text-sm">
           This paper is locked ({status}).{" "}
           {status === "APPROVED"
-            ? "Students can access it according to the delivery mode."
+            ? "Students can access it according to the delivery mode. Use Reopen for changes to correct it."
             : "Wait for review or return."}
         </div>
       )}
@@ -554,8 +919,11 @@ export default function ExamPaperPage() {
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                      <span className="font-mono">v{rev.revision}</span>
+                      <span className="font-mono">v{rev.contentVersion ?? rev.revision}</span>
                       <span>{rev.action}</span>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                        submission #{rev.revision}
+                      </span>
                       {isCurrent && (
                         <span className="rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider">
                           Current
@@ -565,7 +933,15 @@ export default function ExamPaperPage() {
                     <p className="text-xs text-slate-500 mt-0.5">
                       {new Date(rev.createdAt).toLocaleString()} · {rev.status}
                       {hasContent ? ` · ${rev.questionCount} questions` : " · history only"}
+                      {rev.snapshotBytes
+                        ? ` · ${Math.max(1, Math.round(rev.snapshotBytes / 1024))} KB`
+                        : ""}
                     </p>
+                    {rev.reason && (
+                      <p className="text-xs text-slate-400 mt-0.5 truncate max-w-xl">
+                        {rev.reason}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     {!isCurrent && hasContent && canEdit && (
@@ -705,12 +1081,9 @@ export default function ExamPaperPage() {
                 {pdfName && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      if (!examId) return;
-                      await examPaperApi.clearPdf(examId);
-                      showToast(t("examPaper.toast.pdfRemoved"));
-                      await load();
-                    }}
+                    onClick={() => void handleClearPdf()}
+                    aria-label="Remove uploaded PDF"
+                    title="Remove uploaded PDF"
                     className="text-rose-600 px-3 py-2"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -742,7 +1115,7 @@ export default function ExamPaperPage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowImport(true)}
+                onClick={() => void openImport()}
                 className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-700"
               >
                 <Upload className="w-4 h-4" /> {t("common:import")}
@@ -789,7 +1162,8 @@ export default function ExamPaperPage() {
                   <select
                     disabled={!canEdit}
                     value={q.type}
-                    onChange={(e) => changeType(q.key, e.target.value as QuestionType)}
+                    onChange={(e) => void changeType(q.key, e.target.value as QuestionType)}
+                    aria-label={`Question ${index + 1} type`}
                     className="rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
                   >
                     {(Object.keys(TYPE_LABELS) as QuestionType[]).map((type) => (
@@ -804,6 +1178,7 @@ export default function ExamPaperPage() {
                     min={0.5}
                     step={0.5}
                     value={q.points}
+                    aria-label={`Question points`}
                     onChange={(e) => updateQuestion(q.key, { points: e.target.value })}
                     className="w-20 rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm"
                   />
@@ -909,11 +1284,12 @@ export default function ExamPaperPage() {
                   value={q.correctBoolean}
                   onChange={(e) =>
                     updateQuestion(q.key, {
-                      correctBoolean: e.target.value as "true" | "false",
+                      correctBoolean: e.target.value as "true" | "false" | "",
                     })
                   }
                   className="rounded-xl border border-slate-200 px-3 py-2 bg-white"
                 >
+                  <option value="">Choose correct answer</option>
                   <option value="true">Correct: True</option>
                   <option value="false">Correct: False</option>
                 </select>
@@ -935,7 +1311,7 @@ export default function ExamPaperPage() {
         </div>
       </div>
 
-      {canEditDeliveryMode && deliveryMode === "HYBRID" && (
+      {deliveryMode === "HYBRID" && (
         <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -945,46 +1321,57 @@ export default function ExamPaperPage() {
               <h2 className="font-extrabold tracking-tight text-slate-900">Hybrid roster</h2>
               <p className="text-sm text-slate-500">
                 One student per line: <span className="font-mono">studentId,ONLINE</span> or{" "}
-                <span className="font-mono">studentId,OFFLINE</span>. Unlisted students default to
-                ONLINE.
+                <span className="font-mono">studentId,OFFLINE</span>. Students without a leg
+                cannot sit the online paper.
               </p>
             </div>
           </div>
-          <textarea
-            disabled={!canEdit}
-            value={rosterText}
-            onChange={(e) => setRosterText(e.target.value)}
-            rows={8}
-            className="w-full rounded-xl border border-slate-200 px-4 py-3 font-mono text-sm"
-            placeholder={"uuid-1,ONLINE\nuuid-2,OFFLINE"}
-          />
-        </div>
-      )}
-
-      {canEdit && (
-        <div className="sticky bottom-4 z-40 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-[0_8px_30px_rgb(15,23,42,0.12)] backdrop-blur">
-          <p className="text-sm font-bold text-slate-600">
-            {questions.length} questions · {totalPoints} points
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={handleSaveDraft}
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-            >
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              Save draft
-            </button>
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
-            >
-              <Send className="w-4 h-4" /> Submit for review
-            </button>
-          </div>
+          {canEditDeliveryMode ? (
+            <textarea
+              disabled={!canEdit}
+              value={rosterText}
+              onChange={(e) => setRosterText(e.target.value)}
+              rows={8}
+              className="w-full rounded-xl border border-slate-200 px-4 py-3 font-mono text-sm"
+              placeholder={"uuid-1,ONLINE\nuuid-2,OFFLINE"}
+            />
+          ) : (
+            <pre className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 font-mono text-sm whitespace-pre-wrap">
+              {rosterText.trim() || "No students assigned yet."}
+            </pre>
+          )}
+          {(() => {
+            let online = 0;
+            let offline = 0;
+            let invalid = 0;
+            for (const line of rosterText.split("\n").map((l) => l.trim()).filter(Boolean)) {
+              const [, legRaw] = line.split(",").map((s) => s.trim());
+              const leg = (legRaw || "ONLINE").toUpperCase();
+              if (leg === "ONLINE") online += 1;
+              else if (leg === "OFFLINE") offline += 1;
+              else invalid += 1;
+            }
+            return (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-1 font-bold text-indigo-700">
+                  {online} online
+                </span>
+                <span className="rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-700">
+                  {offline} offline
+                </span>
+                {invalid > 0 && (
+                  <span className="rounded-full border border-rose-100 bg-rose-50 px-2.5 py-1 font-bold text-rose-700">
+                    {invalid} invalid
+                  </span>
+                )}
+              </div>
+            );
+          })()}
+          {canEditDeliveryMode && rosterText.trim() === "" && (
+            <p className="text-sm font-medium text-amber-700">
+              The roster is empty: no student can sit the online leg until legs are assigned.
+            </p>
+          )}
         </div>
       )}
     </div>

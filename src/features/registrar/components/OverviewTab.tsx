@@ -196,7 +196,7 @@ export function OverviewTab({
             <div key={app.id} className="px-6 py-4 flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="font-bold text-slate-900 text-sm truncate">{app.studentName || t("admissions.overview.unnamed")}</p>
-                <p className="text-xs text-slate-500 font-medium truncate">{app.studentEmail || t("admissions.overview.noEmail")}</p>
+                <p className="text-xs text-slate-500 font-medium truncate">{app.parentEmail || t("admissions.overview.noEmail")}</p>
               </div>
               <StatusBadge status={app.status} />
             </div>

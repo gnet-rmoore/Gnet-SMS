@@ -13,6 +13,7 @@ import {
 } from "../lib/identityClient";
 import { notifyInAppMany } from "../lib/notifyInApp";
 import { resolveEffectiveAssessmentStructure } from "../lib/assessmentStructure";
+import { resolveReleaseScopes } from "../lib/gradeReleaseScopes";
 import { normalizeStream } from "../lib/streamStructure";
 
 export type ReleaseUser = {
@@ -88,6 +89,34 @@ async function componentIdsForScope(
   return [];
 }
 
+/**
+ * Every scope whose release keeps an exam's grades visible: the exam row, its
+ * component and the component's period. Used to revoke the full set and to
+ * decide when the Exam mirror may be cleared (G-06).
+ */
+async function examMirrorScopes(
+  tx: any,
+  exam: { id: string; examComponentId?: string | null }
+): Promise<{
+  scopes: Array<{ scopeType: string; scopeId: string }>;
+  periodId: string | null;
+}> {
+  const scopes: Array<{ scopeType: string; scopeId: string }> = [
+    { scopeType: "EXAM", scopeId: exam.id },
+  ];
+  let periodId: string | null = null;
+  if (exam.examComponentId) {
+    scopes.push({ scopeType: "COMPONENT", scopeId: exam.examComponentId });
+    const component = await tx.examComponent.findUnique({
+      where: { id: exam.examComponentId },
+      select: { periodId: true },
+    });
+    periodId = component?.periodId ?? null;
+    if (periodId) scopes.push({ scopeType: "PERIOD", scopeId: periodId });
+  }
+  return { scopes, periodId };
+}
+
 export type ReleaseReadiness = {
   examId: string;
   scopeType: string;
@@ -131,6 +160,12 @@ async function computeReadiness(
 ): Promise<ReleaseReadiness> {
   const exam = await tx.exam.findFirst({ where: { id: examId, schoolId } });
   if (!exam) throw httpError("Exam not found", 404);
+  // Readiness evaluates exactly the scopes a release of this request writes.
+  const scopes = resolveReleaseScopes(exam, scopeType, scopeId, {
+    includeComponent: filters.includeComponent,
+  });
+  const companionComponentId =
+    scopes.find((scope) => scope.scopeType === "COMPONENT")?.scopeId ?? null;
   const componentIds = await componentIdsForScope(
     tx,
     schoolId,
@@ -138,13 +173,16 @@ async function computeReadiness(
     scopeType,
     scopeId
   );
+  if (companionComponentId && !componentIds.includes(companionComponentId)) {
+    componentIds.push(companionComponentId);
+  }
 
   const or: any[] = [];
   if (scopeType === "EXAM") {
     or.push({ examId });
-    // Component-only marks are only in scope when the companion release was
-    // explicitly requested; otherwise they are neither released nor blocking.
-    if (filters.includeComponent && componentIds.length) {
+    // Component-only marks count when the companion release is part of this
+    // request (the default); otherwise they are neither released nor blocking.
+    if (companionComponentId && componentIds.length) {
       or.push({ examId: null, examComponentId: { in: componentIds } });
     }
   } else if (componentIds.length) {
@@ -435,17 +473,25 @@ export const gradeReleaseService = {
     });
   },
 
-  /** One query for a roster page: global + per-student releases. */
+  /** One query (per 500 ids) for a roster page: global + per-student releases. */
   async releasesForStudents(studentIds: string[], schoolId?: string) {
-    const ids = [...new Set(studentIds.filter(Boolean))].slice(0, 500);
+    const ids = [...new Set(studentIds.filter(Boolean))];
     if (!ids.length) return [];
-    return (prisma as any).gradeScopeRelease.findMany({
-      where: {
-        ...(schoolId ? { schoolId } : {}),
-        status: "RELEASED",
-        OR: [{ studentId: null }, { studentId: { in: ids } }],
-      },
-    });
+    const rows: any[] = [];
+    for (let index = 0; index < ids.length; index += 500) {
+      const chunk = ids.slice(index, index + 500);
+      rows.push(
+        ...(await (prisma as any).gradeScopeRelease.findMany({
+          where: {
+            ...(schoolId ? { schoolId } : {}),
+            status: "RELEASED",
+            OR: [{ studentId: null }, { studentId: { in: chunk } }],
+          },
+        }))
+      );
+    }
+    // Global releases come back once per chunk; keep one row per release id.
+    return [...new Map(rows.map((row) => [row.id, row])).values()];
   },
 
   async listReleases(schoolId: string, opts?: { examId?: string; limit?: number }) {
@@ -487,6 +533,7 @@ export const gradeReleaseService = {
       scopeId?: string;
       classId?: string | null;
       subjectId?: string | null;
+      /** Same default as release: EXAM scope includes its component unless false. */
       includeComponent?: boolean;
     }
   ) {
@@ -497,7 +544,7 @@ export const gradeReleaseService = {
     return computeReadiness(prisma as any, user.schoolId, examId, scopeType, scopeId, {
       classId: opts?.classId,
       subjectId: opts?.subjectId,
-      includeComponent: opts?.includeComponent === true,
+      includeComponent: opts?.includeComponent,
     });
   },
 
@@ -523,22 +570,20 @@ export const gradeReleaseService = {
           "EXAM_NOT_ENDED"
         );
       }
-      const scopes: Array<{ scopeType: string; scopeId: string }> = [{ scopeType, scopeId }];
-      // Releasing a companion component is opt-in: a component release can
-      // expose continuous-assessment marks that are unrelated to this exam.
       // Releasing an exam releases its assessment component too (narrowed to
       // the exam audience), otherwise the component-column grades teachers
-      // actually entered would stay hidden. Pass includeComponent: false to
-      // release only the exam-linked rows.
-      if (scopeType === "EXAM" && exam.examComponentId && input.includeComponent !== false) {
-        scopes.push({ scopeType: "COMPONENT", scopeId: exam.examComponentId });
-      }
+      // actually entered would stay hidden. Readiness below evaluates the same
+      // scopes, so what is checked is exactly what is written.
+      // Pass includeComponent: false to release only the exam-linked rows.
+      const scopes = resolveReleaseScopes(exam, scopeType, scopeId, {
+        includeComponent: input.includeComponent,
+      });
       await lockScopes(tx, scopes);
 
       const readiness = await computeReadiness(tx, user.schoolId, examId, scopeType, scopeId, {
         classId: input.classId,
         subjectId: input.subjectId,
-        includeComponent: input.includeComponent === true,
+        includeComponent: input.includeComponent,
       });
       if (!readiness.canRelease && !force) {
         throw Object.assign(
@@ -658,16 +703,37 @@ export const gradeReleaseService = {
     return prisma.$transaction(async (tx) => {
       const exam = await tx.exam.findFirst({ where: { id: examId, schoolId: user.schoolId } });
       if (!exam) throw httpError("Exam not found", 404);
-      const scopes: Array<{ scopeType: string; scopeId: string }> = [
-        { scopeType: "EXAM", scopeId: examId },
-      ];
-      if (exam.examComponentId) {
-        scopes.push({ scopeType: "COMPONENT", scopeId: exam.examComponentId });
-      }
+      // Include the period: a PERIOD release keeps the exam's grades visible
+      // even after the EXAM/COMPONENT rows are revoked (G-06).
+      const { scopes, periodId } = await examMirrorScopes(tx, exam);
       await lockScopes(tx, scopes);
       const releases = await (tx as any).gradeScopeRelease.findMany({
         where: { schoolId: user.schoolId, status: "RELEASED", OR: scopes },
       });
+
+      // Revoking a period release also hides every other exam's grades in that
+      // period, so report it instead of silently unreleasing them.
+      const warnings: string[] = [];
+      if (periodId && releases.some((release: any) => release.scopeType === "PERIOD")) {
+        const components = await (tx as any).examComponent.findMany({
+          where: { schoolId: user.schoolId, periodId },
+          select: { id: true },
+        });
+        const otherComponentIds = components
+          .map((component: any) => component.id)
+          .filter((id: string) => id !== exam.examComponentId);
+        const otherExams = otherComponentIds.length
+          ? await (tx as any).exam.count({
+              where: { schoolId: user.schoolId, examComponentId: { in: otherComponentIds } },
+            })
+          : 0;
+        if (otherExams > 0) {
+          warnings.push(
+            `The period release is shared with ${otherExams} other exam(s); revoking it hides their grades too.`
+          );
+        }
+      }
+
       for (const release of releases) {
         await (tx as any).gradeScopeRelease.update({
           where: { id: release.id },
@@ -679,10 +745,16 @@ export const gradeReleaseService = {
           },
         });
       }
-      await (tx as any).exam.update({
-        where: { id: examId },
-        data: { isGradesReleased: false, releasedAt: null, releasedById: null },
+      // Only clear the mirror when nothing still covers the exam/component/period.
+      const remaining = await (tx as any).gradeScopeRelease.count({
+        where: { schoolId: user.schoolId, status: "RELEASED", OR: scopes },
       });
+      if (!remaining) {
+        await (tx as any).exam.update({
+          where: { id: examId },
+          data: { isGradesReleased: false, releasedAt: null, releasedById: null },
+        });
+      }
       await (tx as any).gradeAudit.create({
         data: {
           schoolId: user.schoolId,
@@ -690,11 +762,15 @@ export const gradeReleaseService = {
           action: "REVOKE",
           entityType: "Exam",
           entityId: examId,
-          before: { releaseIds: releases.map((release: any) => release.id) },
+          before: {
+            releaseIds: releases.map((release: any) => release.id),
+            warnings,
+          },
           reason: String(reason || "").trim() || null,
         },
       });
-      return tx.exam.findUnique({ where: { id: examId } });
+      const refreshed = await tx.exam.findUnique({ where: { id: examId } });
+      return warnings.length ? { ...refreshed, releaseWarnings: warnings } : refreshed;
     });
   },
 
@@ -716,29 +792,51 @@ export const gradeReleaseService = {
           revokeReason: String(reason || "").trim() || null,
         },
       });
-      if (release.scopeType === "EXAM") {
+      if (release.scopeType === "EXAM" || release.scopeType === "COMPONENT" || release.scopeType === "PERIOD") {
         // The mirror must stay true while ANY active release still covers the
-        // exam (the exam-scope release often has a companion COMPONENT row).
-        const exam = await (tx as any).exam.findUnique({
-          where: { id: release.scopeId },
-          select: { examComponentId: true },
-        });
-        const or: any[] = [{ scopeType: "EXAM", scopeId: release.scopeId }];
-        if (exam?.examComponentId) {
-          or.push({ scopeType: "COMPONENT", scopeId: exam.examComponentId });
-        }
-        const remaining = await (tx as any).gradeScopeRelease.count({
-          where: {
-            schoolId: user.schoolId,
-            status: "RELEASED",
-            OR: or,
-          },
-        });
-        if (!remaining) {
-          await (tx as any).exam.update({
-            where: { id: release.scopeId },
-            data: { isGradesReleased: false, releasedAt: null, releasedById: null },
+        // exam: its own row, the component, or the component's period. A
+        // PERIOD release alone keeps grades visible, so it cannot be ignored.
+        const affectedExams: Array<{ id: string; examComponentId: string | null }> = [];
+        if (release.scopeType === "EXAM") {
+          affectedExams.push(
+            ...(await (tx as any).exam.findMany({
+              where: { id: release.scopeId, schoolId: user.schoolId },
+              select: { id: true, examComponentId: true },
+            }))
+          );
+        } else if (release.scopeType === "COMPONENT") {
+          affectedExams.push(
+            ...(await (tx as any).exam.findMany({
+              where: { schoolId: user.schoolId, examComponentId: release.scopeId },
+              select: { id: true, examComponentId: true },
+            }))
+          );
+        } else {
+          const components = await (tx as any).examComponent.findMany({
+            where: { schoolId: user.schoolId, periodId: release.scopeId },
+            select: { id: true },
           });
+          const componentIds = components.map((component: any) => component.id);
+          if (componentIds.length) {
+            affectedExams.push(
+              ...(await (tx as any).exam.findMany({
+                where: { schoolId: user.schoolId, examComponentId: { in: componentIds } },
+                select: { id: true, examComponentId: true },
+              }))
+            );
+          }
+        }
+        for (const exam of affectedExams) {
+          const { scopes } = await examMirrorScopes(tx, exam);
+          const remaining = await (tx as any).gradeScopeRelease.count({
+            where: { schoolId: user.schoolId, status: "RELEASED", OR: scopes },
+          });
+          if (!remaining) {
+            await (tx as any).exam.update({
+              where: { id: exam.id },
+              data: { isGradesReleased: false, releasedAt: null, releasedById: null },
+            });
+          }
         }
       }
       await (tx as any).gradeAudit.create({

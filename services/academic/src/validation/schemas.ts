@@ -22,6 +22,7 @@ export const gradeEntryUpsertSchema = z.object({
   classId: z.string().min(1),
   subjectId: z.string().min(1),
   examComponentId: z.string().optional().nullable(),
+  structureColumnId: z.string().min(1).optional().nullable(),
   isIncomplete: z.boolean().optional(),
   incompleteNote: z.string().max(500).nullable().optional(),
 });
@@ -31,6 +32,7 @@ export const gradeEntryBulkSchema = z.object({
   subjectId: z.string().min(1),
   status: gradeWriteStatusSchema,
   examComponentId: z.string().optional().nullable(),
+  structureColumnId: z.string().min(1).optional().nullable(),
   entries: z
     .array(
       z.object({
@@ -245,6 +247,9 @@ export const onlineExamConfigSchema = z.object({
   kioskConfig: onlineExamKioskConfigSchema.nullable().optional(),
   retakePolicy: onlineExamRetakePolicyBaseSchema.nullable().optional(),
   autoPostGrades: z.boolean().optional(),
+  /// EP-11: admin override of an approved paper's integrity settings.
+  overrideReason: z.string().max(2000).optional(),
+  baseContentVersion: z.coerce.number().int().positive().optional(),
 });
 
 export const onlineQuestionSchema = z.object({
@@ -406,12 +411,20 @@ export const examAutoScheduleApplySchema = z.object({
 
 export const onlineExamQuestionsSchema = z.object({
   questions: z.array(onlineQuestionSchema).max(100),
+  /// Paper optimistic-lock token (EP-07); stale -> 409 PAPER_CONTENT_CHANGED.
+  baseContentVersion: z.coerce.number().int().positive().optional(),
+  /// Admin override after attempts exist: archives the old questions (EP-04).
+  force: z.boolean().optional(),
+  reason: z.string().max(2000).optional(),
 });
 
 /** Spreadsheet question import: rows are client-parsed; the server validates. */
 export const questionImportRowsSchema = z.object({
   rows: z.array(z.record(z.string(), z.unknown())).max(500),
   sourceFileName: z.string().max(255).optional(),
+  baseContentVersion: z.coerce.number().int().positive().optional(),
+  force: z.boolean().optional(),
+  reason: z.string().max(2000).optional(),
 });
 
 export const onlineExamAnswersSchema = z.object({
@@ -486,6 +499,8 @@ export const examPaperDraftSchema = z.object({
   deliveryMode: z.enum(["ONLINE", "OFFLINE", "HYBRID"]).optional(),
   instructions: z.string().max(5000).nullable().optional(),
   maxViolations: z.coerce.number().int().min(0).max(50).optional(),
+  /// Optimistic-lock token returned by GET /paper; stale -> 409 PAPER_CONTENT_CHANGED.
+  baseContentVersion: z.coerce.number().int().positive().optional(),
 });
 
 export const examPaperPresignSchema = z.object({
@@ -495,8 +510,9 @@ export const examPaperPresignSchema = z.object({
 
 export const examPaperConfirmPdfSchema = z.object({
   storageKey: z.string().min(1),
-  fileUrl: z.string().min(1),
+  fileUrl: z.string().min(1).optional(),
   fileName: z.string().min(1).max(200),
+  baseContentVersion: z.coerce.number().int().positive().optional(),
 });
 
 export const examPaperReviewSchema = z.object({
@@ -519,6 +535,21 @@ export const examPaperRosterSchema = z.object({
       })
     )
     .max(2000),
+  baseContentVersion: z.coerce.number().int().positive().optional(),
+});
+
+export const examPaperRestoreSchema = z.object({
+  baseContentVersion: z.coerce.number().int().positive().optional(),
+  /// Admin override after attempts exist: archives the old questions (EP-04).
+  force: z.boolean().optional(),
+  reason: z.string().max(2000).optional(),
+});
+
+/** Withdraw (SUBMITTED -> DRAFT) and reopen (APPROVED -> RETURNED). */
+export const examPaperLifecycleSchema = z.object({
+  reason: z.string().max(2000).optional(),
+  force: z.boolean().optional(),
+  baseContentVersion: z.coerce.number().int().positive().optional(),
 });
 
 export const securityPolicySchema = z.object({

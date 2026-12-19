@@ -5,7 +5,7 @@ const REVIEWER_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
 const TEACHER_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
 
 function isReviewer(role: string) {
-  return REVIEWER_ROLES.includes(role);
+  return role === "SUPER_ADMIN" || REVIEWER_ROLES.includes(role);
 }
 
 export const examPaperController = {
@@ -19,15 +19,33 @@ export const examPaperController = {
       if (["STUDENT", "PARENT"].includes(user.role)) {
         return res.status(403).json({ error: "Unauthorized" });
       }
-      const data = await examPaperService.getOrCreateDraft(
+      const data = await examPaperService.getPaperView(
         req.params.id,
         user.schoolId,
-        user.id,
         { id: user.id, role: user.role }
       );
       res.json(data);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to load paper" });
+    }
+  },
+
+  async claimPaper(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!TEACHER_ROLES.includes(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const data = await examPaperService.claimPaper(
+        req.params.id,
+        user.schoolId,
+        { id: user.id, role: user.role }
+      );
+      res.status(201).json(data);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to claim paper", code: err.code });
     }
   },
 
@@ -97,7 +115,13 @@ export const examPaperController = {
       return res.status(403).json({ error: "Unauthorized" });
     }
     try {
-      const data = await examPaperService.clearPdf(req.params.id, user.schoolId, user.id);
+      const data = await examPaperService.clearPdf(
+        req.params.id,
+        user.schoolId,
+        user.id,
+        req.body?.baseContentVersion ?? req.query.baseContentVersion,
+        { id: user.id, role: user.role }
+      );
       res.json(data);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to clear PDF" });
@@ -134,7 +158,8 @@ export const examPaperController = {
         req.params.id,
         user.schoolId,
         user.id,
-        { id: user.id, role: user.role }
+        { id: user.id, role: user.role },
+        req.body?.baseContentVersion
       );
       res.json(data);
     } catch (err: any) {
@@ -150,7 +175,10 @@ export const examPaperController = {
       return res.status(403).json({ error: "Unauthorized" });
     }
     try {
-      const rows = await examPaperService.listPendingEnriched(req.params.schoolId);
+      const rows = await examPaperService.listPendingEnriched(req.params.schoolId, {
+        ...(req.query as any),
+        reviewerId: user.id,
+      });
       res.json(rows);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to list" });
@@ -167,7 +195,8 @@ export const examPaperController = {
         req.params.packageId,
         user.schoolId,
         user.id,
-        req.body
+        req.body,
+        user.role
       );
       res.json(data);
     } catch (err: any) {
@@ -198,7 +227,8 @@ export const examPaperController = {
         req.params.id,
         user.schoolId,
         req.body?.entries || [],
-        { id: user.id, role: user.role }
+        { id: user.id, role: user.role },
+        req.body?.baseContentVersion
       );
       res.json(rows);
     } catch (err: any) {
@@ -232,13 +262,82 @@ export const examPaperController = {
         user.schoolId,
         user.id,
         req.params.revisionId,
-        { id: user.id, role: user.role }
+        { id: user.id, role: user.role },
+        req.body?.baseContentVersion,
+        { force: req.body?.force, reason: req.body?.reason }
       );
       res.json(result);
     } catch (err: any) {
       res
         .status(err.status || 500)
         .json({ error: err.message || "Failed to restore version", code: err.code });
+    }
+  },
+  async withdraw(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!TEACHER_ROLES.includes(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const result = await examPaperService.withdraw(
+        req.params.id,
+        user.schoolId,
+        { id: user.id, role: user.role },
+        {
+          reason: req.body?.reason,
+          baseContentVersion: req.body?.baseContentVersion,
+        }
+      );
+      res.json(result);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to withdraw paper", code: err.code });
+    }
+  },
+
+  async reopen(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!TEACHER_ROLES.includes(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const result = await examPaperService.reopen(
+        req.params.id,
+        user.schoolId,
+        { id: user.id, role: user.role },
+        {
+          reason: req.body?.reason,
+          force: req.body?.force,
+          baseContentVersion: req.body?.baseContentVersion,
+        }
+      );
+      res.json(result);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to reopen paper", code: err.code });
+    }
+  },
+
+  async reopenPackage(req: Request, res: Response) {
+    const user = (req as any).user;
+    try {
+      const result = await examPaperService.reopenPackage(
+        req.params.packageId,
+        user.schoolId,
+        { id: user.id, role: user.role },
+        {
+          reason: req.body?.reason,
+          force: req.body?.force,
+          baseContentVersion: req.body?.baseContentVersion,
+        }
+      );
+      res.json(result);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to reopen paper", code: err.code });
     }
   },
 };

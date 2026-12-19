@@ -42,7 +42,7 @@ function demoError(message: string, status = 400) {
 export function createDemoToken(examId: string, schoolId: string) {
   const token = jwt.sign(
     { typ: "demo" as const, examId, schoolId },
-    getJwtAccessSecret(),
+    demoSecret(),
     { expiresIn: DEMO_LINK_TTL_SECONDS }
   );
   const expiresAt = new Date(Date.now() + DEMO_LINK_TTL_SECONDS * 1000).toISOString();
@@ -59,7 +59,7 @@ export function verifyDemoToken(token: string): DemoLinkPayload {
   }
   let decoded: any;
   try {
-    decoded = jwt.verify(token, getJwtAccessSecret());
+    decoded = jwt.verify(token, demoSecret());
   } catch (err: any) {
     if (err?.name === "TokenExpiredError") {
       throw demoError("This demo link has expired. Ask your teacher for a new one.", 410);

@@ -9,6 +9,7 @@ export function ApprovedStage({
   handleToggleDoc,
   selectedApp,
   handleUploadAdmissionDoc,
+  handleOpenAdmissionDoc,
   handleReviewAdmissionDoc,
   uploadingDoc,
   submitting,
@@ -20,6 +21,7 @@ export function ApprovedStage({
   handleToggleDoc?: (k: string) => void;
   selectedApp?: any;
   handleUploadAdmissionDoc?: (docType: string, file: File) => Promise<void>;
+  handleOpenAdmissionDoc?: (docId: string) => Promise<void>;
   handleReviewAdmissionDoc?: (docId: string, status: "APPROVED" | "REJECTED") => Promise<void>;
   uploadingDoc?: boolean;
   submitting?: boolean;
@@ -84,10 +86,17 @@ export function ApprovedStage({
                 <p className="text-slate-500 truncate">{doc.fileName || doc.fileUrl}</p>
                 <p className="text-xs font-black uppercase text-slate-400 mt-1">{doc.status}</p>
               </div>
-              {handleReviewAdmissionDoc && doc.status !== "APPROVED" ? (
+              {handleOpenAdmissionDoc || (handleReviewAdmissionDoc && doc.status !== "APPROVED") ? (
                 <div className="flex gap-2 shrink-0">
-                  <Button type="button" variant="ghost" size="compact" disabled={submitting} onClick={() => handleReviewAdmissionDoc(doc.id, "APPROVED")} className="px-2 py-1 min-h-0 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-100">{t("admissions.review.approveDoc")}</Button>
-                  <Button type="button" variant="ghost" size="compact" disabled={submitting} onClick={() => handleReviewAdmissionDoc(doc.id, "REJECTED")} className="px-2 py-1 min-h-0 rounded-lg bg-rose-50 text-rose-700 border border-rose-100">{t("admissions.review.rejectDoc")}</Button>
+                  {handleOpenAdmissionDoc ? (
+                    <Button type="button" variant="ghost" size="compact" disabled={submitting} onClick={() => void handleOpenAdmissionDoc(doc.id)} className="px-2 py-1 min-h-0 rounded-lg bg-slate-50 text-slate-700 border border-slate-200">{t("admissions.review.openDoc", { defaultValue: "Open" })}</Button>
+                  ) : null}
+                  {handleReviewAdmissionDoc && doc.status !== "APPROVED" ? (
+                    <>
+                      <Button type="button" variant="ghost" size="compact" disabled={submitting} onClick={() => handleReviewAdmissionDoc(doc.id, "APPROVED")} className="px-2 py-1 min-h-0 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-100">{t("admissions.review.approveDoc")}</Button>
+                      <Button type="button" variant="ghost" size="compact" disabled={submitting} onClick={() => handleReviewAdmissionDoc(doc.id, "REJECTED")} className="px-2 py-1 min-h-0 rounded-lg bg-rose-50 text-rose-700 border border-rose-100">{t("admissions.review.rejectDoc")}</Button>
+                    </>
+                  ) : null}
                 </div>
               ) : null}
             </div>

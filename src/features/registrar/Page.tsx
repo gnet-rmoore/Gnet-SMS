@@ -29,6 +29,7 @@ import { bulkImportApi } from "../bulk-import/api";
 import { emptyManualAdmissionForm } from "./lib/manualAdmissionForm";
 import { useTranslation } from "react-i18next";
 import { hasCapabilityOrRole } from "../../lib/capabilities";
+import { api } from "../../services/api";
 
 export const Registrar = () => {
   const { t } = useTranslation("pages");
@@ -256,10 +257,16 @@ export const Registrar = () => {
     handleSaveReview,
     handleManualAdmissionSubmit,
     handleUploadAdmissionDoc,
+    handleOpenAdmissionDoc,
     handleReviewAdmissionDoc,
     handleCompleteEntrance,
     handleAssignClassroom,
     handleCreateEntranceFee,
+    handleRevealTempPassword,
+    handleReviewEntrance,
+    handleIssueEntrancePaper,
+    handleRecordEntranceResult,
+    handleDecideEntrance,
   } = usePageActions({
     school,
     accessToken,
@@ -299,17 +306,32 @@ export const Registrar = () => {
   const waitlistedCount = funnelQuery.data?.waitlisted ?? funnelByStatus.WAITLISTED ?? 0;
   const totalApplicationsCount = funnelQuery.data?.total ?? applicationsTotal;
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     if (!school?.id) return;
-    const params = new URLSearchParams();
+    const params: Record<string, string> = {};
     const status = admissionsFilters.values.status;
     const gradeLevelId = admissionsFilters.values.gradeLevelId;
     const q = admissionsFilters.committedQ.trim();
-    if (status) params.set("status", status);
-    if (gradeLevelId) params.set("gradeLevelId", gradeLevelId);
-    if (q) params.set("q", q);
-    const qs = params.toString();
-    window.open(`/api/schools/${school.id}/applications/export.csv${qs ? `?${qs}` : ""}`, "_blank");
+    if (status) params.status = status;
+    if (gradeLevelId) params.gradeLevelId = gradeLevelId;
+    if (q) params.q = q;
+    try {
+      // window.open cannot carry the bearer token: fetch through the API client.
+      const csv = await api.get(`/api/schools/${school.id}/applications/export.csv`, { params });
+      const blob = new Blob(["\uFEFF" + String(csv ?? "")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `applications-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setErrorMessage(
+        t("admissions.toast.exportFailed", { defaultValue: "Could not export applications." })
+      );
+    }
   };
 
   const canImportStudents = hasCapabilityOrRole(
@@ -508,6 +530,7 @@ export const Registrar = () => {
           setShowAppReviewModal={setShowAppReviewModal}
           submitting={submitting}
           handleUploadAdmissionDoc={handleUploadAdmissionDoc}
+          handleOpenAdmissionDoc={handleOpenAdmissionDoc}
           handleReviewAdmissionDoc={handleReviewAdmissionDoc}
           handleCompleteEntrance={handleCompleteEntrance}
           handleAssignClassroom={handleAssignClassroom}
@@ -518,6 +541,11 @@ export const Registrar = () => {
           entranceFeeAmount={entranceFeeAmount}
           setEntranceFeeAmount={setEntranceFeeAmount}
           handleCreateEntranceFee={handleCreateEntranceFee}
+          handleRevealTempPassword={handleRevealTempPassword}
+          handleReviewEntrance={handleReviewEntrance}
+          handleIssueEntrancePaper={handleIssueEntrancePaper}
+          handleRecordEntranceResult={handleRecordEntranceResult}
+          handleDecideEntrance={handleDecideEntrance}
           students={students}
           onPhotoError={setErrorMessage}
           onPhotoSuccess={setSuccessMessage}

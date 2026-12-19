@@ -65,8 +65,7 @@ export async function addClassroomMember(classroomId: string, userId: string, ro
 }
 
 /** Capacity-checked, idempotent student seat claim used by admissions enrollment. */
-export async function claimStudentSeat(classroomId: string, userId: string) {
-  const res = await fetch(
+export async function claimStudentSeat(classroomId: string, userId: string) {  const res = await fetch(
     `${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members/claim`,
     {
       method: "POST",
@@ -84,6 +83,22 @@ export async function claimStudentSeat(classroomId: string, userId: string) {
     });
   }
   return data as { ok: boolean; alreadyMember: boolean; capacity?: number | null; occupied?: number };
+}
+
+/** Release a student's seat in a homeroom (used when transferring between class groups). */
+export async function removeStudentSeat(classroomId: string, userId: string) {
+  const res = await fetch(
+    `${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members/${userId}`,
+    { method: "DELETE", headers: headers() }
+  );
+  // 404/204 both mean "no longer a member".
+  if (!res.ok && res.status !== 404) {
+    throw Object.assign(new Error(`Classroom seat release failed: ${res.status}`), {
+      status: res.status,
+      code: "CLASSROOM_RELEASE_FAILED",
+    });
+  }
+  return { ok: true };
 }
 
 export type ClassroomRef = {
@@ -152,7 +167,19 @@ export type NextGradeResolution = {
   locked: boolean;
   outcome: string;
   allowReturn?: boolean;
+  /** True when the Academic service could not be reached (do not treat as "no record"). */
+  unavailable?: boolean;
 };
+
+function promotionUnavailable(): NextGradeResolution {
+  return {
+    gradeLevelId: null,
+    locked: false,
+    outcome: "UNAVAILABLE",
+    allowReturn: true,
+    unavailable: true,
+  };
+}
 
 /** Resolve a returning student's promotion-aware next grade via the Academic service. */
 export async function resolveStudentNextGrade(
@@ -168,9 +195,10 @@ export async function resolveStudentNextGrade(
       `${ACADEMIC_URL}/api/internal/schools/${schoolId}/promotion/students/${studentUserId}/next-grade${query}`,
       { headers: headers() }
     );
-    if (!res.ok) return null;
+    if (res.status === 404) return null;
+    if (!res.ok) return promotionUnavailable();
     const data = (await res.json()) as Partial<NextGradeResolution> | null;
-    if (!data) return null;
+    if (!data) return promotionUnavailable();
     return {
       gradeLevelId: data.gradeLevelId ?? null,
       locked: Boolean(data.locked),
@@ -178,7 +206,7 @@ export async function resolveStudentNextGrade(
       allowReturn: data.allowReturn !== false,
     };
   } catch {
-    return null;
+    return promotionUnavailable();
   }
 }
 

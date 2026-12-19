@@ -4,6 +4,7 @@
  */
 import {
   computeScorePercent,
+  planBulkGradebookPush,
   resolveExamGradeColumn,
   resolvePublishScore,
   scaleScoreToColumn,
@@ -114,6 +115,39 @@ assert(single.score === 30 && single.maxScore === 50, "single attempt → no agg
 
 const malformed = resolvePublishScore({ retakePolicy: "{not json" }, attempts[1], attempts);
 assert(malformed.score === 40 && malformed.maxScore === 50, "malformed policy → last fallback");
+
+// --- planBulkGradebookPush: retakes share one GradeEntry (G-02) ---
+const retakeAttempts = [
+  { id: "a1", studentId: "s1", attemptNumber: 1, pendingCount: 0 },
+  { id: "a2", studentId: "s1", attemptNumber: 2, pendingCount: 0 },
+  { id: "a3", studentId: "s1", attemptNumber: 3, pendingCount: 0 },
+];
+const planned = planBulkGradebookPush(retakeAttempts);
+assert(planned.length === 1, "three retakes plan exactly one push");
+assert(planned[0].attempt.id === "a3", "the newest attempt represents the student");
+assert(
+  JSON.stringify(planBulkGradebookPush([...retakeAttempts].reverse())) ===
+    JSON.stringify(planned),
+  "iteration order does not change the plan"
+);
+assert(
+  planBulkGradebookPush([{ ...retakeAttempts[2], pendingCount: 2 }])[0].skipReason ===
+    "PENDING_ESSAYS",
+  "a pending essay skips the student"
+);
+assert(
+  planBulkGradebookPush([{ ...retakeAttempts[2], pendingCount: 2 }], { force: true })[0]
+    .skipReason === null,
+  "force pushes despite pending essays"
+);
+const twoStudents = planBulkGradebookPush([
+  { id: "b1", studentId: "s2", attemptNumber: 1 },
+  { id: "a1", studentId: "s1", attemptNumber: 1 },
+]);
+assert(
+  twoStudents.map((row) => row.studentId).join(",") === "s1,s2",
+  "students are planned once each, sorted deterministically"
+);
 
 // --- scaleScoreToColumn: scale raw points onto the column denominator ---
 const examColumn = { id: "exam", shortCode: "EXAM", componentType: "EXAM", weightPct: 50 };

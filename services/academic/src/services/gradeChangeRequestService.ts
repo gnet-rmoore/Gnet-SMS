@@ -30,6 +30,7 @@ import {
 } from "../domain/gradeChangeRequest";
 import {
   assertScopeNotReleased,
+  assertWithinSubmissionWindow,
   lockGradeScopes,
   notifyTeacherGradeDecision,
   notifyUser,
@@ -1267,9 +1268,29 @@ export const gradeChangeRequestService = {
     if (actor.role !== "SUPER_ADMIN" && actor.schoolId !== existing.schoolId) {
       throw httpError(403, "CROSS_TENANT", "This grade belongs to another school.");
     }
+    // Same record scope as the review queue: a capability never widens a
+    // teacher past their own entries (G-09).
+    const scope = canAccessGradeRecords(actor);
+    if (!scope.allowed) {
+      throw httpError(403, "FORBIDDEN", "You cannot edit grade records.");
+    }
+    if (scope.ownOnly && existing.enteredBy !== actor.id) {
+      throw httpError(403, "OUT_OF_SCOPE", "You can only edit grade entries you entered.");
+    }
     if (String(existing.status).toUpperCase() !== "ACCEPTED") {
       throw httpError(409, "NOT_ACCEPTED", "Only approved grades can be edited here.");
     }
+    // Same window guard as an admin correcting an approved mark: the release
+    // check is re-run under the lock below.
+    await assertWithinSubmissionWindow({
+      examId: existing.examId,
+      examComponentId: existing.examComponentId,
+      schoolId: existing.schoolId,
+      prisma,
+      studentId: existing.studentId,
+      classId: existing.classId,
+      allowAfterDeadline: true,
+    });
 
     // C12: validate against the column max for this student's stream.
     let maxScore: number | null = existing.maxScore ?? null;

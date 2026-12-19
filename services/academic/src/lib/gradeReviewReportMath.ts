@@ -20,10 +20,11 @@ export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** Percentage with one decimal; an empty denominator is 0, never NaN. */
+/** Percentage with one decimal, clamped to 0–100; an empty denominator is 0. */
 export function pct(numerator: number, denominator: number): number {
   if (!denominator || denominator <= 0) return 0;
-  return Math.round((numerator / denominator) * 1000) / 10;
+  const value = Math.round((numerator / denominator) * 1000) / 10;
+  return Math.max(0, Math.min(100, value));
 }
 
 export function normalizeGender(value: unknown): "MALE" | "FEMALE" | "OTHER" | "UNKNOWN" {

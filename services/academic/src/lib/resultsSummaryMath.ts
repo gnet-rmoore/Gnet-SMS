@@ -77,16 +77,25 @@ export function passThresholdFromScales(
 }
 
 export function letterFromScales(score: number, scales: ScoreScale[]): string | null {
+  return scaleForScore(score, scales)?.gradeLetter ?? null;
+}
+
+/**
+ * The most specific legend band containing a score. Bands can overlap on
+ * their boundaries (0-60, 60-70, ...), so the highest `minScore` wins instead
+ * of whichever happened to be declared (or returned) first (R-05).
+ */
+export function scaleForScore<T extends { minScore: number; maxScore: number }>(
+  score: number,
+  scales: T[]
+): T | null {
   if (!Number.isFinite(score)) return null;
-  // Legend bands can overlap on their boundaries (0-60, 60-70, ...). Take the
-  // highest band that still contains the score instead of whichever was
-  // declared first, so a boundary score never falls into the lower band.
-  let hit: ScoreScale | null = null;
+  let hit: T | null = null;
   for (const scale of scales) {
     if (score < scale.minScore || score > scale.maxScore) continue;
     if (!hit || scale.minScore > hit.minScore) hit = scale;
   }
-  return hit ? hit.gradeLetter : null;
+  return hit;
 }
 
 /** Build per-student summaries from raw grade rows. */

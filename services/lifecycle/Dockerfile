@@ -17,7 +17,10 @@ ENV PRISMA_CLI_BINARY_TARGETS=linux-musl-openssl-3.0.x
 # Placeholder so `prisma generate` can run at build time without a live DB
 ENV DATABASE_URL=postgresql://build:build@localhost:5432/placeholder?schema=lifecycle
 RUN npx prisma generate \
-  && npm run build
+  && npm run build \
+  && npx esbuild src/scripts/admissionMaintenance.ts \
+       --bundle --platform=node --format=cjs --packages=external --sourcemap \
+       --outfile=dist/scripts/admissionMaintenance.cjs
 
 # --- Stage 2: Runtime ---
 FROM node:20-alpine

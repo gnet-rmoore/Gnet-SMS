@@ -19,7 +19,8 @@ export type RateLimitResult = {
 export async function examRateLimit(
   key: string,
   limit: number,
-  windowSec: number
+  windowSec: number,
+  opts: { failClosed?: boolean } = {}
 ): Promise<RateLimitResult> {
   // No Redis configured (e.g. local dev) -> fail open, do not throttle.
   if (!redis) {
@@ -39,8 +40,13 @@ export async function examRateLimit(
       limit,
     };
   } catch (err: any) {
-    // Fail open on Redis failure so exam writes are never blocked by the limiter.
     console.warn("[exam-rate-limit] incr failed:", err?.message || err);
+    // Autosave/heartbeat fail open so a limiter outage never drops answers.
+    // Start/submit/retake fail closed: without the limiter they are the
+    // endpoints most worth abusing.
+    if (opts.failClosed) {
+      return { allowed: false, remaining: 0, retryAfter: windowSec, limit };
+    }
     return { allowed: true, remaining: limit, retryAfter: windowSec, limit };
   }
 }

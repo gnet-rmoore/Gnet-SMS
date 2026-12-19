@@ -743,10 +743,15 @@ export const examController = {
     }
 
     try {
-      const results = await examService.processResults(examId);
+      const results = await examService.processResults(examId, {
+        examComponentId: req.query.examComponentId
+          ? String(req.query.examComponentId)
+          : undefined,
+        classId: req.query.classId ? String(req.query.classId) : undefined,
+      });
       res.json(results);
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(err.status || 500).json({ error: err.message });
     }
   },
 

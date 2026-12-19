@@ -18,7 +18,7 @@ import {
   parseIdentityNumberGeneration,
   serializeIdentityNumberGeneration,
 } from "../lib/identityNumberGeneration";
-import { parseAdmissionPolicy, mergeAdmissionPolicy } from "../lib/admissionPolicy";
+import { parseAdmissionPolicy, mergeAdmissionPolicy, rawPolicyObject } from "../lib/admissionPolicy";
 import {
   createBackgroundUploadUrl,
   putBackgroundObject,
@@ -84,7 +84,10 @@ export const schoolService = {
       slug: school.slug,
       name: school.name,
       status: school.status,
-      admissionPolicy: parseAdmissionPolicy(school.admissionPolicy),
+      admissionPolicy: {
+        ...rawPolicyObject(school.admissionPolicy),
+        ...parseAdmissionPolicy(school.admissionPolicy),
+      },
     };
   },
 
@@ -96,7 +99,10 @@ export const schoolService = {
       payrollAttendanceRules: parsePayrollAttendanceRules(school.payrollAttendanceRules),
       securityPolicy: parseSecurityPolicy(school.securityPolicy),
       identityNumberGeneration: parseIdentityNumberGeneration(school.identityNumberGeneration),
-      admissionPolicy: parseAdmissionPolicy(school.admissionPolicy),
+      admissionPolicy: {
+        ...rawPolicyObject(school.admissionPolicy),
+        ...parseAdmissionPolicy(school.admissionPolicy),
+      },
       certificateDefaults: parseCertificateDefaults(school.certificateDefaults),
       documentSignatories: parseDocumentSignatories(school.documentSignatories),
       holidayTypes: parseHolidayTypes(school.holidayTypes),
@@ -545,7 +551,10 @@ export const schoolService = {
       schoolId: updated.id,
       slug: updated.slug,
       name: updated.name,
-      admissionPolicy: parseAdmissionPolicy(updated.admissionPolicy),
+      admissionPolicy: {
+        ...rawPolicyObject(updated.admissionPolicy),
+        ...parseAdmissionPolicy(updated.admissionPolicy),
+      },
     };
   },
 

@@ -7,6 +7,17 @@ function staffCanAuthor(role: string) {
   return ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"].includes(role);
 }
 
+/** Client fingerprint / attempt session sent by the kiosk (EP-09). */
+function attemptClient(req: Request) {
+  const sessionId = req.headers["x-attempt-session"];
+  const userAgent = req.headers["user-agent"];
+  return {
+    ip: req.ip,
+    userAgent: userAgent ? String(userAgent) : null,
+    sessionId: sessionId ? String(sessionId) : null,
+  };
+}
+
 export const onlineExamController = {
   async updateOnlineConfig(req: Request, res: Response) {
     const user = (req as any).user;
@@ -22,7 +33,9 @@ export const onlineExamController = {
       );
       res.json(exam);
     } catch (err: any) {
-      res.status(err.status || 500).json({ error: err.message || "Failed to update config" });
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to update config", code: err.code });
     }
   },
 
@@ -30,7 +43,11 @@ export const onlineExamController = {
     const user = (req as any).user;
     const includeKeys = staffCanAuthor(user.role);
     try {
-      const data = await onlineExamService.getQuestions(req.params.id, includeKeys);
+      const data = await onlineExamService.getQuestions(
+        req.params.id,
+        includeKeys,
+        { id: user.id, role: user.role }
+      );
       res.json(data);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to load questions" });
@@ -47,7 +64,9 @@ export const onlineExamController = {
         req.params.id,
         user.schoolId,
         req.body?.questions ?? req.body,
-        { id: user.id, role: user.role }
+        { id: user.id, role: user.role },
+        req.body?.baseContentVersion,
+        { force: req.body?.force, reason: req.body?.reason }
       );
       res.json(data);
     } catch (err: any) {
@@ -66,7 +85,12 @@ export const onlineExamController = {
       const data = await onlineExamService.previewQuestionImport(
         req.params.id,
         user.schoolId,
-        req.body?.rows ?? []
+        req.body?.rows ?? [],
+        {
+          force: req.body?.force,
+          reason: req.body?.reason,
+          actor: { id: user.id, role: user.role },
+        }
       );
       res.json(data);
     } catch (err: any) {
@@ -86,7 +110,9 @@ export const onlineExamController = {
         req.params.id,
         user.schoolId,
         req.body?.rows ?? [],
-        { id: user.id, role: user.role }
+        { id: user.id, role: user.role },
+        req.body?.baseContentVersion,
+        { force: req.body?.force, reason: req.body?.reason }
       );
       res.json(data);
     } catch (err: any) {
@@ -167,7 +193,8 @@ export const onlineExamController = {
         user.id,
         user.schoolId,
         req.body?.accepted === true,
-        req.body?.screenShareConsented === true
+        req.body?.screenShareConsented === true,
+        attemptClient(req)
       );
       res.status(201).json(data);
     } catch (err: any) {
@@ -184,10 +211,28 @@ export const onlineExamController = {
       return res.status(403).json({ error: "Only students can resume an attempt" });
     }
     try {
-      const data = await onlineExamService.getActiveAttempt(req.params.id, user.id);
+      const data = await onlineExamService.getActiveAttempt(req.params.id, user.id, attemptClient(req));
       res.json(data);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to resume attempt" });
+    }
+  },
+
+  /** Student-safe exam intro (no questions, keys or staff configuration). */
+  async getStudentIntro(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (user.role !== "STUDENT") {
+      return res.status(403).json({ error: "Only students can open the exam intro" });
+    }
+    try {
+      const data = await onlineExamService.getStudentIntro(
+        req.params.id,
+        user.schoolId,
+        user.id
+      );
+      res.json(data);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to load exam" });
     }
   },
 
@@ -198,7 +243,7 @@ export const onlineExamController = {
       return res.status(403).json({ error: "Unauthorized" });
     }
     try {
-      const data = await onlineExamService.heartbeat(req.params.attemptId, user.id);
+      const data = await onlineExamService.heartbeat(req.params.attemptId, user.id, attemptClient(req));
       res.json(data);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to record heartbeat" });
@@ -251,7 +296,8 @@ export const onlineExamController = {
       const data = await onlineExamService.saveAnswers(
         req.params.attemptId,
         user.id,
-        req.body?.answers || []
+        req.body?.answers || [],
+        attemptClient(req)
       );
       res.json(data);
     } catch (err: any) {
@@ -285,10 +331,14 @@ export const onlineExamController = {
       return res.status(403).json({ error: "Unauthorized" });
     }
     try {
-      const data = await onlineExamService.submitAttempt(req.params.attemptId, user.id);
+      const data = await onlineExamService.submitAttempt(
+        req.params.attemptId,
+        user.id,
+        attemptClient(req)
+      );
       res.json(data);
     } catch (err: any) {
-      res.status(err.status || 500).json({ error: err.message || "Failed to submit" });
+      res.status(err.status || 500).json({ error: err.message || "Failed to submit", code: err.code });
     }
   },
 
@@ -326,10 +376,15 @@ export const onlineExamController = {
       return res.status(403).json({ error: "Unauthorized" });
     }
     try {
+      const includeKeys = await onlineExamService.canViewAnswerKeys(req.params.id, {
+        id: user.id,
+        role: user.role,
+      });
       const data = await onlineExamService.scoreExamPreview(
         req.params.id,
         user.schoolId,
-        req.body?.answers || []
+        req.body?.answers || [],
+        includeKeys
       );
       res.json(data);
     } catch (err: any) {
@@ -479,7 +534,8 @@ export const onlineExamController = {
         user.id,
         user.schoolId,
         req.body?.accepted === true,
-        req.body?.screenShareConsented === true
+        req.body?.screenShareConsented === true,
+        attemptClient(req)
       );
       res.status(201).json(data);
     } catch (err: any) {

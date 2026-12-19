@@ -32,6 +32,8 @@ type EntranceSlot = {
   instructions: string;
   capacity: number;
   seatsLeft: number;
+  mode?: "ON_CAMPUS" | "ONLINE";
+  joinUrl?: string | null;
 };
 
 type EntranceBooking = {
@@ -39,6 +41,8 @@ type EntranceBooking = {
   startAt: string;
   endAt: string;
   location: string;
+  mode?: "ON_CAMPUS" | "ONLINE";
+  joinUrl?: string | null;
 };
 
 type EntranceAvailability = {
@@ -54,6 +58,7 @@ type EntrancePayload = {
   gradeLevelName: string;
   deadline: string | null;
   availability: EntranceAvailability | null;
+  modes?: { onCampus: boolean; online: boolean };
   canReschedule: boolean;
   booking: EntranceBooking | null;
   slots: EntranceSlot[];
@@ -64,6 +69,7 @@ type MutationResponse = {
   ok?: boolean;
   booking?: EntranceBooking | null;
   slots?: EntranceSlot[];
+  canReschedule?: boolean;
   error?: string;
   code?: string;
 };
@@ -211,6 +217,9 @@ export default function EntranceSchedulePage() {
               ...prev,
               slots: Array.isArray(json.slots) ? json.slots : prev.slots,
               booking: path === "cancel" ? null : json.booking ?? prev.booking,
+              ...(typeof json.canReschedule === "boolean"
+                ? { canReschedule: json.canReschedule }
+                : {}),
             }
           : prev
       );
@@ -346,7 +355,15 @@ export default function EntranceSchedulePage() {
               <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
               {t("public:entrance.checkStatus", "Check my admission status")}
             </Link>
-            <div className="shrink-0 self-start">{langSelect}</div>
+            <div className="flex items-center gap-2">
+              <Link
+                to={`/entrance/${slug}/${token}/exam`}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white backdrop-blur-md hover:bg-white/15"
+              >
+                {t("public:entrance.takeExam", "Take entrance exam")}
+              </Link>
+              <div className="shrink-0 self-start">{langSelect}</div>
+            </div>
           </div>
 
           <div className={`${PUBLIC_PORTAL_FORM_CARD} space-y-6`}>
@@ -423,15 +440,27 @@ export default function EntranceSchedulePage() {
                     {data.booking.location}
                   </p>
                 ) : null}
+                {data.booking.joinUrl ? (
+                  <a
+                    href={data.booking.joinUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-sm font-bold text-indigo-600 hover:text-indigo-700"
+                  >
+                    {t("public:entrance.joinOnline", "Join online entrance")}
+                  </a>
+                ) : null}
                 <div className="flex flex-wrap items-center gap-4 pt-1">
                   {statusLink}
-                  <button
-                    type="button"
-                    onClick={() => void cancelBooking()}
-                    className="text-sm font-bold text-rose-600 hover:text-rose-700"
-                  >
-                    {t("public:entrance.cancel", "Cancel this date")}
-                  </button>
+                  {data.canReschedule ? (
+                    <button
+                      type="button"
+                      onClick={() => void cancelBooking()}
+                      className="text-sm font-bold text-rose-600 hover:text-rose-700"
+                    >
+                      {t("public:entrance.cancel", "Cancel this date")}
+                    </button>
+                  ) : null}
                 </div>
               </section>
             ) : null}
@@ -498,6 +527,11 @@ export default function EntranceSchedulePage() {
                                 </span>
                               ) : null}
                             </div>
+                            <span className="inline-flex w-fit rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                              {slot.mode === "ONLINE"
+                                ? t("public:entrance.online", "Online")
+                                : t("public:entrance.onCampus", "On campus")}
+                            </span>
                             {slot.location ? (
                               <p className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
                                 <MapPin className="h-3.5 w-3.5 shrink-0" />

@@ -37,6 +37,29 @@ import {
 
 type AnswerMap = KioskAnswerMap;
 
+/**
+ * Attempt session binding (EP-09). The server rotates the session on
+ * start/resume; the kiosk keeps it per attempt and sends it on writes so a
+ * second device is detected instead of silently sharing the attempt.
+ */
+const attemptSessionKey = (attemptId: string) => `exam-attempt-session:${attemptId}`;
+const readAttemptSession = (attemptId: string | null): string | null => {
+  if (!attemptId) return null;
+  try {
+    return sessionStorage.getItem(attemptSessionKey(attemptId));
+  } catch {
+    return null;
+  }
+};
+const storeAttemptSession = (attemptId: string, sessionId?: string | null) => {
+  if (!attemptId || !sessionId) return;
+  try {
+    sessionStorage.setItem(attemptSessionKey(attemptId), sessionId);
+  } catch {
+    /* storage can be disabled in private mode; the server stays authoritative */
+  }
+};
+
 const DEFAULT_KIOSK: KioskConfig = {
   requireFullscreen: true,
   requireScreenShare: false,
@@ -150,7 +173,12 @@ export default function TakeOnlineExamPage() {
       if (!attemptId || reportingRef.current) return;
       reportingRef.current = true;
       try {
-        const res = await onlineExamApi.reportViolation(attemptId, type, detail);
+        const res = await onlineExamApi.reportViolation(
+          attemptId,
+          type,
+          detail,
+          readAttemptSession(attemptId)
+        );
         setViolationCount(res.attempt?.violationCount ?? 0);
         if (res.attempt?.maxViolations != null) setMaxViolations(res.attempt.maxViolations);
         if (res.attempt?.autoSubmitted) {
@@ -182,12 +210,18 @@ export default function TakeOnlineExamPage() {
   );
 
   const dirtyRef = React.useRef<Set<string>>(new Set());
-  const flushAnswers = React.useCallback(async () => {
-    if (!attemptId) return;
+  /** 429 backoff: dirty answers stay queued until Retry-After elapses (N-05). */
+  const retryAfterRef = React.useRef(0);
+  const flushAnswers = React.useCallback(async (): Promise<{ ok: boolean }> => {
+    if (!attemptId) return { ok: true };
+    if (Date.now() < retryAfterRef.current) return { ok: false };
     const useDeltas = (import.meta.env.VITE_EXAM_SEND_DELTAS_ENABLED as string | undefined) !== "false";
     let payload: any[] = [];
+    // Snapshot the dirty ids: only these may be cleared after a successful save.
+    // Answers marked dirty while the request is in flight stay queued.
+    const sentIds = useDeltas ? Array.from(dirtyRef.current) : [];
     if (useDeltas) {
-      payload = Array.from(dirtyRef.current).map((questionId) => {
+      payload = sentIds.map((questionId) => {
         const v = answersRef.current[questionId] || {};
         return {
           questionId,
@@ -202,13 +236,15 @@ export default function TakeOnlineExamPage() {
         textAnswer: v.textAnswer ?? null,
       }));
     }
-    if (!payload.length) return;
+    if (!payload.length) return { ok: true };
     setSaveState("saving");
     try {
-      const res = await onlineExamApi.saveAnswers(attemptId, payload);
-      if (useDeltas) {
-        dirtyRef.current.clear();
-      }
+      const res = await onlineExamApi.saveAnswers(
+        attemptId,
+        payload,
+        readAttemptSession(attemptId)
+      );
+      for (const id of sentIds) dirtyRef.current.delete(id);
       setSaveState("saved");
       setLastSavedAt(Date.now());
       setOffline(false);
@@ -218,18 +254,26 @@ export default function TakeOnlineExamPage() {
         setClockOffset(server - Date.now());
         setEndsAtMs(new Date(res.endsAt).getTime());
       }
+      return { ok: true };
     } catch (err: any) {
       if (err?.code === "TIME_EXPIRED" || err?.message?.includes("expired")) {
-        if (attemptId) goResults(attemptId);
+        goResults(attemptId);
+      } else if (err?.status === 429) {
+        // Honor Retry-After; keep dirty answers for the next flush.
+        const seconds = Math.max(1, Number(err?.response?.data?.retryAfter) || 30);
+        retryAfterRef.current = Date.now() + seconds * 1000;
+        setSaveState("error");
       } else {
         setSaveState("error");
       }
+      return { ok: false };
     }
   }, [attemptId, goResults]);
 
   const hydrateAttempt = React.useCallback(
     (data: any) => {
       setAttemptId(data.attempt.id);
+      storeAttemptSession(data.attempt.id, data.attempt.sessionId);
       setExamTitle(data.exam?.title || t("onlineExams.take.examFallback"));
       setInstructions(data.exam?.instructions || null);
       const qs = data.questions || [];
@@ -286,15 +330,15 @@ export default function TakeOnlineExamPage() {
           }
           hydrateAttempt(data);
         } else {
-          const meta = await onlineExamApi.getQuestions(examId);
+          const meta = await onlineExamApi.getStudentIntro(examId);
           if (cancelled) return;
           setExamTitle(meta?.exam?.title || t("onlineExams.take.examFallback"));
           setInstructions(meta?.exam?.instructions || null);
           setMaxViolations(meta?.exam?.maxViolations ?? 3);
           setIntroFacts({
             duration: meta?.exam?.duration ?? null,
-            count: meta?.questions?.length || 0,
-            points: sumPoints(meta?.questions || []),
+            count: meta?.questionCount ?? 0,
+            points: meta?.totalPoints ?? 0,
             start: meta?.exam?.startDate ?? null,
             end: meta?.exam?.endDate ?? null,
           });
@@ -347,14 +391,24 @@ export default function TakeOnlineExamPage() {
       const now = Date.now() + clockOffset;
       const left = endsAtMs - now;
       setRemainingMs(left);
-      if (left <= 0 && attemptId) {
-        goResults(attemptId);
+      if (left <= 0 && attemptId && !endingRef.current) {
+        endingRef.current = true;
+        // Persist the last answers before leaving; the results page finalizes
+        // the expired attempt server-side.
+        void (async () => {
+          try {
+            await flushAnswers();
+          } catch {
+            /* best effort */
+          }
+          goResults(attemptId);
+        })();
       }
     };
     tick();
     const id = window.setInterval(tick, 250);
     return () => window.clearInterval(id);
-  }, [started, endsAtMs, clockOffset, attemptId, goResults]);
+  }, [started, endsAtMs, clockOffset, attemptId, goResults, flushAnswers]);
 
   React.useEffect(() => {
     if (!started || !attemptId) return;
@@ -378,7 +432,7 @@ export default function TakeOnlineExamPage() {
     let cancelled = false;
     const beat = async () => {
       try {
-        const res = await onlineExamApi.heartbeat(attemptId);
+        const res = await onlineExamApi.heartbeat(attemptId, readAttemptSession(attemptId));
         if (cancelled) return;
         heartbeatFailsRef.current = 0;
         setOffline(false);
@@ -411,6 +465,47 @@ export default function TakeOnlineExamPage() {
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [started, attemptId, goResults]);
+
+  // Best-effort flush when the tab is hidden or closed. `fetch(..., keepalive)`
+  // is used instead of sendBeacon because the request needs the auth header.
+  React.useEffect(() => {
+    if (!started || !attemptId) return;
+    const flushOnHide = () => {
+      if (dirtyRef.current.size === 0) return;
+      const token = useAuthStore.getState().accessToken;
+      const answers = Array.from(dirtyRef.current).map((questionId) => {
+        const v = answersRef.current[questionId] || {};
+        return {
+          questionId,
+          selectedChoiceId: v.selectedChoiceId ?? null,
+          textAnswer: v.textAnswer ?? null,
+        };
+      });
+      if (!answers.length) return;
+      try {
+        void fetch(`/api/exam-attempts/${attemptId}/answers`, {
+          method: "PATCH",
+          keepalive: true,
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ answers }),
+        });
+      } catch {
+        /* best effort */
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flushOnHide();
+    };
+    window.addEventListener("pagehide", flushOnHide);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flushOnHide);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [started, attemptId]);
 
   // Resolve server-driven screen-capture policy once the attempt is running.
   React.useEffect(() => {
@@ -542,14 +637,23 @@ export default function TakeOnlineExamPage() {
     if (endingRef.current) return;
     endingRef.current = true;
     try {
-      await flushAnswers().catch(() => undefined);
+      await flushAnswers();
     } catch {}
     stopScreenShare();
     try {
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
     } catch {}
-    goResults(id);
-  }, [flushAnswers, stopScreenShare, goResults]);
+    try {
+      // End the attempt (grades saved answers) instead of leaving it open:
+      // navigating to results with an IN_PROGRESS attempt just 409s.
+      await onlineExamApi.submit(id, readAttemptSession(id));
+      goResults(id);
+    } catch {
+      // If the attempt is already finalized the results page would work, but
+      // we cannot tell here; the exam list lets the student resume safely.
+      navigate(`/${school?.slug}/online-exams`, { replace: true });
+    }
+  }, [flushAnswers, stopScreenShare, goResults, navigate, school?.slug]);
 
   const enforceScreenShareRequirement = React.useCallback(async (source: "start" | "runtime") => {
     if (!needsScreenConsent) return true;
@@ -639,8 +743,15 @@ export default function TakeOnlineExamPage() {
     setReviewOpen(false);
     setSubmitting(true);
     try {
-      await flushAnswers();
-      await onlineExamApi.submit(attemptId);
+      const flushed = await flushAnswers();
+      if (!flushed.ok) {
+        await alertError(
+          t("onlineExams.take.submitFailed"),
+          t("onlineExams.take.saveFailed")
+        );
+        return;
+      }
+      await onlineExamApi.submit(attemptId, readAttemptSession(attemptId));
       endingRef.current = true;
       stopScreenShare();
       if (document.fullscreenElement) {

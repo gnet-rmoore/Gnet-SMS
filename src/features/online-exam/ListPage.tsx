@@ -230,9 +230,17 @@ export default function OnlineExamsListPage() {
                 )}
                 {isStudent && exam.canBeginOnline === false && (
                   <p className="text-sm text-slate-500 max-w-xs">
-                    {exam.deliveryMode === "HYBRID"
-                      ? t("onlineExams.offlineHybrid")
-                      : t("onlineExams.offlineOnly")}
+                    {exam.availability === "UPCOMING"
+                      ? t("onlineExams.opensAt", {
+                          defaultValue: "Opens {{date}}",
+                          date: format(
+                            new Date(exam.scheduleStartAt || exam.startDate),
+                            "MMM d, yyyy h:mm a"
+                          ),
+                        })
+                      : exam.deliveryMode === "HYBRID"
+                        ? t("onlineExams.offlineHybrid")
+                        : t("onlineExams.offlineOnly")}
                   </p>
                 )}
                 {exam.deliveryMode && (

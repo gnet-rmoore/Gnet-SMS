@@ -2,6 +2,8 @@ import {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
+  DeleteObjectCommand,
   HeadBucketCommand,
   CreateBucketCommand,
 } from "@aws-sdk/client-s3";
@@ -11,6 +13,11 @@ const BUCKET = process.env.S3_BUCKET || "sms-exam-papers";
 const REGION = process.env.S3_REGION || "us-east-1";
 const ENDPOINT = process.env.S3_ENDPOINT;
 const FORCE_PATH = process.env.S3_FORCE_PATH_STYLE !== "false";
+/** Hard cap for exam-paper PDFs; enforced again on confirm via HeadObject. */
+export const EXAM_PAPER_MAX_BYTES =
+  Number(process.env.EXAM_PAPER_MAX_BYTES) > 0
+    ? Number(process.env.EXAM_PAPER_MAX_BYTES)
+    : 25 * 1024 * 1024;
 
 let client: S3Client | null = null;
 let bucketReady = false;
@@ -53,7 +60,6 @@ async function ensureBucket(s3: S3Client) {
 
 export type ExamPaperPresignResult = {
   uploadUrl: string;
-  fileUrl: string;
   storageKey: string;
   expiresIn: number;
 };
@@ -81,7 +87,6 @@ export async function createExamPaperUploadUrl(opts: {
   if (!s3) {
     return {
       uploadUrl: "",
-      fileUrl: `local://${storageKey}`,
       storageKey,
       expiresIn,
     };
@@ -94,12 +99,8 @@ export async function createExamPaperUploadUrl(opts: {
     ContentType: "application/pdf",
   });
   const uploadUrl = await getSignedUrl(s3, command, { expiresIn });
-  const publicBase = process.env.S3_PUBLIC_URL || ENDPOINT || "";
-  const fileUrl = publicBase
-    ? `${publicBase.replace(/\/$/, "")}/${BUCKET}/${storageKey}`
-    : `s3://${BUCKET}/${storageKey}`;
 
-  return { uploadUrl, fileUrl, storageKey, expiresIn };
+  return { uploadUrl, storageKey, expiresIn };
 }
 
 export async function createExamPaperDownloadUrl(
@@ -111,4 +112,75 @@ export async function createExamPaperDownloadUrl(
   await ensureBucket(s3);
   const command = new GetObjectCommand({ Bucket: BUCKET, Key: storageKey });
   return getSignedUrl(s3, command, { expiresIn });
+}
+
+async function streamToBuffer(body: any): Promise<Buffer> {
+  if (!body) return Buffer.alloc(0);
+  if (Buffer.isBuffer(body)) return body;
+  if (typeof body.transformToByteArray === "function") {
+    return Buffer.from(await body.transformToByteArray());
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of body) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks);
+}
+
+export type ExamPaperObjectCheck = {
+  exists: boolean;
+  size: number | null;
+  contentType: string | null;
+  isPdf: boolean;
+};
+
+/**
+ * Verify an uploaded paper object before attaching it. Returns null when S3 is
+ * not configured (local/dev mode) so the caller can decide.
+ *
+ * Content-Type is client-supplied at upload time, so the PDF check also reads
+ * the first five bytes ("%PDF-").
+ */
+export async function verifyExamPaperObject(
+  storageKey: string
+): Promise<ExamPaperObjectCheck | null> {
+  const s3 = getClient();
+  if (!s3 || !storageKey) return null;
+  try {
+    const head = await s3.send(
+      new HeadObjectCommand({ Bucket: BUCKET, Key: storageKey })
+    );
+    let isPdf =
+      String(head.ContentType || "").toLowerCase() === "application/pdf";
+    try {
+      const range = await s3.send(
+        new GetObjectCommand({ Bucket: BUCKET, Key: storageKey, Range: "bytes=0-4" })
+      );
+      const bytes = await streamToBuffer(range.Body);
+      isPdf = bytes.subarray(0, 5).toString("latin1") === "%PDF-";
+    } catch {
+      /* keep the content-type result */
+    }
+    return {
+      exists: true,
+      size: head.ContentLength ?? null,
+      contentType: head.ContentType ?? null,
+      isPdf,
+    };
+  } catch (err: any) {
+    const status = err?.$metadata?.httpStatusCode;
+    if (status === 404 || err?.name === "NotFound" || err?.name === "NoSuchKey") {
+      return { exists: false, size: null, contentType: null, isPdf: false };
+    }
+    throw err;
+  }
+}
+
+/** Best-effort object deletion (clear/replace). Never blocks the DB update. */
+export async function deleteExamPaperObject(storageKey: string | null | undefined) {
+  const s3 = getClient();
+  if (!s3 || !storageKey) return;
+  try {
+    await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: storageKey }));
+  } catch (err: any) {
+    console.warn("[exam-paper-storage] delete failed:", err?.message || err);
+  }
 }

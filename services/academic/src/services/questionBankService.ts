@@ -21,6 +21,7 @@ import {
   type BankRoom,
   type QuestionBankVisibility,
 } from "../lib/questionBank";
+import { answerKeyViewerAllowed } from "../lib/examAuthorScope";
 import {
   getClassroomsByMember,
   getClassroomsOwnedByTeacher,
@@ -382,6 +383,24 @@ export const questionBankService = {
     });
     if (!exam) throw httpError("Exam not found", 404, "EXAM_NOT_FOUND");
 
+    // Copying questions also copies answer keys: only the paper author and
+    // exam staff may do that (legacy exams without a package stay allowed).
+    const paperHead = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+      select: { authorId: true },
+    });
+    if (
+      paperHead &&
+      !answerKeyViewerAllowed(actor.role, paperHead.authorId, actor.id)
+    ) {
+      throw httpError(
+        "You cannot copy another teacher's answer key into the question bank",
+        403,
+        "ANSWER_KEYS_FORBIDDEN"
+      );
+    }
+
     const questionIds = Array.isArray(options.questionIds)
       ? options.questionIds.map((x) => String(x)).filter(Boolean)
       : [];
@@ -397,6 +416,7 @@ export const questionBankService = {
       where: {
         examId,
         schoolId,
+        archivedAt: null,
         ...(questionIds.length ? { id: { in: questionIds } } : {}),
       },
       include: { choices: { orderBy: { orderIndex: "asc" } } },

@@ -88,22 +88,43 @@ type ScopeInput = {
   prisma: any;
 };
 
+/**
+ * Component and period a scope belongs to. Resolved from the exam too, so a
+ * caller that only knows `examId` still matches the exam's COMPONENT/PERIOD
+ * releases (G-06).
+ */
+async function resolveScopeRefs(
+  prisma: any,
+  opts: ScopeInput
+): Promise<{ componentId: string | null; periodId: string | null }> {
+  let componentId = opts.examComponentId || null;
+  if (opts.examId && !componentId) {
+    const exam = await prisma.exam.findUnique({
+      where: { id: opts.examId },
+      select: { examComponentId: true },
+    });
+    componentId = exam?.examComponentId || null;
+  }
+  let periodId: string | null = null;
+  if (componentId) {
+    const component = await prisma.examComponent.findUnique({
+      where: { id: componentId },
+      select: { periodId: true },
+    });
+    periodId = component?.periodId || null;
+  }
+  return { componentId, periodId };
+}
+
 /** Active release covering an exam, component or its parent period, if any. */
 async function activeReleaseForScope(
   opts: ScopeInput
 ): Promise<{ scopeType: string; scopeId: string } | null> {
   const or: Array<Record<string, unknown>> = [];
   if (opts.examId) or.push({ scopeType: "EXAM", scopeId: opts.examId });
-  if (opts.examComponentId) {
-    or.push({ scopeType: "COMPONENT", scopeId: opts.examComponentId });
-    const component = await opts.prisma.examComponent.findUnique({
-      where: { id: opts.examComponentId },
-      select: { periodId: true },
-    });
-    if (component?.periodId) {
-      or.push({ scopeType: "PERIOD", scopeId: component.periodId });
-    }
-  }
+  const { componentId, periodId } = await resolveScopeRefs(opts.prisma, opts);
+  if (componentId) or.push({ scopeType: "COMPONENT", scopeId: componentId });
+  if (periodId) or.push({ scopeType: "PERIOD", scopeId: periodId });
   if (!or.length) return null;
   const release = await opts.prisma.gradeScopeRelease.findFirst({
     where: {
@@ -133,14 +154,11 @@ export async function lockGradeScopes(tx: any, scopes: ScopeInput[]) {
   const keys = new Set<string>();
   for (const opts of scopes) {
     if (opts.examId) keys.add(`grade-release:EXAM:${opts.examId}`);
-    if (opts.examComponentId) {
-      keys.add(`grade-release:COMPONENT:${opts.examComponentId}`);
-      const component = await tx.examComponent.findUnique({
-        where: { id: opts.examComponentId },
-        select: { periodId: true },
-      });
-      if (component?.periodId) keys.add(`grade-release:PERIOD:${component.periodId}`);
-    }
+    // Same component/period resolution as the release lookup, so a writer
+    // that only knows examId still locks the releases that can cover it.
+    const { componentId, periodId } = await resolveScopeRefs(tx, opts);
+    if (componentId) keys.add(`grade-release:COMPONENT:${componentId}`);
+    if (periodId) keys.add(`grade-release:PERIOD:${periodId}`);
   }
   for (const key of [...keys].sort()) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;

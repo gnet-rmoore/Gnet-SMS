@@ -14,7 +14,7 @@ import {
   rankGroups,
   summarizeStudentOutcomes,
 } from "../services/academic/src/lib/gradeReviewReportMath.ts";
-import { letterFromScales } from "../services/academic/src/lib/resultsSummaryMath.ts";
+import { letterFromScales, scaleForScore } from "../services/academic/src/lib/resultsSummaryMath.ts";
 
 let failed = 0;
 function check(cond: boolean, label: string) {
@@ -226,6 +226,65 @@ check(
 check(
   nextGradeLevelIn(orderGradeLadder(ladder), "g6")?.id === "g7",
   "nextGradeLevelIn walks the ordered ladder"
+);
+
+// Property: a percentage is never negative and never above 100 (R-03).
+let pctInRange = true;
+for (let i = 0; i < 200; i += 1) {
+  const numerator = Math.floor(Math.random() * 400) - 50;
+  const denominator = Math.floor(Math.random() * 300) - 20;
+  const value = pct(numerator, denominator);
+  if (!(value >= 0 && value <= 100)) {
+    pctInRange = false;
+    console.error(`  pct(${numerator}, ${denominator}) = ${value}`);
+  }
+}
+check(pctInRange, "pct stays within 0..100 for arbitrary inputs (property test)");
+check(pct(3, 2) === 100, "pct clamps a numerator above the denominator");
+check(pct(-1, 10) === 0, "pct clamps a negative numerator");
+check(pct(1, 0) === 0, "pct is 0 for an empty denominator");
+
+// R-05: overlapping legend bands resolve to the highest min, deterministically.
+const overlapping = [
+  { minScore: 90, maxScore: 100, gradeLetter: "A", gpaPoints: 4 },
+  { minScore: 80, maxScore: 90, gradeLetter: "B", gpaPoints: 3 },
+  { minScore: 70, maxScore: 80, gradeLetter: "C", gpaPoints: 2 },
+  { minScore: 0, maxScore: 70, gradeLetter: "F", gpaPoints: 0 },
+];
+check(letterFromScales(90, overlapping) === "A", "boundary 90 resolves to the higher band");
+check(letterFromScales(80, overlapping) === "B", "boundary 80 resolves to the higher band");
+check(
+  scaleForScore(80, overlapping)?.gpaPoints === 3,
+  "the gpa band follows the same highest-min rule"
+);
+check(
+  scaleForScore(50, [...overlapping].reverse())?.gradeLetter === "F",
+  "scale order never changes the chosen band"
+);
+check(scaleForScore(101, overlapping) === null, "a score outside every band is null");
+
+// R-06: cell counts drive completeness; duplicates never fake COMPLETE.
+const auditBase = {
+  expectedCells: 4,
+  scoredCells: 4,
+  missingCells: 0,
+  zeroCells: 0,
+  draftOnly: false,
+  hasInvalid: false,
+  hasOrphan: false,
+  hasDuplicate: false,
+};
+check(
+  classifyAudit({ ...auditBase, hasDuplicate: true }).classification === "INVALID",
+  "a duplicate slot invalidates the audit"
+);
+check(
+  classifyAudit(auditBase).completeness === "COMPLETE",
+  "complete only when every expected cell is scored"
+);
+check(
+  classifyAudit({ ...auditBase, scoredCells: 3, missingCells: 1 }).completeness === "PARTIAL",
+  "a missing cell is PARTIAL, never COMPLETE"
 );
 
 console.log("");

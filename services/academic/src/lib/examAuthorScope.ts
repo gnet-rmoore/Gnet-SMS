@@ -34,6 +34,28 @@ export const EXAM_SETTINGS_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
 /** Only school administration may create scheduled school exams. */
 export const SCHOOL_EXAM_CREATE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
 
+/** Roles that may override paper authorship (mirrors middleware/examAccess). */
+export const PAPER_AUTHOR_BYPASS_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
+
+/** Staff roles that may see answer keys without being the paper author. */
+export const ANSWER_KEY_STAFF_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
+
+/**
+ * Pure predicate for answer-key disclosure. Families and API clients never
+ * see keys; staff roles may; any other role must be the paper author.
+ */
+export function answerKeyViewerAllowed(
+  role: string | null | undefined,
+  authorId: string | null | undefined,
+  viewerId: string | null | undefined
+): boolean {
+  const r = String(role || "");
+  if (["STUDENT", "PARENT", "API_CLIENT"].includes(r)) return false;
+  if (ANSWER_KEY_STAFF_ROLES.includes(r)) return true;
+  if (!authorId) return false;
+  return Boolean(viewerId) && authorId === viewerId;
+}
+
 /** Body keys a teacher may not set on a non-quiz exam. */
 export const RESTRICTED_EXAM_SETTING_FIELDS = [
   "duration",
@@ -71,6 +93,21 @@ export function teacherScopeCoversExam(
 
 function httpError(message: string, status: number, code?: string) {
   return Object.assign(new Error(message), { status, code });
+}
+
+/**
+ * Pure predicate mirroring `requirePaperAuthor()` for service-level checks.
+ * Privileged roles may override; otherwise the latest package author must be
+ * the actor. No package yet means "the route decides" (true).
+ */
+export function paperAuthorAllows(
+  role: string | null | undefined,
+  authorId: string | null | undefined,
+  actorId: string | null | undefined
+): boolean {
+  if (PAPER_AUTHOR_BYPASS_ROLES.includes(String(role || ""))) return true;
+  if (!authorId) return true;
+  return Boolean(actorId) && authorId === actorId;
 }
 
 /**

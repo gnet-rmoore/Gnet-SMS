@@ -19,6 +19,7 @@ import {
   Library,
   BookmarkPlus,
   Pencil,
+  AlertTriangle,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { onlineExamApi, type OnlineExamConfig } from "./api";
@@ -79,6 +80,11 @@ export default function OnlineExamAuthorPage() {
   const [demoLink, setDemoLink] = React.useState<{ url: string; expiresAt: string } | null>(null);
   const [creatingDemoLink, setCreatingDemoLink] = React.useState(false);
   const [demoCopied, setDemoCopied] = React.useState(false);
+  // Never let a failed load look like an empty exam: saving the defaults would
+  // overwrite the real configuration (duration, kiosk, retakes, audience...).
+  const [loaded, setLoaded] = React.useState(false);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [reloadKey, setReloadKey] = React.useState(0);
 
   // Duration / max-violations / kiosk lockdown / retake policy are school
   // administration settings for exams; teachers may set them for quizzes only.
@@ -90,6 +96,7 @@ export default function OnlineExamAuthorPage() {
     let cancelled = false;
     (async () => {
       setLoading(true);
+      setLoadError(null);
       try {
         const data = await onlineExamApi.getQuestions(examId);
         if (cancelled) return;
@@ -128,7 +135,9 @@ export default function OnlineExamAuthorPage() {
         } catch {
           // ignore
         }
+        setLoaded(true);
       } catch (err: any) {
+        setLoadError(err?.message || t("onlineExams.author.loadFailed"));
         await alertError(t("onlineExams.author.loadFailed"), err?.message);
       } finally {
         if (!cancelled) setLoading(false);
@@ -137,7 +146,7 @@ export default function OnlineExamAuthorPage() {
     return () => {
       cancelled = true;
     };
-  }, [examId]);
+  }, [examId, reloadKey]);
 
   const updateQuestion = (key: string, patch: Partial<DraftQuestion>) => {
     setQuestions((prev) => prev.map((q) => (q.key === key ? { ...q, ...patch } : q)));
@@ -183,6 +192,13 @@ export default function OnlineExamAuthorPage() {
 
   const handleSave = async () => {
     if (!examId) return;
+    if (!loaded) {
+      await alertError(
+        t("onlineExams.author.loadFailed"),
+        t("onlineExams.author.reloadFirst", { defaultValue: "Reload the page and try again." })
+      );
+      return;
+    }
     const duration = Number(durationMinutes);
     if (
       canEditSettings &&
@@ -269,6 +285,34 @@ export default function OnlineExamAuthorPage() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="max-w-6xl mx-auto px-6 sm:px-8 py-16 text-center space-y-4">
+        <AlertTriangle className="w-10 h-10 mx-auto text-amber-500" />
+        <p className="font-extrabold tracking-tight text-slate-900">
+          {t("onlineExams.author.loadFailed")}
+        </p>
+        <p className="text-sm text-slate-500 max-w-lg mx-auto">{loadError}</p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => setReloadKey((key) => key + 1)}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 font-bold text-white hover:bg-indigo-700"
+          >
+            <RotateCcw className="w-4 h-4" />
+            {t("common:retry", { defaultValue: "Retry" })}
+          </button>
+          <Link
+            to={`/${school?.slug}/exams/${examId}`}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 font-bold text-slate-700 hover:bg-slate-50"
+          >
+            <ArrowLeft className="w-4 h-4" /> {t("onlineExams.backToExam")}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-6xl mx-auto space-y-8 w-full min-w-0">
       <PageToast toast={toast} />
@@ -350,7 +394,7 @@ export default function OnlineExamAuthorPage() {
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || !loaded}
             className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold px-6 py-3 rounded-xl inline-flex items-center gap-2"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}

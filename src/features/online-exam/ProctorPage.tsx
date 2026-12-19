@@ -18,6 +18,7 @@ import {
   Bell,
   Timer,
   Ban,
+  ShieldAlert,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { onlineExamApi } from "./api";
@@ -48,6 +49,10 @@ type LiveAttempt = {
   status?: string;
   autoSubmitted?: boolean;
   flagged?: boolean;
+  integrityFlagged?: boolean;
+  integrityNote?: string | null;
+  concurrentSessionCount?: number;
+  startedIp?: string | null;
 };
 
 type FeedItem = { id: string; at: number; text: string; tone: "info" | "warn" | "danger" };
@@ -429,8 +434,21 @@ export default function OnlineExamProctorPage() {
                           <div className="font-medium text-slate-900 flex items-center gap-2">
                             {a.studentName}
                             {a.flagged && <Flag className="w-3 h-3 text-amber-500" />}
+                            {a.integrityFlagged && (
+                              <span
+                                title={a.integrityNote || undefined}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700"
+                              >
+                                <ShieldAlert className="w-3 h-3" />
+                                {t("onlineExams.proctor.integrityFlag", { defaultValue: "Integrity" })}
+                                {a.concurrentSessionCount ? ` · ${a.concurrentSessionCount}` : ""}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-slate-500">{a.studentEmail || a.studentId}</div>
+                          {a.integrityNote && (
+                            <div className="text-xs text-rose-600 mt-0.5">{a.integrityNote}</div>
+                          )}
                           <div className="text-xs text-slate-400 mt-0.5 inline-flex items-center gap-1">
                             {a.connectionState === "CONNECTED" ? (
                               <><Wifi className="w-3 h-3 text-emerald-500" /> {t("onlineExams.proctor.connected")}</>

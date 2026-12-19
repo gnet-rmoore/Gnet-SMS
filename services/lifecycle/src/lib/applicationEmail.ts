@@ -40,6 +40,9 @@ export type ParentEmailRecipient = {
   role: "FATHER" | "MOTHER" | "GUARDIAN" | "STUDENT";
 };
 
+/** Hard cap on guardian contacts accepted from an application (abuse + fan-out limit). */
+export const MAX_PARENT_CONTACTS = 3;
+
 const ROLE_LABEL: Record<ParentEmailRecipient["role"], string> = {
   FATHER: "father",
   MOTHER: "mother",

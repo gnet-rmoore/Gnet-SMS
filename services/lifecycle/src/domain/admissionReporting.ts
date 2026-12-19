@@ -25,7 +25,9 @@ export function countByStatus(applications: { status?: string }[]): Record<strin
 }
 
 function csvEscape(value: unknown): string {
-  const s = value == null ? "" : String(value);
+  let s = value == null ? "" : String(value);
+  // Neutralize spreadsheet formulas (=, +, -, @, tab, CR) from applicant-controlled text.
+  if (/^[=+\-@\t\r]/.test(s.trimStart())) s = `'${s}`;
   if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
@@ -36,7 +38,6 @@ export function applicationsToCsv(
     { key: "applicationNumber", header: "Application #" },
     { key: "studentName", header: "Student" },
     { key: "parentName", header: "Guardian" },
-    { key: "studentEmail", header: "Student Email" },
     { key: "parentEmail", header: "Guardian Email" },
     { key: "parentPhone", header: "Guardian Phone" },
     { key: "gradeLevelName", header: "Grade" },
@@ -66,11 +67,29 @@ export function applicationsToCsv(
 }
 
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const MAX_RATE_BUCKETS = 10_000;
 
-/** In-memory IP rate limit for public apply. Returns true if allowed. */
-export function allowPublicApply(ip: string, limit = 15, windowMs = 60_000): boolean {
-  const key = ip || "unknown";
+function pruneRateBuckets(now: number) {
+  if (rateBuckets.size < MAX_RATE_BUCKETS) return;
+  for (const [key, bucket] of rateBuckets) {
+    if (now > bucket.resetAt) rateBuckets.delete(key);
+  }
+  // Still full: drop oldest entries so public traffic cannot grow memory without bound.
+  while (rateBuckets.size >= MAX_RATE_BUCKETS) {
+    const oldest = rateBuckets.keys().next().value;
+    if (oldest === undefined) break;
+    rateBuckets.delete(oldest);
+  }
+}
+
+/**
+ * Fixed-window in-memory limiter. Per process only: in a multi-replica
+ * deployment the effective limit is `limit * replicas`, and it resets on
+ * restart. Replace with a shared store (Redis/Postgres) when available.
+ */
+export function allowRequest(key: string, limit = 15, windowMs = 60_000): boolean {
   const now = Date.now();
+  pruneRateBuckets(now);
   const bucket = rateBuckets.get(key);
   if (!bucket || now > bucket.resetAt) {
     rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
@@ -79,6 +98,11 @@ export function allowPublicApply(ip: string, limit = 15, windowMs = 60_000): boo
   if (bucket.count >= limit) return false;
   bucket.count += 1;
   return true;
+}
+
+/** In-memory IP rate limit for public apply. Returns true if allowed. */
+export function allowPublicApply(ip: string, limit = 15, windowMs = 60_000): boolean {
+  return allowRequest(`apply:${ip || "unknown"}`, limit, windowMs);
 }
 
 /** Test helper */

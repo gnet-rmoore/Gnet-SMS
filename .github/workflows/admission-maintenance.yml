@@ -1,0 +1,88 @@
+name: Admission maintenance
+
+# Manual, audited maintenance for admission data. Runs the maintenance CLI inside the
+# deployed lifecycle container. Destructive commands require the `apply` input and the
+# workflow is attached to the `admission-maintenance` environment so reviewers can be
+# required in repository settings.
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: Maintenance command
+        required: true
+        type: choice
+        default: report-classrooms
+        options:
+          - report-classrooms
+          - backfill-review
+          - reconcile-fees
+          - dedupe-application-numbers
+          - backfill-student-login
+          - retention
+          - verify-storage
+      apply:
+        description: Apply changes (required for destructive commands)
+        type: boolean
+        default: false
+      years:
+        description: Retention window in years (retention only)
+        type: string
+        default: "7"
+      add_unique_index:
+        description: Add the unique application-number index after dedupe
+        type: boolean
+        default: false
+
+concurrency:
+  group: admission-maintenance
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Run admission maintenance
+    runs-on: ubuntu-latest
+    environment: admission-maintenance
+    steps:
+      - name: Execute on the deployment host
+        env:
+          DIR: ${{ secrets.LIGHTSAIL_DEPLOY_DIR }}
+          HOST: ${{ secrets.LIGHTSAIL_HOSTNAME }}
+          USER: ${{ secrets.LIGHTSAIL_SSH_USER }}
+          KEY: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          COMMAND: ${{ inputs.command }}
+          APPLY: ${{ inputs.apply }}
+          YEARS: ${{ inputs.years }}
+          ADD_UNIQUE: ${{ inputs.add_unique_index }}
+        run: |
+          set -euo pipefail
+          for v in HOST USER KEY DIR; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is empty or unset"; exit 1; }
+          done
+          HOST="$(printf '%s' "$HOST" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          USER="$(printf '%s' "$USER" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          DIR="$(printf '%s' "$DIR" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+
+          # years is a free-text input: only digits may reach the remote shell.
+          case "${YEARS:-7}" in
+            *[!0-9]*) echo "::error::years must be a number"; exit 1 ;;
+          esac
+
+          flags=""
+          if [ "${APPLY}" = "true" ]; then flags="$flags --apply"; fi
+          if [ "${COMMAND}" = "retention" ]; then flags="$flags --years ${YEARS:-7}"; fi
+          if [ "${ADD_UNIQUE}" = "true" ]; then flags="$flags --add-unique-index"; fi
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/maintenance.pem
+          chmod 600 ~/.ssh/maintenance.pem
+
+          echo "Running '${COMMAND}' ${flags} on ${USER}@${HOST}"
+          ssh -i ~/.ssh/maintenance.pem \
+              -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
+              "${USER}@${HOST}" "
+                set -e
+                cd '${DIR}'
+                dc() { docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.hub.yml --profile edge \"\$@\"; }
+                dc exec -T lifecycle node dist/scripts/admissionMaintenance.cjs ${COMMAND} ${flags}
+              "

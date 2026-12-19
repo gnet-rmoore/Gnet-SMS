@@ -17,6 +17,7 @@ import {
 } from "../lib/gradeAccess";
 import { gradeEditGrantService } from "./gradeEditGrantService";
 import { gradeReleaseService } from "./gradeReleaseService";
+import { resultsService } from "./resultsService";
 import { isGradeVisibleToFamily } from "../lib/gradeVisibility";
 import {
   defaultMaxScoreForColumn,
@@ -33,6 +34,7 @@ import {
   type StreamStructureCache,
 } from "../lib/streamStructure";
 import { assessmentCellsForStudent } from "../lib/assessmentRollup";
+import { computeExamResults } from "../lib/examResults";
 import { filterGradesForStudentStream } from "../lib/streamGradeFilter";
 import {
   assertStudentEligibleForSubject,
@@ -2135,6 +2137,7 @@ export const examService = {
       classId,
       subjectId,
       examComponentId,
+      structureColumnId,
       isIncomplete,
       incompleteNote,
     } = data;
@@ -2179,6 +2182,47 @@ export const examService = {
       });
     }
 
+    // Activity column: when the caller names one, validate it against the
+    // exam's effective structure and persist it. Older callers send nothing and
+    // keep the legacy null-column row.
+    const requestedColumnId =
+      structureColumnId === undefined
+        ? undefined
+        : structureColumnId === null || structureColumnId === ""
+          ? null
+          : String(structureColumnId);
+    const resolvedStructureColumnId: string | null = requestedColumnId ?? null;
+    let structureColumnMaxScore: number | null = null;
+    if (requestedColumnId) {
+      const [component, streamSettings] = await Promise.all([
+        resolvedComponentId
+          ? prisma.examComponent.findFirst({
+              where: { id: resolvedComponentId, schoolId },
+              select: {
+                gradebookStructure: true,
+                gradebookStructureCustom: true,
+                componentType: true,
+              },
+            })
+          : Promise.resolve(null),
+        getSchoolStreamSettings(schoolId),
+      ]);
+      const { columns } = resolveEffectiveAssessmentStructure({
+        componentStructureRaw: component?.gradebookStructure ?? null,
+        schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+        structureCustom: Boolean(component?.gradebookStructureCustom),
+        componentType: component?.componentType ?? null,
+      });
+      const column = columns.find((entry) => entry.id === requestedColumnId);
+      if (!column) {
+        throw Object.assign(
+          new Error("Gradebook column does not belong to this exam's structure"),
+          { status: 400, code: "INVALID_STRUCTURE_COLUMN" }
+        );
+      }
+      structureColumnMaxScore = defaultMaxScoreForColumn(column);
+    }
+
     // Match the full uniqueness key (component + structure column included) so
     // one column's save can never clobber a different column's grade.
     let existing = await prisma.gradeEntry.findFirst({
@@ -2188,13 +2232,14 @@ export const examService = {
         subjectId,
         classId,
         examComponentId: resolvedComponentId,
-        structureColumnId: null,
+        structureColumnId: resolvedStructureColumnId,
       },
       orderBy: { updatedAt: "desc" },
     });
-    if (!existing) {
+    if (!existing && resolvedStructureColumnId === null) {
       // Legacy/exam-level row may live under a single activity column. Only
-      // adopt it when it is unambiguous (exactly one row for this scope).
+      // adopt it when no column was requested and it is unambiguous (exactly
+      // one row for this scope). A requested column never adopts a foreign row.
       const candidates = await prisma.gradeEntry.findMany({
         where: { examId, studentId, subjectId, classId, examComponentId: resolvedComponentId },
         orderBy: { updatedAt: "desc" },
@@ -2310,6 +2355,17 @@ export const examService = {
         code: "INVALID_GRADE",
       });
     }
+    if (
+      score !== null &&
+      structureColumnMaxScore != null &&
+      structureColumnMaxScore > 0 &&
+      score > structureColumnMaxScore
+    ) {
+      throw Object.assign(
+        new Error(`Grade cannot exceed the column maximum (${structureColumnMaxScore})`),
+        { status: 400, code: "SCORE_EXCEEDS_COLUMN_MAX" }
+      );
+    }
     // A reviewer correcting a returned/reopened mark puts it back in the
     // review queue instead of leaving it as an invisible draft. Unchanged
     // rows in the same autosave keep their current status.
@@ -2346,6 +2402,7 @@ export const examService = {
               score,
               status,
               examComponentId: resolvedComponentId || existing.examComponentId,
+              structureColumnId: resolvedStructureColumnId,
               feedback:
                 status === "DRAFT" || status === "SUBMITTED"
                   ? null
@@ -2420,6 +2477,7 @@ export const examService = {
             status,
             enteredBy: teacherId,
             examComponentId: resolvedComponentId,
+            structureColumnId: resolvedStructureColumnId,
             isIncomplete: incompleteData.isIncomplete ?? false,
             incompleteNote: incompleteData.incompleteNote ?? null,
           },
@@ -2472,6 +2530,7 @@ export const examService = {
       subjectId: string;
       status: string;
       examComponentId?: string | null;
+      structureColumnId?: string | null;
       entries: Array<{ studentId: string; grade: number | null }>;
     },
     opts?: { role?: string }
@@ -2503,6 +2562,7 @@ export const examService = {
             classId: data.classId,
             subjectId: data.subjectId,
             examComponentId: data.examComponentId,
+            structureColumnId: data.structureColumnId,
           },
           { ...opts, skipBatch: true }
         );
@@ -3614,6 +3674,14 @@ export const examService = {
       );
     }
 
+    // Reviewing is still class-scoped for teacher-like reviewers: holding the
+    // review capability must not let an unrelated teacher decide another
+    // class's marks. School admins (and super admins) bypass the membership
+    // check inside assertTeacherClassAccess (G-08).
+    if (reviewer.role !== "SUPER_ADMIN") {
+      await assertTeacherClassAccess(userId, existing.classId, reviewer.role);
+    }
+
     const selfReview = Boolean(existing.enteredBy && existing.enteredBy === userId);
     // Segregation of duties: teachers may not decide their own marks. Staff who
     // hold the review permission may, and the decision is flagged as a
@@ -3727,57 +3795,108 @@ export const examService = {
     return updated;
   },
 
-  async processResults(examId: string) {
+  /**
+   * Process results for one exam: weighted percentages per subject (the same
+   * rollup rules as the Gradebook), one row per student × subject, letters
+   * from the school GradeLegend and competition ranking. Optional filters
+   * narrow the entries to one exam component or class.
+   */
+  async processResults(
+    examId: string,
+    options: { examComponentId?: string; classId?: string } = {}
+  ) {
+    const exam = await prisma.exam.findUnique({
+      where: { id: examId },
+      select: { id: true, schoolId: true, examComponentId: true },
+    });
+    if (!exam) {
+      throw Object.assign(new Error("Exam not found"), { status: 404 });
+    }
+
     const grades = await prisma.gradeEntry.findMany({
-      where: { examId, status: "ACCEPTED" },
+      where: {
+        examId,
+        status: "ACCEPTED",
+        ...(options.examComponentId
+          ? { examComponentId: options.examComponentId }
+          : {}),
+        ...(options.classId ? { classId: options.classId } : {}),
+      },
       include: { subject: { select: { name: true } } },
+      // Newest first: the rollup keeps the newest entry per structure column.
+      orderBy: { updatedAt: "desc" },
     });
 
     if (grades.length === 0) {
       throw new Error("No accepted grades found to process");
     }
 
-    // Group by student — enrich names/photos from Identity.
-    const studentResults: Record<string, any> = {};
-    grades.forEach((g) => {
-      if (!studentResults[g.studentId]) {
-        studentResults[g.studentId] = {
-          studentId: g.studentId,
-          totalScore: 0,
-          subjects: [],
-        };
+    const [streamSettings, scales, users] = await Promise.all([
+      getSchoolStreamSettings(exam.schoolId),
+      resultsService.getScales(exam.schoolId),
+      getIdentityUsersByIds([...new Set(grades.map((grade) => grade.studentId))]),
+    ]);
+
+    const componentIds = [
+      ...new Set(
+        [...grades.map((grade) => grade.examComponentId), exam.examComponentId].filter(
+          (id): id is string => Boolean(id)
+        )
+      ),
+    ];
+    const components = componentIds.length
+      ? await prisma.examComponent.findMany({
+          where: { id: { in: componentIds }, schoolId: exam.schoolId },
+          select: {
+            id: true,
+            componentType: true,
+            shortCode: true,
+            gradebookStructure: true,
+            gradebookStructureCustom: true,
+          },
+        })
+      : [];
+    const componentMap = new Map(
+      components.map((component) => [component.id, component])
+    );
+
+    const columnsCache = new Map<string, AssessmentStructureColumn[]>();
+    const columnsFor = (componentId: string | null) => {
+      const key = componentId || "__exam";
+      let columns = columnsCache.get(key);
+      if (!columns) {
+        const component = componentMap.get(componentId || exam.examComponentId || "");
+        columns = resolveEffectiveAssessmentStructure({
+          componentStructureRaw: component?.gradebookStructure ?? null,
+          schoolGradebookConfigRaw: streamSettings.gradebookConfig,
+          structureCustom: Boolean(component?.gradebookStructureCustom),
+          componentId: component?.id ?? null,
+          componentType: component?.componentType ?? null,
+          componentShortCode: component?.shortCode ?? null,
+        }).columns;
+        columnsCache.set(key, columns);
       }
-      studentResults[g.studentId].totalScore += g.score || 0;
-      studentResults[g.studentId].subjects.push({
-        subjectName: g.subject?.name || "Subject",
-        score: g.score || 0,
-      });
+      return columns;
+    };
+
+    return computeExamResults({
+      entries: grades.map((grade) => ({
+        ...grade,
+        subjectName: grade.subject?.name ?? null,
+      })),
+      columnsFor,
+      students: new Map(
+        [...users].map(([id, user]) => [
+          id,
+          {
+            id,
+            name: user?.name || "Student",
+            email: user?.email || "",
+            photoUrl: user?.photoUrl ?? null,
+          },
+        ])
+      ),
+      scales,
     });
-
-    const users = await getIdentityUsersByIds(Object.keys(studentResults));
-
-    const results = Object.values(studentResults).map((res: any) => {
-      const average = res.totalScore / res.subjects.length;
-      const user = users.get(res.studentId);
-      return {
-        ...res,
-        student: {
-          id: res.studentId,
-          name: user?.name || "Student",
-          email: user?.email || "",
-          photoUrl: user?.photoUrl || null,
-        },
-        average,
-        subjectCount: res.subjects.length,
-        grade: average >= 80 ? "A" : average >= 70 ? "B" : average >= 60 ? "C" : average >= 50 ? "D" : "F",
-      };
-    });
-
-    results.sort((a, b) => b.average - a.average);
-    results.forEach((res, index) => {
-      res.position = index + 1;
-    });
-
-    return results;
   },
 };

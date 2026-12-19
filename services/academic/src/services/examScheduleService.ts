@@ -622,6 +622,7 @@ export const examScheduleService = {
         gradeSubmissionDeadline: true,
         isGradesReleased: true,
         deliveryMode: true,
+        examComponentId: true,
         schedulingWindowStartAt: true,
         schedulingWindowEndAt: true,
       } as any,
@@ -635,6 +636,30 @@ export const examScheduleService = {
       startDate: exam.startDate,
       endDate: exam.endDate,
     });
+    // A sitting may never move the exam envelope outside its Academic Calendar
+    // period. Checked only when real sittings exist (the fallback is the exam's
+    // own window, which may be legacy data).
+    if (schedules.length && exam.examComponentId) {
+      const component = await prisma.examComponent.findUnique({
+        where: { id: exam.examComponentId },
+        select: {
+          period: { select: { label: true, shortCode: true, startDate: true, endDate: true } },
+        },
+      });
+      const period = component?.period;
+      if (period) {
+        const periodStart = new Date(period.startDate);
+        const periodEnd = new Date(period.endDate);
+        periodEnd.setHours(23, 59, 59, 999);
+        if (env.startDate < periodStart || env.endDate > periodEnd) {
+          throw httpError(
+            `Sitting falls outside ${period.label} (${period.shortCode}); adjust the exam window first`,
+            409,
+            "SCHEDULE_OUTSIDE_PERIOD"
+          );
+        }
+      }
+    }
     if (
       env.startDate.getTime() !== exam.startDate.getTime() ||
       env.endDate.getTime() !== exam.endDate.getTime()
@@ -1628,6 +1653,18 @@ export const examScheduleService = {
         "GRADES_RELEASED"
       );
     }
+    if (sittingChanged) {
+      const inProgress = await prisma.examAttempt.count({
+        where: { examId: existing.examId, status: "IN_PROGRESS" },
+      });
+      if (inProgress > 0) {
+        throw httpError(
+          "Students have an in-progress attempt for this exam; wait for it to finish before moving this sitting",
+          409,
+          "ATTEMPTS_IN_PROGRESS"
+        );
+      }
+    }
     await assertClassBelongsToSchool(classId, schoolId);
     if (existing.exam.deliveryMode !== "ONLINE" && !classId) {
       throw httpError("Offline exam sittings must target a class", 409, "CLASS_REQUIRED");
@@ -1764,12 +1801,30 @@ export const examScheduleService = {
       select: {
         id: true,
         examId: true,
+        exam: { select: { isGradesReleased: true } },
         _count: { select: { seatAllocations: true, admissionAudits: true } },
       },
     });
     if (!existing) throw httpError("Schedule not found", 404);
     if (existing._count.seatAllocations || existing._count.admissionAudits) {
       throw httpError("A sitting with seating or admission history cannot be deleted", 409, "SITTING_HAS_HISTORY");
+    }
+    if (existing.exam.isGradesReleased) {
+      throw httpError(
+        "Grades are released; un-release before deleting a sitting",
+        409,
+        "GRADES_RELEASED"
+      );
+    }
+    const inProgress = await prisma.examAttempt.count({
+      where: { examId: existing.examId, status: "IN_PROGRESS" },
+    });
+    if (inProgress > 0) {
+      throw httpError(
+        "Students have an in-progress attempt for this exam; wait for it to finish before deleting a sitting",
+        409,
+        "ATTEMPTS_IN_PROGRESS"
+      );
     }
     await prisma.examSchedule.delete({ where: { id: existing.id } });
     await this.syncExamWindow(existing.examId, schoolId);

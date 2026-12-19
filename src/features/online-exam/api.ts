@@ -147,6 +147,7 @@ export const onlineExamApi = {
     api.patch(`/api/exams/${examId}/online-config`, data),
 
   getQuestions: (examId: string) => api.get(`/api/exams/${examId}/questions`),
+  getStudentIntro: (examId: string) => api.get(`/api/exams/${examId}/student-intro`),
 
   saveQuestions: (examId: string, questions: OnlineQuestionInput[]) =>
     api.put(`/api/exams/${examId}/questions`, { questions }),
@@ -188,18 +189,37 @@ export const onlineExamApi = {
 
   getAttempt: (attemptId: string) => api.get(`/api/exam-attempts/${attemptId}`),
 
-  heartbeat: (attemptId: string) =>
-    api.post(`/api/exam-attempts/${attemptId}/heartbeat`, {}),
+  heartbeat: (attemptId: string, sessionId?: string | null) =>
+    api.post(
+      `/api/exam-attempts/${attemptId}/heartbeat`,
+      {},
+      sessionId ? { headers: { "X-Attempt-Session": sessionId } } : undefined
+    ),
 
   saveAnswers: (
     attemptId: string,
-    answers: { questionId: string; selectedChoiceId?: string | null; textAnswer?: string | null }[]
-  ) => api.patch(`/api/exam-attempts/${attemptId}/answers`, { answers }),
+    answers: { questionId: string; selectedChoiceId?: string | null; textAnswer?: string | null }[],
+    sessionId?: string | null
+  ) =>
+    api.patch(
+      `/api/exam-attempts/${attemptId}/answers`,
+      { answers },
+      sessionId ? { headers: { "X-Attempt-Session": sessionId } } : undefined
+    ),
 
-  reportViolation: (attemptId: string, type: string, detail?: string) =>
-    api.post(`/api/exam-attempts/${attemptId}/violations`, { type, detail }),
+  reportViolation: (attemptId: string, type: string, detail?: string, sessionId?: string | null) =>
+    api.post(
+      `/api/exam-attempts/${attemptId}/violations`,
+      { type, detail },
+      sessionId ? { headers: { "X-Attempt-Session": sessionId } } : undefined
+    ),
 
-  submit: (attemptId: string) => api.post(`/api/exam-attempts/${attemptId}/submit`, {}),
+  submit: (attemptId: string, sessionId?: string | null) =>
+    api.post(
+      `/api/exam-attempts/${attemptId}/submit`,
+      {},
+      sessionId ? { headers: { "X-Attempt-Session": sessionId } } : undefined
+    ),
 
   getResults: (attemptId: string) => api.get(`/api/exam-attempts/${attemptId}/results`),
 

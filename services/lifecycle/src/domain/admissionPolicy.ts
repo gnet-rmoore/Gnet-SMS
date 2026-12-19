@@ -8,6 +8,7 @@ export type AdmissionEntranceSlot = {
   location?: string | null;
   instructions?: string | null;
   mode?: "ON_CAMPUS" | "ONLINE";
+  delivery?: "PAPER" | "CBT";
   joinUrl?: string | null;
 };
 
@@ -33,6 +34,9 @@ export type AdmissionPolicy = {
   entranceAvailabilityNote: string | null;
   entranceRequired: boolean;
   entranceMode: "ON_CAMPUS" | "ONLINE";
+  /** Tenant-level switches: applicants may pick a slot of any enabled mode. */
+  entranceOnCampusEnabled: boolean;
+  entranceOnlineEnabled: boolean;
   entranceSchedulingMode: "SELF_SERVICE" | "REGISTRAR_ONLY";
   entranceRequiresSubjects: boolean;
   onlineEntranceInstructions: string | null;
@@ -78,6 +82,8 @@ export const DEFAULT_ADMISSION_POLICY: AdmissionPolicy = {
   entranceAvailabilityNote: null,
   entranceRequired: true,
   entranceMode: "ON_CAMPUS",
+  entranceOnCampusEnabled: true,
+  entranceOnlineEnabled: false,
   entranceSchedulingMode: "REGISTRAR_ONLY",
   entranceRequiresSubjects: true,
   onlineEntranceInstructions: null,
@@ -168,6 +174,7 @@ export function parseAdmissionPolicy(raw: unknown): AdmissionPolicy {
             location: slot?.location ? String(slot.location) : null,
             instructions: slot?.instructions ? String(slot.instructions) : null,
             mode: slot?.mode === "ONLINE" ? "ONLINE" : "ON_CAMPUS",
+            delivery: slot?.delivery === "PAPER" ? "PAPER" : "CBT",
             joinUrl: slot?.joinUrl ? String(slot.joinUrl) : null,
           }))
           .filter((slot: AdmissionEntranceSlot) => slot.id && slot.startAt && slot.endAt && slot.capacity > 0)
@@ -189,6 +196,14 @@ export function parseAdmissionPolicy(raw: unknown): AdmissionPolicy {
         ? Boolean(parsed.entranceRequired)
         : DEFAULT_ADMISSION_POLICY.entranceRequired,
     entranceMode: parsed.entranceMode === "ONLINE" ? "ONLINE" : "ON_CAMPUS",
+    entranceOnCampusEnabled:
+      parsed.entranceOnCampusEnabled !== undefined
+        ? Boolean(parsed.entranceOnCampusEnabled)
+        : DEFAULT_ADMISSION_POLICY.entranceOnCampusEnabled,
+    entranceOnlineEnabled:
+      parsed.entranceOnlineEnabled !== undefined
+        ? Boolean(parsed.entranceOnlineEnabled)
+        : DEFAULT_ADMISSION_POLICY.entranceOnlineEnabled,
     entranceSchedulingMode:
       parsed.entranceSchedulingMode === "SELF_SERVICE" ? "SELF_SERVICE" : "REGISTRAR_ONLY",
     entranceRequiresSubjects:

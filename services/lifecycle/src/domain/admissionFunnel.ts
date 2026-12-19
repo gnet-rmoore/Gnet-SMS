@@ -95,6 +95,8 @@ export function nextActionFor(input: NextActionInput): OnboardingNextStep {
       if (!feePaid) return { action: "PAY_FEE", blockedBy, required: feeRequired };
       return enrollStep();
     case "DOCS_PENDING":
+      // Never advertise ENROLL while a required step is still blocked.
+      if (feeRequired && !feePaid) return { action: "PAY_FEE", blockedBy, required: true };
       return enrollStep();
     default:
       // Unknown status: safest is to send staff to review.
@@ -102,8 +104,12 @@ export function nextActionFor(input: NextActionInput): OnboardingNextStep {
   }
 }
 
-/** Whether the application can be enrolled right now (gates clear). */
+/** Whether the application can be enrolled right now (no blockers, enrollable status). */
 export function canEnrollNow(input: NextActionInput): boolean {
-  const { action } = nextActionFor(input);
-  return action === "ENROLL" && isEnrollableStatus(String(input.status || "").toUpperCase());
+  const { action, blockedBy } = nextActionFor(input);
+  return (
+    action === "ENROLL" &&
+    blockedBy.length === 0 &&
+    isEnrollableStatus(String(input.status || "").toUpperCase())
+  );
 }

@@ -40,6 +40,26 @@ export const getSuperAdminJwtSecret = (): string => {
 
 export const ACCESS_TOKEN_TTL = "8h";
 
+/**
+ * A JWT signed with the access secret is only an *access* token when it
+ * carries an actor id and a role. Other token families share the same secret
+ * (online-exam demo links, MFA-pending challenges) and must never be accepted
+ * as an authenticated user: downstream services trust `req.user.id`/`role`,
+ * and a missing id silently drops Prisma filters.
+ */
+export function isAccessTokenPayload(decoded: unknown): boolean {
+  if (!decoded || typeof decoded !== "object") return false;
+  const payload = decoded as Record<string, unknown>;
+  if (payload.typ === "demo") return false;
+  if (String(payload.purpose || "").startsWith("mfa_pending")) return false;
+  return (
+    typeof payload.id === "string" &&
+    payload.id.trim().length > 0 &&
+    typeof payload.role === "string" &&
+    payload.role.trim().length > 0
+  );
+}
+
 export const authenticate = (req: any, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
   if (!authHeader) return res.status(401).json({ error: "Unauthorized" });
@@ -49,6 +69,9 @@ export const authenticate = (req: any, res: Response, next: NextFunction) => {
 
   try {
     const decoded = jwt.verify(token, getJwtAccessSecret()) as any;
+    if (!isAccessTokenPayload(decoded)) {
+      return res.status(401).json({ error: "Invalid token" });
+    }
     req.user = decoded;
     return next();
   } catch (err: any) {
@@ -57,7 +80,7 @@ export const authenticate = (req: any, res: Response, next: NextFunction) => {
     }
     try {
       const decoded = jwt.verify(token, getSuperAdminJwtSecret()) as any;
-      if (decoded.role !== "SUPER_ADMIN") {
+      if (decoded.role !== "SUPER_ADMIN" || !isAccessTokenPayload(decoded)) {
         return res.status(401).json({ error: "Invalid token" });
       }
       req.user = decoded;

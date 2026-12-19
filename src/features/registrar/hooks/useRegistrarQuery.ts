@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "../../../store/authStore";
 import { registrarApi } from "../api";
-import { unwrapItems } from "../../../lib/apiEnvelope";
+import { unwrapItems, fetchAllItems } from "../../../lib/apiEnvelope";
 
 export function useRegistrarQuery() {
   const schoolId = useAuthStore((s) => s.school?.id);
@@ -12,16 +12,18 @@ export function useRegistrarQuery() {
     enabled: Boolean(schoolId),
     queryFn: async () => {
       if (!schoolId) throw new Error("Missing school");
-      const [studentsRes, gradeLevels, classrooms] = await Promise.all([
-        registrarApi.fetchStudents(schoolId, { page: "1", pageSize: "50" }),
+      const [students, gradeLevels, classrooms] = await Promise.all([
+        // All pages: counts, directory search and the returning picker must not be
+        // silently limited to the first 50 students.
+        fetchAllItems<any>((page, pageSize) =>
+          registrarApi.fetchStudents(schoolId, {
+            page: String(page),
+            pageSize: String(pageSize),
+          })
+        ),
         registrarApi.fetchGradeLevels(schoolId),
         registrarApi.fetchClassrooms(schoolId),
       ]);
-      const students = Array.isArray(studentsRes)
-        ? studentsRes
-        : Array.isArray((studentsRes as any)?.items)
-          ? (studentsRes as any).items
-          : [];
       return {
         students,
         gradeLevels: unwrapItems<{ id: string; name: string }>(gradeLevels),

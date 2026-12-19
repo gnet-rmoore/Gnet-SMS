@@ -3,7 +3,10 @@
  * Run: npm run test:exam-author-scope
  */
 import {
+  answerKeyViewerAllowed,
   assertCanConfigureExamSettings,
+  PAPER_AUTHOR_BYPASS_ROLES,
+  paperAuthorAllows,
   SCHOOL_EXAM_CREATE_ROLES,
   isQuizComponentType,
   teacherScopeCoversExam,
@@ -161,6 +164,63 @@ assert(
     })
   ).threw,
   "TEACHER is blocked when any restricted field is present on a non-quiz exam"
+);
+
+// --- paperAuthorAllows (mirrors requirePaperAuthor) ---
+const authorId = "teacher-author";
+const otherId = "teacher-other";
+
+assert(
+  paperAuthorAllows("TEACHER", authorId, authorId),
+  "the paper author may edit"
+);
+assert(
+  !paperAuthorAllows("TEACHER", authorId, otherId),
+  "another teacher may NOT edit the paper"
+);
+for (const role of PAPER_AUTHOR_BYPASS_ROLES) {
+  assert(
+    paperAuthorAllows(role, authorId, otherId),
+    `${role} may override the author lock`
+  );
+}
+assert(
+  !paperAuthorAllows("TEACHER", authorId, undefined),
+  "a missing actor id is rejected for a non-privileged role"
+);
+assert(
+  paperAuthorAllows("TEACHER", null, otherId),
+  "no package yet -> the route decides (allowed)"
+);
+assert(
+  !paperAuthorAllows("STUDENT", authorId, otherId),
+  "students never pass the author lock"
+);
+
+// --- answerKeyViewerAllowed ---
+assert(
+  answerKeyViewerAllowed("TEACHER", authorId, authorId),
+  "the paper author may see answer keys"
+);
+assert(
+  !answerKeyViewerAllowed("TEACHER", authorId, otherId),
+  "another teacher may NOT see answer keys"
+);
+for (const role of ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "SUPER_ADMIN"]) {
+  assert(
+    answerKeyViewerAllowed(role, authorId, otherId),
+    `${role} may see answer keys`
+  );
+}
+for (const role of ["STUDENT", "PARENT", "API_CLIENT"]) {
+  assert(
+    !answerKeyViewerAllowed(role, authorId, authorId),
+    `${role} never sees answer keys`
+  );
+}
+assert(
+  !answerKeyViewerAllowed("TEACHER", null, otherId),
+  "no package yet -> a non-staff viewer gets no keys"
 );
 
 if (failed > 0) {

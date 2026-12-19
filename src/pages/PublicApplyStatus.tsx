@@ -67,7 +67,6 @@ type StatusPayload = {
   entranceStatus?: string | null;
   entranceAvailability?: EntranceAvailability | null;
   entranceBooking?: EntranceBooking | null;
-  entranceUrl?: string | null;
 };
 
 async function fetchStatusByReference(schoolId: string, number: string): Promise<StatusPayload> {
@@ -325,14 +324,6 @@ export default function PublicApplyStatusPage() {
                       </p>
                     ) : null}
                   </div>
-                ) : null}
-                {data.entranceUrl ? (
-                  <a
-                    href={data.entranceUrl}
-                    className="inline-flex items-center gap-1.5 text-sm font-bold text-indigo-600 hover:text-indigo-700"
-                  >
-                    {t("public:applyStatus.entranceChange", "Choose/change my entrance date")}
-                  </a>
                 ) : null}
               </div>
             ) : null}

@@ -10,6 +10,10 @@ export type AdmissionEntranceSlotPayload = {
   capacity: number;
   location?: string | null;
   instructions?: string | null;
+  /** ON_CAMPUS | ONLINE. Defaults to ON_CAMPUS. */
+  mode?: "ON_CAMPUS" | "ONLINE";
+  /** Meeting link for online slots (never shown publicly before booking). */
+  joinUrl?: string | null;
 };
 
 export type AdmissionPolicyPayload = {
@@ -30,6 +34,9 @@ export type AdmissionPolicyPayload = {
   /** 0 = Sunday … 6 = Saturday. */
   entranceAvailableWeekdays: number[];
   entranceAvailabilityNote: string | null;
+  /** Tenant-level mode switches: both may be on so applicants can choose. */
+  entranceOnCampusEnabled: boolean;
+  entranceOnlineEnabled: boolean;
 };
 
 /** Thin API wrappers for the registrar feature. */
@@ -68,6 +75,28 @@ export const registrarApi = {
   assignClassroom: (applicationId: string, classroomId: string) =>
     api.post(`/api/applications/${applicationId}/assign-classroom`, { classroomId }),
   getNextAction: (applicationId: string) => api.get(`/api/applications/${applicationId}/next-action`),
+  getEvents: (applicationId: string) => api.get(`/api/applications/${applicationId}/events`),
+  getEmails: (applicationId: string) => api.get(`/api/applications/${applicationId}/emails`),
+  listEntranceSubjects: (schoolId: string) =>
+    api.get(`/api/schools/${schoolId}/entrance-subjects`),
+  reviewEntranceSchedule: (
+    applicationId: string,
+    data: { approved: boolean; reason?: string }
+  ) => api.post(`/api/applications/${applicationId}/entrance/approve`, data),
+  listEntrancePapers: (applicationId: string) =>
+    api.get(`/api/applications/${applicationId}/entrance/papers`),
+  issueEntrancePaper: (
+    applicationId: string,
+    data: { subjectId: string; delivery?: "PAPER" | "CBT"; durationMinutes?: number }
+  ) => api.post(`/api/applications/${applicationId}/entrance/papers`, data),
+  recordEntranceResult: (
+    applicationId: string,
+    data: { subjectId: string; marksObtained: number; maxMarks: number; outcome?: string }
+  ) => api.post(`/api/applications/${applicationId}/entrance/results`, data),
+  decideEntrance: (applicationId: string, data: { admitted: boolean; reason?: string }) =>
+    api.post(`/api/applications/${applicationId}/entrance/decision`, data),
+  revealTemporaryPassword: (userId: string) =>
+    api.post(`/api/users/${userId}/temporary-password/reveal`),
   completeEntrance: (applicationId: string, data: { entranceResult: string; entranceNotes?: string }) =>
     api.post(`/api/applications/${applicationId}/entrance-complete`, data),
   createEntranceFee: (applicationId: string, amount: number) =>
@@ -78,6 +107,8 @@ export const registrarApi = {
     api.post(`/api/applications/${applicationId}/documents/confirm`, data),
   reviewDocument: (applicationId: string, docId: string, data: unknown) =>
     api.patch(`/api/applications/${applicationId}/documents/${docId}`, data),
+  getDocumentUrl: (applicationId: string, docId: string) =>
+    api.get(`/api/applications/${applicationId}/documents/${docId}/url`),
   createApplication: (schoolId: string, data: unknown) =>
     api.post(`/api/schools/${schoolId}/applications`, data),
   getAdmissionPolicy: (schoolId: string) =>

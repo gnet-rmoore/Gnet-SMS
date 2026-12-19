@@ -19,6 +19,18 @@ export type CreateInAppNotificationInput = {
   recipientEmail?: string | null;
 };
 
+/**
+ * Never hand an empty actor id to Prisma: `where: { userId: undefined }`
+ * silently drops the filter and would return or mutate every user's rows.
+ */
+function requireActorId(userId: unknown): string {
+  const id = String(userId || "").trim();
+  if (!id) {
+    throw Object.assign(new Error("Authenticated user is required"), { status: 401 });
+  }
+  return id;
+}
+
 export const inAppNotificationService = {
   async create(input: CreateInAppNotificationInput) {
     const inAppOn =
@@ -96,11 +108,14 @@ export const inAppNotificationService = {
       paged?: boolean;
     }
   ) {
+    // Fail closed: an undefined userId would be dropped by Prisma and return
+    // every user's notifications.
+    const actorId = requireActorId(userId);
     const limit = Math.min(Math.max(opts?.limit || 30, 1), 100);
     const offset = Math.max(0, opts?.offset || 0);
     const q = opts?.q?.trim();
     const where = {
-      userId,
+      userId: actorId,
       ...(opts?.schoolId ? { schoolId: opts.schoolId } : {}),
       ...(opts?.unreadOnly ? { readAt: null } : {}),
       ...(q
@@ -138,7 +153,7 @@ export const inAppNotificationService = {
   async unreadCount(userId: string, schoolId?: string) {
     return prisma.inAppNotification.count({
       where: {
-        userId,
+        userId: requireActorId(userId),
         readAt: null,
         ...(schoolId ? { schoolId } : {}),
       },
@@ -149,7 +164,7 @@ export const inAppNotificationService = {
   async navBadges(userId: string, schoolId?: string) {
     const rows = await prisma.inAppNotification.findMany({
       where: {
-        userId,
+        userId: requireActorId(userId),
         readAt: null,
         ...(schoolId ? { schoolId } : {}),
       },
@@ -178,7 +193,7 @@ export const inAppNotificationService = {
   async markAllRead(userId: string, schoolId?: string) {
     const result = await prisma.inAppNotification.updateMany({
       where: {
-        userId,
+        userId: requireActorId(userId),
         readAt: null,
         ...(schoolId ? { schoolId } : {}),
       },

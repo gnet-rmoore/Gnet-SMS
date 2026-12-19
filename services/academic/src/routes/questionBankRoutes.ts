@@ -1,5 +1,5 @@
 import express from "express";
-import { authenticate, requireTenant, requireRoles, requireResourceTenant } from "../middleware/auth";
+import { authenticate, authenticateInternal, requireTenant, requireRoles, requireResourceTenant } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { questionBankController } from "../controllers/questionBankController";
@@ -65,6 +65,26 @@ router.delete(
   requireTenant,
   requireRoles(BANK_ROLES),
   questionBankController.remove
+);
+
+// Service-to-service access for admissions entrance papers (internal token only).
+router.get(
+  "/api/internal/schools/:schoolId/question-bank",
+  authenticateInternal,
+  questionBankController.listInternal
+);
+
+router.get(
+  "/api/internal/schools/:schoolId/question-bank/:itemId",
+  authenticateInternal,
+  questionBankController.getInternal
+);
+
+router.post(
+  "/api/internal/schools/:schoolId/question-bank",
+  authenticateInternal,
+  validateBody(questionBankCreateSchema),
+  questionBankController.createInternal
 );
 
 export default router;

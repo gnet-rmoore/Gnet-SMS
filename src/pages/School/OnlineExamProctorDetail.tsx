@@ -87,7 +87,11 @@ export const OnlineExamProctorDetail = () => {
       return;
     }
     void loadFrames();
-    const id = window.setInterval(() => void loadFrames(), 12000);
+    // Socket `screen.frame` events drive the live refresh; this is only a slow
+    // safety poll, paused while the tab is hidden.
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadFrames();
+    }, 60000);
     return () => window.clearInterval(id);
   }, [isLiveScreen, loadFrames]);
 

@@ -32,6 +32,7 @@ import { assessmentTotalForStudent } from "../lib/assessmentRollup";
 import {
   letterFromScales,
   passThresholdFromScales,
+  scaleForScore,
   type ScoreScale,
 } from "../lib/resultsSummaryMath";
 import { getAttendanceSummary, getDisciplineSummary } from "../lib/summaryClients";
@@ -881,12 +882,14 @@ async function loadContext(
   const legend =
     (await prisma.gradeLegend.findFirst({
       where: { schoolId, category: "CLASS" },
-      include: { scales: true },
+      // Deterministic band order: the picker still prefers the highest min,
+      // but ties no longer depend on the database's row order (R-05).
+      include: { scales: { orderBy: [{ minScore: "desc" }, { gradeLetter: "asc" }] } },
       orderBy: { createdAt: "asc" },
     })) ||
     (await prisma.gradeLegend.findFirst({
       where: { schoolId },
-      include: { scales: true },
+      include: { scales: { orderBy: [{ minScore: "desc" }, { gradeLetter: "asc" }] } },
       orderBy: { createdAt: "asc" },
     }));
   const scales: Array<ScoreScale & { gpaPoints?: number | null }> = (legend?.scales || []).map(
@@ -1272,7 +1275,12 @@ export function buildTeacherRows(context: ReportContext) {
 
 function buildPassFail(context: ReportContext) {
   const roster = context.reportRosterIds.size;
-  const graded = [...context.outcomes.values()];
+  // Outcomes are computed wider than the reported roster (subject/class
+  // filters). Intersect before any percentage, or graded can exceed roster and
+  // pass+ungraded can pass 100% (R-03).
+  const graded = [...context.outcomes.entries()]
+    .filter(([studentId]) => context.reportRosterIds.has(studentId))
+    .map(([, item]) => item);
   const passed = graded.filter((item) => item.passed).length;
   const failed = graded.length - passed;
   const ungraded = Math.max(0, roster - graded.length);
@@ -1592,10 +1600,7 @@ function buildHonorRoll(context: ReportContext) {
     .map((outcome) => {
       const dim = context.dimensions.get(outcome.studentId);
       const band = honorBandFor(outcome.overallAverage, outcome.lowestSubjectAverage);
-      const gpaScale = context.scales.find(
-        (scale) =>
-          outcome.overallAverage >= scale.minScore && outcome.overallAverage <= scale.maxScore
-      );
+      const gpaScale = scaleForScore(outcome.overallAverage, context.scales);
       const blockers = [
         ...(outcome.subjectsGraded < context.minSubjects ? ["MIN_SUBJECTS"] : []),
         ...(outcome.lowestSubjectAverage != null && outcome.lowestSubjectAverage < 70
@@ -1689,9 +1694,11 @@ function buildDoublePromotion(context: ReportContext) {
       {
         key: "ATTENDANCE",
         label: "Attendance",
-        met: !attendance || attendance.attendanceRate >= context.attendanceMin,
-        value: attendance ? `${attendance.attendanceRate}%` : "No records",
-        required: `>= ${context.attendanceMin}% when available`,
+        // Missing attendance is unknown, not a pass: only real records can
+        // satisfy the criterion (R-04).
+        met: attendance ? attendance.attendanceRate >= context.attendanceMin : false,
+        value: attendance ? `${attendance.attendanceRate}%` : "No records (unknown)",
+        required: `>= ${context.attendanceMin}%`,
       },
       {
         key: "LADDER",
@@ -1808,7 +1815,10 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
     const expected = context.expectedByStudent.get(studentId) || [];
     const entries = context.entriesByStudent.get(studentId) || [];
     const numericEntries = entries.filter((entry) => entry.score != null && Number.isFinite(Number(entry.score)));
-    const zeroCells = numericEntries.filter((entry) => Number(entry.score) === 0).length;
+    // Count cells, not rows: duplicate entries in one slot must never make
+    // scored exceed expected (or report COMPLETE when cells are missing).
+    let scoredCells = 0;
+    let zeroCells = 0;
     let missingCells = 0;
     for (const cell of expected) {
       const key = slotKey({
@@ -1819,7 +1829,12 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
         structureColumnId: cell.structureColumnId,
       });
       const entry = context.latestEntries.get(key);
-      if (!entry || entry.score == null) missingCells++;
+      if (!entry || entry.score == null || !Number.isFinite(Number(entry.score))) {
+        missingCells++;
+        continue;
+      }
+      scoredCells++;
+      if (Number(entry.score) === 0) zeroCells++;
     }
     const statuses: Record<string, number> = {};
     for (const entry of entries) {
@@ -1881,7 +1896,7 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
     const hasEmptySubject = [...expectedSubjects].some((subjectId) => !scoredSubjects.has(subjectId));
     const audit = classifyAudit({
       expectedCells: expected.length,
-      scoredCells: numericEntries.length,
+      scoredCells,
       missingCells,
       zeroCells,
       draftOnly,
@@ -1924,7 +1939,7 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
       stream: dim.stream,
       gender: dim.gender,
       expectedCells: expected.length,
-      scoredCells: numericEntries.length,
+      scoredCells,
       missingCells,
       zeroCells,
       numericAverage: averages.length

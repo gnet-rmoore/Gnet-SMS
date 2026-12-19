@@ -31,6 +31,7 @@ export type ApplicationReviewModalProps = {
   setShowAppReviewModal?: any;
   submitting?: any;
   handleUploadAdmissionDoc?: (docType: string, file: File) => Promise<void>;
+  handleOpenAdmissionDoc?: (docId: string) => Promise<void>;
   handleReviewAdmissionDoc?: (docId: string, status: "APPROVED" | "REJECTED") => Promise<void>;
   uploadingDoc?: boolean;
   waiveFee?: boolean;
@@ -40,6 +41,19 @@ export type ApplicationReviewModalProps = {
   entranceFeeAmount?: string;
   setEntranceFeeAmount?: (v: string) => void;
   handleCreateEntranceFee?: (amount?: number) => Promise<void>;
+  handleRevealTempPassword?: (userId: string) => Promise<string | null>;
+  handleReviewEntrance?: (approved: boolean, reason?: string) => Promise<void>;
+  handleIssueEntrancePaper?: (
+    subjectId: string,
+    delivery?: "PAPER" | "CBT",
+    durationMinutes?: number
+  ) => Promise<void>;
+  handleRecordEntranceResult?: (input: {
+    subjectId: string;
+    marksObtained: number;
+    maxMarks: number;
+  }) => Promise<void>;
+  handleDecideEntrance?: (admitted: boolean, reason?: string) => Promise<void>;
   handleCompleteEntrance?: (entranceResult: string, entranceNotes?: string) => Promise<void>;
   handleAssignClassroom?: (classroomId: string) => Promise<void>;
   students?: Array<{ id: string; photoUrl?: string | null }>;
@@ -89,7 +103,7 @@ export function ApplicationReviewModal(props: ApplicationReviewModalProps) {
   const refreshRef = useRef<() => void>(() => undefined);
 
   const entranceStatus = selectedApp?.entranceStatus || (selectedApp?.entranceCompletedAt ? "COMPLETED" : "PENDING");
-  const reviewComplete = Boolean(evaluationData?.reviewCompleted) || ["APPROVED", "FEE_PENDING", "DOCS_PENDING", "ENROLLED"].includes(String(selectedApp?.status));
+  const reviewComplete = Boolean(selectedApp?.reviewCompleted) || ["APPROVED", "FEE_PENDING", "DOCS_PENDING", "ENROLLED"].includes(String(selectedApp?.status));
   const placementClassroomId = selectedClassroomId || selectedApp?.classroomId || "";
   const stageView = useMemo(() => {
     if (nextActionState !== "loaded") return null;
@@ -117,14 +131,21 @@ export function ApplicationReviewModal(props: ApplicationReviewModalProps) {
 
   const refreshNextAction = useCallback(async () => {
     const id = selectedApp?.id;
-    if (!id) return;
+    if (!id) return null;
     setNextActionState("loading");
     try {
       const data = await registrarApi.getNextAction(id);
-      setNextActionData({ nextAction: data?.nextAction || null, blockedBy: Array.isArray(data?.blockedBy) ? data.blockedBy : [], documentEligibility: data?.documentEligibility || null });
+      const next = {
+        nextAction: data?.nextAction || null,
+        blockedBy: Array.isArray(data?.blockedBy) ? data.blockedBy : [],
+        documentEligibility: data?.documentEligibility || null,
+      };
+      setNextActionData(next);
       setNextActionState("loaded");
+      return next;
     } catch {
       setNextActionState("error");
+      return null;
     }
   }, [selectedApp?.id]);
   refreshRef.current = () => { void refreshNextAction(); };
@@ -163,9 +184,11 @@ export function ApplicationReviewModal(props: ApplicationReviewModalProps) {
   useDrawerA11y({ open: true, panelRef, initialFocusRef: closeRef, trapRef: confirm ? confirmDialogRef : panelRef, onRequestClose: () => closeRequestRef.current() });
 
   const afterMutation = useCallback(async () => {
-    await refreshNextAction();
-    nav.resetOnMutation({ selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, nextAction: nextActionData as any, entranceResult, entranceNotes }, activeStage, t(stageView?.titleKey || "", { defaultValue: activeStage }));
-  }, [refreshNextAction, nav, selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, nextActionData, entranceResult, entranceNotes, activeStage, stageView, t]);
+    // Use the freshly loaded data: the state update is async, so capturing the old
+    // value here would immediately mark the drawer dirty after every action.
+    const next = await refreshNextAction();
+    nav.resetOnMutation({ selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, nextAction: next as any, entranceResult, entranceNotes }, activeStage, t(stageView?.titleKey || "", { defaultValue: activeStage }));
+  }, [refreshNextAction, nav, selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, entranceResult, entranceNotes, activeStage, stageView, t]);
 
   const runPrimary = useCallback(async () => {
     const key = stageView?.primaryActionKey;

@@ -1,6 +1,49 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { KeyRound } from "lucide-react";
+import { Button } from "../../../../../components/ui";
 import { canonicalGradeName } from "../../../../academics-shared/gradeSubjectLabels";
+
+function CredentialReveal({
+  label,
+  email,
+  userId,
+  onReveal,
+}: {
+  label: string;
+  email?: string | null;
+  userId?: string | null;
+  onReveal?: (userId: string) => Promise<string | null>;
+}) {
+  const { t } = useTranslation(["pages"]);
+  const [password, setPassword] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  if (!userId || !onReveal) return null;
+  return (
+    <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-3">
+      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{label}</p>
+      {email ? <p className="truncate font-mono text-sm text-slate-900">{email}</p> : null}
+      <Button
+        type="button"
+        variant="secondary"
+        size="compact"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          const next = await onReveal(userId);
+          setPassword(next);
+          setBusy(false);
+        }}
+      >
+        <KeyRound className="h-3.5 w-3.5" />
+        {t("admissions.review.revealPassword", { defaultValue: "Reveal temporary password" })}
+      </Button>
+      {password ? (
+        <p className="break-all font-mono text-sm font-bold text-slate-900">{password}</p>
+      ) : null}
+    </div>
+  );
+}
 
 export function EnrolledStage({
   classrooms = [],
@@ -8,12 +51,14 @@ export function EnrolledStage({
   setSelectedClassroomId,
   selectedApp,
   blockedBy = [],
+  handleRevealTempPassword,
 }: {
   classrooms?: any[];
   selectedClassroomId?: string;
   setSelectedClassroomId?: (v: string) => void;
   selectedApp?: any;
   blockedBy?: string[];
+  handleRevealTempPassword?: (userId: string) => Promise<string | null>;
 }) {
   const { t } = useTranslation(["pages"]);
   const value = selectedClassroomId || selectedApp?.classroomId || "";
@@ -46,6 +91,21 @@ export function EnrolledStage({
         </label>
         <p className="text-xs text-slate-500 font-semibold leading-relaxed">{t("admissions.review.classGroupHint")}</p>
         {available.length === 0 ? <p className="text-sm text-slate-600">{t("admissions.review.stage.approved.emptyClass")}</p> : null}
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <CredentialReveal
+          label={t("admissions.review.studentLogin", { defaultValue: "Student login" })}
+          email={selectedApp?.studentLoginEmail}
+          userId={selectedApp?.studentUserId}
+          onReveal={handleRevealTempPassword}
+        />
+        <CredentialReveal
+          label={t("admissions.review.parentLogin", { defaultValue: "Parent login" })}
+          email={selectedApp?.parentEmail}
+          userId={selectedApp?.parentUserId}
+          onReveal={handleRevealTempPassword}
+        />
       </div>
     </div>
   );

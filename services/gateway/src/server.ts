@@ -118,6 +118,7 @@ const SCHOOL_SUFFIX_TO_SERVICE: Record<string, ServiceKey> = {
   "year-transition": "academic",
   classrooms: "classroom",
   applications: "lifecycle",
+  "entrance-subjects": "lifecycle",
   "placement-summary": "lifecycle",
   attendance: "lifecycle",
   "leave-requests": "staff",

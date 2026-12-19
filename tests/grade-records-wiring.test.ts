@@ -187,6 +187,18 @@ check(
   "the gradebook view and its loading animation are wired"
 );
 
+check(
+  read("services/academic/src/services/examService.ts").includes(
+    "assertTeacherClassAccess(userId, existing.classId, reviewer.role)"
+  ),
+  "review is class-scoped for teacher-like reviewers (G-08)"
+);
+check(
+  requestService.includes("scope.ownOnly && existing.enteredBy !== actor.id") &&
+    requestService.includes("assertWithinSubmissionWindow"),
+  "approved-score overrides re-check record scope and the submission window (G-09)"
+);
+
 function requestSchemaHasIndexes() {
   const model = schema.slice(schema.indexOf("model GradeChangeRequest "));
   const body = model.slice(0, model.indexOf("}"));

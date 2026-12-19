@@ -183,6 +183,45 @@ function templateToScope(template: {
 }
 
 /**
+ * Checkout redirects come from the browser; only allow the app's own origins so a
+ * crafted link cannot bounce a payer to an attacker-controlled "confirmation" page.
+ */
+function assertAllowedCheckoutRedirect(raw: string | undefined): void {
+  const value = String(raw || "").trim();
+  if (!value) return;
+  let origin: string;
+  try {
+    origin = new URL(value).origin;
+  } catch {
+    throw Object.assign(new Error("Invalid checkout redirect URL"), {
+      status: 400,
+      code: "INVALID_REDIRECT",
+    });
+  }
+  const configured = (process.env.APP_URL || "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const allowedOrigins = configured.length ? configured : ["http://localhost:8080"];
+  const allowed = allowedOrigins.some((entry) => {
+    try {
+      return new URL(entry).origin === origin;
+    } catch {
+      return false;
+    }
+  });
+  if (!allowed) {
+    const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+    if (!(process.env.NODE_ENV !== "production" && isLocalOrigin)) {
+      throw Object.assign(new Error("Checkout redirect URL is not allowed"), {
+        status: 400,
+        code: "REDIRECT_NOT_ALLOWED",
+      });
+    }
+  }
+}
+
+/**
  * Ported from src/server/services/financeService.ts.
  * Enriches fee student names via Identity; payroll totals via staffClient.
  */
@@ -1332,6 +1371,8 @@ export const financeService = {
         code: "CHECKOUT_FORBIDDEN",
       });
     }
+    assertAllowedCheckoutRedirect(opts.successUrl);
+    assertAllowedCheckoutRedirect(opts.cancelUrl);
     return this.createCheckoutForFee(fee.id, {
       successUrl: opts.successUrl,
       cancelUrl: opts.cancelUrl,

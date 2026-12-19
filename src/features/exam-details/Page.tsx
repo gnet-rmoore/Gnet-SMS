@@ -112,8 +112,7 @@ interface SubmissionSummary {
 }
 
 interface StudentResult {
-  student: { id: string; name: string; email: string };
-  totalScore: number;
+  student: { id: string; name: string; email: string; photoUrl?: string | null };
   subjectCount: number;
   average: number;
   position: number;

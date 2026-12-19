@@ -7,6 +7,12 @@ export type AdmissionEntranceSlot = {
   capacity: number;
   location?: string;
   instructions?: string;
+  /** ON_CAMPUS | ONLINE (defaults to ON_CAMPUS). */
+  mode?: "ON_CAMPUS" | "ONLINE";
+  /** PAPER | CBT - how the exam is delivered (defaults to CBT). */
+  delivery?: "PAPER" | "CBT";
+  /** Meeting link for online slots; never shown publicly before booking. */
+  joinUrl?: string | null;
 };
 
 export type AdmissionPolicy = {
@@ -28,6 +34,9 @@ export type AdmissionPolicy = {
   entranceAvailableWeekdays: number[];
   /** School-written rule shown to families on the entrance booking page. */
   entranceAvailabilityNote: string | null;
+  /** Tenant-level mode switches: both may be on so applicants can choose. */
+  entranceOnCampusEnabled: boolean;
+  entranceOnlineEnabled: boolean;
   /** Custom background image URL for the public apply page. */
   applyBackgroundUrl?: string;
 };
@@ -48,6 +57,8 @@ export const DEFAULT_ADMISSION_POLICY: AdmissionPolicy = {
   entranceAvailableTo: null,
   entranceAvailableWeekdays: [1, 2, 3, 4, 5],
   entranceAvailabilityNote: null,
+  entranceOnCampusEnabled: true,
+  entranceOnlineEnabled: false,
 };
 
 function parseEntranceSlots(value: unknown): AdmissionEntranceSlot[] {
@@ -73,6 +84,9 @@ function parseEntranceSlots(value: unknown): AdmissionEntranceSlot[] {
     };
     if (typeof raw.location === "string") slot.location = raw.location;
     if (typeof raw.instructions === "string") slot.instructions = raw.instructions;
+    if (raw.mode === "ONLINE" || raw.mode === "ON_CAMPUS") slot.mode = raw.mode;
+    if (raw.delivery === "PAPER" || raw.delivery === "CBT") slot.delivery = raw.delivery;
+    if (typeof raw.joinUrl === "string" && raw.joinUrl.trim()) slot.joinUrl = raw.joinUrl.trim();
     slots.push(slot);
   }
   return slots;
@@ -117,18 +131,28 @@ export function isEntranceSlotWithinPolicy(
   return policy.entranceAvailableWeekdays.includes(weekday);
 }
 
-export function parseAdmissionPolicy(raw: string | null | undefined): AdmissionPolicy {
-  let parsed: Record<string, unknown> = {};
-  if (raw) {
+/** Raw stored policy object (unknown/forward-compatible keys preserved). */
+export function rawPolicyObject(raw: unknown): Record<string, unknown> {
+  if (typeof raw === "string" && raw.trim()) {
     try {
-      const value: unknown = JSON.parse(raw);
-      if (value && typeof value === "object" && !Array.isArray(value)) {
-        parsed = value as Record<string, unknown>;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
       }
     } catch {
       /* keep defaults */
     }
+    return {};
   }
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  return {};
+}
+
+export function parseAdmissionPolicy(raw: string | null | undefined): AdmissionPolicy {
+  let parsed: Record<string, unknown> = {};
+  if (raw) parsed = rawPolicyObject(raw);
   return {
     publicApplyEnabled: parsed.publicApplyEnabled !== false,
     returningApplyEnabled: parsed.returningApplyEnabled !== false,
@@ -146,6 +170,8 @@ export function parseAdmissionPolicy(raw: string | null | undefined): AdmissionP
     entranceAvailableTo: parseDateOnly(parsed.entranceAvailableTo),
     entranceAvailableWeekdays: parseWeekdays(parsed.entranceAvailableWeekdays),
     entranceAvailabilityNote: parseAvailabilityNote(parsed.entranceAvailabilityNote),
+    entranceOnCampusEnabled: parsed.entranceOnCampusEnabled !== false,
+    entranceOnlineEnabled: parsed.entranceOnlineEnabled === true,
     applyBackgroundUrl: typeof parsed.applyBackgroundUrl === "string" ? parsed.applyBackgroundUrl : "",
   };
 }
@@ -154,7 +180,6 @@ export function mergeAdmissionPolicy(
   currentRaw: string | null | undefined,
   patch: Partial<AdmissionPolicy> | string | null | undefined
 ): string {
-  const current = parseAdmissionPolicy(currentRaw);
   let incoming: Partial<AdmissionPolicy> = {};
   if (typeof patch === "string") {
     try {
@@ -165,9 +190,12 @@ export function mergeAdmissionPolicy(
   } else if (patch && typeof patch === "object") {
     incoming = patch;
   }
-  const next: AdmissionPolicy = {
-    ...current,
-    ...incoming,
+  // Start from the raw stored object so extended/forward-compatible fields are never
+  // dropped just because this service's parser does not know them.
+  const next: Record<string, unknown> = {
+    ...DEFAULT_ADMISSION_POLICY,
+    ...rawPolicyObject(currentRaw),
+    ...(incoming as Record<string, unknown>),
     // Documents remain optional regardless of stored / patched lists.
     requiredDocTypes: [],
   };
@@ -210,6 +238,12 @@ export function mergeAdmissionPolicy(
   }
   if (incoming.entranceAvailabilityNote !== undefined) {
     next.entranceAvailabilityNote = parseAvailabilityNote(incoming.entranceAvailabilityNote);
+  }
+  if (incoming.entranceOnCampusEnabled !== undefined) {
+    next.entranceOnCampusEnabled = Boolean(incoming.entranceOnCampusEnabled);
+  }
+  if (incoming.entranceOnlineEnabled !== undefined) {
+    next.entranceOnlineEnabled = Boolean(incoming.entranceOnlineEnabled);
   }
   if (incoming.applyBackgroundUrl !== undefined) {
     next.applyBackgroundUrl = String(incoming.applyBackgroundUrl || "");

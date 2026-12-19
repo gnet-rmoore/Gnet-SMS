@@ -253,9 +253,16 @@ export function usePageActions(deps: PageActionsDeps) {
 
   // Admission reviewer operations
   const handleOpenReviewApp = (app: any) => {
+    const parsed = parseAppNotes(app.notes);
     setSelectedApp(app);
     setDocsChecklist(parseAppDocuments(app.documents));
-    setEvaluationData(parseAppNotes(app.notes));
+    setEvaluationData({
+      ...parsed,
+      testScore: app.testScore ?? parsed.testScore ?? "",
+      interviewRating: app.interviewRating ?? parsed.interviewRating ?? "3",
+      reviewCompleted: app.reviewCompleted ?? parsed.reviewCompleted ?? false,
+      pendingPhotoUrl: app.pendingPhotoUrl ?? parsed.pendingPhotoUrl ?? null,
+    });
     setShowAppReviewModal(true);
   };
 
@@ -279,29 +286,34 @@ export function usePageActions(deps: PageActionsDeps) {
       (!updatedStatus && newStatus === "UNDER_REVIEW") ||
       ["APPROVED", "FEE_PENDING", "DOCS_PENDING", "ENROLLED"].includes(newStatus);
     const finalNotes = JSON.stringify({
-      testScore: evaluationData.testScore,
-      interviewRating: evaluationData.interviewRating,
       comments: evaluationData.comments,
       generalNotes: evaluationData.generalNotes,
       applicantType: evaluationData.applicantType === "RETURNING" ? "RETURNING" : "NEW",
-      reviewCompleted,
       ...(evaluationData.existingStudentUserId
         ? { existingStudentUserId: evaluationData.existingStudentUserId }
         : {}),
-      ...(evaluationData.pendingPhotoUrl
-        ? { pendingPhotoUrl: evaluationData.pendingPhotoUrl }
-        : {}),
     });
     const finalDocs = JSON.stringify(docsChecklist);
+    const reviewPayload = {
+      notes: finalNotes,
+      documents: finalDocs,
+      testScore:
+        evaluationData.testScore === "" || evaluationData.testScore == null
+          ? undefined
+          : Number(evaluationData.testScore),
+      interviewRating:
+        evaluationData.interviewRating === "" || evaluationData.interviewRating == null
+          ? undefined
+          : Number(evaluationData.interviewRating),
+      reviewCompleted,
+      pendingPhotoUrl: evaluationData.pendingPhotoUrl ?? null,
+    };
 
     try {
       // Orchestrated enroll owns Identity + optional classroom assignment.
       if (newStatus === "ENROLLED") {
         // Persist review notes/docs without changing status.
-        await registrarApi.updateApplication(selectedApp.id, {
-          notes: finalNotes,
-          documents: finalDocs,
-        });
+        await registrarApi.updateApplication(selectedApp.id, reviewPayload);
 
         // Server owns the status machine: `enroll` walks the minimal approval path itself when
         // the candidate is still in review, so the client never pre-executes transitions.
@@ -341,8 +353,7 @@ export function usePageActions(deps: PageActionsDeps) {
 
       await registrarApi.updateApplication(selectedApp.id, {
         status: newStatus,
-        notes: finalNotes,
-        documents: finalDocs,
+        ...reviewPayload,
       });
       setSuccessMessage(t("admissions.toast.candidateUpdated"));
       setSelectedClassroomId("");
@@ -435,6 +446,7 @@ export function usePageActions(deps: PageActionsDeps) {
       }
 
       const doc = await registrarApi.confirmDocument(selectedApp.id, {
+        uploadId: presign.uploadId,
         docType,
         fileName: file.name,
         mimeType: file.type || "application/pdf",
@@ -456,6 +468,21 @@ export function usePageActions(deps: PageActionsDeps) {
       fetchData();
     } catch (err: any) {
       setErrorMessage(apiErrorMessage(err, t("admissions.toast.docUploadFailed")));
+    }
+  };
+
+  const handleOpenAdmissionDoc = async (docId: string) => {
+    if (!selectedApp) return;
+    try {
+      const data = await registrarApi.getDocumentUrl(selectedApp.id, docId);
+      if (data?.url) window.open(String(data.url), "_blank", "noopener,noreferrer");
+    } catch (err: any) {
+      setErrorMessage(
+        apiErrorMessage(
+          err,
+          t("admissions.toast.docOpenFailed", { defaultValue: "Could not open document." })
+        )
+      );
     }
   };
 
@@ -503,6 +530,23 @@ export function usePageActions(deps: PageActionsDeps) {
       })));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleRevealTempPassword = async (userId: string): Promise<string | null> => {
+    try {
+      const data = await registrarApi.revealTemporaryPassword(userId);
+      return String(data?.temporaryPassword || "");
+    } catch (err: any) {
+      setErrorMessage(
+        apiErrorMessage(
+          err,
+          t("admissions.toast.revealFailed", {
+            defaultValue: "Could not reveal the temporary password.",
+          })
+        )
+      );
+      return null;
     }
   };
 
@@ -562,6 +606,85 @@ export function usePageActions(deps: PageActionsDeps) {
     }
   };
 
+  const handleReviewEntrance = async (approved: boolean, reason?: string) => {
+    if (!selectedApp) return;
+    setSubmitting(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+    try {
+      const updated = await registrarApi.reviewEntranceSchedule(selectedApp.id, { approved, reason });
+      setSelectedApp((prev: any) => (prev ? { ...prev, ...updated } : prev));
+      setSuccessMessage(
+        approved
+          ? t("admissions.toast.entranceApproved", { defaultValue: "Entrance appointment approved." })
+          : t("admissions.toast.entranceDeclined", { defaultValue: "Entrance appointment declined." })
+      );
+      fetchData();
+    } catch (error) {
+      setErrorMessage(apiErrorMessage(error, t("admissions.toast.entranceReviewFailed", { defaultValue: "Could not update the entrance appointment." })));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleIssueEntrancePaper = async (
+    subjectId: string,
+    delivery: "PAPER" | "CBT" = "CBT",
+    durationMinutes?: number
+  ) => {
+    if (!selectedApp) return;
+    setSubmitting(true);
+    setErrorMessage("");
+    try {
+      await registrarApi.issueEntrancePaper(selectedApp.id, { subjectId, delivery, durationMinutes });
+      setSuccessMessage(t("admissions.toast.entrancePaperIssued", { defaultValue: "Entrance paper issued." }));
+      fetchData();
+    } catch (error) {
+      setErrorMessage(apiErrorMessage(error, t("admissions.toast.entrancePaperFailed", { defaultValue: "Could not issue the paper." })));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRecordEntranceResult = async (input: {
+    subjectId: string;
+    marksObtained: number;
+    maxMarks: number;
+  }) => {
+    if (!selectedApp) return;
+    setSubmitting(true);
+    setErrorMessage("");
+    try {
+      await registrarApi.recordEntranceResult(selectedApp.id, input);
+      setSuccessMessage(t("admissions.toast.entranceResultSaved", { defaultValue: "Entrance result saved." }));
+      fetchData();
+    } catch (error) {
+      setErrorMessage(apiErrorMessage(error, t("admissions.toast.entranceResultFailed", { defaultValue: "Could not save the result." })));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDecideEntrance = async (admitted: boolean, reason?: string) => {
+    if (!selectedApp) return;
+    setSubmitting(true);
+    setErrorMessage("");
+    try {
+      const updated = await registrarApi.decideEntrance(selectedApp.id, { admitted, reason });
+      setSelectedApp((prev: any) => (prev ? { ...prev, ...updated } : prev));
+      setSuccessMessage(
+        admitted
+          ? t("admissions.toast.entrancePassed", { defaultValue: "Entrance marked as passed." })
+          : t("admissions.toast.entranceFailed", { defaultValue: "Entrance marked as not passed." })
+      );
+      fetchData();
+    } catch (error) {
+      setErrorMessage(apiErrorMessage(error, t("admissions.toast.entranceDecisionFailed", { defaultValue: "Could not record the decision." })));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return {
     parseAppNotes,
     parseAppDocuments,
@@ -574,9 +697,15 @@ export function usePageActions(deps: PageActionsDeps) {
     handleSaveReview,
     handleManualAdmissionSubmit,
     handleUploadAdmissionDoc,
+    handleOpenAdmissionDoc,
     handleReviewAdmissionDoc,
     handleCompleteEntrance,
     handleAssignClassroom,
     handleCreateEntranceFee,
+    handleRevealTempPassword,
+    handleReviewEntrance,
+    handleIssueEntrancePaper,
+    handleRecordEntranceResult,
+    handleDecideEntrance,
   };
 }

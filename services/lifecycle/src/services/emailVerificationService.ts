@@ -4,6 +4,7 @@ import { getIdentitySchool } from "../lib/identityClient";
 import { parseAdmissionPolicy, type AdmissionPolicy } from "../domain/admissionPolicy";
 import { renderTransactionalEmail, sendTransactionalEmail } from "../lib/mailClient";
 import {
+  MAX_PARENT_CONTACTS,
   normalizeParentEmails,
   sendApplicationReceivedEmail,
   type ParentEmailRecipient,
@@ -34,6 +35,13 @@ type SchoolLike = {
 
 function hash(value: string) {
   return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+function hashesEqual(a: string, b: string): boolean {
+  const left = Buffer.from(String(a || ""));
+  const right = Buffer.from(String(b || ""));
+  if (left.length !== right.length) return false;
+  return crypto.timingSafeEqual(left, right);
 }
 
 function normalizeEmail(value: unknown): string {
@@ -75,7 +83,7 @@ function knownRecipients(app: ApplicationLike): ParentEmailRecipient[] {
     const email = normalizeEmail(entry.email);
     if (email && !unique.has(email)) unique.set(email, { ...entry, email });
   }
-  return [...unique.values()];
+  return [...unique.values()].slice(0, MAX_PARENT_CONTACTS);
 }
 
 function assertKnownRecipient(app: ApplicationLike, recipient: string) {
@@ -90,17 +98,6 @@ function roleForRecipient(app: ApplicationLike, recipient: string): ParentEmailR
 
 function roleLabel(role: ParentEmailRecipient["role"]) {
   return { FATHER: "father", MOTHER: "mother", GUARDIAN: "guardian", STUDENT: "student" }[role];
-}
-
-async function invalidateActiveCodes(
-  applicationId: string,
-  recipient: string,
-  tx: typeof prisma = prisma
-) {
-  await tx.admissionEmailVerification.updateMany({
-    where: { applicationId, purpose: PURPOSE, recipient, consumedAt: null },
-    data: { consumedAt: new Date() },
-  });
 }
 
 async function issueVerificationCode(opts: {
@@ -139,10 +136,8 @@ async function issueVerificationCode(opts: {
   );
 
   if (!rendered) {
-    await prisma.admissionEmailVerification.update({
-      where: { id: record.id },
-      data: { consumedAt: new Date() },
-    });
+    // Never leave a half-created code behind: it would shadow the previous valid code.
+    await prisma.admissionEmailVerification.delete({ where: { id: record.id } }).catch(() => undefined);
     if (!bestEffort) fail("Verification email unavailable", 503, "EMAIL_TEMPLATE_UNAVAILABLE");
     return false;
   }
@@ -156,10 +151,8 @@ async function issueVerificationCode(opts: {
   });
 
   if (!result.ok) {
-    await prisma.admissionEmailVerification.update({
-      where: { id: record.id },
-      data: { consumedAt: new Date() },
-    });
+    // Keep the previous working code valid when the new send fails.
+    await prisma.admissionEmailVerification.delete({ where: { id: record.id } }).catch(() => undefined);
     if (!bestEffort) fail("Failed to send verification email", 502, "EMAIL_SEND_FAILED");
     return false;
   }
@@ -295,7 +288,6 @@ export async function startApplicationEmailVerification(
     const targets = [...unique.values()].filter((entry) => !verifiedSet.has(entry.email));
 
     for (const recipient of targets) {
-      await invalidateActiveCodes(app.id, recipient.email);
       await issueVerificationCode({
         app,
         recipient,
@@ -352,7 +344,6 @@ export async function sendApplicationEmailVerification(opts: {
     });
   }
 
-  await invalidateActiveCodes(app.id, recipient, prisma);
   const role = roleForRecipient(app, recipient);
   const sent = await issueVerificationCode({
     app,
@@ -405,33 +396,42 @@ export async function confirmApplicationEmailVerification(opts: {
   }
 
   const record = await prisma.admissionEmailVerification.findFirst({
-    where: { applicationId: app.id, purpose: PURPOSE, recipient, consumedAt: null },
-    orderBy: { sentAt: "desc" },
+    where: { applicationId: app.id, purpose: PURPOSE, recipient },
+    orderBy: [{ sentAt: "desc" }, { id: "desc" }],
   });
   if (!record) fail("Request a verification code first", 400, "VERIFICATION_NOT_FOUND");
+  if (record.consumedAt) {
+    fail("This verification code was already used. Request a new code.", 410, "VERIFICATION_USED");
+  }
   if (record.expiresAt.getTime() < Date.now()) {
     fail("Verification code has expired", 410, "VERIFICATION_EXPIRED");
   }
-  if (record.attempts >= policy.parentEmailVerificationMaxAttempts) {
+  // Atomic guarded increment: parallel guesses cannot exceed the attempt cap.
+  const guard = await prisma.admissionEmailVerification.updateMany({
+    where: {
+      id: record.id,
+      consumedAt: null,
+      attempts: { lt: policy.parentEmailVerificationMaxAttempts },
+    },
+    data: { attempts: { increment: 1 } },
+  });
+  if (guard.count === 0) {
     fail("Too many incorrect attempts", 429, "VERIFICATION_TOO_MANY_ATTEMPTS");
   }
-  if (hashVerificationCode(code) !== record.codeHash) {
+  if (!hashesEqual(hashVerificationCode(code), record.codeHash)) {
     const attempts = record.attempts + 1;
-    await prisma.admissionEmailVerification.update({
-      where: { id: record.id },
-      data: { attempts },
-    });
     fail("Invalid verification code", 400, "INVALID_CODE", {
       attemptsRemaining: Math.max(0, policy.parentEmailVerificationMaxAttempts - attempts),
     });
   }
 
   const verifiedAt = new Date();
-  await prisma.$transaction(async (tx) => {
-    await tx.admissionEmailVerification.update({
-      where: { id: record.id },
+  const won = await prisma.$transaction(async (tx) => {
+    const consumed = await tx.admissionEmailVerification.updateMany({
+      where: { id: record.id, consumedAt: null },
       data: { consumedAt: verifiedAt },
     });
+    if (consumed.count === 0) return false;
     await tx.admissionVerifiedEmail.upsert({
       where: { applicationId_email: { applicationId: app.id, email: recipient } },
       create: {
@@ -448,7 +448,12 @@ export async function confirmApplicationEmailVerification(opts: {
         data: { parentEmailVerifiedAt: verifiedAt },
       });
     }
+    return true;
   });
+  if (!won) {
+    // Another request consumed this code first; do not send a second copy.
+    return { ok: true, alreadyVerified: true, detailsSent: false, detailsPending: false };
+  }
 
   let detailsSent = false;
   let detailsPending = false;
@@ -501,6 +506,15 @@ export async function resolveVerifiedEntranceApplication(rawToken: string) {
   if (!token) fail("Not found", 404, "NOT_FOUND");
   const tokenHash = hash(token);
 
+  const INVITE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+  const earliest = (...dates: Array<Date | null | undefined>): Date | null => {
+    const valid = dates.filter(
+      (d): d is Date => d instanceof Date && !Number.isNaN(d.getTime())
+    );
+    if (!valid.length) return null;
+    return valid.reduce((a, b) => (a.getTime() <= b.getTime() ? a : b));
+  };
+
   const invite = await prisma.admissionEntranceInvite.findUnique({ where: { tokenHash } });
   if (invite) {
     const verified = await prisma.admissionVerifiedEmail.findUnique({
@@ -512,7 +526,14 @@ export async function resolveVerifiedEntranceApplication(rawToken: string) {
     if (!verified) fail("Verify your email before scheduling", 403, "VERIFICATION_REQUIRED");
     const app = await prisma.admissionApplication.findUnique({ where: { id: invite.applicationId } });
     if (!app) fail("Not found", 404, "NOT_FOUND");
-    return { app, expiresAt: invite.expiresAt || app.entranceTokenExpiresAt };
+    return {
+      app,
+      expiresAt: earliest(
+        invite.expiresAt,
+        app.entranceTokenExpiresAt,
+        new Date(invite.createdAt.getTime() + INVITE_MAX_AGE_MS)
+      ),
+    };
   }
 
   const app = await prisma.admissionApplication.findUnique({ where: { entranceTokenHash: tokenHash } });
@@ -521,5 +542,11 @@ export async function resolveVerifiedEntranceApplication(rawToken: string) {
     where: { applicationId: app.id },
   });
   if (!verifiedCount) fail("Verify your email before scheduling", 403, "VERIFICATION_REQUIRED");
-  return { app, expiresAt: app.entranceTokenExpiresAt };
+  return {
+    app,
+    expiresAt: earliest(
+      app.entranceTokenExpiresAt,
+      new Date(app.appliedAt.getTime() + INVITE_MAX_AGE_MS)
+    ),
+  };
 }

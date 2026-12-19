@@ -192,6 +192,17 @@ async function main() {
         if (swept.expired > 0) {
           console.log(`[academic] expired ${swept.expired} grade change request(s)`);
         }
+        // EP-14: prune old paper revision snapshots (they contain full papers).
+        const { examPaperService } = await import("./services/examPaperService");
+        const revisions = await examPaperService.purgeExpiredRevisions();
+        if (revisions.purged > 0) {
+          console.log(`[academic] purged ${revisions.purged} expired paper revision(s)`);
+        }
+        // EP-21: deadline reminders and review-SLA escalation (deduped in DB).
+        const notices = await examPaperService.sendPaperDeadlineNotices();
+        if (notices.sent > 0) {
+          console.log(`[academic] sent ${notices.sent} paper notice(s)`);
+        }
       }
     } catch (err: any) {
       console.error("[academic] exam sweep failed:", err?.message || err);
