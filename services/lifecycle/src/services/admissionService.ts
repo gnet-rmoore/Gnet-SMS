@@ -333,7 +333,7 @@ async function formatPublicStatus(app: {
           balance,
           paid: f.status === "PAID",
         };
-        if (fee.paid) {
+        if (fee.paid && !opts?.minimal) {
           const r = await getFeeReceipt(app.feePaymentId);
           if (r?.verifyCode) {
             receipt = {
@@ -681,6 +681,12 @@ export const admissionService = {
     const admissionDecision =
       requestedDecision ||
       (result === "NOT_PASSED" ? "NOT_ADMITTED" : "ADMITTED");
+    if (result === "NOT_PASSED" && admissionDecision === "ADMITTED") {
+      throw Object.assign(
+        new Error("A failed entrance cannot be marked admitted here; use the entrance decision with an override"),
+        { status: 400, code: "INVALID_ADMISSION_DECISION" }
+      );
+    }
     const status = String(app.status || "").toUpperCase();
     if (!canCompleteEntrance(status)) {
       throw Object.assign(new Error("Entrance completion is not available for this application status"), {
@@ -1032,16 +1038,18 @@ export const admissionService = {
         idempotencyKey: opts.idempotencyKey,
         actor,
       });
-      void notifyAdmissionStatusChange({ ...current, status: "ENROLLED" }, fromStatus);
+      if (!(result as any)?.idempotent) {
+        void notifyAdmissionStatusChange({ ...current, status: "ENROLLED" }, fromStatus);
+      }
       return result;
     }
 
     if (target === "APPROVED" || target === "FEE_PENDING") {
       const policy = await loadSchoolPolicy(current.schoolId);
-      if (target === "APPROVED") {
-        if (opts.waiveEntrance) assertCanWaive(actor, { waiveEntrance: true });
-        if (policy.entranceRequired && !opts.waiveEntrance) assertEntranceComplete(current);
-        if (requireVerifiedParentEmail()) await assertParentEmailVerified(current.id);
+      if (opts.waiveEntrance) assertCanWaive(actor, { waiveEntrance: true });
+      if (policy.entranceRequired && !opts.waiveEntrance) assertEntranceComplete(current);
+      if (target === "APPROVED" && requireVerifiedParentEmail()) {
+        await assertParentEmailVerified(current.id);
       }
       let feePaymentId = current.feePaymentId;
       let finalTarget = target;
@@ -1543,7 +1551,7 @@ export const admissionService = {
         studentEmail,
         studentPassword: studentCreated ? studentPassword : undefined,
         studentMustChangePassword: studentCreated ? !isReturning : undefined,
-        parentEmail: parentUserId ? app.parentEmail : null,
+        parentEmail: parentCreated || app.parentUserId === parentUserId ? app.parentEmail : null,
         parentPassword: parentCreated ? parentPassword : undefined,
         parentMustChangePassword: parentCreated ? true : undefined,
         welcomeEmailSent: studentCreated ? !isReturning : false,

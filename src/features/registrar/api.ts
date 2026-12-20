@@ -79,6 +79,30 @@ export const registrarApi = {
   getEmails: (applicationId: string) => api.get(`/api/applications/${applicationId}/emails`),
   listEntranceSubjects: (schoolId: string) =>
     api.get(`/api/schools/${schoolId}/entrance-subjects`),
+  createEntranceSubject: (schoolId: string, data: { name: string; code?: string }) =>
+    api.post(`/api/schools/${schoolId}/entrance-subjects`, data),
+  listEntranceQuestions: (schoolId: string, subjectId: string) =>
+    api.get(`/api/schools/${schoolId}/entrance-subjects/${subjectId}/questions`),
+  createEntranceQuestion: (schoolId: string, subjectId: string, data: unknown) =>
+    api.post(`/api/schools/${schoolId}/entrance-subjects/${subjectId}/questions`, data),
+  importEntranceQuestions: (schoolId: string, subjectId: string, itemIds: string[]) =>
+    api.post(`/api/schools/${schoolId}/entrance-subjects/${subjectId}/questions/import`, {
+      itemIds,
+    }),
+  reviewEntranceQuestion: (
+    schoolId: string,
+    subjectId: string,
+    questionId: string,
+    data: { approved: boolean; reason?: string }
+  ) =>
+    api.post(
+      `/api/schools/${schoolId}/entrance-subjects/${subjectId}/questions/${questionId}/review`,
+      data
+    ),
+  deleteEntranceQuestion: (schoolId: string, subjectId: string, questionId: string) =>
+    api.delete(`/api/schools/${schoolId}/entrance-subjects/${subjectId}/questions/${questionId}`),
+  listEntranceQuestionBank: (schoolId: string, params?: Record<string, string>) =>
+    api.get(`/api/schools/${schoolId}/entrance-question-bank`, { params }),
   reviewEntranceSchedule: (
     applicationId: string,
     data: { approved: boolean; reason?: string }

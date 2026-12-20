@@ -277,6 +277,10 @@ async function reportClassrooms(schoolId?: string) {
   let multiPlaced = 0;
   for (const [sid, schoolApps] of bySchool) {
     const classrooms = await listSchoolClassrooms(sid);
+    if (!classrooms.length && schoolApps.length) {
+      warn(`no classrooms returned for school ${sid}; skipping (service unavailable?)`);
+      continue;
+    }
     const homerooms = classrooms.filter((room) => !room.subjectId);
     const membership = new Map<string, string[]>();
     for (const room of homerooms) {
@@ -346,6 +350,7 @@ async function retention(years: number, apply: boolean) {
       prisma.admissionEmailDelivery.deleteMany({ where: { applicationId: app.id } }),
       prisma.admissionDocumentRequest.deleteMany({ where: { applicationId: app.id } }),
       prisma.admissionUpload.deleteMany({ where: { applicationId: app.id } }),
+      prisma.admissionEntrancePaper.deleteMany({ where: { applicationId: app.id } }),
       prisma.admissionApplication.update({
         where: { id: app.id },
         data: {

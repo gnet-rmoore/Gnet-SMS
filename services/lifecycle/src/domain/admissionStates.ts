@@ -35,7 +35,6 @@ export const ENTRANCE_COMPLETION_STATUSES = [
   "APPROVED",
   "FEE_PENDING",
   "DOCS_PENDING",
-  "ENROLLED",
 ] as const;
 
 export function canCompleteEntrance(status: string): boolean {

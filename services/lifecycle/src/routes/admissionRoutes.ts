@@ -236,6 +236,13 @@ router.get(
   requireCapability("action.admissions.manage", STAFF),
   entranceExamController.listQuestions
 );
+router.get(
+  "/api/schools/:schoolId/entrance-question-bank",
+  authenticate,
+  requireTenant,
+  requireCapability("action.admissions.manage", STAFF),
+  entranceExamController.listQuestionBank
+);
 router.post(
   "/api/schools/:schoolId/entrance-subjects/:subjectId/questions",
   authenticate,
@@ -331,6 +338,7 @@ router.post("/api/public/entrance/:token/reschedule", entranceController.resched
 router.post("/api/public/entrance/:token/cancel", entranceController.cancel);
 router.get("/api/public/entrance/:token/papers", entranceExamController.applicantPapers);
 router.post("/api/public/entrance/:token/papers/:paperId/start", entranceExamController.applicantStart);
+router.post("/api/public/entrance/:token/papers/:paperId/save", entranceExamController.applicantSave);
 router.post("/api/public/entrance/:token/papers/:paperId/submit", entranceExamController.applicantSubmit);
 router.post("/api/public/applications", admissionController.publicCreate);
 router.post(

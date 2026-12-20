@@ -6,9 +6,12 @@
  */
 import prisma from "../lib/prisma";
 import { recordAdmissionEvent, type AdmissionActor } from "../lib/admissionAudit";
+import { notifyEntranceChange } from "../lib/admissionNotifications";
+import { normalizeParentEmails } from "../lib/applicationEmail";
 import {
   createQuestionBankItems,
   getQuestionBankItem,
+  listQuestionBankItems,
   type QuestionBankItem,
 } from "../lib/questionBankClient";
 import { resolveVerifiedEntranceApplication } from "./emailVerificationService";
@@ -45,9 +48,10 @@ export function normalizeQuestionSnapshot(input: any): EntranceQuestionSnapshot 
   const snapshot: EntranceQuestionSnapshot = { prompt, type, points };
 
   if (type === "MCQ") {
-    const choices = Array.isArray(input?.choices)
-      ? input.choices.map((choice: unknown) => normalizeText(choice, 500)).filter(Boolean).slice(0, 8)
-      : [];
+    const rawChoices: unknown[] = Array.isArray(input?.choices) ? input.choices : [];
+    const choices: string[] = [
+      ...new Set(rawChoices.map((choice) => normalizeText(choice, 500)).filter(Boolean)),
+    ].slice(0, 8);
     if (choices.length < 2) fail("MCQ needs at least two choices", 400, "QUESTION_CHOICES_REQUIRED");
     snapshot.choices = choices;
     const correct = normalizeText(input?.correctAnswer, 500);
@@ -175,17 +179,24 @@ function number(value: unknown): number {
 }
 
 async function recomputeTotals(applicationId: string) {
-  const results = await prisma.admissionEntranceResult.findMany({ where: { applicationId } });
-  const max = results.reduce((sum, row) => sum + number(row.maxMarks), 0);
-  const obtained = results.reduce((sum, row) => sum + number(row.marksObtained), 0);
+  const results = await prisma.admissionEntranceResult.findMany({
+    where: { applicationId },
+    orderBy: [{ subjectId: "asc" }, { attempt: "asc" }],
+  });
+  // Retakes replace earlier attempts: never double-count the same subject.
+  const latestBySubject = new Map<string, (typeof results)[number]>();
+  for (const row of results) latestBySubject.set(row.subjectId, row);
+  const effective = [...latestBySubject.values()];
+  const max = effective.reduce((sum, row) => sum + number(row.maxMarks), 0);
+  const obtained = effective.reduce((sum, row) => sum + number(row.marksObtained), 0);
   await prisma.admissionApplication.update({
     where: { id: applicationId },
     data: {
-      entranceTotalMarks: results.length ? max : null,
-      entranceObtainedMarks: results.length ? obtained : null,
+      entranceTotalMarks: effective.length ? max : null,
+      entranceObtainedMarks: effective.length ? obtained : null,
     },
   });
-  return { max, obtained, subjects: results.length };
+  return { max, obtained, subjects: effective.length };
 }
 
 async function upsertSubjectResult(opts: {
@@ -244,6 +255,11 @@ export const entranceExamService = {
   ) {
     const name = normalizeText(input?.name, 120);
     if (!name) fail("Subject name is required", 400, "SUBJECT_NAME_REQUIRED");
+    const duplicate = await prisma.admissionEntranceSubject.findFirst({
+      where: { schoolId, applicationId: null, isActive: true, name: { equals: name, mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (duplicate) fail("A subject with this name already exists", 409, "SUBJECT_EXISTS");
     const subject = await prisma.admissionEntranceSubject.create({
       data: {
         schoolId,
@@ -282,6 +298,26 @@ export const entranceExamService = {
         isActive: input.isActive !== undefined ? Boolean(input.isActive) : undefined,
       },
     });
+  },
+
+  /** Question bank proxy for the entrance question picker (answer keys stripped). */
+  async listQuestionBank(
+    schoolId: string,
+    params: { search?: string; subjectId?: string; page?: number; pageSize?: number } = {}
+  ) {
+    const data = await listQuestionBankItems(schoolId, params);
+    return {
+      ...data,
+      items: data.items.map((item) => ({
+        id: item.id,
+        type: item.type,
+        prompt: item.prompt,
+        points: item.points,
+        subjectId: item.subjectId ?? null,
+        gradeLevelId: item.gradeLevelId ?? null,
+        topic: item.topic ?? null,
+      })),
+    };
   },
 
   async listQuestions(schoolId: string, subjectId: string) {
@@ -364,6 +400,14 @@ export const entranceExamService = {
     for (const id of ids) {
       try {
         const item = await getQuestionBankItem(schoolId, id);
+        const already = await prisma.admissionEntranceQuestion.findFirst({
+          where: { subjectId, sourceQuestionId: item.id },
+          select: { id: true },
+        });
+        if (already) {
+          failed.push({ id, error: "Already imported" });
+          continue;
+        }
         const snapshot = bankItemToSnapshot(item);
         sortOrder += 1;
         const row = await prisma.admissionEntranceQuestion.create({
@@ -510,6 +554,15 @@ export const entranceExamService = {
     const approved = Boolean(input?.approved);
     const reason = normalizeText(input?.reason, 500);
     if (!approved && !reason) fail("A reason is required to decline", 400, "REASON_REQUIRED");
+    let voidedPapers = 0;
+    if (!approved) {
+      // Declining the appointment invalidates papers that were not started/finished.
+      const voided = await prisma.admissionEntrancePaper.updateMany({
+        where: { applicationId, status: { in: ["ISSUED", "IN_PROGRESS"] } },
+        data: { status: "VOID" },
+      });
+      voidedPapers = voided.count;
+    }
     const updated = await prisma.admissionApplication.update({
       where: { id: applicationId },
       data: {
@@ -527,8 +580,25 @@ export const entranceExamService = {
       toStage: updated.entranceApprovalStatus,
       action: approved ? "ENTRANCE_SCHEDULE_APPROVED" : "ENTRANCE_SCHEDULE_DECLINED",
       actor,
-      metadata: { reason: reason || undefined, slotId: app.entranceSlotId },
+      metadata: { reason: reason || undefined, slotId: app.entranceSlotId, voidedPapers },
     });
+    void notifyEntranceChange(
+      {
+        id: app.id,
+        schoolId: app.schoolId,
+        studentName: app.studentName,
+        applicationNumber: app.applicationNumber,
+        studentUserId: app.matchedStudentUserId || app.studentUserId,
+        parentContacts: normalizeParentEmails(app.parentContacts, app.parentEmail),
+        parentEmail: app.parentEmail,
+      },
+      approved ? "APPROVED" : "DECLINED",
+      {
+        dateTime: app.entranceScheduledAt ? app.entranceScheduledAt.toLocaleString() : "",
+        location: app.entranceLocation || "",
+        reason: reason || undefined,
+      }
+    );
     return updated;
   },
 
@@ -573,22 +643,37 @@ export const entranceExamService = {
       where: { applicationId, subjectId: subject.id },
     });
     if (attempts >= MAX_ATTEMPTS_PER_SUBJECT) fail("Attempt limit reached", 409, "ATTEMPT_LIMIT");
-    const maxMarks = snapshots.reduce((sum, q) => sum + number(q.points), 0);
-    const delivery = input?.delivery === "PAPER" ? "PAPER" : "CBT";
-    const paper = await prisma.admissionEntrancePaper.create({
-      data: {
-        schoolId: app.schoolId,
-        applicationId,
-        subjectId: subject.id,
-        subjectName: subject.name,
-        attempt: attempts + 1,
-        delivery,
-        durationMinutes: Math.max(0, Math.trunc(Number(input?.durationMinutes) || 0)) || null,
-        maxMarks,
-        questionsJson: { questions: snapshots } as any,
-        createdBy: actor?.id ?? null,
-      },
+    const open = await prisma.admissionEntrancePaper.count({
+      where: { applicationId, subjectId: subject.id, status: { in: ["ISSUED", "IN_PROGRESS"] } },
     });
+    if (open) fail("A paper for this subject is still pending", 409, "PAPER_PENDING");
+    const maxMarks = snapshots.reduce((sum, q) => sum + number(q.points), 0);
+    const delivery =
+      input?.delivery === "PAPER" || input?.delivery === "CBT"
+        ? input.delivery
+        : app.entranceDeliveryMode === "PAPER"
+          ? "PAPER"
+          : "CBT";
+    let paper;
+    try {
+      paper = await prisma.admissionEntrancePaper.create({
+        data: {
+          schoolId: app.schoolId,
+          applicationId,
+          subjectId: subject.id,
+          subjectName: subject.name,
+          attempt: attempts + 1,
+          delivery,
+          durationMinutes: Math.max(0, Math.trunc(Number(input?.durationMinutes) || 0)) || null,
+          maxMarks,
+          questionsJson: { questions: snapshots } as any,
+          createdBy: actor?.id ?? null,
+        },
+      });
+    } catch (err: any) {
+      if (err?.code === "P2002") fail("A paper is already being issued", 409, "PAPER_ALREADY_ISSUED");
+      throw err;
+    }
     await recordAdmissionEvent({
       schoolId: app.schoolId,
       applicationId,
@@ -616,13 +701,23 @@ export const entranceExamService = {
     }
     const questions = questionsFromJson(paper.questionsJson);
     const awards = input?.awards && typeof input.awards === "object" ? input.awards : {};
+    const previousGrades = Array.isArray((paper.gradesJson as any)?.grades)
+      ? ((paper.gradesJson as any).grades as Array<{ index?: number; awarded?: number | null }>)
+      : [];
+    const previous = new Map<number, number | null>();
+    for (const grade of previousGrades) {
+      if (typeof grade?.index === "number") previous.set(grade.index, grade.awarded ?? null);
+    }
     const grades: Array<{ index: number; awarded: number }> = [];
     let obtained = 0;
     questions.forEach((question, index) => {
       const override = Number(awards[String(index)]);
+      const prior = previous.get(index);
       const awarded = Number.isFinite(override)
         ? Math.max(0, Math.min(number(question.points), override))
-        : 0;
+        : typeof prior === "number" && Number.isFinite(prior)
+          ? Math.max(0, Math.min(number(question.points), prior))
+          : 0;
       grades.push({ index, awarded });
       obtained += awarded;
     });
@@ -715,6 +810,12 @@ export const entranceExamService = {
     if (["ENROLLED", "WITHDRAWN", "REJECTED"].includes(app.status)) {
       fail("This application no longer accepts entrance changes", 409, "ENTRANCE_APPLICATION_CLOSED");
     }
+    const openPapers = await prisma.admissionEntrancePaper.count({
+      where: { applicationId, status: { in: ["ISSUED", "IN_PROGRESS"] } },
+    });
+    if (openPapers) {
+      fail("Finish or void the open entrance papers first", 409, "PAPERS_OPEN");
+    }
     const admitted = Boolean(input?.admitted);
     const results = await prisma.admissionEntranceResult.count({ where: { applicationId } });
     if (!results && !app.entranceCompletedAt) {
@@ -779,6 +880,9 @@ export const entranceExamService = {
     }
     const paper = await prisma.admissionEntrancePaper.findUnique({ where: { id: paperId } });
     if (!paper || paper.applicationId !== app.id) fail("Paper not found", 404, "PAPER_NOT_FOUND");
+    if (paper.delivery !== "CBT") {
+      fail("This paper is written in person", 409, "PAPER_DELIVERY");
+    }
     let startedAt = paper.startedAt;
     if (paper.status === "ISSUED") {
       startedAt = new Date();
@@ -792,6 +896,7 @@ export const entranceExamService = {
       fail("This paper is no longer available", 409, "PAPER_NOT_AVAILABLE");
     }
     const questions = questionsFromJson(paper.questionsJson).map(sanitizeQuestion);
+    const saved = (paper.answersJson as any) || null;
     return {
       id: paper.id,
       subjectName: paper.subjectName,
@@ -804,16 +909,49 @@ export const entranceExamService = {
           ? new Date(startedAt.getTime() + paper.durationMinutes * 60_000)
           : null,
       questions,
+      // Server-side progress so a refresh or another device resumes the work.
+      answers: Array.isArray(saved?.answers) ? saved.answers : [],
+      currentIndex: typeof saved?.currentIndex === "number" ? saved.currentIndex : 0,
+      savedAt: typeof saved?.savedAt === "string" ? saved.savedAt : null,
     };
+  },
+
+  /** Autosave answers while a CBT paper is in progress (bad network / refresh safety). */
+  async saveApplicantProgress(
+    rawToken: string,
+    paperId: string,
+    payload: { answers?: unknown; currentIndex?: unknown }
+  ) {
+    const { app } = await resolveVerifiedEntranceApplication(rawToken);
+    const paper = await prisma.admissionEntrancePaper.findUnique({ where: { id: paperId } });
+    if (!paper || paper.applicationId !== app.id) fail("Paper not found", 404, "PAPER_NOT_FOUND");
+    if (paper.delivery !== "CBT") fail("This paper is written in person", 409, "PAPER_DELIVERY");
+    if (paper.status !== "IN_PROGRESS") fail("This paper is not in progress", 409, "PAPER_NOT_IN_PROGRESS");
+    const answers = (Array.isArray(payload?.answers) ? payload.answers : []).map((answer) =>
+      String(answer ?? "").slice(0, 20_000)
+    );
+    const currentIndex = Number.isFinite(Number(payload?.currentIndex))
+      ? Math.max(0, Math.trunc(Number(payload.currentIndex)))
+      : null;
+    const savedAt = new Date().toISOString();
+    const saved = await prisma.admissionEntrancePaper.updateMany({
+      where: { id: paper.id, status: "IN_PROGRESS" },
+      data: { answersJson: { answers, currentIndex, savedAt } as any },
+    });
+    if (!saved.count) fail("This paper is not in progress", 409, "PAPER_NOT_IN_PROGRESS");
+    return { ok: true, savedAt };
   },
 
   async submitApplicantPaper(rawToken: string, paperId: string, answers: unknown) {
     const { app } = await resolveVerifiedEntranceApplication(rawToken);
     const paper = await prisma.admissionEntrancePaper.findUnique({ where: { id: paperId } });
     if (!paper || paper.applicationId !== app.id) fail("Paper not found", 404, "PAPER_NOT_FOUND");
+    if (paper.delivery !== "CBT") fail("This paper is written in person", 409, "PAPER_DELIVERY");
     if (paper.status !== "IN_PROGRESS") fail("This paper is not in progress", 409, "PAPER_NOT_IN_PROGRESS");
     const questions = questionsFromJson(paper.questionsJson);
-    const answerList = Array.isArray(answers) ? answers : [];
+    const answerList = (Array.isArray(answers) ? answers : []).map((answer) =>
+      String(answer ?? "").slice(0, 20_000)
+    );
     let obtained = 0;
     let needsManual = false;
     const grades: Array<{ index: number; awarded: number | null; auto: boolean }> = [];
@@ -838,7 +976,11 @@ export const entranceExamService = {
       where: { id: paper.id, status: "IN_PROGRESS" },
       data: {
         status,
-        answersJson: answerList as any,
+        answersJson: {
+          answers: answerList,
+          currentIndex: null,
+          savedAt: new Date().toISOString(),
+        } as any,
         gradesJson: { grades } as any,
         obtainedMarks: obtained,
         submittedAt: new Date(),

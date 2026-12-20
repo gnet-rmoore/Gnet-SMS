@@ -17,6 +17,7 @@ import { DirectoryTab } from "./components/DirectoryTab";
 import { AdmissionsTab } from "./components/AdmissionsTab";
 import { ManualAdmissionTab } from "./components/ManualAdmissionTab";
 import { OnlineRegistrationCard } from "./components/OnlineRegistrationCard";
+import { EntranceExamSettingsCard } from "./components/EntranceExamSettingsCard";
 import { PromotionStatementReport, type ReportPeriod } from "../promotion-statement/components/PromotionStatementReport";
 import { academicCalendarApi } from "../academics-shared/calendar/api";
 import { periodsOf } from "../academics-shared/calendar/selectors";
@@ -420,17 +421,30 @@ export const Registrar = () => {
               onOpenWaitlist={openWaitlist}
               placementLink={placementLink}
               onlineRegistrationSlot={
-                <OnlineRegistrationCard
-                  onMessage={(msg, kind) => {
-                    if (kind === "error") {
-                      setErrorMessage(msg);
-                      setSuccessMessage("");
-                    } else {
-                      setSuccessMessage(msg);
-                      setErrorMessage("");
-                    }
-                  }}
-                />
+                <div className="space-y-6">
+                  <OnlineRegistrationCard
+                    onMessage={(msg, kind) => {
+                      if (kind === "error") {
+                        setErrorMessage(msg);
+                        setSuccessMessage("");
+                      } else {
+                        setSuccessMessage(msg);
+                        setErrorMessage("");
+                      }
+                    }}
+                  />
+                  <EntranceExamSettingsCard
+                    onMessage={(msg, kind) => {
+                      if (kind === "error") {
+                        setErrorMessage(msg);
+                        setSuccessMessage("");
+                      } else {
+                        setSuccessMessage(msg);
+                        setErrorMessage("");
+                      }
+                    }}
+                  />
+                </div>
               }
             />
           )}

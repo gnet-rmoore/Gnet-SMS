@@ -655,7 +655,16 @@ export function usePageActions(deps: PageActionsDeps) {
     setSubmitting(true);
     setErrorMessage("");
     try {
-      await registrarApi.recordEntranceResult(selectedApp.id, input);
+      const data = await registrarApi.recordEntranceResult(selectedApp.id, input);
+      setSelectedApp((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              entranceTotalMarks: data?.totals?.max ?? prev.entranceTotalMarks,
+              entranceObtainedMarks: data?.totals?.obtained ?? prev.entranceObtainedMarks,
+            }
+          : prev
+      );
       setSuccessMessage(t("admissions.toast.entranceResultSaved", { defaultValue: "Entrance result saved." }));
       fetchData();
     } catch (error) {

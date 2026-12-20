@@ -96,18 +96,28 @@ export async function notifyEntranceChange(
     parentContacts?: ParentEmailContact[];
     parentEmail?: string | null;
   },
-  action: "BOOKED" | "RESCHEDULED" | "CANCELLED",
-  details: { dateTime?: string; location?: string }
+  action: "BOOKED" | "RESCHEDULED" | "CANCELLED" | "APPROVED" | "DECLINED",
+  details: { dateTime?: string; location?: string; reason?: string }
 ): Promise<void> {
   try {
     const school = await getIdentitySchool(app.schoolId);
     const slug = school?.slug || app.schoolId;
     const ref = app.applicationNumber || app.id.slice(0, 8);
     const verb =
-      action === "BOOKED" ? "scheduled" : action === "RESCHEDULED" ? "rescheduled" : "cancelled";
+      action === "BOOKED"
+        ? "scheduled"
+        : action === "RESCHEDULED"
+          ? "rescheduled"
+          : "cancelled";
     const when = details.dateTime ? ` (${details.dateTime})` : "";
     const where = details.location ? ` at ${details.location}` : "";
-    const body = `${app.studentName} (${ref}) ${verb} their entrance appointment${when}${where}.`;
+    const reason = details.reason ? ` - ${details.reason}` : "";
+    const body =
+      action === "APPROVED" || action === "DECLINED"
+        ? `${app.studentName} (${ref}) had their entrance appointment ${
+            action === "APPROVED" ? "approved" : "declined"
+          }${when}${where}${reason}.`
+        : `${app.studentName} (${ref}) ${verb} their entrance appointment${when}${where}${reason}.`;
 
     const parentIds = new Set<string>();
     if (app.studentUserId) {

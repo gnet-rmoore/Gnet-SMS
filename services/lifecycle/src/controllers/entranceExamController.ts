@@ -6,9 +6,17 @@ function sendError(res: Response, err: any, fallback: string) {
   res.status(err?.status || 500).json({ error: err?.message || fallback, code: err?.code });
 }
 
-function limited(req: Request, res: Response, key: string, limit: number): boolean {
-  const ip = String(req.ip || "unknown");
-  if (allowRequest(`exam:${key}:${ip}`, limit)) return false;
+function limited(
+  req: Request,
+  res: Response,
+  key: string,
+  limit: number,
+  scope?: string
+): boolean {
+  const bucket = scope
+    ? `exam:${key}:${scope}`
+    : `exam:${key}:${String(req.ip || "unknown")}`;
+  if (allowRequest(bucket, limit)) return false;
   res.status(429).json({ error: "Too many requests. Try again shortly." });
   return true;
 }
@@ -65,6 +73,21 @@ export const entranceExamController = {
       });
     } catch (err: any) {
       sendError(res, err, "Failed to load questions");
+    }
+  },
+
+  async listQuestionBank(req: Request, res: Response) {
+    try {
+      res.json(
+        await entranceExamService.listQuestionBank(req.params.schoolId, {
+          search: req.query.search ? String(req.query.search) : undefined,
+          subjectId: req.query.subjectId ? String(req.query.subjectId) : undefined,
+          page: Number(req.query.page) || 1,
+          pageSize: Number(req.query.pageSize) || 50,
+        })
+      );
+    } catch (err: any) {
+      sendError(res, err, "Failed to load the question bank");
     }
   },
 
@@ -247,7 +270,7 @@ export const entranceExamController = {
 
   async applicantStart(req: Request, res: Response) {
     try {
-      if (limited(req, res, "start", 10)) return;
+      if (limited(req, res, "start", 10, req.params.paperId)) return;
       res.json(
         await entranceExamService.startApplicantPaper(
           String(req.params.token || ""),
@@ -261,7 +284,7 @@ export const entranceExamController = {
 
   async applicantSubmit(req: Request, res: Response) {
     try {
-      if (limited(req, res, "submit", 10)) return;
+      if (limited(req, res, "submit", 10, req.params.paperId)) return;
       res.json(
         await entranceExamService.submitApplicantPaper(
           String(req.params.token || ""),
@@ -271,6 +294,21 @@ export const entranceExamController = {
       );
     } catch (err: any) {
       sendError(res, err, "Failed to submit the paper");
+    }
+  },
+
+  async applicantSave(req: Request, res: Response) {
+    try {
+      if (limited(req, res, "save", 120, req.params.paperId)) return;
+      res.json(
+        await entranceExamService.saveApplicantProgress(
+          String(req.params.token || ""),
+          req.params.paperId,
+          req.body || {}
+        )
+      );
+    } catch (err: any) {
+      sendError(res, err, "Failed to save the paper");
     }
   },
 };

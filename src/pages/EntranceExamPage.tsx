@@ -30,6 +30,9 @@ type ActivePaper = {
   startedAt: string;
   expiresAt: string | null;
   questions: ExamQuestion[];
+  answers?: string[];
+  currentIndex?: number;
+  savedAt?: string | null;
 };
 
 const cardClass =
@@ -52,6 +55,112 @@ export default function EntranceExamPage() {
     maxMarks: number;
     late: boolean;
   } | null>(null);
+  const [saveState, setSaveState] = React.useState<
+    "idle" | "pending" | "saving" | "saved" | "offline" | "error" | "closed"
+  >("idle");
+  const [lastSavedAt, setLastSavedAt] = React.useState<number | null>(null);
+  const answersRef = React.useRef<Record<number, string>>({});
+  answersRef.current = answers;
+  const dirtyRef = React.useRef(false);
+  const baselineRef = React.useRef("{}");
+  const savingRef = React.useRef(false);
+  const retryAfterRef = React.useRef(0);
+  const saveRef = React.useRef<() => Promise<void>>(async () => {});
+
+  /** Autosave the current answers; retries are driven by the debounce/interval/online events. */
+  const saveProgress = React.useCallback(async () => {
+    if (!active || savingRef.current) return;
+    if (!dirtyRef.current) return;
+    if (Date.now() < retryAfterRef.current) return;
+    savingRef.current = true;
+    setSaveState("saving");
+    // Answers typed while this request is in flight stay dirty after it completes.
+    const sentSnapshot = JSON.stringify(answersRef.current);
+    try {
+      const res = await fetch(
+        `/api/public/entrance/${encodeURIComponent(token)}/papers/${encodeURIComponent(active.id)}/save`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            answers: active.questions.map((_, index) => answersRef.current[index] ?? ""),
+            currentIndex: null,
+          }),
+        }
+      );
+      if (!res.ok) {
+        if (res.status === 409) {
+          // The paper was submitted or voided elsewhere; stop retrying.
+          dirtyRef.current = false;
+          setSaveState("closed");
+          return;
+        }
+        if (res.status === 429) retryAfterRef.current = Date.now() + 15_000;
+        throw new Error("save failed");
+      }
+      baselineRef.current = sentSnapshot;
+      dirtyRef.current = JSON.stringify(answersRef.current) !== sentSnapshot;
+      setSaveState("saved");
+      setLastSavedAt(Date.now());
+    } catch {
+      setSaveState(navigator.onLine === false ? "offline" : "error");
+      retryAfterRef.current = Date.now() + 5_000;
+    } finally {
+      savingRef.current = false;
+      if (dirtyRef.current) {
+        const delay = Math.max(800, retryAfterRef.current - Date.now() + 250);
+        window.setTimeout(() => void saveRef.current(), delay);
+      }
+    }
+  }, [active, token]);
+  saveRef.current = saveProgress;
+
+  // Debounced save after each change.
+  React.useEffect(() => {
+    if (!active) return;
+    if (JSON.stringify(answers) !== baselineRef.current) dirtyRef.current = true;
+    if (dirtyRef.current) {
+      setSaveState((prev) => (prev === "saving" || prev === "closed" ? prev : "pending"));
+    }
+    const timer = setTimeout(() => void saveProgress(), 1500);
+    return () => clearTimeout(timer);
+  }, [answers, active, saveProgress]);
+
+  // Periodic flush while the exam is open.
+  React.useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => void saveProgress(), 20_000);
+    return () => clearInterval(id);
+  }, [active, saveProgress]);
+
+  // Retry immediately when the network comes back.
+  React.useEffect(() => {
+    const onOnline = () => {
+      retryAfterRef.current = 0;
+      void saveProgress();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [saveProgress]);
+
+  // Save when the tab is hidden; warn before leaving with unsaved answers.
+  React.useEffect(() => {
+    if (!active) return;
+    const onHide = () => {
+      if (document.visibilityState === "hidden") void saveProgress();
+    };
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [active, saveProgress]);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -74,6 +183,16 @@ export default function EntranceExamPage() {
     void load();
   }, [load]);
 
+  // Keep in-progress answers on this device so a refresh does not lose them.
+  React.useEffect(() => {
+    if (!active) return;
+    try {
+      localStorage.setItem(`entrance-draft:${active.id}`, JSON.stringify(answers));
+    } catch {
+      /* storage full or unavailable */
+    }
+  }, [answers, active]);
+
   const startPaper = async (paperId: string) => {
     setBusy(true);
     setError("");
@@ -85,7 +204,34 @@ export default function EntranceExamPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Could not start the paper");
       setActive(json as ActivePaper);
-      setAnswers({});
+      // Server progress (another device / refresh) wins, then this device's unsaved draft.
+      const serverAnswers: Record<number, string> = {};
+      (Array.isArray(json?.answers) ? json.answers : []).forEach((value: string, index: number) => {
+        if (String(value || "").trim()) serverAnswers[index] = String(value);
+      });
+      const merged: Record<number, string> = { ...serverAnswers };
+      let localDiffers = false;
+      try {
+        const raw = localStorage.getItem(`entrance-draft:${paperId}`);
+        const localAnswers = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        for (const [key, rawValue] of Object.entries(localAnswers || {})) {
+          const index = Number(key);
+          if (!Number.isInteger(index) || index < 0) continue;
+          const value = String(rawValue ?? "");
+          if (!value.trim()) continue;
+          if (merged[index] !== value) localDiffers = true;
+          merged[index] = value;
+        }
+      } catch {
+        /* ignore corrupt draft */
+      }
+      setAnswers(merged);
+      // Baseline is what the server has: local-only answers stay dirty and are saved next.
+      baselineRef.current = JSON.stringify(serverAnswers);
+      dirtyRef.current = localDiffers;
+      setSaveState(
+        localDiffers ? "pending" : Object.keys(serverAnswers).length ? "saved" : "idle"
+      );
     } catch (err: any) {
       setError(err?.message || "Could not start the paper");
     } finally {
@@ -115,8 +261,15 @@ export default function EntranceExamPage() {
       );
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Could not submit the paper");
+      try {
+        localStorage.removeItem(`entrance-draft:${active.id}`);
+      } catch {
+        /* ignore */
+      }
       setSubmitted(json);
       setActive(null);
+      dirtyRef.current = false;
+      setSaveState("idle");
       await load();
     } catch (err: any) {
       setError(err?.message || "Could not submit the paper");
@@ -204,6 +357,32 @@ export default function EntranceExamPage() {
                 </p>
               </div>
             </div>
+            <p className="mt-3 text-xs font-semibold text-slate-500" aria-live="polite">
+              {saveState === "pending"
+                ? t("public:exam.pending", "Unsaved changes…")
+                : saveState === "saving"
+                  ? t("public:exam.saving", "Saving…")
+                  : saveState === "offline"
+                    ? t("public:exam.offline", "Offline - answers are kept and will retry.")
+                    : saveState === "error"
+                      ? t("public:exam.saveError", "Could not save yet - retrying…")
+                      : saveState === "closed"
+                        ? t("public:exam.closed", "This paper was closed. Reload to continue.")
+                        : saveState === "saved"
+                          ? `${t("public:exam.saved", "Answers saved")}${
+                              lastSavedAt ? ` · ${new Date(lastSavedAt).toLocaleTimeString()}` : ""
+                            }`
+                          : ""}
+              {saveState === "closed" ? (
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="ms-2 underline"
+                >
+                  {t("public:exam.reload", "Reload")}
+                </button>
+              ) : null}
+            </p>
           </div>
 
           {error ? (
