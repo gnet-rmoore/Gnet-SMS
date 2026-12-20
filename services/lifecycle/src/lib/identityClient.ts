@@ -281,6 +281,42 @@ export async function getIdentitySchool(schoolId: string): Promise<IdentitySchoo
   }
 }
 
+/** Last-known admissions entitlement per school (survives Identity hiccups). */
+const admissionsEntitlementCache = new Map<
+  string,
+  { entitled: boolean; expiresAt: number }
+>();
+
+/**
+ * Whether the school's plan includes admissions. Success is cached briefly;
+ * on failure the last-known value is used, and with none the write fails
+ * closed instead of admitting an unentitled school (A-22).
+ */
+async function admissionsEntitled(schoolId: string): Promise<boolean> {
+  const cached = admissionsEntitlementCache.get(schoolId);
+  if (cached && cached.expiresAt > Date.now()) return cached.entitled;
+  try {
+    const res = await fetch(`${IDENTITY_URL}/api/internal/schools/${schoolId}/entitlements`, {
+      headers: internalHeaders(),
+    });
+    if (!res.ok) throw new Error(`entitlements ${res.status}`);
+    const data = await res.json();
+    const keys: string[] = Array.isArray(data?.entitlements) ? data.entitlements : [];
+    const entitled = keys.includes("admissions");
+    admissionsEntitlementCache.set(schoolId, {
+      entitled,
+      expiresAt: Date.now() + 60_000,
+    });
+    return entitled;
+  } catch {
+    if (cached) return cached.entitled;
+    throw Object.assign(
+      new Error("Could not verify the school's plan. Please try again."),
+      { status: 503, code: "ENTITLEMENT_UNAVAILABLE" }
+    );
+  }
+}
+
 /** Assert school accepts public applications (status + policy). */
 export async function assertPublicApplyAllowed(
   schoolId: string,
@@ -319,23 +355,12 @@ export async function assertPublicApplyAllowed(
       code: "RETURNING_APPLY_DISABLED",
     });
   }
-  try {
-    const entRes = await fetch(`${IDENTITY_URL}/api/internal/schools/${schoolId}/entitlements`, {
-      headers: internalHeaders(),
+  if (!(await admissionsEntitled(schoolId))) {
+    throw Object.assign(new Error("Admissions is not enabled on this school's plan"), {
+      status: 403,
+      code: "FEATURE_NOT_ENTITLED",
+      feature: "admissions",
     });
-    if (entRes.ok) {
-      const data = await entRes.json();
-      const keys: string[] = Array.isArray(data?.entitlements) ? data.entitlements : [];
-      if (!keys.includes("admissions")) {
-        throw Object.assign(new Error("Admissions is not enabled on this school's plan"), {
-          status: 403,
-          code: "FEATURE_NOT_ENTITLED",
-          feature: "admissions",
-        });
-      }
-    }
-  } catch (err: any) {
-    if (err.code === "FEATURE_NOT_ENTITLED") throw err;
   }
   return { school, policy };
 }

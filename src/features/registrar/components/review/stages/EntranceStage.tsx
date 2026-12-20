@@ -20,6 +20,8 @@ export function EntranceStage({
   setEntranceResult,
   entranceNotes,
   setEntranceNotes,
+  admissionDecision,
+  setAdmissionDecision,
   blockedBy = [],
   submitting,
   handleReviewEntrance,
@@ -33,6 +35,8 @@ export function EntranceStage({
   setEntranceResult: (v: string) => void;
   entranceNotes: string;
   setEntranceNotes: (v: string) => void;
+  admissionDecision: string;
+  setAdmissionDecision: (v: string) => void;
   blockedBy?: string[];
   submitting?: boolean;
   handleReviewEntrance?: (approved: boolean, reason?: string) => Promise<void>;
@@ -304,6 +308,20 @@ export function EntranceStage({
         <label className="block space-y-1">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-600">{t("admissions.review.entranceNotes")}</span>
           <input type="text" value={entranceNotes} onChange={(e) => setEntranceNotes(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            {t("admissions.review.admissionDecision", { defaultValue: "Admission decision" })}
+          </span>
+          <select
+            value={admissionDecision}
+            onChange={(e) => setAdmissionDecision(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          >
+            <option value="">{t("admissions.review.chooseDecision", { defaultValue: "Choose…" })}</option>
+            <option value="ADMITTED">{t("admissions.review.admitted", { defaultValue: "Admitted" })}</option>
+            <option value="NOT_ADMITTED">{t("admissions.review.notAdmitted", { defaultValue: "Not admitted" })}</option>
+          </select>
         </label>
       </div>
 

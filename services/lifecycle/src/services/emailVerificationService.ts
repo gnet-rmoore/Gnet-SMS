@@ -438,15 +438,15 @@ export async function confirmApplicationEmailVerification(opts: {
     where: { applicationId_email: { applicationId: app.id, email: recipient } },
   });
   if (existing) {
-    let detailsSent = false;
-    let detailsPending = false;
-    try {
-      detailsSent = await sendVerifiedApplicationDetails(app, recipient, policy, school);
-    } catch (err: any) {
-      console.warn("[lifecycle] failed to resend verified application details:", err?.message || err);
-      detailsPending = true;
-    }
-    return { ok: true, alreadyVerified: true, detailsSent, detailsPending };
+    // Already verified: never resend application details (PII) from this
+    // unauthenticated confirm call (A-17). The verified session reads them
+    // from the status page.
+    return {
+      ok: true,
+      alreadyVerified: true,
+      detailsSent: false,
+      detailsPending: false,
+    };
   }
 
   const record = await prisma.admissionEmailVerification.findFirst({

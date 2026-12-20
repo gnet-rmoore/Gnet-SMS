@@ -54,7 +54,11 @@ export type ApplicationReviewModalProps = {
     maxMarks: number;
   }) => Promise<void>;
   handleDecideEntrance?: (admitted: boolean, reason?: string) => Promise<void>;
-  handleCompleteEntrance?: (entranceResult: string, entranceNotes?: string) => Promise<void>;
+  handleCompleteEntrance?: (
+    entranceResult: string,
+    entranceNotes?: string,
+    admissionDecision?: string
+  ) => Promise<void>;
   handleAssignClassroom?: (classroomId: string) => Promise<void>;
   students?: Array<{ id: string; photoUrl?: string | null }>;
   onPhotoError?: (message: string) => void;
@@ -93,6 +97,7 @@ export function ApplicationReviewModal(props: ApplicationReviewModalProps) {
   const [nextActionData, setNextActionData] = useState<{ nextAction: string | null; blockedBy: string[]; documentEligibility: { eligible: boolean; reason?: string } | null }>({ nextAction: null, blockedBy: [], documentEligibility: null });
   const [entranceResult, setEntranceResult] = useState("SAT");
   const [entranceNotes, setEntranceNotes] = useState("");
+  const [admissionDecision, setAdmissionDecision] = useState("");
   const [confirm, setConfirm] = useState<null | "reject" | "dirty">(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -125,8 +130,8 @@ export function ApplicationReviewModal(props: ApplicationReviewModalProps) {
 
   const liveSnapshot = useMemo(() => createSnapshot({
     selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs,
-    nextAction: nextActionData as any, entranceResult, entranceNotes,
-  }), [selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, nextActionData, entranceResult, entranceNotes]);
+    nextAction: nextActionData as any, entranceResult, entranceNotes, admissionDecision,
+  }), [selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, nextActionData, entranceResult, entranceNotes, admissionDecision]);
   const dirty = !snapshotsEqual(liveSnapshot, nav.snapshot);
 
   const refreshNextAction = useCallback(async () => {
@@ -155,12 +160,13 @@ export function ApplicationReviewModal(props: ApplicationReviewModalProps) {
   useEffect(() => {
     setEntranceResult(selectedApp?.entranceResult ? String(selectedApp.entranceResult) : "SAT");
     setEntranceNotes(selectedApp?.entranceNotes || "");
+    setAdmissionDecision(selectedApp?.admissionDecision ? String(selectedApp.admissionDecision) : "");
     if (selectedApp?.classroomId) setSelectedClassroomId(String(selectedApp.classroomId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedApp?.id]);
 
   useEffect(() => {
-    nav.captureSnapshot({ selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, nextAction: nextActionData as any, entranceResult, entranceNotes });
+    nav.captureSnapshot({ selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, nextAction: nextActionData as any, entranceResult, entranceNotes, admissionDecision });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedApp?.id, selectedApp?.status, selectedApp?.entranceCompletedAt, nextActionState]);
 
@@ -187,20 +193,20 @@ export function ApplicationReviewModal(props: ApplicationReviewModalProps) {
     // Use the freshly loaded data: the state update is async, so capturing the old
     // value here would immediately mark the drawer dirty after every action.
     const next = await refreshNextAction();
-    nav.resetOnMutation({ selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, nextAction: next as any, entranceResult, entranceNotes }, activeStage, t(stageView?.titleKey || "", { defaultValue: activeStage }));
-  }, [refreshNextAction, nav, selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, entranceResult, entranceNotes, activeStage, stageView, t]);
+    nav.resetOnMutation({ selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, nextAction: next as any, entranceResult, entranceNotes, admissionDecision }, activeStage, t(stageView?.titleKey || "", { defaultValue: activeStage }));
+  }, [refreshNextAction, nav, selectedApp, evaluationData, docsChecklist, selectedClassroomId, waiveFee, waiveDocs, entranceResult, entranceNotes, admissionDecision, activeStage, stageView, t]);
 
   const runPrimary = useCallback(async () => {
     const key = stageView?.primaryActionKey;
     if (!key) return;
     if (key === "confirmDetails") await handleSaveReview?.("UNDER_REVIEW", { close: false });
     else if (key === "saveReview") await handleSaveReview?.(undefined, { close: false });
-    else if (key === "recordEntrance") await handleCompleteEntrance?.(entranceResult, entranceNotes);
+    else if (key === "recordEntrance") await handleCompleteEntrance?.(entranceResult, entranceNotes, admissionDecision);
     else if (key === "approve") await handleSaveReview?.("APPROVED", { close: false });
     else if (key === "finalizeEnrollment") await handleSaveReview?.("ENROLLED", { close: false });
     else if (key === "confirmPlacement") await handleAssignClassroom?.(placementClassroomId);
     await afterMutation();
-  }, [stageView, handleSaveReview, handleCompleteEntrance, handleAssignClassroom, entranceResult, entranceNotes, placementClassroomId, afterMutation]);
+  }, [stageView, handleSaveReview, handleCompleteEntrance, handleAssignClassroom, entranceResult, entranceNotes, admissionDecision, placementClassroomId, afterMutation]);
 
   const runSecondary = useCallback(async (key: string) => {
     if (key === "moveToWaitlist") await handleSaveReview?.("WAITLISTED", { close: false });
@@ -310,6 +316,8 @@ export function ApplicationReviewModal(props: ApplicationReviewModalProps) {
             setEntranceResult={setEntranceResult}
             entranceNotes={entranceNotes}
             setEntranceNotes={setEntranceNotes}
+            admissionDecision={admissionDecision}
+            setAdmissionDecision={setAdmissionDecision}
             documentEligibility={nextActionData.documentEligibility}
             substep={stageView.substep}
             onRefresh={() => refreshRef.current()}

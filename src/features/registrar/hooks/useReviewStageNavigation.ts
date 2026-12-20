@@ -16,6 +16,7 @@ export function createSnapshot(input: Partial<StageSnapshot>): StageSnapshot {
     nextAction: input.nextAction ?? null,
     entranceResult: input.entranceResult ?? "SAT",
     entranceNotes: input.entranceNotes ?? "",
+    admissionDecision: input.admissionDecision ?? "",
   };
 }
 

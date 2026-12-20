@@ -5,6 +5,7 @@ import {
   allowRequest,
   applicationsToCsv,
 } from "../domain/admissionReporting";
+import { withoutSensitiveKeys } from "../lib/redaction";
 import {
   confirmApplicationEmailVerification,
   createSchedulingLinkForApplication,
@@ -15,20 +16,7 @@ import {
 
 function publicApplicationPayload(application: any) {
   if (!application) return application;
-  const {
-    statusToken,
-    accessToken,
-    entranceToken,
-    statusTokenHash,
-    entranceTokenHash,
-    ...safe
-  } = application;
-  void statusToken;
-  void accessToken;
-  void entranceToken;
-  void statusTokenHash;
-  void entranceTokenHash;
-  return safe;
+  return withoutSensitiveKeys(application);
 }
 
 /**
@@ -154,14 +142,25 @@ export const admissionController = {
     const { schoolId } = req.params;
     try {
       const status = String(req.query.status || "").trim();
-      const { items: applications } = await admissionService.getApplications(schoolId, {
+      const filters = {
         q: req.query.q ? String(req.query.q) : undefined,
         status: status && status !== "ALL" ? status : undefined,
         gradeLevelId: req.query.gradeLevelId ? String(req.query.gradeLevelId) : undefined,
-        page: 1,
-        pageSize: 5000,
-        maxPageSize: 5000,
-      });
+      };
+      // Filters stay in the DB query and every page is fetched: a fixed
+      // 5,000-row window silently truncated larger schools' exports (A-12).
+      const pageSize = 1000;
+      const applications: any[] = [];
+      for (let page = 1; page <= 100; page += 1) {
+        const result = await admissionService.getApplications(schoolId, {
+          ...filters,
+          page,
+          pageSize,
+          maxPageSize: pageSize,
+        });
+        applications.push(...result.items);
+        if (!result.items.length || applications.length >= result.total) break;
+      }
       const csv = applicationsToCsv(applications);
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
@@ -226,6 +225,9 @@ export const admissionController = {
         String(req.body?.to || ""),
         {
           reason: req.body?.reason,
+          // Lets an authorized reviewer waive the entrance gate explicitly.
+          waiveEntrance: req.body?.waiveEntrance === true,
+          classroomId: req.body?.classroomId,
           actor: (req as any).user,
         }
       );
@@ -469,6 +471,14 @@ export const admissionController = {
       if (!allowRequest(`verify-send:${ip}`, 5)) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
+      // Per-recipient bucket too: the per-IP limit alone lets many IPs bomb
+      // one mailbox (A-18).
+      const recipient = String(req.body?.recipient || "").trim().toLowerCase();
+      if (recipient && !allowRequest(`verify-send:email:${recipient}`, 3, 10 * 60_000)) {
+        return res
+          .status(429)
+          .json({ error: "Too many codes for this address. Try again later." });
+      }
       const result = await sendApplicationEmailVerification({
         applicationId: String(req.params.id || ""),
         recipient: String(req.body?.recipient || ""),
@@ -553,7 +563,7 @@ export const admissionController = {
       const token = String(
         req.body?.token || req.body?.accessToken || req.query.token || req.query.accessToken || ""
       );
-      await admissionService.publicStatus(req.params.id, token);
+      await admissionService.publicDocumentAccess(req.params.id, token);
       const doc = await admissionService.addDocument(req.params.id, req.body);
       res.status(201).json(doc);
     } catch (err: any) {
@@ -574,7 +584,7 @@ export const admissionController = {
       const token = String(
         req.body?.token || req.body?.accessToken || req.query.token || req.query.accessToken || ""
       );
-      await admissionService.publicStatus(req.params.id, token);
+      await admissionService.publicDocumentAccess(req.params.id, token);
       const doc = await admissionService.confirmDocumentUpload(req.params.id, {
         ...req.body,
         uploadedBy: null,
@@ -616,7 +626,7 @@ export const admissionController = {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       const token = String(req.body?.token || req.body?.accessToken || "");
-      await admissionService.publicStatus(req.params.id, token);
+      await admissionService.publicDocumentAccess(req.params.id, token);
       const result = await admissionService.createDocumentUpload(req.params.id, req.body);
       res.json(result);
     } catch (err: any) {

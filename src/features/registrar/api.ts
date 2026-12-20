@@ -125,7 +125,10 @@ export const registrarApi = {
     api.post(`/api/applications/${applicationId}/entrance/decision`, data),
   revealTemporaryPassword: (userId: string) =>
     api.post(`/api/users/${userId}/temporary-password/reveal`),
-  completeEntrance: (applicationId: string, data: { entranceResult: string; entranceNotes?: string }) =>
+  completeEntrance: (
+    applicationId: string,
+    data: { entranceResult: string; entranceNotes?: string; admissionDecision?: string }
+  ) =>
     api.post(`/api/applications/${applicationId}/entrance-complete`, data),
   createEntranceFee: (applicationId: string, amount: number) =>
     api.post(`/api/applications/${applicationId}/create-entrance-fee`, { amount }),

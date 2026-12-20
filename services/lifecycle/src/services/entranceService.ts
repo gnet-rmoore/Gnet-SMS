@@ -1,6 +1,7 @@
 import prisma from "../lib/prisma";
 import { getIdentitySchool } from "../lib/identityClient";
 import {
+  canSelfScheduleEntrance,
   isEntranceSlotWithinPolicy,
   parseAdmissionPolicy,
   type AdmissionEntranceSlot,
@@ -292,6 +293,15 @@ export const entranceService = {
     const { app: preliminary, expiresAt } = await resolveByToken(token);
     assertEntranceMutable(preliminary);
     const policy = await loadPolicy(preliminary.schoolId);
+    // A school can reserve entrance scheduling for the registrar (A-03).
+    if (!canSelfScheduleEntrance(policy)) {
+      throw Object.assign(
+        new Error(
+          "Entrance scheduling is handled by the school office. Contact the school to book your entrance."
+        ),
+        { status: 403, code: "ENTRANCE_SCHEDULING_STAFF_ONLY" }
+      );
+    }
     const slot = policy.entranceSlots.find((s) => s.id === String(slotId || ""));
     if (!slot) throw Object.assign(new Error("Entrance slot not found"), { status: 404 });
     assertSlotBookable(policy, slot);

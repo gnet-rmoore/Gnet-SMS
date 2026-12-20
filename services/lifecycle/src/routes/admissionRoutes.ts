@@ -8,6 +8,18 @@ import {
   authenticateInternal,
 } from "../middleware/auth";
 import { resourceLoaders } from "../middleware/resourceLoaders";
+import { validateBody } from "../middleware/validate";
+import {
+  admissionCreateSchema,
+  admissionDocumentReviewSchema,
+  admissionDocumentSchema,
+  admissionEnrollSchema,
+  admissionEntranceCompleteSchema,
+  admissionEntranceFeeSchema,
+  admissionPatchSchema,
+  admissionTransitionSchema,
+  admissionWithdrawSchema,
+} from "../validation/admissionSchemas";
 import { admissionController } from "../controllers/admissionController";
 import { entranceController } from "../controllers/entranceController";
 import { entranceExamController } from "../controllers/entranceExamController";
@@ -45,6 +57,7 @@ router.post(
   authenticate,
   requireTenant,
   requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR"]),
+  validateBody(admissionCreateSchema),
   admissionController.createApplication
 );
 
@@ -101,6 +114,7 @@ router.patch(
   authenticate,
   requireCapability("action.admissions.manage", STAFF),
   requireResourceTenant(resourceLoaders.application),
+  validateBody(admissionPatchSchema),
   admissionController.updateApplication
 );
 
@@ -109,6 +123,7 @@ router.post(
   authenticate,
   requireCapability("action.admissions.manage", STAFF),
   requireResourceTenant(resourceLoaders.application),
+  validateBody(admissionTransitionSchema),
   admissionController.transition
 );
 
@@ -117,6 +132,7 @@ router.post(
   authenticate,
   requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR"]),
   requireResourceTenant(resourceLoaders.application),
+  validateBody(admissionEnrollSchema),
   admissionController.enroll
 );
 
@@ -125,6 +141,7 @@ router.post(
   authenticate,
   requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR"]),
   requireResourceTenant(resourceLoaders.application),
+  validateBody(admissionEntranceCompleteSchema),
   admissionController.completeEntrance
 );
 
@@ -141,6 +158,7 @@ router.delete(
   authenticate,
   requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR"]),
   requireResourceTenant(resourceLoaders.application),
+  validateBody(admissionWithdrawSchema.optional().default({})),
   admissionController.withdraw
 );
 
@@ -149,6 +167,7 @@ router.post(
   authenticate,
   requireCapability("action.admissions.manage", STAFF),
   requireResourceTenant(resourceLoaders.application),
+  validateBody(admissionDocumentSchema),
   admissionController.addDocument
 );
 
@@ -173,6 +192,7 @@ router.patch(
   authenticate,
   requireCapability("action.admissions.manage", STAFF),
   requireResourceTenant(resourceLoaders.application),
+  validateBody(admissionDocumentReviewSchema),
   admissionController.reviewDocument
 );
 
@@ -189,6 +209,7 @@ router.post(
   authenticate,
   requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "ACCOUNTANT"]),
   requireResourceTenant(resourceLoaders.application),
+  validateBody(admissionEntranceFeeSchema),
   admissionController.createEntranceFee
 );
 

@@ -97,7 +97,7 @@ model AdmissionApplication {
 
   @@index([schoolId])
   @@index([status])
-  @@index([schoolId, applicationNumber])
+  @@unique([schoolId, applicationNumber])
   @@index([schoolId, entranceSlotId])
   @@schema("lifecycle")
 }

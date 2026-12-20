@@ -98,5 +98,31 @@ assert(
 );
 assert(publicStatus.includes("data.checkoutToken"), "status UI sends the scoped checkout token");
 
+// A-18: sends are limited per recipient, not only per IP.
+assert(
+  controller.includes("verify-send:email:"),
+  "verification sends are also limited per recipient address (A-18)"
+);
+
+// A-17: race-free attempts, constant-time compare, no PII resend after verified.
+assert(
+  verificationService.includes("crypto.timingSafeEqual"),
+  "verification code hashes are compared in constant time (A-17)"
+);
+assert(
+  verificationService.includes("attempts: { lt: policy.parentEmailVerificationMaxAttempts }") &&
+    verificationService.includes("attempts: { increment: 1 }"),
+  "attempt counting is an atomic guarded increment (A-17)"
+);
+const alreadyVerifiedBlock = verificationService.slice(
+  verificationService.indexOf("if (existing) {"),
+  verificationService.indexOf("const record = await prisma.admissionEmailVerification.findFirst")
+);
+assert(
+  alreadyVerifiedBlock.length > 0 &&
+    !alreadyVerifiedBlock.includes("sendVerifiedApplicationDetails"),
+  "an already-verified email does not resend application details (A-17)"
+);
+
 console.log(failed === 0 ? "\nAll admission email verification checks passed." : `\n${failed} checks failed.`);
 if (failed) process.exit(1);

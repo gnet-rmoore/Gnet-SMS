@@ -21,6 +21,8 @@ export type AdmissionPolicy = {
   returningApplyEnabled: boolean;
   requireEntranceFee: boolean;
   requiredDocTypes: string[];
+  /** When true, required documents block enrollment (opt-in; A-02). */
+  enforceRequiredDocuments: boolean;
   requireClassroomOnEnroll: boolean;
   entranceFeeAmount: number;
   entranceSchedulingEnabled: boolean;
@@ -49,6 +51,7 @@ export const DEFAULT_ADMISSION_POLICY: AdmissionPolicy = {
   requireEntranceFee: false,
   /** Student admission documents are optional — never block enroll by default. */
   requiredDocTypes: [],
+  enforceRequiredDocuments: false,
   requireClassroomOnEnroll: false,
   entranceFeeAmount: 0,
   entranceSchedulingEnabled: false,
@@ -160,8 +163,12 @@ export function parseAdmissionPolicy(raw: string | null | undefined): AdmissionP
     publicApplyEnabled: parsed.publicApplyEnabled !== false,
     returningApplyEnabled: parsed.returningApplyEnabled !== false,
     requireEntranceFee: Boolean(parsed.requireEntranceFee),
-    // Product rule (2026-07-29): admission documents never block enroll.
-    requiredDocTypes: [],
+    // Policy-driven: a school that lists required documents gets them enforced
+    // at enrollment (A-02). Empty by default.
+    requiredDocTypes: Array.isArray(parsed.requiredDocTypes)
+      ? parsed.requiredDocTypes.map((doc) => String(doc || "").trim()).filter(Boolean)
+      : [],
+    enforceRequiredDocuments: parsed.enforceRequiredDocuments === true,
     requireClassroomOnEnroll: Boolean(parsed.requireClassroomOnEnroll),
     entranceFeeAmount: Number(parsed.entranceFeeAmount) || 0,
     entranceSchedulingEnabled: parsed.entranceSchedulingEnabled === true,
@@ -200,9 +207,17 @@ export function mergeAdmissionPolicy(
     ...DEFAULT_ADMISSION_POLICY,
     ...rawPolicyObject(currentRaw),
     ...(incoming as Record<string, unknown>),
-    // Documents remain optional regardless of stored / patched lists.
-    requiredDocTypes: [],
   };
+  if (incoming.requiredDocTypes !== undefined) {
+    next.requiredDocTypes = Array.isArray(incoming.requiredDocTypes)
+      ? (incoming.requiredDocTypes as unknown[])
+          .map((doc) => String(doc || "").trim())
+          .filter(Boolean)
+      : [];
+  }
+  if (incoming.enforceRequiredDocuments !== undefined) {
+    next.enforceRequiredDocuments = incoming.enforceRequiredDocuments === true;
+  }
   if (incoming.publicApplyEnabled !== undefined) {
     next.publicApplyEnabled = Boolean(incoming.publicApplyEnabled);
   }

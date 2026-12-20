@@ -509,7 +509,11 @@ export function usePageActions(deps: PageActionsDeps) {
     }
   };
 
-  const handleCompleteEntrance = async (entranceResult: string, entranceNotes?: string) => {
+  const handleCompleteEntrance = async (
+    entranceResult: string,
+    entranceNotes?: string,
+    admissionDecision?: string
+  ) => {
     if (!selectedApp) return;
     setSubmitting(true);
     setErrorMessage("");
@@ -518,6 +522,7 @@ export function usePageActions(deps: PageActionsDeps) {
       const updated = await registrarApi.completeEntrance(selectedApp.id, {
         entranceResult,
         entranceNotes,
+        admissionDecision,
       });
       setSelectedApp((prev: any) => (prev ? { ...prev, ...updated } : prev));
       setSuccessMessage(t("admissions.toast.entranceCompleted", {

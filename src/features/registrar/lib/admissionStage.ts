@@ -15,6 +15,7 @@ export type StageSnapshot = Pick<
   nextAction: Record<string, unknown> | null;
   entranceResult: string;
   entranceNotes: string;
+  admissionDecision: string;
 };
 
 export type AdmissionStageView = {

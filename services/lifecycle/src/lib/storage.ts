@@ -117,6 +117,19 @@ async function ensureBucket(s3: S3Client) {
   bucketReady = true;
 }
 
+/**
+ * One S3 key segment: no slashes, dots or traversal, bounded length.
+ * `docType` and ids come from clients, so they must never shape the path (A-15).
+ */
+export function safeStorageSegment(value: unknown, fallback = "OTHER"): string {
+  const segment = String(value ?? "")
+    .trim()
+    .replace(/[^A-Za-z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
+  return segment || fallback;
+}
+
 export type PresignResult = {
   uploadUrl: string;
   fileUrl: string;
@@ -137,7 +150,13 @@ export async function createAdmissionUploadUrl(opts: {
   mimeType: string;
 }): Promise<PresignResult> {
   const safeName = opts.fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120);
-  const storageKey = `admissions/${opts.schoolId}/${opts.applicationId}/${opts.docType}/${Date.now()}-${safeName}`;
+  const safeSchool = safeStorageSegment(opts.schoolId, "school");
+  const safeApplication = safeStorageSegment(opts.applicationId, "application");
+  const safeDocType = safeStorageSegment(opts.docType, "OTHER").toUpperCase();
+  const storageKey = `admissions/${safeSchool}/${safeApplication}/${safeDocType}/${Date.now()}-${safeName}`;
+  if (!storageKey.startsWith(`admissions/${safeSchool}/`)) {
+    throw new Error("Invalid admission storage key");
+  }
   const expiresIn = 900;
   const s3 = getClient();
 
@@ -165,6 +184,18 @@ export async function createAdmissionUploadUrl(opts: {
     : `s3://${BUCKET}/${storageKey}`;
 
   return { uploadUrl, fileUrl, storageKey, expiresIn, scanStatus: "PENDING_SCAN" };
+}
+
+/**
+ * Canonical URL for a stored admission object. Matches what
+ * createAdmissionUploadUrl returns, so confirm can require an exact match
+ * instead of trusting client text (A-14).
+ */
+export function admissionFileUrl(storageKey: string): string {
+  const key = String(storageKey || "").trim();
+  if (!key) return "";
+  if (!getClient()) return `local://${key}`;
+  return PUBLIC_BASE ? `${PUBLIC_BASE}/${BUCKET}/${key}` : `s3://${BUCKET}/${key}`;
 }
 
 /**

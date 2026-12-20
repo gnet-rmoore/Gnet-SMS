@@ -18,6 +18,8 @@ export type AdmissionPolicy = {
   returningApplyEnabled: boolean;
   requireEntranceFee: boolean;
   requiredDocTypes: string[];
+  /** When true, required documents block enrollment (opt-in; A-02). */
+  enforceRequiredDocuments: boolean;
   requireClassroomOnEnroll: boolean;
   entranceFeeAmount: number;
   applyBackgroundUrl?: string;
@@ -69,8 +71,9 @@ export const DEFAULT_ADMISSION_POLICY: AdmissionPolicy = {
   publicApplyEnabled: true,
   returningApplyEnabled: true,
   requireEntranceFee: false,
-  /** Student admission documents are optional — never block enroll by default. */
+  /** Student admission documents are optional unless a school opts in. */
   requiredDocTypes: [],
+  enforceRequiredDocuments: false,
   requireClassroomOnEnroll: false,
   entranceFeeAmount: 0,
   applyBackgroundUrl: "",
@@ -86,7 +89,7 @@ export const DEFAULT_ADMISSION_POLICY: AdmissionPolicy = {
   entranceMode: "ON_CAMPUS",
   entranceOnCampusEnabled: true,
   entranceOnlineEnabled: false,
-  entranceSchedulingMode: "REGISTRAR_ONLY",
+  entranceSchedulingMode: "SELF_SERVICE",
   entranceRequiresSubjects: true,
   onlineEntranceInstructions: null,
   entrancePassingScorePercent: 50,
@@ -130,8 +133,38 @@ export function isEntranceSlotWithinPolicy(
   return policy.entranceAvailableWeekdays.includes(weekday);
 }
 
-export function parseAdmissionPolicy(raw: unknown): AdmissionPolicy {
-  let parsed: any = {};
+/** Entrance percent and whether it clears the policy's passing mark (A-03). */
+export function entranceScoreOutcome(input: {
+  obtained?: number | string | null;
+  total?: number | string | null;
+  passingScorePercent?: number | null;
+}): { percent: number; threshold: number; belowPassing: boolean } | null {
+  const present = (value: unknown) =>
+    value !== null && value !== undefined && String(value).trim() !== "";
+  if (
+    !present(input.obtained) ||
+    !present(input.total) ||
+    !present(input.passingScorePercent)
+  ) {
+    return null;
+  }
+  const obtained = Number(input.obtained);
+  const total = Number(input.total);
+  const threshold = Number(input.passingScorePercent);
+  if (!Number.isFinite(obtained) || !Number.isFinite(total) || total <= 0) return null;
+  if (!Number.isFinite(threshold) || threshold <= 0) return null;
+  const percent = Math.round((obtained / total) * 1000) / 10;
+  return { percent, threshold, belowPassing: percent < threshold };
+}
+
+/** Whether applicants may book their own entrance slot (A-03). */
+export function canSelfScheduleEntrance(policy: {
+  entranceSchedulingMode?: string | null;
+}): boolean {
+  return String(policy?.entranceSchedulingMode || "").toUpperCase() !== "REGISTRAR_ONLY";
+}
+
+export function parseAdmissionPolicy(raw: unknown): AdmissionPolicy {  let parsed: any = {};
   if (typeof raw === "string" && raw.trim()) {
     try {
       parsed = JSON.parse(raw);
@@ -141,7 +174,11 @@ export function parseAdmissionPolicy(raw: unknown): AdmissionPolicy {
   } else if (raw && typeof raw === "object") {
     parsed = raw;
   }
-  const docs: string[] = [];
+  const docs: string[] = Array.isArray(parsed.requiredDocTypes)
+    ? parsed.requiredDocTypes
+        .map((doc: unknown) => String(doc || "").trim())
+        .filter(Boolean)
+    : [];
   return {
     publicApplyEnabled:
       parsed.publicApplyEnabled !== undefined
@@ -155,8 +192,10 @@ export function parseAdmissionPolicy(raw: unknown): AdmissionPolicy {
       parsed.requireEntranceFee !== undefined
         ? Boolean(parsed.requireEntranceFee)
         : DEFAULT_ADMISSION_POLICY.requireEntranceFee,
-    // Product rule (2026-07-29): admission documents never block enroll.
+    // Policy-driven (A-02): enforced at enrollment only when the school lists docs.
     requiredDocTypes: docs,
+    // Opt-in so no in-flight application is suddenly blocked by a stored list.
+    enforceRequiredDocuments: parsed.enforceRequiredDocuments === true,
     requireClassroomOnEnroll:
       parsed.requireClassroomOnEnroll !== undefined
         ? Boolean(parsed.requireClassroomOnEnroll)
@@ -208,7 +247,7 @@ export function parseAdmissionPolicy(raw: unknown): AdmissionPolicy {
         ? Boolean(parsed.entranceOnlineEnabled)
         : DEFAULT_ADMISSION_POLICY.entranceOnlineEnabled,
     entranceSchedulingMode:
-      parsed.entranceSchedulingMode === "SELF_SERVICE" ? "SELF_SERVICE" : "REGISTRAR_ONLY",
+      parsed.entranceSchedulingMode === "REGISTRAR_ONLY" ? "REGISTRAR_ONLY" : "SELF_SERVICE",
     entranceRequiresSubjects:
       parsed.entranceRequiresSubjects !== undefined
         ? Boolean(parsed.entranceRequiresSubjects)

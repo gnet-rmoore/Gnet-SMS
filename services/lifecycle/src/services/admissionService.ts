@@ -7,6 +7,7 @@ import {
   removeStudentSeat,
   getClassroomById,
   getHomeroomPlacedStudentIds,
+  fetchGradeLevelsForSchool,
   resolveStudentNextGrade,
 } from "../lib/classroomClient";
 import {
@@ -17,6 +18,7 @@ import {
 } from "../domain/admissionStates";
 import {
   parseAdmissionPolicy,
+  entranceScoreOutcome,
   isEnrollableStatus,
   parseApplicationNotes,
   applicantTypeFromNotes,
@@ -28,6 +30,7 @@ import { getParentChildIds } from "../lib/identityClient";
 import { nextActionFor } from "../domain/admissionFunnel";
 import { normalizeParentEmails, MAX_PARENT_CONTACTS } from "../lib/applicationEmail";
 import { recordAdmissionEvent, type AdmissionActor } from "../lib/admissionAudit";
+import { withoutSensitiveKeys } from "../lib/redaction";
 import { createFeeCheckoutToken, verifyFeeCheckoutToken } from "../lib/tokenSigning";
 import { entranceService } from "./entranceService";
 import {
@@ -134,13 +137,7 @@ function parseParentContacts(value: unknown) {
 
 /** Drop bearer-token material before an application row leaves the service. */
 function redactApplicationTokens<T extends Record<string, any>>(row: T): T {
-  if (!row) return row;
-  const { accessToken, entranceToken, statusTokenHash, entranceTokenHash, ...safe } = row as any;
-  void accessToken;
-  void entranceToken;
-  void statusTokenHash;
-  void entranceTokenHash;
-  return safe as T;
+  return withoutSensitiveKeys(row);
 }
 
 /** ARTS | SCIENCE | null - the only values the stream field accepts. */
@@ -187,7 +184,8 @@ async function assertClassroomAvailable(schoolId: string, classroomId: string, g
   if (!room) {
     throw Object.assign(new Error("Classroom not found"), { status: 404, code: "CLASSROOM_NOT_FOUND" });
   }
-  if (room.schoolId && room.schoolId !== schoolId) {
+  // Strict: a classroom without a school id cannot be proven to be ours (A-23).
+  if (room.schoolId !== schoolId) {
     throw Object.assign(new Error("Classroom does not belong to this school"), {
       status: 400,
       code: "CLASSROOM_SCHOOL_MISMATCH",
@@ -210,6 +208,24 @@ async function assertClassroomAvailable(schoolId: string, classroomId: string, g
     });
   }
   return room;
+}
+
+/**
+ * A referenced grade level must belong to the application's school (A-23).
+ * An empty list means Academic is unreachable or has none configured, so we
+ * cannot prove a mismatch - do not block the application for that.
+ */
+async function assertGradeLevelInSchool(schoolId: string, gradeLevelId?: string | null) {
+  const id = String(gradeLevelId || "").trim();
+  if (!id || id === "pending-assignment") return;
+  const levels = await fetchGradeLevelsForSchool(schoolId);
+  if (!levels.length) return;
+  if (!levels.some((level) => level.id === id)) {
+    throw Object.assign(new Error("Grade level does not belong to this school"), {
+      status: 400,
+      code: "GRADE_LEVEL_SCHOOL_MISMATCH",
+    });
+  }
 }
 
 /**
@@ -429,7 +445,10 @@ async function loadSchoolPolicy(schoolId: string): Promise<AdmissionPolicy> {
 }
 
 /** A completed entrance with a positive decision is the minimum evidence for approval. */
-function assertEntranceComplete(app: any) {
+function assertEntranceComplete(
+  app: any,
+  opts: { passingScorePercent?: number } = {}
+) {
   const completed =
     String(app?.entranceStatus || "").toUpperCase() === "COMPLETED" &&
     Boolean(app?.entranceCompletedAt);
@@ -438,6 +457,26 @@ function assertEntranceComplete(app: any) {
     throw Object.assign(
       new Error("A completed entrance exam with an admission decision is required"),
       { status: 409, code: "ENTRANCE_REQUIRED" }
+    );
+  }
+  // The school's passing mark is policy, not decoration (A-03). Only applies
+  // when the result carries marks; a decision can still be waived explicitly.
+  const outcome = entranceScoreOutcome({
+    obtained: app?.entranceObtainedMarks,
+    total: app?.entranceTotalMarks,
+    passingScorePercent: opts.passingScorePercent,
+  });
+  if (outcome?.belowPassing) {
+    throw Object.assign(
+      new Error(
+        `The entrance score (${outcome.percent}%) is below the school's passing mark (${outcome.threshold}%). Waive the entrance or review the decision first.`
+      ),
+      {
+        status: 409,
+        code: "ENTRANCE_BELOW_PASSING",
+        percent: outcome.percent,
+        threshold: outcome.threshold,
+      }
     );
   }
 }
@@ -450,6 +489,34 @@ async function assertParentEmailVerified(applicationId: string) {
       code: "EMAIL_NOT_VERIFIED",
     });
   }
+}
+
+/**
+ * Create an application with a unique application number. The generated
+ * suffix can collide and the (schoolId, applicationNumber) unique index
+ * rejects the loser, so retry with a fresh number (A-11).
+ */
+async function createWithUniqueApplicationNumber(
+  schoolId: string,
+  create: (applicationNumber: string) => Promise<any>
+): Promise<any> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      return await create(generateApplicationNumber(schoolId));
+    } catch (err: any) {
+      const target = String(err?.meta?.target || "");
+      const isApplicationNumberCollision =
+        err?.code === "P2002" &&
+        (target.includes("applicationNumber") ||
+          (!target && String(err?.message || "").includes("applicationNumber")));
+      if (isApplicationNumberCollision) continue;
+      throw err;
+    }
+  }
+  throw Object.assign(new Error("Could not allocate a unique application number"), {
+    status: 503,
+    code: "APPLICATION_NUMBER_RETRY",
+  });
 }
 
 export const admissionService = {
@@ -670,28 +737,48 @@ export const admissionService = {
   async completeEntrance(applicationId: string, data: any, completedBy?: string) {
     const app = await prisma.admissionApplication.findUnique({ where: { id: applicationId } });
     if (!app) throw Object.assign(new Error("Application not found"), { status: 404 });
-    const result = String(data?.entranceResult || "SAT").toUpperCase();
+    // No silent defaults: an entrance completion is a real decision and must
+    // carry the result, the decision and a reason (A-24).
+    const rawResult = String(data?.entranceResult || "").trim().toUpperCase();
+    if (!rawResult) {
+      throw Object.assign(new Error("An entrance result is required"), {
+        status: 400,
+        code: "ENTRANCE_RESULT_REQUIRED",
+      });
+    }
+    const result = rawResult;
     if (!["SAT", "EXEMPT", "PASSED", "NOT_PASSED"].includes(result)) {
       throw Object.assign(new Error("Invalid entrance result"), {
         status: 400,
         code: "INVALID_ENTRANCE_RESULT",
       });
     }
-    const requestedDecision = String(data?.admissionDecision || "").toUpperCase();
-    if (requestedDecision && !["ADMITTED", "NOT_ADMITTED"].includes(requestedDecision)) {
+    const requestedDecision = String(data?.admissionDecision || "").trim().toUpperCase();
+    if (!requestedDecision) {
+      throw Object.assign(new Error("An admission decision is required"), {
+        status: 400,
+        code: "ADMISSION_DECISION_REQUIRED",
+      });
+    }
+    if (!["ADMITTED", "NOT_ADMITTED"].includes(requestedDecision)) {
       throw Object.assign(new Error("Invalid admission decision"), {
         status: 400,
         code: "INVALID_ADMISSION_DECISION",
       });
     }
-    const admissionDecision =
-      requestedDecision ||
-      (result === "NOT_PASSED" ? "NOT_ADMITTED" : "ADMITTED");
+    const admissionDecision = requestedDecision;
     if (result === "NOT_PASSED" && admissionDecision === "ADMITTED") {
       throw Object.assign(
         new Error("A failed entrance cannot be marked admitted here; use the entrance decision with an override"),
         { status: 400, code: "INVALID_ADMISSION_DECISION" }
       );
+    }
+    const entranceNotes = String(data?.entranceNotes || "").trim();
+    if (entranceNotes.length < 10) {
+      throw Object.assign(new Error("Give a reason of at least 10 characters"), {
+        status: 400,
+        code: "REASON_REQUIRED",
+      });
     }
     const status = String(app.status || "").toUpperCase();
     if (!canCompleteEntrance(status)) {
@@ -728,7 +815,7 @@ export const admissionService = {
         entranceCompletedAt: new Date(),
         entranceResult: result,
         entranceCompletedBy: completedBy || null,
-        entranceNotes: String(data?.entranceNotes || "").trim() || app.entranceNotes,
+        entranceNotes,
         admissionDecision,
         ...(isEnrolled
           ? { reviewedBy: completedBy || app.reviewedBy, reviewedAt: new Date() }
@@ -859,6 +946,7 @@ export const admissionService = {
     gender = ["MALE", "FEMALE", "OTHER"].includes(normalizedGender) ? normalizedGender : "MALE";
     if (address != null) address = String(address).slice(0, 500);
     gradeLevelId = String(gradeLevelId || "pending-assignment").slice(0, 100);
+    await assertGradeLevelInSchool(schoolId, gradeLevelId);
 
     const suppliedNotes =
       source === "PUBLIC"
@@ -885,11 +973,11 @@ export const admissionService = {
       await assertClassroomAvailable(schoolId, String(data.classroomId), gradeLevelId);
     }
 
-    return prisma.admissionApplication
-      .create({
+    return createWithUniqueApplicationNumber(schoolId, (applicationNumber) =>
+      prisma.admissionApplication.create({
         data: {
           schoolId,
-          applicationNumber: generateApplicationNumber(schoolId),
+          applicationNumber,
           studentIdNumber,
           studentName,
           studentEmail: null,
@@ -919,7 +1007,7 @@ export const admissionService = {
           matchedStudentUserId,
         },
       })
-      .then(async (app) => {
+    ).then(async (app) => {
         await recordAdmissionEvent({
           schoolId,
           applicationId: app.id,
@@ -1053,7 +1141,11 @@ export const admissionService = {
     if (target === "APPROVED" || target === "FEE_PENDING") {
       const policy = await loadSchoolPolicy(current.schoolId);
       if (opts.waiveEntrance) assertCanWaive(actor, { waiveEntrance: true });
-      if (policy.entranceRequired && !opts.waiveEntrance) assertEntranceComplete(current);
+      if (policy.entranceRequired && !opts.waiveEntrance) {
+        assertEntranceComplete(current, {
+          passingScorePercent: policy.entrancePassingScorePercent,
+        });
+      }
       if (target === "APPROVED" && emailVerificationRequired(policy)) {
         await assertParentEmailVerified(current.id);
       }
@@ -1176,7 +1268,9 @@ export const admissionService = {
     const policy = opts.policy || (await loadSchoolPolicy(app.schoolId));
 
     if (policy.entranceRequired && !opts.waiveEntrance) {
-      assertEntranceComplete(app);
+      assertEntranceComplete(app, {
+        passingScorePercent: policy.entrancePassingScorePercent,
+      });
     }
     if (emailVerificationRequired(policy)) {
       await assertParentEmailVerified(app.id);
@@ -1198,17 +1292,25 @@ export const admissionService = {
       }
     }
 
-    if (!opts.waiveDocs && policy.requiredDocTypes?.length) {
+    if (
+      !opts.waiveDocs &&
+      policy.enforceRequiredDocuments &&
+      policy.requiredDocTypes?.length
+    ) {
       const docs = app.admissionDocuments || (await prisma.admissionDocument.findMany({ where: { applicationId: app.id } }));
-      for (const docType of policy.requiredDocTypes) {
-        const ok = docs.some((d: any) => d.docType === docType && d.status === "APPROVED");
-        if (!ok) {
-          throw Object.assign(new Error(`Required document missing or unapproved: ${docType}`), {
+      const missing = policy.requiredDocTypes.filter(
+        (docType) => !docs.some((d: any) => d.docType === docType && d.status === "APPROVED")
+      );
+      if (missing.length) {
+        throw Object.assign(
+          new Error(`Required document(s) missing or unapproved: ${missing.join(", ")}`),
+          {
             status: 400,
             code: "DOCS_REQUIRED",
-            docType,
-          });
-        }
+            docTypes: missing,
+            docType: missing[0],
+          }
+        );
       }
     }
 
@@ -1669,7 +1771,10 @@ export const admissionService = {
           code: "STORAGE_KEY_NOT_ALLOWED",
         });
       }
-      if (!fileUrl.includes(storageKey)) {
+      const { admissionFileUrl } = await import("../lib/storage");
+      // Exact canonical URL, not a substring: a client cannot point the row at
+      // another host while mentioning the key.
+      if (fileUrl !== admissionFileUrl(storageKey)) {
         throw Object.assign(new Error("File URL does not match the uploaded object"), {
           status: 400,
           code: "FILE_URL_MISMATCH",
@@ -1688,16 +1793,18 @@ export const admissionService = {
       });
     }
 
-    // Clients never choose the review status: only the review endpoint may approve/reject.
-    let status = "UPLOADED";
-    if (data.scanStatus === "PENDING_SCAN" || data.runScan) {
-      const { runVirusScan } = await import("../lib/storage");
-      const scan = await runVirusScan(storageKey || fileUrl);
-      if (scan === "INFECTED") {
-        throw Object.assign(new Error("File failed virus scan"), { status: 400, code: "VIRUS_DETECTED" });
-      }
-      status = "UPLOADED";
+    // Clients never choose the review status, and the scan always runs: a
+    // document is only accepted after a clean verdict (A-14). Without a
+    // scanner, production fails closed inside runVirusScan.
+    const { runVirusScan } = await import("../lib/storage");
+    const scan = await runVirusScan(storageKey || fileUrl);
+    if (scan === "INFECTED") {
+      throw Object.assign(new Error("File failed virus scan"), {
+        status: 400,
+        code: "VIRUS_DETECTED",
+      });
     }
+    const status = "UPLOADED";
 
     if (upload) {
       // Consume exactly once: two concurrent confirms must not create two documents.
@@ -1814,22 +1921,30 @@ export const admissionService = {
     }
     const app = await prisma.admissionApplication.findUnique({ where: { id: applicationId } });
     if (!app) return null;
-    // Never advance an application via an unrelated fee id.
-    if (app.feePaymentId && app.feePaymentId !== feeId) {
+    // The callback payload is not trusted: the fee must exist, be PAID and
+    // belong to this application before anything advances (A-26).
+    const fee = await getFee(feeId);
+    if (!fee) {
+      throw Object.assign(new Error("Fee not found"), {
+        status: 404,
+        code: "FEE_NOT_FOUND",
+      });
+    }
+    const feeApplicationId = String((fee as any)?.applicationId || "");
+    if (
+      (feeApplicationId && feeApplicationId !== app.id) ||
+      (app.feePaymentId && app.feePaymentId !== feeId)
+    ) {
       throw Object.assign(new Error("Fee does not belong to this application"), {
         status: 409,
         code: "FEE_APPLICATION_MISMATCH",
       });
     }
-    if (!app.feePaymentId) {
-      const fee = await getFee(feeId);
-      const feeApplicationId = String((fee as any)?.applicationId || "");
-      if (!fee || feeApplicationId !== app.id) {
-        throw Object.assign(new Error("Fee does not belong to this application"), {
-          status: 409,
-          code: "FEE_APPLICATION_MISMATCH",
-        });
-      }
+    if (String((fee as any)?.status || "").toUpperCase() !== "PAID") {
+      throw Object.assign(new Error("The fee is not paid yet"), {
+        status: 409,
+        code: "FEE_NOT_PAID",
+      });
     }
     if (app.status === "FEE_PENDING") {
       const claimed = await prisma.admissionApplication.updateMany({
@@ -1925,6 +2040,12 @@ export const admissionService = {
         status: "WITHDRAWN",
         reviewedAt: new Date(),
         reviewedBy: opts.actor?.id ?? null,
+        // A withdrawn applicant no longer holds an entrance slot, so it can be
+        // booked by someone else (A-25, A-10). A completed entrance keeps its
+        // historical slot.
+        ...(app.entranceCompletedAt
+          ? {}
+          : { entranceSlotId: null, entranceScheduledAt: null }),
         notes: opts.reason
           ? appendStatusReason(app.notes, "WITHDRAWN", opts.reason)
           : app.notes,
@@ -1973,6 +2094,21 @@ export const admissionService = {
       return formatPublicStatus(app, { minimal: true });
     }
     return formatPublicStatus(app);
+  },
+
+  /**
+   * Document writes need the application's own status token. The fee checkout
+   * token is a payment convenience and must never authorize uploads (A-13).
+   */
+  async publicDocumentAccess(id: string, rawToken: string) {
+    const app = await prisma.admissionApplication.findUnique({
+      where: { id },
+      select: { id: true, statusTokenHash: true },
+    });
+    if (!app || !tokenHashMatches(app.statusTokenHash, rawToken)) {
+      throw Object.assign(new Error("Not found"), { status: 404 });
+    }
+    return app;
   },
 
   async publicStatusByReference(schoolId: string, applicationNumber: string) {
