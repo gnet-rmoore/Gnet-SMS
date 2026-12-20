@@ -255,13 +255,19 @@ export const onlineExamApi = {
       durationMinutes: number | null;
     }>,
 
+  // The demo token goes in a header, never the URL (P-06).
   getDemoPreview: (demoToken: string) =>
-    api.get(`/api/exams/demo/${encodeURIComponent(demoToken)}`),
+    api.get("/api/exams/demo", { headers: { "x-demo-token": demoToken } }),
 
   scoreDemoPreview: (
     demoToken: string,
     answers: { questionId: string; selectedChoiceId?: string | null; textAnswer?: string | null }[]
-  ) => api.post(`/api/exams/demo/${encodeURIComponent(demoToken)}/score`, { answers }),
+  ) =>
+    api.post(
+      "/api/exams/demo/score",
+      { answers },
+      { headers: { "x-demo-token": demoToken } }
+    ),
 
   scoreSamplePreview: (
     answers: { questionId: string; selectedChoiceId?: string | null; textAnswer?: string | null }[]

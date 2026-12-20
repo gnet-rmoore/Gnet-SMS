@@ -80,21 +80,46 @@ router.post(
   authenticate,
   requireRoles(EXAM_WRITE_ROLES),
   requireResourceTenant(resourceLoaders.exam),
+  // Teachers may only demo exams whose paper they authored (EP-33/P-06).
+  requirePaperAuthor(),
+  async (req, res, next) => {
+    const user = (req as any).user;
+    const ok = await rlOrPass(`demo-create:${user?.id || req.ip}`, 10, 60, req, res, {
+      failClosed: true,
+    });
+    if (ok) next();
+  },
   onlineExamController.createDemoLink
 );
 
+// The token travels in the `x-demo-token` header, never the URL, so it cannot
+// end up in access logs or proxies (P-06).
 router.get(
-  "/api/exams/demo/:token",
+  "/api/exams/demo",
   authenticate,
   requireRoles(["STUDENT"]),
+  async (req, res, next) => {
+    const user = (req as any).user;
+    const ok = await rlOrPass(`demo-view:${user?.id || req.ip}`, 30, 60, req, res, {
+      failClosed: true,
+    });
+    if (ok) next();
+  },
   onlineExamController.getDemoPreview
 );
 
 router.post(
-  "/api/exams/demo/:token/score",
+  "/api/exams/demo/score",
   authenticate,
   requireRoles(["STUDENT"]),
   validateBody(onlineExamPreviewScoreSchema),
+  async (req, res, next) => {
+    const user = (req as any).user;
+    const ok = await rlOrPass(`demo-score:${user?.id || req.ip}`, 20, 60, req, res, {
+      failClosed: true,
+    });
+    if (ok) next();
+  },
   onlineExamController.scoreDemoPreview
 );
 

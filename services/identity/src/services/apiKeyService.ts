@@ -197,6 +197,7 @@ export const apiKeyService = {
 
     const accessToken = jwt.sign(
       {
+        tokenUse: "access",
         id: `apikey:${hit.id}`,
         role: "API_CLIENT",
         schoolId: hit.schoolId,

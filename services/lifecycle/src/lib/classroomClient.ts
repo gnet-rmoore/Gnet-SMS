@@ -36,6 +36,27 @@ export async function listClassroomMembers(
   }
 }
 
+/**
+ * Membership lookup that distinguishes an outage from "no members": callers
+ * that decide whether to release a seat must never treat a failed fetch as
+ * "the student was not a member".
+ */
+export async function listClassroomMembersStrict(
+  classroomId: string
+): Promise<Array<{ userId: string; role: string }>> {
+  const res = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members`, {
+    headers: headers(),
+  });
+  if (!res.ok) {
+    throw Object.assign(new Error(`Classroom members lookup failed: ${res.status}`), {
+      status: res.status,
+      code: "CLASSROOM_MEMBERS_UNAVAILABLE",
+    });
+  }
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
 /** Student userIds placed in at least one homeroom (non-subject) class group. */
 export async function getHomeroomPlacedStudentIds(schoolId: string): Promise<Set<string>> {
   const classrooms = await listSchoolClassrooms(schoolId);

@@ -133,6 +133,7 @@ export const authService = {
 
       const accessToken = jwt.sign(
         {
+          tokenUse: "access",
           id: user.id,
           email: user.email,
           role: user.role,
@@ -207,7 +208,8 @@ export const authService = {
       }
       const platformRole = normalizeSaPlatformRole(user.platformRole);
       const accessToken = jwt.sign(
-        { id: user.id, email: user.email, role: user.role, platformRole, authMethod },
+        {
+          tokenUse: "access", id: user.id, email: user.email, role: user.role, platformRole, authMethod },
         getSuperAdminJwtSecret(),
         { expiresIn: ACCESS_TOKEN_TTL }
       );
@@ -267,6 +269,7 @@ export const authService = {
     const refreshClaims = impersonationClaimsForRefresh(impersonation);
     const accessToken = jwt.sign(
       {
+        tokenUse: "access",
         id: user.id,
         email: user.email,
         role: user.role,
@@ -327,6 +330,7 @@ export const authService = {
     const commercial = resolvedSchoolId ? await getSchoolCommercialContext(resolvedSchoolId) : null;
     const accessToken = jwt.sign(
       {
+        tokenUse: "access",
         id: user.id,
         email: user.email,
         role: user.role,
@@ -450,7 +454,8 @@ export const authService = {
       const platformRole = normalizeSaPlatformRole(user.platformRole);
       const capabilities = capabilitiesForSaRole(platformRole);
       const accessToken = jwt.sign(
-        { id: user.id, email: user.email, role: user.role, platformRole, authMethod: "PASSWORD" },
+        {
+          tokenUse: "access", id: user.id, email: user.email, role: user.role, platformRole, authMethod: "PASSWORD" },
         getSuperAdminJwtSecret(),
         { expiresIn: ACCESS_TOKEN_TTL }
       );

@@ -11,7 +11,17 @@ import { getJwtAccessSecret } from "../middleware/auth";
  * The token is a signed JWT so it is stateless — no schema change, no cleanup
  * job — while still being unforgeable and self-expiring.
  */
-export const DEMO_LINK_TTL_SECONDS = 24 * 60 * 60;
+/**
+ * Demo links are bearer credentials handed to students: keep them short-lived.
+ * The env override is clamped to 5 minutes .. 24 hours.
+ */
+export const DEFAULT_DEMO_LINK_TTL_SECONDS = 4 * 60 * 60;
+
+export function demoLinkTtlSeconds(): number {
+  const raw = Number(process.env.DEMO_LINK_TTL_SECONDS);
+  if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_DEMO_LINK_TTL_SECONDS;
+  return Math.min(Math.max(Math.floor(raw), 300), 24 * 60 * 60);
+}
 
 /**
  * Demo links are signed with a secret derived from the access secret, never the
@@ -40,12 +50,13 @@ function demoError(message: string, status = 400) {
 }
 
 export function createDemoToken(examId: string, schoolId: string) {
+  const ttlSeconds = demoLinkTtlSeconds();
   const token = jwt.sign(
     { typ: "demo" as const, examId, schoolId },
     demoSecret(),
-    { expiresIn: DEMO_LINK_TTL_SECONDS }
+    { expiresIn: ttlSeconds }
   );
-  const expiresAt = new Date(Date.now() + DEMO_LINK_TTL_SECONDS * 1000).toISOString();
+  const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
   return { demoToken: token, expiresAt };
 }
 

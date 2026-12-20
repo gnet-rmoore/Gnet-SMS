@@ -73,7 +73,10 @@ function questionTypeLabel(type: string, t: any) {
 
 export default function OnlineExamPreviewPage() {
   const { t } = useTranslation(["pages", "common"]);
-  const { examId, demoToken } = useParams();
+  const { examId } = useParams();
+  // Demo tokens live in the URL fragment so they are never logged or sent as referrers.
+  const demoToken =
+    typeof window !== "undefined" ? window.location.hash.replace(/^#/, "") || undefined : undefined;
   const { school } = useAuthStore();
   const isDemo = !!demoToken;
   const isSample = !examId && !isDemo;

@@ -173,6 +173,10 @@ export const Registrar = () => {
         total: number;
         byStatus: Record<string, number>;
         waitlisted: number;
+        stageMetrics?: {
+          completed: Record<string, { samples: number; averageMs: number }>;
+          current: Record<string, { count: number; averageMs: number; oldestMs: number }>;
+        } | null;
       }>;
     },
   });
@@ -411,6 +415,7 @@ export const Registrar = () => {
               approvedAppsCount={approvedAppsCount}
               classroomsCount={classroomsCount}
               funnelByStatus={funnelByStatus}
+              stageMetrics={funnelQuery.data?.stageMetrics ?? null}
               gradeLevels={gradeLevels}
               pendingAppsCount={pendingAppsCount}
               recentApplications={recentAppsQuery.data ?? []}

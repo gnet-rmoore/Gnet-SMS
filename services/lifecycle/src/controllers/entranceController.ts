@@ -1,10 +1,10 @@
 import type { Request, Response } from "express";
 import { entranceService } from "../services/entranceService";
-import { allowRequest } from "../domain/admissionReporting";
+import { allowRequestShared } from "../lib/rateLimit";
 
-function limited(req: Request, res: Response, key: string, limit: number): boolean {
+async function limited(req: Request, res: Response, key: string, limit: number): Promise<boolean> {
   const ip = String(req.ip || "unknown");
-  if (allowRequest(`${key}:${ip}`, limit)) return false;
+  if (await allowRequestShared(`${key}:${ip}`, limit)) return false;
   res.status(429).json({ error: "Too many requests. Try again shortly." });
   return true;
 }
@@ -12,7 +12,7 @@ function limited(req: Request, res: Response, key: string, limit: number): boole
 export const entranceController = {
   async getEntrance(req: Request, res: Response) {
     try {
-      if (limited(req, res, "entrance-view", 30)) return;
+      if (await limited(req, res, "entrance-view", 30)) return;
       const result = await entranceService.getPublicEntrance(String(req.params.token || ""));
       res.json(result);
     } catch (err: any) {
@@ -22,7 +22,7 @@ export const entranceController = {
 
   async book(req: Request, res: Response) {
     try {
-      if (limited(req, res, "entrance-mutate", 10)) return;
+      if (await limited(req, res, "entrance-mutate", 10)) return;
       const result = await entranceService.reschedule(
         String(req.params.token || ""),
         String(req.body?.slotId || ""),
@@ -36,7 +36,7 @@ export const entranceController = {
 
   async reschedule(req: Request, res: Response) {
     try {
-      if (limited(req, res, "entrance-mutate", 10)) return;
+      if (await limited(req, res, "entrance-mutate", 10)) return;
       const result = await entranceService.reschedule(
         String(req.params.token || ""),
         String(req.body?.slotId || ""),
@@ -50,7 +50,7 @@ export const entranceController = {
 
   async cancel(req: Request, res: Response) {
     try {
-      if (limited(req, res, "entrance-mutate", 10)) return;
+      if (await limited(req, res, "entrance-mutate", 10)) return;
       const result = await entranceService.cancel(String(req.params.token || ""));
       res.json(result);
     } catch (err: any) {

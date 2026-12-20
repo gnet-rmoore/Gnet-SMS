@@ -93,6 +93,7 @@ export const schoolImpersonationService = {
 
     const accessToken = jwt.sign(
       {
+        tokenUse: "access",
         id: teacher.id,
         email: teacher.email,
         role: teacher.role,

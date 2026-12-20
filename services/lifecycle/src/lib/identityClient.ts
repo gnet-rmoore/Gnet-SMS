@@ -23,6 +23,8 @@ export type IdentityUserRef = {
   role: string;
   schoolId: string | null;
   isActive?: boolean;
+  /** Allocated by Identity for students; mirrored onto the admission application on enroll. */
+  studentIdNumber?: string | null;
 };
 
 /** Find-or-create a user in Identity (idempotent by email). Used on ENROLLED transition. */
@@ -68,6 +70,30 @@ export async function linkParentStudent(parentId: string, studentId: string): Pr
   });
   if (!res.ok) {
     throw new Error(`Identity linkParentStudent failed: ${res.status} ${await res.text()}`);
+  }
+}
+
+/**
+ * One-time pickup of a temporary password for an account this service created
+ * (enrollment retries, A-07). Identity clears the stored value on reveal.
+ */
+export async function revealTemporaryPassword(
+  userId: string,
+  schoolId: string
+): Promise<{ userId: string; email: string; temporaryPassword: string } | null> {
+  try {
+    const res = await fetch(
+      `${IDENTITY_URL}/api/internal/users/${encodeURIComponent(userId)}/temporary-password/reveal`,
+      {
+        method: "POST",
+        headers: internalHeaders(),
+        body: JSON.stringify({ schoolId }),
+      }
+    );
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
   }
 }
 

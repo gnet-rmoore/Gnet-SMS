@@ -1,22 +1,22 @@
 import type { Request, Response } from "express";
 import { entranceExamService } from "../services/entranceExamService";
-import { allowRequest } from "../domain/admissionReporting";
+import { allowRequestShared } from "../lib/rateLimit";
 
 function sendError(res: Response, err: any, fallback: string) {
   res.status(err?.status || 500).json({ error: err?.message || fallback, code: err?.code });
 }
 
-function limited(
+async function limited(
   req: Request,
   res: Response,
   key: string,
   limit: number,
   scope?: string
-): boolean {
+): Promise<boolean> {
   const bucket = scope
     ? `exam:${key}:${scope}`
     : `exam:${key}:${String(req.ip || "unknown")}`;
-  if (allowRequest(bucket, limit)) return false;
+  if (await allowRequestShared(bucket, limit)) return false;
   res.status(429).json({ error: "Too many requests. Try again shortly." });
   return true;
 }
@@ -276,7 +276,7 @@ export const entranceExamController = {
   // --- applicant -----------------------------------------------------------
   async applicantPapers(req: Request, res: Response) {
     try {
-      if (limited(req, res, "papers", 30)) return;
+      if (await limited(req, res, "papers", 30)) return;
       res.json(await entranceExamService.listApplicantPapers(String(req.params.token || "")));
     } catch (err: any) {
       sendError(res, err, "Failed to load papers");
@@ -285,7 +285,7 @@ export const entranceExamController = {
 
   async applicantStart(req: Request, res: Response) {
     try {
-      if (limited(req, res, "start", 10, req.params.paperId)) return;
+      if (await limited(req, res, "start", 10, req.params.paperId)) return;
       res.json(
         await entranceExamService.startApplicantPaper(
           String(req.params.token || ""),
@@ -299,7 +299,7 @@ export const entranceExamController = {
 
   async applicantSubmit(req: Request, res: Response) {
     try {
-      if (limited(req, res, "submit", 10, req.params.paperId)) return;
+      if (await limited(req, res, "submit", 10, req.params.paperId)) return;
       res.json(
         await entranceExamService.submitApplicantPaper(
           String(req.params.token || ""),
@@ -314,7 +314,7 @@ export const entranceExamController = {
 
   async applicantSave(req: Request, res: Response) {
     try {
-      if (limited(req, res, "save", 120, req.params.paperId)) return;
+      if (await limited(req, res, "save", 120, req.params.paperId)) return;
       res.json(
         await entranceExamService.saveApplicantProgress(
           String(req.params.token || ""),

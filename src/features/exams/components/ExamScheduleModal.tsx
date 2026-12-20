@@ -1,45 +1,29 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { CalendarDays, Loader2, Plus, Trash2, Clock, Users, Save, Ticket, Pencil } from "lucide-react";
+import { CalendarDays, Clock, MapPin, Ticket, Users } from "lucide-react";
 import { DetailDrawerShell } from "../../../components/ui/DetailDrawerShell";
-import { fieldInput, fieldLabel } from "../../academics-shared/FeatureModalShell";
-import { FriendlyDateTimeField } from "../../academic-calendar/components/FriendlyDateTimeField";
 import { useAuthStore } from "../../../store/authStore";
 import { api } from "../../../services/api";
 import { confirmAction } from "../../../lib/swal";
 import { hasCapabilityOrRole } from "../../../lib/capabilities";
 import { examsApi } from "../api";
 import { usePageToast, PageToast } from "../../academics-shared/PageToast";
-
-type Classroom = { id: string; name: string; grade?: string; subject?: string };
-
-type StaffMember = { id: string; name?: string; email?: string; role?: string };
-
-type Proctor = { userId: string; role: string; name?: string | null; email?: string | null };
-type Venue = { id: string; name: string; capacity: number; isActive: boolean };
-type AutoProposal = {
-  classId: string;
-  startAt: string;
-  endAt: string;
-  venueIds: string[];
-  proctors: { userId: string; role: string }[];
-};
-
-const PROCTOR_ROLES = ["INVIGILATOR", "LEAD", "IT_SUPPORT"] as const;
-
-type ScheduleRow = {
-  id: string;
-  examId: string;
-  classId: string | null;
-  room: string | null;
-  session: string | null;
-  invigilatorId: string | null;
-  venues?: Array<{ id: string; venueId: string; name: string | null; capacity: number }>;
-  startAt: string;
-  endAt: string;
-  note: string | null;
-  synthetic?: boolean;
-};
+import { DetailsTab } from "./schedule/DetailsTab";
+import { VenuesTab } from "./schedule/VenuesTab";
+import { ProctorsTab } from "./schedule/ProctorsTab";
+import { AutoTab } from "./schedule/AutoTab";
+import { SeatingTab } from "./schedule/SeatingTab";
+import {
+  emptyForm,
+  type AutoProposal,
+  type Classroom,
+  type ConflictPreview,
+  type Proctor,
+  type ScheduleRow,
+  type ScheduleTab,
+  type StaffMember,
+  type Venue,
+} from "./schedule/types";
 
 type Props = {
   examId: string;
@@ -51,20 +35,13 @@ type Props = {
   onManageSeating?: (scheduleId: string) => void;
 };
 
-const emptyForm = () => ({
-  classId: "",
-  room: "",
-  session: "",
-  startAt: "",
-  endAt: "",
-  note: "",
-});
-
-function datetimeLocal(value?: string | null): string {
-  if (!value) return "";
-  if (value.includes("T")) return value.substring(0, 16);
-  return value.substring(0, 10);
-}
+const TABS: Array<{ id: ScheduleTab; icon: typeof CalendarDays; label: string }> = [
+  { id: "details", icon: CalendarDays, label: "Details" },
+  { id: "venues", icon: MapPin, label: "Venues" },
+  { id: "proctors", icon: Users, label: "Proctors" },
+  { id: "auto", icon: Clock, label: "Auto-schedule" },
+  { id: "seating", icon: Ticket, label: "Seating & cards" },
+];
 
 export function ExamScheduleModal({
   examId,
@@ -84,6 +61,7 @@ export function ExamScheduleModal({
     user?.role
   );
   const { toast, showToast } = usePageToast();
+  const [activeTab, setActiveTab] = React.useState<ScheduleTab>("details");
   const [rows, setRows] = React.useState<ScheduleRow[]>([]);
   const [classrooms, setClassrooms] = React.useState<Classroom[]>([]);
   const [staff, setStaff] = React.useState<StaffMember[]>([]);
@@ -118,9 +96,7 @@ export function ExamScheduleModal({
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [form, setForm] = React.useState(emptyForm());
-  const [expandedScheduleId, setExpandedScheduleId] = React.useState<string | null>(
-    null
-  );
+  const [expandedScheduleId, setExpandedScheduleId] = React.useState<string | null>(null);
   const [proctorLoading, setProctorLoading] = React.useState(false);
   const [proctorSaving, setProctorSaving] = React.useState(false);
   const [autoRangeStart, setAutoRangeStart] = React.useState("");
@@ -132,7 +108,7 @@ export function ExamScheduleModal({
   const [selectedAutoProposals, setSelectedAutoProposals] = React.useState<number[]>([]);
   const [autoSkipped, setAutoSkipped] = React.useState<Array<{ classId: string; reason: string }>>([]);
   const [autoLoading, setAutoLoading] = React.useState(false);
-  const [conflictPreview, setConflictPreview] = React.useState<{ ok: boolean; conflicts: any[]; totalCapacity?: number; rosterSize?: number } | null>(null);
+  const [conflictPreview, setConflictPreview] = React.useState<ConflictPreview>(null);
   const [conflictLoading, setConflictLoading] = React.useState(false);
   const previewTokenRef = React.useRef(0);
   const [editingScheduleId, setEditingScheduleId] = React.useState<string | null>(null);
@@ -321,13 +297,14 @@ export function ExamScheduleModal({
   };
 
   const beginEdit = (row: ScheduleRow) => {
+    setActiveTab("details");
     setEditingScheduleId(row.id);
     setForm({
       classId: row.classId || "",
       room: row.room || "",
       session: row.session || "",
-      startAt: datetimeLocal(row.startAt),
-      endAt: datetimeLocal(row.endAt),
+      startAt: row.startAt.substring(0, 16),
+      endAt: row.endAt.substring(0, 16),
       note: row.note || "",
     });
     setSelectedVenueIds((row.venues || []).map((venue) => venue.venueId));
@@ -352,9 +329,9 @@ export function ExamScheduleModal({
     setProctorDraft([]);
     setProctorLoading(true);
     try {
-      const rows = await examsApi.listScheduleProctors(row.id);
+      const proctorRows = await examsApi.listScheduleProctors(row.id);
       setProctorDraft(
-        (Array.isArray(rows) ? rows : []).map((p) => ({
+        (Array.isArray(proctorRows) ? proctorRows : []).map((p) => ({
           userId: p.userId,
           role: p.role,
           name: p.name,
@@ -388,8 +365,6 @@ export function ExamScheduleModal({
     );
     setAutoProposals([]);
   };
-
-
 
   const createVenue = async () => {
     if (!school?.id) return;
@@ -556,560 +531,115 @@ export function ExamScheduleModal({
     >
       <PageToast toast={toast} />
       <div className="p-6 sm:p-8 space-y-6">
-        <div className="space-y-3">
-          {loading ? (
-            <div className="flex items-center gap-2 text-slate-500 py-6 justify-center">
-              <Loader2 className="w-4 h-4 animate-spin" /> {t("common:loading")}
-            </div>
-          ) : rows.length === 0 ? (
-            <p className="text-sm text-slate-500">{t("exams.schedule.empty")}</p>
-          ) : (
-            rows.map((row) => (
-              <React.Fragment key={row.id}>
-                <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1.5">
-                    <p className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                      <CalendarDays className="w-4 h-4 text-indigo-500" />
-                      {classLabel(row.classId)}
-                    </p>
-                    <p className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      {datetimeLocal(row.startAt)} �+' {datetimeLocal(row.endAt)}
-                    </p>
-                    {(row.room || row.session) && (
-                      <p className="text-xs text-slate-500">
-                        {[row.room, row.session].filter(Boolean).join(" A� ")}
-                      </p>
-                    )}
-                    {row.venues?.length ? (
-                      <p className="text-xs font-semibold text-indigo-700">
-                        {row.venues.map((venue) => `${venue.name} (${venue.capacity})`).join(", ")}
-                      </p>
-                    ) : null}
-                    {row.note && <p className="text-xs text-slate-500">{row.note}</p>}
-                    {row.synthetic && (
-                      <p className="text-xs text-amber-600 font-semibold">
-                        {t("exams.schedule.syntheticNote")}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {!row.synthetic && (
-                      <button
-                        type="button"
-                        onClick={() => void toggleProctors(row)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
-                          expandedScheduleId === row.id
-                            ? "bg-indigo-600 text-white"
-                            : "text-indigo-600 hover:bg-indigo-50"
-                        }`}
-                      >
-                        <Users className="w-4 h-4" />
-                        {t("exams.schedule.proctors.manage")}
-                      </button>
-                    )}
-                    {!row.synthetic && onManageSeating && examDeliveryMode !== "ONLINE" ? (
-                      <button
-                        type="button"
-                        onClick={() => onManageSeating(row.id)}
-                        disabled={!row.classId}
-                        title={!row.classId ? t("examDetails.seating.classRequiredHint", { defaultValue: "Select a class-specific sitting to manage seating and admit cards." }) : undefined}
-                        className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                        aria-label={t("examDetails.seating.manage", { defaultValue: "Seating & cards" })}
-                      >
-                        {t("examDetails.seating.manage", { defaultValue: "Seating & cards" })}
-                      </button>
-                    ) : null}
-                    {!row.synthetic && (
-                      <button
-                        type="button"
-                        onClick={() => beginEdit(row)}
-                        className={`p-2 rounded-xl transition-colors ${
-                          editingScheduleId === row.id
-                            ? "bg-indigo-600 text-white"
-                            : "text-indigo-500 hover:bg-indigo-50"
-                        }`}
-                        aria-label={t("exams.schedule.edit", { defaultValue: "Edit sitting" })}
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                    )}
-                    {!row.synthetic && (
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(row)}
-                        className="p-2 rounded-xl text-rose-500 hover:bg-rose-50 transition-colors"
-                        aria-label={t("exams.schedule.delete")}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {expandedScheduleId === row.id && (
-                  <div className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 space-y-3">
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">
-                        {t("exams.schedule.proctors.title")}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {t("exams.schedule.proctors.hint")}
-                      </p>
-                    </div>
-                    {proctorLoading ? (
-                      <div className="flex items-center gap-2 text-slate-500 py-4 justify-center text-sm">
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        {t("common:loading")}
-                      </div>
-                    ) : proctorOptions.length === 0 ? (
-                      <p className="text-sm text-slate-500">
-                        {t("exams.schedule.proctors.noTeachers", {
-                          defaultValue: "No teachers available for this school.",
-                        })}
-                      </p>
-                    ) : (
-                      <div className="grid sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-                        {proctorOptions.map((member) => {
-                          const selected = proctorDraft.find(
-                            (p) => p.userId === member.id
-                          );
-                          return (
-                            <div
-                              key={member.id}
-                              className="rounded-xl border border-slate-200 bg-white p-2.5 space-y-2"
-                            >
-                              <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(selected)}
-                                  onChange={() => toggleProctor(member.id)}
-                                  className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                                />
-                                <span className="text-sm font-semibold text-slate-800 truncate">
-                                  {member.name || member.email || member.id}
-                                </span>
-                              </label>
-                              {selected && (
-                                <select
-                                  value={selected.role}
-                                  onChange={(e) =>
-                                    setProctorRole(member.id, e.target.value)
-                                  }
-                                  className={`${fieldInput} text-xs py-1.5`}
-                                >
-                                  {PROCTOR_ROLES.map((role) => (
-                                    <option key={role} value={role}>
-                                      {t(
-                                        `exams.schedule.proctors.role_${role.toLowerCase()}`
-                                      )}
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between gap-3 pt-1">
-                      <span className="text-xs font-semibold text-slate-500">
-                        {t("exams.schedule.proctors.selected", {
-                          count: proctorDraft.length,
-                        })}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void saveProctors(row)}
-                        disabled={proctorSaving || proctorLoading}
-                        className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl transition-colors disabled:opacity-50"
-                      >
-                        {proctorSaving ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Save className="w-4 h-4" />
-                        )}
-                        {t("exams.schedule.proctors.save")}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </React.Fragment>
-            ))
-          )}
+        <div role="tablist" aria-label={t("exams.schedule.title")} className="flex flex-wrap gap-2 border-b border-slate-100 pb-3">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                  selected
+                    ? "bg-indigo-600 text-white"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {t(`exams.schedule.tabs.${tab.id}`, { defaultValue: tab.label })}
+              </button>
+            );
+          })}
         </div>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-          <div>
-            <h3 className="text-sm font-extrabold text-slate-900">
-              {t("exams.schedule.venues.title", { defaultValue: "Exam venues" })}
-            </h3>
-            <p className="text-xs text-slate-500 mt-1">
-              {t("exams.schedule.venues.hint", { defaultValue: "Choose one or more rooms. Capacity is checked against the class roster." })}
-            </p>
-          </div>
-          {venues.length ? (
-            <div className="grid sm:grid-cols-2 gap-2">
-              {venues.map((venue) => (
-                <label
-                  key={venue.id}
-                  className={`flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${
-                    selectedVenueIds.includes(venue.id)
-                      ? "border-indigo-300 bg-indigo-50"
-                      : "border-slate-200 bg-slate-50 hover:bg-white"
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <input
-                      type="checkbox"
-                      checked={selectedVenueIds.includes(venue.id)}
-                      onChange={(event) => toggleVenue(venue.id, event.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                    />
-                    <span className="truncate text-sm font-bold text-slate-800">{venue.name}</span>
-                  </span>
-                  <span className="shrink-0 text-xs font-semibold text-slate-500">
-                    {t("exams.schedule.venues.capacity", { defaultValue: "Capacity {{count}}", count: venue.capacity })}
-                  </span>
-                </label>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-slate-500">
-              {t("exams.schedule.venues.empty", {
-                defaultValue: canManageVenues
-                  ? "No active venues yet. Add one below."
-                  : "No active venues are configured. Contact a school administrator.",
-              })}
-            </p>
-          )}
-          {canManageVenues ? (
-            <div className="grid sm:grid-cols-[1fr_130px_auto] gap-2 border-t border-slate-100 pt-4">
-              <input
-                value={venueName}
-                onChange={(event) => setVenueName(event.target.value)}
-                placeholder={t("exams.schedule.venues.name", { defaultValue: "Venue name" })}
-                aria-label={t("exams.schedule.venues.name", { defaultValue: "Venue name" })}
-                className={fieldInput}
-              />
-              <input
-                type="number"
-                min="1"
-                max="10000"
-                value={venueCapacity}
-                onChange={(event) => setVenueCapacity(event.target.value)}
-                aria-label={t("exams.schedule.venues.capacity", { defaultValue: "Capacity" })}
-                className={fieldInput}
-              />
-              <button
-                type="button"
-                onClick={() => void createVenue()}
-                disabled={venueSaving}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
-              >
-                {venueSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                {t("exams.schedule.venues.add", { defaultValue: "Add venue" })}
-              </button>
-            </div>
-          ) : null}
-        </section>
+        {activeTab === "details" && (
+          <DetailsTab
+            rows={rows}
+            loading={loading}
+            classLabel={classLabel}
+            editingScheduleId={editingScheduleId}
+            beginEdit={beginEdit}
+            cancelEdit={cancelEdit}
+            handleDelete={handleDelete}
+            form={form}
+            setForm={setForm}
+            classrooms={classrooms}
+            timezone={school?.timezone}
+            conflictLoading={conflictLoading}
+            conflictPreview={conflictPreview}
+            canOverrideConflicts={canOverrideConflicts}
+            overrideReason={overrideReason}
+            setOverrideReason={setOverrideReason}
+            saving={saving}
+            handleAdd={handleAdd}
+            submitSitting={submitSitting}
+          />
+        )}
 
-        <section className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 sm:p-5 space-y-4">
-          <div className="flex items-start gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-xl border border-indigo-100 bg-white text-indigo-600">
-              <CalendarDays className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-extrabold text-slate-900">
-                {t("exams.schedule.auto.title", { defaultValue: "Find an available exam slot" })}
-              </h3>
-              <p className="mt-1 text-xs text-slate-600">
-                {t("exams.schedule.auto.hint", { defaultValue: "Review conflict-free suggestions, then apply one. No schedule is saved until you confirm." })}
-              </p>
-            </div>
-          </div>
-          <div className="grid sm:grid-cols-3 gap-3">
-            <FriendlyDateTimeField
-              id="auto-range-start"
-              label={t("exams.schedule.auto.rangeStart", { defaultValue: "Available from" })}
-              value={autoRangeStart}
-              onChange={setAutoRangeStart}
-            />
-            <FriendlyDateTimeField
-              id="auto-range-end"
-              label={t("exams.schedule.auto.rangeEnd", { defaultValue: "Available until" })}
-              value={autoRangeEnd}
-              min={autoRangeStart || undefined}
-              onChange={setAutoRangeEnd}
-            />
-            <div>
-              <label htmlFor="auto-duration" className={fieldLabel}>
-                {t("exams.schedule.auto.duration", { defaultValue: "Duration (minutes)" })}
-              </label>
-              <input
-                id="auto-duration"
-                type="number"
-                min="1"
-                max="600"
-                value={autoDuration}
-                onChange={(event) => {
-                  setAutoDuration(event.target.value);
-                  setAutoProposals([]);
-                }}
-                className={`mt-2 ${fieldInput}`}
-              />
-            </div>
-          </div>
+        {activeTab === "venues" && (
+          <VenuesTab
+            venues={venues}
+            selectedVenueIds={selectedVenueIds}
+            toggleVenue={toggleVenue}
+            canManageVenues={canManageVenues}
+            venueName={venueName}
+            setVenueName={setVenueName}
+            venueCapacity={venueCapacity}
+            setVenueCapacity={setVenueCapacity}
+            venueSaving={venueSaving}
+            createVenue={createVenue}
+          />
+        )}
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => void findAutoSlots()}
-              disabled={autoLoading || !form.classId}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {autoLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarDays className="h-4 w-4" />}
-              {t("exams.schedule.auto.find", { defaultValue: "Find available times" })}
-            </button>
-            {autoProposals.length > 0 ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setSelectedAutoProposals(autoProposals.map((_, index) => index))}
-                  disabled={autoLoading}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  {t("exams.schedule.auto.selectAll", { defaultValue: "Select all" })}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void applyAutoSlots()}
-                  disabled={autoLoading || selectedAutoProposals.length === 0}
-                  className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
-                >
-                  <Save className="h-4 w-4" />
-                  {t("exams.schedule.auto.applySelected", { defaultValue: "Apply selected ({{count}})", count: selectedAutoProposals.length || 0 })}
-                </button>
-              </>
-            ) : null}
-          </div>
-          {autoProposals.length ? (
-            <div className="grid gap-2">
-              {autoProposals.map((proposal, index) => (
-                <label
-                  key={`${proposal.startAt}-${index}`}
-                  className={`flex items-center gap-3 rounded-xl border p-3 cursor-pointer ${
-                    selectedAutoProposals.includes(index) ? "border-indigo-400 bg-white" : "border-slate-200 bg-white/70"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedAutoProposals.includes(index)}
-                    onChange={(event) => toggleAutoProposal(index, event.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                  />
-                  <span className="text-sm font-bold text-slate-800">
-                    {new Date(proposal.startAt).toLocaleString()} – {new Date(proposal.endAt).toLocaleTimeString()}
-                  </span>
-                </label>
-              ))}
-            </div>
-          ) : null}
-          {autoSkipped.length ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-              <p className="font-bold">{t("exams.schedule.auto.skipped", { defaultValue: "Some classes could not be scheduled" })}</p>
-              <ul className="mt-1 space-y-1">
-                {autoSkipped.map((item, index) => (
-                  <li key={`${item.classId}-${index}`}>{item.classId}: {item.reason}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </section>
+        {activeTab === "proctors" && (
+          <ProctorsTab
+            rows={rows}
+            loading={loading}
+            classLabel={classLabel}
+            expandedScheduleId={expandedScheduleId}
+            toggleProctors={toggleProctors}
+            proctorLoading={proctorLoading}
+            proctorOptions={proctorOptions}
+            proctorDraft={proctorDraft}
+            toggleProctor={toggleProctor}
+            setProctorRole={setProctorRole}
+            proctorSaving={proctorSaving}
+            saveProctors={saveProctors}
+          />
+        )}
 
-        <form onSubmit={handleAdd} className="space-y-4 border-t border-slate-100 pt-6">
-          {editingScheduleId ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2">
-              <span className="text-xs font-extrabold text-indigo-800">
-                {t("exams.schedule.editing", { defaultValue: "Editing this sitting" })}
-              </span>
-              <button
-                type="button"
-                onClick={cancelEdit}
-                className="text-xs font-bold text-indigo-700 underline underline-offset-2"
-              >
-                {t("common:cancel")}
-              </button>
-            </div>
-          ) : null}
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="sm:col-span-2">
-              <label htmlFor="sched-class" className={fieldLabel}>
-                {t("exams.schedule.class")}
-              </label>
-              <select
-                id="sched-class"
-                value={form.classId}
-                onChange={(e) => {
-                  setForm({ ...form, classId: e.target.value });
-                  setAutoProposals([]);
-                }}
-                className={`mt-2 ${fieldInput}`}
-              >
-                <option value="">{t("exams.schedule.classAll")}</option>
-                {classrooms.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} {c.grade ? `(${c.grade})` : ""} {c.subject ? `— ${c.subject}` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="sched-room" className={fieldLabel}>
-                {t("exams.schedule.room")}
-              </label>
-              <input
-                id="sched-room"
-                value={form.room}
-                onChange={(e) => setForm({ ...form, room: e.target.value })}
-                placeholder={t("exams.schedule.roomPlaceholder")}
-                className={`mt-2 ${fieldInput}`}
-              />
-            </div>
-            <div>
-              <label htmlFor="sched-session" className={fieldLabel}>
-                {t("exams.schedule.session")}
-              </label>
-              <input
-                id="sched-session"
-                value={form.session}
-                onChange={(e) => setForm({ ...form, session: e.target.value })}
-                placeholder={t("exams.schedule.sessionPlaceholder")}
-                className={`mt-2 ${fieldInput}`}
-              />
-            </div>
-            {school?.timezone && (
-              <p className="sm:col-span-2 text-xs font-medium text-slate-500">
-                {t("exams.schedule.timezoneHint", {
-                  defaultValue:
-                    "Sitting times are entered and interpreted in the school's timezone ({{timezone}}).",
-                  timezone: school.timezone,
-                })}
-              </p>
-            )}
-            <FriendlyDateTimeField
-              id="sched-start"
-              label={t("exams.schedule.startAt")}
-              value={form.startAt}
-              onChange={(v) => setForm((prev) => ({ ...prev, startAt: v }))}
-            />
-            <FriendlyDateTimeField
-              id="sched-end"
-              label={t("exams.schedule.endAt")}
-              value={form.endAt}
-              min={form.startAt || undefined}
-              onChange={(v) => setForm((prev) => ({ ...prev, endAt: v }))}
-            />
-            <div className="sm:col-span-2">
-              <label htmlFor="sched-note" className={fieldLabel}>
-                {t("exams.schedule.note")}
-              </label>
-              <input
-                id="sched-note"
-                value={form.note}
-                onChange={(e) => setForm({ ...form, note: e.target.value })}
-                className={`mt-2 ${fieldInput}`}
-              />
-            </div>
-          </div>
-          <div className="space-y-3">
-            {conflictLoading ? (
-              <p className="text-xs font-semibold text-slate-500">
-                {t("exams.schedule.conflicts.checking", { defaultValue: "Checking conflicts..." })}
-              </p>
-            ) : conflictPreview ? (
-              (() => {
-                const hasAny = Array.isArray(conflictPreview.conflicts) && conflictPreview.conflicts.length > 0;
-                const tone = !conflictPreview.ok
-                  ? "border-rose-200 bg-rose-50 text-rose-800"
-                  : hasAny
-                    ? "border-amber-200 bg-amber-50 text-amber-800"
-                    : "border-emerald-200 bg-emerald-50 text-emerald-800";
-                return (
-                  <div className={`rounded-xl border p-3 text-xs ${tone}`}>
-                    <p className="font-bold">
-                      {!conflictPreview.ok
-                        ? t("exams.schedule.conflicts.found", { defaultValue: "Conflicts detected. Save is blocked until resolved or overridden." })
-                        : hasAny
-                          ? t("exams.schedule.conflicts.warningsOnly", { defaultValue: "Warnings only — you can still save." })
-                          : t("exams.schedule.conflicts.none", { defaultValue: "No conflicts detected for this sitting." })}
-                    </p>
-                    {hasAny ? (
-                      <ul className="mt-2 space-y-1">
-                        {conflictPreview.conflicts.slice(0, 8).map((conflict: any, index: number) => (
-                          <li key={`${conflict.id || "conflict"}-${index}`}>
-                            {conflict.message
-                              ? `${conflict.reasons?.join(", ")} — ${conflict.message}`
-                              : (conflict.reasons || []).join(", ")}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                );
-              })()
-            ) : null}
-            {conflictPreview &&
-            !conflictPreview.ok &&
-            canOverrideConflicts &&
-            !(conflictPreview.conflicts || []).some((conflict: any) =>
-              (conflict.reasons || []).includes("CAPACITY_EXCEEDED")
-            ) ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
-                <p className="text-xs font-bold text-amber-900">
-                  {t("exams.schedule.overrideHint", {
-                    defaultValue:
-                      "You may override these conflicts with a reason. The override is recorded on this sitting.",
-                  })}
-                </p>
-                <textarea
-                  value={overrideReason}
-                  onChange={(event) => setOverrideReason(event.target.value)}
-                  placeholder={t("exams.schedule.overrideReason", {
-                    defaultValue: "Why is this sitting acceptable? (required, min 10 characters)",
-                  })}
-                  className={`${fieldInput} min-h-16`}
-                />
-                <button
-                  type="button"
-                  disabled={saving || overrideReason.trim().length < 10}
-                  onClick={() => void submitSitting(overrideReason)}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl disabled:opacity-50"
-                >
-                  <Save className="w-4 h-4" />
-                  {t("exams.schedule.overrideSave", { defaultValue: "Override and save" })}
-                </button>
-              </div>
-            ) : null}
-            <button
-              type="submit"
-              disabled={saving || conflictLoading || Boolean(conflictPreview && !conflictPreview.ok)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-colors disabled:opacity-50"
-            >
-              {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : editingScheduleId ? (
-                <Save className="w-4 h-4" />
-              ) : (
-                <Plus className="w-4 h-4" />
-              )}
-              {saving
-                ? t("exams.schedule.saving")
-                : editingScheduleId
-                  ? t("common:save")
-                  : t("exams.schedule.add")}
-            </button>
-          </div>
-        </form>
+        {activeTab === "auto" && (
+          <AutoTab
+            classId={form.classId}
+            autoRangeStart={autoRangeStart}
+            setAutoRangeStart={setAutoRangeStart}
+            autoRangeEnd={autoRangeEnd}
+            setAutoRangeEnd={setAutoRangeEnd}
+            autoDuration={autoDuration}
+            setAutoDuration={setAutoDuration}
+            autoProposals={autoProposals}
+            selectedAutoProposals={selectedAutoProposals}
+            setSelectedAutoProposals={setSelectedAutoProposals}
+            autoSkipped={autoSkipped}
+            autoLoading={autoLoading}
+            findAutoSlots={findAutoSlots}
+            toggleAutoProposal={toggleAutoProposal}
+            applyAutoSlots={applyAutoSlots}
+          />
+        )}
+
+        {activeTab === "seating" && (
+          <SeatingTab
+            rows={rows}
+            loading={loading}
+            classLabel={classLabel}
+            onManageSeating={onManageSeating}
+            examDeliveryMode={examDeliveryMode}
+          />
+        )}
       </div>
     </DetailDrawerShell>
   );

@@ -7,11 +7,25 @@ import { StatusBadge } from "./StatusBadge";
 import { FUNNEL_STATUSES } from "../lib/admissionReporting";
 import type { PlacementLink } from "../types";
 
+export type StageMetrics = {
+  completed: Record<string, { samples: number; averageMs: number }>;
+  current: Record<string, { count: number; averageMs: number; oldestMs: number }>;
+};
+
+function formatDuration(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 90) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours}h`;
+  return `${Math.round(hours / 24)}d`;
+}
+
 export type OverviewTabProps = {
   activeStudentsCount: number;
   approvedAppsCount: number;
   classroomsCount: number;
   funnelByStatus: Record<string, number>;
+  stageMetrics?: StageMetrics | null;
   gradeLevels: any[];
   pendingAppsCount: number;
   recentApplications: any[];
@@ -30,6 +44,7 @@ export function OverviewTab({
   approvedAppsCount,
   classroomsCount,
   funnelByStatus,
+  stageMetrics,
   gradeLevels,
   pendingAppsCount,
   recentApplications,
@@ -170,14 +185,29 @@ export function OverviewTab({
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {FUNNEL_STATUSES.map((status) => (
-            <div key={status} className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-              <p className="text-xs font-black uppercase tracking-wider text-slate-500">
-                {t(`admissions.status.${status}`, { defaultValue: status })}
-              </p>
-              <p className="text-xl font-extrabold text-slate-900 font-mono mt-1">{funnel[status] || 0}</p>
-            </div>
-          ))}
+          {FUNNEL_STATUSES.map((status) => {
+            const average = stageMetrics?.completed?.[status]?.averageMs;
+            const oldest = stageMetrics?.current?.[status]?.oldestMs;
+            return (
+              <div key={status} className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+                <p className="text-xs font-black uppercase tracking-wider text-slate-500">
+                  {t(`admissions.status.${status}`, { defaultValue: status })}
+                </p>
+                <p className="text-xl font-extrabold text-slate-900 font-mono mt-1">{funnel[status] || 0}</p>
+                {(average != null || oldest != null) && (
+                  <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+                    {average != null
+                      ? t("admissions.overview.stageAverage", { time: formatDuration(average) })
+                      : ""}
+                    {average != null && oldest != null ? " · " : ""}
+                    {oldest != null
+                      ? t("admissions.overview.stageOldest", { time: formatDuration(oldest) })
+                      : ""}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 

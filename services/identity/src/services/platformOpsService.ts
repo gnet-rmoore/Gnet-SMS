@@ -1419,6 +1419,7 @@ export const platformOpsService = {
     const impersonationId = crypto.randomUUID();
     const accessToken = jwt.sign(
       {
+        tokenUse: "access",
         id: target.id,
         email: target.email,
         role: target.role,
@@ -1515,6 +1516,7 @@ export const platformOpsService = {
     const impersonationId = crypto.randomUUID();
     const accessToken = jwt.sign(
       {
+        tokenUse: "access",
         id: targetWithSchool.id,
         email: targetWithSchool.email,
         role: targetWithSchool.role,

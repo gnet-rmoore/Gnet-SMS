@@ -52,6 +52,8 @@ export function isAccessTokenPayload(decoded: unknown): boolean {
   const payload = decoded as Record<string, unknown>;
   if (payload.typ === "demo") return false;
   if (String(payload.purpose || "").startsWith("mfa_pending")) return false;
+  // Positive marker on new tokens; absent on legacy tokens that predate it.
+  if (payload.tokenUse !== undefined && payload.tokenUse !== 'access') return false;
   return (
     typeof payload.id === "string" &&
     payload.id.trim().length > 0 &&

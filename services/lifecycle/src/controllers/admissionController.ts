@@ -1,10 +1,7 @@
 import type { Request, Response } from "express";
 import { admissionService } from "../services/admissionService";
-import {
-  allowPublicApply,
-  allowRequest,
-  applicationsToCsv,
-} from "../domain/admissionReporting";
+import { applicationsToCsv } from "../domain/admissionReporting";
+import { allowPublicApplyShared, allowRequestShared } from "../lib/rateLimit";
 import { withoutSensitiveKeys } from "../lib/redaction";
 import {
   confirmApplicationEmailVerification,
@@ -104,13 +101,18 @@ export const admissionController = {
   async getFunnel(req: Request, res: Response) {
     const { schoolId } = req.params;
     try {
-      const rows = await admissionService.getApplicationStatusCounts(schoolId);
+      const [rows, stageMetrics] = await Promise.all([
+        admissionService.getApplicationStatusCounts(schoolId),
+        // Metrics are decoration: an empty event trail must not break the funnel.
+        admissionService.getStageMetrics(schoolId).catch(() => null),
+      ]);
       const byStatus = Object.fromEntries(rows.map((r) => [r.status, r.count]));
       const total = rows.reduce((n, r) => n + r.count, 0);
       res.json({
         total,
         byStatus,
         waitlisted: byStatus.WAITLISTED || 0,
+        stageMetrics,
       });
     } catch (err) {
       console.error(err);
@@ -229,6 +231,7 @@ export const admissionController = {
           waiveEntrance: req.body?.waiveEntrance === true,
           classroomId: req.body?.classroomId,
           actor: (req as any).user,
+          idempotencyKey: req.headers["idempotency-key"] as string,
         }
       );
       res.json(result);
@@ -274,6 +277,11 @@ export const admissionController = {
 
   async resendEntranceInvite(req: Request, res: Response) {
     try {
+      const actor = (req as any).user;
+      const bucket = `resend-invite:${actor?.id || req.ip || "unknown"}:${req.params.id}`;
+      if (!(await allowRequestShared(bucket, 3, 10 * 60_000))) {
+        return res.status(429).json({ error: "Too many resends. Try again later." });
+      }
       const result = await resendApplicationDetailsToVerifiedRecipients(
         req.params.id,
         (req as any).user?.id
@@ -397,7 +405,7 @@ export const admissionController = {
   async publicStatus(req: Request, res: Response) {
     try {
       const ip = String(req.ip || "unknown");
-      if (!allowRequest(`status:${ip}`, 30)) {
+      if (!(await allowRequestShared(`status:${ip}`, 30))) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       const token = String(
@@ -413,7 +421,7 @@ export const admissionController = {
   async publicStatusLookup(req: Request, res: Response) {
     try {
       const ip = String(req.ip || "unknown");
-      if (!allowRequest(`lookup:${ip}`, 20)) {
+      if (!(await allowRequestShared(`lookup:${ip}`, 20))) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       const schoolId = String(req.query.schoolId || "");
@@ -433,7 +441,7 @@ export const admissionController = {
       const ip = String(req.ip || req.headers["x-forwarded-for"] || "unknown");
       const { assertCaptcha } = await import("../lib/captcha");
       await assertCaptcha(req.body?.captchaToken, ip);
-      if (!allowPublicApply(ip)) {
+      if (!(await allowPublicApplyShared(ip))) {
         return res.status(429).json({ error: "Too many applications. Try again shortly." });
       }
       const schoolId = String(req.body?.schoolId || "");
@@ -468,13 +476,13 @@ export const admissionController = {
     try {
       if (req.body?.website) return res.status(400).json({ error: "Invalid submission" });
       const ip = String(req.ip || "unknown");
-      if (!allowRequest(`verify-send:${ip}`, 5)) {
+      if (!(await allowRequestShared(`verify-send:${ip}`, 5))) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       // Per-recipient bucket too: the per-IP limit alone lets many IPs bomb
       // one mailbox (A-18).
       const recipient = String(req.body?.recipient || "").trim().toLowerCase();
-      if (recipient && !allowRequest(`verify-send:email:${recipient}`, 3, 10 * 60_000)) {
+      if (recipient && !(await allowRequestShared(`verify-send:email:${recipient}`, 3, 10 * 60_000))) {
         return res
           .status(429)
           .json({ error: "Too many codes for this address. Try again later." });
@@ -497,7 +505,7 @@ export const admissionController = {
   async publicConfirmApplicationEmailVerification(req: Request, res: Response) {
     try {
       const ip = String(req.ip || "unknown");
-      if (!allowRequest(`verify-confirm:${ip}`, 10)) {
+      if (!(await allowRequestShared(`verify-confirm:${ip}`, 10))) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       const result = await confirmApplicationEmailVerification({
@@ -524,7 +532,7 @@ export const admissionController = {
       const ip = String(req.ip || req.headers["x-forwarded-for"] || "unknown");
       const { assertCaptcha } = await import("../lib/captcha");
       await assertCaptcha(req.body?.captchaToken, ip);
-      if (!allowPublicApply(ip)) {
+      if (!(await allowPublicApplyShared(ip))) {
         return res.status(429).json({ error: "Too many lookups. Try again shortly." });
       }
       const schoolId = String(req.body?.schoolId || "");
@@ -541,7 +549,7 @@ export const admissionController = {
   async publicClassrooms(req: Request, res: Response) {
     try {
       const ip = String(req.ip || "unknown");
-      if (!allowRequest(`classrooms:${ip}`, 30)) {
+      if (!(await allowRequestShared(`classrooms:${ip}`, 30))) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       const result = await admissionService.listPublicClassrooms(
@@ -557,7 +565,7 @@ export const admissionController = {
   async publicAddDocument(req: Request, res: Response) {
     try {
       const ip = String(req.ip || "unknown");
-      if (!allowRequest(`doc:${ip}`, 20)) {
+      if (!(await allowRequestShared(`doc-add:${ip}`, 20))) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       const token = String(
@@ -578,7 +586,7 @@ export const admissionController = {
   async publicConfirmUpload(req: Request, res: Response) {
     try {
       const ip = String(req.ip || "unknown");
-      if (!allowRequest(`doc:${ip}`, 20)) {
+      if (!(await allowRequestShared(`doc-confirm:${ip}`, 20))) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       const token = String(
@@ -622,7 +630,7 @@ export const admissionController = {
   async publicCreateUpload(req: Request, res: Response) {
     try {
       const ip = String(req.ip || "unknown");
-      if (!allowRequest(`doc:${ip}`, 20)) {
+      if (!(await allowRequestShared(`doc-upload:${ip}`, 20))) {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       const token = String(req.body?.token || req.body?.accessToken || "");

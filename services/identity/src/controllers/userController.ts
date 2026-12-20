@@ -624,6 +624,59 @@ export const userController = {
     }
   },
 
+  /**
+   * Temporary-password pickup for a service that just created the account
+   * (lifecycle enrollment retries, A-07).
+   *
+   * The stored value is deliberately NOT cleared here: a reveal that happens
+   * before a later enrollment step fails would otherwise lose the only copy of
+   * a password that was never delivered. It still expires with the normal TTL
+   * and is cleared when the user changes it; the user-facing reveal stays
+   * available to staff.
+   */
+  async revealTemporaryPasswordInternal(req: any, res: any) {
+    const userId = String(req.params.id);
+    const schoolId = req.body?.schoolId ? String(req.body.schoolId) : null;
+    try {
+      const result = await temporaryPasswordService.revealTemporaryPassword(userId, schoolId);
+      let auditFailed = false;
+      try {
+        await logSystemEvent(
+          "user_temporary_password_revealed_internal",
+          "AUTH",
+          `Internal temporary password reveal for user ${userId}: ${result ? "SUCCESS" : "NOT_FOUND"}`,
+          "WARNING",
+          req,
+          {
+            category: "SECURITY",
+            entityType: "User",
+            entityId: userId,
+            schoolId: result?.schoolId || schoolId,
+            outcome: result ? "SUCCESS" : "NOT_FOUND",
+            targetUserId: userId,
+            targetUserEmail: result?.email || null,
+            dataSensitivity: "SECRET",
+            tags: ["user", "temporary-password", "internal"],
+          }
+        );
+      } catch (logErr: any) {
+        auditFailed = true;
+        console.error("Failed to audit internal temporary password reveal", logErr?.message || logErr);
+      }
+      if (!result) {
+        return res.status(404).json({ error: "No temporary password available" });
+      }
+      if (auditFailed) {
+        return res.status(500).json({ error: "Failed to audit temporary password reveal" });
+      }
+      res.json(result);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to reveal temporary password",
+      });
+    }
+  },
+
   async getUserByIdInternal(req: any, res: any) {
     try {
       const user = await userService.getUserById(req.params.id);

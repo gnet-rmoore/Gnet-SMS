@@ -325,6 +325,12 @@ router.post("/api/internal/mail/send", authenticateInternal, mailController.send
 router.post("/api/internal/mail/render", authenticateInternal, mailController.renderInternal);
 router.post("/api/internal/users/find-or-create", authenticateInternal, userController.findOrCreateUserInternal);
 router.get("/api/internal/users/:id", authenticateInternal, userController.getUserByIdInternal);
+// One-time pickup of an account's temporary password; the reveal clears it.
+router.post(
+  "/api/internal/users/:id/temporary-password/reveal",
+  authenticateInternal,
+  userController.revealTemporaryPasswordInternal
+);
 router.patch("/api/internal/users/:id", authenticateInternal, userController.patchUserInternal);
 router.post("/api/internal/users/bulk", authenticateInternal, userController.getUsersByIdsInternal);
 router.get(

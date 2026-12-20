@@ -153,11 +153,27 @@ router.post(
   admissionController.resendEntranceInvite
 );
 
+// Explicit name for the action: this withdraws the application, it never deletes it.
+router.post(
+  "/api/applications/:id/withdraw",
+  authenticate,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR"]),
+  requireResourceTenant(resourceLoaders.application),
+  validateBody(admissionWithdrawSchema.optional().default({})),
+  admissionController.withdraw
+);
+
+// Deprecated alias kept for older clients; it withdraws (never hard-deletes).
 router.delete(
   "/api/applications/:id",
   authenticate,
   requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR"]),
   requireResourceTenant(resourceLoaders.application),
+  (_req, res, next) => {
+    res.setHeader("Deprecation", "true");
+    res.setHeader("Link", '</api/applications/:id/withdraw>; rel="successor-version"');
+    next();
+  },
   validateBody(admissionWithdrawSchema.optional().default({})),
   admissionController.withdraw
 );

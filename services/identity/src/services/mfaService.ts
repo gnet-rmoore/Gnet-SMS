@@ -450,7 +450,8 @@ export const mfaService = {
       const platformRole = normalizeSaPlatformRole(user.platformRole);
       const capabilities = capabilitiesForSaRole(platformRole);
       const accessToken = jwt.sign(
-        { id: user.id, email: user.email, role: user.role, platformRole, authMethod },
+        {
+          tokenUse: "access", id: user.id, email: user.email, role: user.role, platformRole, authMethod },
         getSuperAdminJwtSecret(),
         { expiresIn: ACCESS_TOKEN_TTL }
       );
@@ -476,6 +477,7 @@ export const mfaService = {
     const commercial = user.schoolId ? await getSchoolCommercialContext(user.schoolId) : null;
     const accessToken = jwt.sign(
       {
+        tokenUse: "access",
         id: user.id,
         email: user.email,
         role: user.role,

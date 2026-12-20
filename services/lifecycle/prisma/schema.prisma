@@ -92,11 +92,25 @@ model AdmissionApplication {
   classAssignFailed Boolean   @default(false)
   appliedAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
+  /// Enrollment saga (A-07): set while an enrollment is in flight so a retry
+  /// resumes instead of creating a second set of accounts.
+  enrollmentStartedAt DateTime?
+  enrollmentFromStatus String?
+  enrollmentKey       String?
+  /// Classroom where the enrollment may have claimed a seat; cleared on success.
+  enrollmentClassroomId String?
+  /// Whether the saga actually added a seat (null = unknown); guards seat release.
+  enrollmentSeatClaimed Boolean?
+  /// Pre-claim membership snapshot (null = unknown); never release a seat that existed before.
+  enrollmentSeatWasMember Boolean?
+  /// Last progress marker; reconciliation only reverts claims with no recent heartbeat.
+  enrollmentHeartbeatAt DateTime?
 
   admissionDocuments AdmissionDocument[]
 
   @@index([schoolId])
   @@index([status])
+  @@index([status, enrollmentStartedAt])
   @@unique([schoolId, applicationNumber])
   @@index([schoolId, entranceSlotId])
   @@schema("lifecycle")

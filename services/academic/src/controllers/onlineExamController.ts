@@ -478,8 +478,10 @@ export const onlineExamController = {
     if (user.role !== "STUDENT") {
       return res.status(403).json({ error: "Only students can open a demo link" });
     }
+    const token = String(req.headers["x-demo-token"] || "");
+    if (!token) return res.status(400).json({ error: "Demo token is required" });
     try {
-      const data = await onlineExamService.getDemoPreview(req.params.token, user.schoolId);
+      const data = await onlineExamService.getDemoPreview(token, user.schoolId);
       res.json(data);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to load the demo" });
@@ -492,9 +494,11 @@ export const onlineExamController = {
     if (user.role !== "STUDENT") {
       return res.status(403).json({ error: "Only students can submit a demo" });
     }
+    const token = String(req.headers["x-demo-token"] || "");
+    if (!token) return res.status(400).json({ error: "Demo token is required" });
     try {
       const data = await onlineExamService.scoreDemoPreview(
-        req.params.token,
+        token,
         user.schoolId,
         req.body?.answers || []
       );

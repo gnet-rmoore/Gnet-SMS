@@ -604,7 +604,7 @@ export default function App() {
                     }
                   />
                   <Route
-                    path="online-exams/demo/:demoToken"
+                    path="online-exams/demo"
                     element={
                       <ProtectedRoute allowedRoles={["STUDENT"]}>
                         <OnlineExamPreview />

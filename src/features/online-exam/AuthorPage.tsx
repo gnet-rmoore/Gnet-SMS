@@ -261,7 +261,8 @@ export default function OnlineExamAuthorPage() {
     setCreatingDemoLink(true);
     try {
       const data = await onlineExamApi.createDemoLink(examId);
-      const url = `${window.location.origin}/${school?.slug}/online-exams/demo/${data.demoToken}`;
+      // Fragment, not path: the token never reaches server logs or Referer headers.
+      const url = `${window.location.origin}/${school?.slug}/online-exams/demo#${data.demoToken}`;
       setDemoLink({ url, expiresAt: data.expiresAt });
       setDemoCopied(false);
     } catch (err: any) {

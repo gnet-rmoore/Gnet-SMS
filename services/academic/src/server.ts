@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import app from "./app";
 import { onlineExamService } from "./services/onlineExamService";
 import { attemptRoom, examRoom, emitLiveExamEvent, isProctorRole } from "./lib/liveExamEvents";
+import { isAccessTokenPayload } from "./middleware/auth";
 
 const PORT = Number(process.env.PORT) || 3015;
 
@@ -52,12 +53,15 @@ interface AuthenticatedSocket extends Socket {
 
 function verifySocketToken(token: string): { userId: string; role: string; schoolId: string | null } | null {
   try {
-    const decoded = jwt.verify(token, getJwtSecret()) as { id: string; role: string; schoolId?: string };
+    const decoded = jwt.verify(token, getJwtSecret()) as any;
+    // Same shape rule as the HTTP middleware: demo links and MFA-pending
+    // challenges share the access secret but are not access tokens (P-06).
+    if (!isAccessTokenPayload(decoded)) return null;
     return { userId: decoded.id, role: decoded.role, schoolId: decoded.schoolId ?? null };
   } catch {
     try {
-      const decoded = jwt.verify(token, getSuperAdminJwtSecret()) as { id: string; role: string };
-      if (decoded.role !== "SUPER_ADMIN") return null;
+      const decoded = jwt.verify(token, getSuperAdminJwtSecret()) as any;
+      if (decoded.role !== "SUPER_ADMIN" || !isAccessTokenPayload(decoded)) return null;
       return { userId: decoded.id, role: decoded.role, schoolId: null };
     } catch {
       return null;

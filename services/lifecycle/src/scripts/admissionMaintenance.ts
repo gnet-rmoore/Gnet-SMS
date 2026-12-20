@@ -10,6 +10,9 @@
  *   reconcile-fees                 repair FEE_PENDING applications whose fee is PAID
  *   dedupe-application-numbers [--apply] [--add-unique-index]
  *   backfill-student-login [--apply] [--limit N]
+ *   report-duplicate-students [--apply] [--limit N] relink returning enrollments to the real student
+ *   reconcile-enrolling [--minutes N] [--apply] revert stale ENROLLING claims
+ *   check-schema                   verify the enrollment-saga columns exist
  *   report-classrooms              read-only classroom/membership mismatch report
  *   retention [--years N] [--apply] anonymize old terminal applications + delete documents
  *   verify-storage [--apply]       report/fix S3 public access + lifecycle rules
@@ -28,9 +31,17 @@ import {
 } from "@aws-sdk/client-s3";
 import prisma from "../lib/prisma";
 import { admissionService } from "../services/admissionService";
-import { getIdentityUser } from "../lib/identityClient";
+import { getIdentityUser, getStudentParentIds, linkParentStudent } from "../lib/identityClient";
 import { storageKeyFromFileUrl } from "../lib/storage";
-import { listSchoolClassrooms, listClassroomMembers } from "../lib/classroomClient";
+import {
+  claimStudentSeat,
+  listSchoolClassrooms,
+  listClassroomMembers,
+  removeStudentSeat,
+} from "../lib/classroomClient";
+import { parseApplicationNotes } from "../domain/admissionPolicy";
+import { recordAdmissionEvent } from "../lib/admissionAudit";
+import { releaseEnrollmentSeat } from "../lib/enrollmentSeat";
 
 const args = process.argv.slice(2);
 const command = (args[0] || "help").toLowerCase();
@@ -255,6 +266,194 @@ async function backfillStudentLogin(apply: boolean) {
 }
 
 // ---------------------------------------------------------------------------
+// Duplicate returning-student accounts (A-06)
+// ---------------------------------------------------------------------------
+/**
+ * Applications enrolled before the returning-student fix may point at a
+ * placeholder `student_<appId>@placeholder.local` account while the real
+ * returning student is recorded in notes.existingStudentUserId.
+ *
+ * Dry run by default. `--apply` relinks the application (and parent links and
+ * the classroom seat) to the real student; it never deletes or deactivates the
+ * placeholder account, which Identity must clean up separately.
+ */
+async function reportDuplicateStudents(apply: boolean) {
+  const rows = await prisma.admissionApplication.findMany({
+    where: {
+      status: "ENROLLED",
+      studentUserId: { not: null },
+      studentLoginEmail: { endsWith: "@placeholder.local" },
+    },
+    select: {
+      id: true,
+      schoolId: true,
+      studentUserId: true,
+      studentLoginEmail: true,
+      notes: true,
+      classroomId: true,
+      parentUserId: true,
+    },
+    take: LIMIT,
+    orderBy: { enrolledAt: "desc" },
+  });
+
+  let candidates = 0;
+  let merged = 0;
+  for (const row of rows) {
+    const notes = parseApplicationNotes(row.notes);
+    const targetId = String(notes.existingStudentUserId || "").trim();
+    if (!targetId || targetId === row.studentUserId) continue;
+
+    const placeholderId = String(row.studentUserId);
+    const [target, placeholder] = await Promise.all([
+      getIdentityUser(targetId),
+      getIdentityUser(placeholderId),
+    ]);
+    if (!target || target.role !== "STUDENT" || target.schoolId !== row.schoolId || target.isActive === false) {
+      log(`skip ${row.id}: returning target ${targetId} is not a valid active student`);
+      continue;
+    }
+    const parentIds = await getStudentParentIds(placeholderId);
+    candidates += 1;
+
+    if (!apply) {
+      log(
+        `would merge ${row.id}: ${row.studentLoginEmail || placeholderId} -> ${target.email} (parents=${parentIds.length})`
+      );
+      continue;
+    }
+
+    // Seat first: claim the real student in the homeroom, then free the duplicate.
+    if (row.classroomId) {
+      try {
+        await claimStudentSeat(row.classroomId, targetId);
+        await removeStudentSeat(row.classroomId, placeholderId);
+      } catch (err: any) {
+        log(`skip ${row.id}: classroom seat transfer failed (${err?.message || err})`);
+        continue;
+      }
+    }
+    for (const parentId of parentIds) {
+      try {
+        await linkParentStudent(parentId, targetId);
+      } catch (err: any) {
+        log(`warn ${row.id}: parent ${parentId} relink failed (${err?.message || err})`);
+      }
+    }
+    await prisma.admissionApplication.update({
+      where: { id: row.id },
+      data: {
+        studentUserId: targetId,
+        studentLoginEmail: target.email || null,
+        parentUserId: row.parentUserId || parentIds[0] || null,
+        ...(target.studentIdNumber ? { studentIdNumber: target.studentIdNumber } : {}),
+      },
+    });
+    await recordAdmissionEvent({
+      schoolId: row.schoolId,
+      applicationId: row.id,
+      fromStage: "ENROLLED",
+      toStage: "ENROLLED",
+      action: "MERGE_DUPLICATE_STUDENT",
+      metadata: {
+        fromUserId: placeholderId,
+        toUserId: targetId,
+        placeholderEmail: placeholder?.email || row.studentLoginEmail,
+        movedParentLinks: parentIds.length,
+      },
+    });
+    merged += 1;
+    log(
+      `merged ${row.id}: ${row.studentLoginEmail || placeholderId} -> ${target.email}; placeholder account left for Identity cleanup`
+    );
+  }
+  log(
+    `report-duplicate-students: candidates=${candidates} merged=${merged}${apply ? "" : " (dry run)"}`
+  );
+  return { candidates, merged };
+}
+
+// ---------------------------------------------------------------------------
+// Stale enrollment saga rows (A-07)
+// ---------------------------------------------------------------------------
+/**
+ * An enrollment claim that never completed (process crash, lost request) leaves
+ * the application in ENROLLING. Revert rows older than `minutes` to the status
+ * they came from so staff can retry; a retry recovers the temporary password.
+ */
+async function reconcileEnrolling(minutes: number, apply: boolean) {
+  const cutoff = new Date(Date.now() - minutes * 60 * 1000);
+  const rows = await prisma.admissionApplication.findMany({
+    where: {
+      status: "ENROLLING",
+      enrollmentStartedAt: { lt: cutoff },
+      // A running enrollment refreshes its heartbeat; only silent claims revert.
+      OR: [{ enrollmentHeartbeatAt: null }, { enrollmentHeartbeatAt: { lt: cutoff } }],
+    },
+    select: {
+      id: true,
+      schoolId: true,
+      enrollmentFromStatus: true,
+      enrollmentStartedAt: true,
+      enrollmentClassroomId: true,
+      enrollmentSeatClaimed: true,
+      enrollmentSeatWasMember: true,
+      studentUserId: true,
+      matchedStudentUserId: true,
+      notes: true,
+    },
+    take: LIMIT,
+    orderBy: { enrollmentStartedAt: "asc" },
+  });
+  let reverted = 0;
+  for (const row of rows) {
+    const target = row.enrollmentFromStatus || "APPROVED";
+    if (!apply) {
+      log(
+        `would revert ${row.id} (${row.enrollmentStartedAt?.toISOString()}) -> ${target}` +
+          (row.enrollmentClassroomId ? ` and release its seat in ${row.enrollmentClassroomId}` : "")
+      );
+      continue;
+    }
+    // Fence on the lease so an active attempt is never reverted by mistake.
+    const claimed = await prisma.admissionApplication.updateMany({
+      where: {
+        id: row.id,
+        status: "ENROLLING",
+        ...(row.enrollmentStartedAt ? { enrollmentStartedAt: row.enrollmentStartedAt } : {}),
+      },
+      data: {
+        status: target,
+        enrollmentStartedAt: null,
+        enrollmentFromStatus: null,
+        enrollmentKey: null,
+        enrollmentClassroomId: null,
+        enrollmentSeatClaimed: null,
+        enrollmentSeatWasMember: null,
+        enrollmentHeartbeatAt: null,
+      },
+    });
+    if (claimed.count === 0) continue;
+    // Only after winning the revert: never release a seat an active attempt owns.
+    if (row.enrollmentClassroomId) await releaseEnrollmentSeat(row);
+    reverted += 1;
+    await recordAdmissionEvent({
+      schoolId: row.schoolId,
+      applicationId: row.id,
+      fromStage: "ENROLLING",
+      toStage: target,
+      action: "ENROLL_RECONCILED",
+      metadata: { staleMinutes: minutes },
+    });
+    log(`reverted ${row.id} -> ${target}`);
+  }
+  log(
+    `reconcile-enrolling: candidates=${rows.length} reverted=${reverted}${apply ? "" : " (dry run)"}`
+  );
+  return { candidates: rows.length, reverted };
+}
+
+// ---------------------------------------------------------------------------
 // Classroom / membership reconciliation report
 // ---------------------------------------------------------------------------
 async function reportClassrooms(schoolId?: string) {
@@ -452,7 +651,39 @@ async function verifyStorage(apply: boolean) {
 }
 
 // ---------------------------------------------------------------------------
+/**
+ * The lifecycle entrypoint runs `prisma db push`, so the saga columns normally
+ * exist by the time this script runs. Fail loudly if an environment skipped it:
+ * every admission read would break on a missing column.
+ */
+async function verifyEnrollmentSagaColumns() {
+  const required = [
+    "enrollmentStartedAt",
+    "enrollmentFromStatus",
+    "enrollmentKey",
+    "enrollmentClassroomId",
+    "enrollmentSeatClaimed",
+    "enrollmentSeatWasMember",
+    "enrollmentHeartbeatAt",
+  ];
+  const rows = await prisma.$queryRawUnsafe<Array<{ column_name: string }>>(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = 'lifecycle' AND table_name = 'AdmissionApplication'`
+  );
+  const found = new Set(rows.map((row) => row.column_name));
+  const missing = required.filter((column) => !found.has(column));
+  if (missing.length) {
+    throw new Error(
+      `AdmissionApplication is missing enrollment-saga columns: ${missing.join(", ")}. ` +
+        "Apply services/lifecycle/prisma/manual/2026-12-20_enrollment_saga.sql " +
+        "(the lifecycle entrypoint's prisma db push normally applies it)."
+    );
+  }
+  log("enrollment-saga columns present");
+}
+
 async function postdeploy() {
+  await verifyEnrollmentSagaColumns();
   await backfillReview(true);
   await reconcileFees();
   const removed = await prisma.admissionUpload.deleteMany({
@@ -479,6 +710,15 @@ async function main() {
     case "backfill-student-login":
       await backfillStudentLogin(APPLY);
       break;
+    case "report-duplicate-students":
+      await reportDuplicateStudents(APPLY);
+      break;
+    case "reconcile-enrolling":
+      await reconcileEnrolling(Number(flagValue("--minutes")) || 30, APPLY);
+      break;
+    case "check-schema":
+      await verifyEnrollmentSagaColumns();
+      break;
     case "report-classrooms":
       await reportClassrooms(flagValue("--school-id"));
       break;
@@ -499,6 +739,9 @@ async function main() {
           "  reconcile-fees",
           "  dedupe-application-numbers [--apply] [--add-unique-index]",
           "  backfill-student-login [--apply] [--limit N]",
+          "  report-duplicate-students [--apply] [--limit N]",
+          "  reconcile-enrolling [--minutes N] [--apply]",
+          "  check-schema                   verify the enrollment-saga columns exist",
           "  report-classrooms [--school-id ID]",
           "  retention [--years N] [--apply]",
           "  verify-storage [--apply]",

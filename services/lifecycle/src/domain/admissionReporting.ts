@@ -66,6 +66,77 @@ export function applicationsToCsv(
   return [header, ...rows].join("\n");
 }
 
+export type StageEventRow = {
+  applicationId: string;
+  toStage: string;
+  createdAt: Date | string;
+};
+
+export type StageMetric = { samples: number; averageMs: number };
+export type StageAgeMetric = { count: number; averageMs: number; oldestMs: number };
+
+/**
+ * Time spent per admission stage, from the stage-event trail (A-04/A-27).
+ * `completed` averages finished segments; `current` covers applications still
+ * sitting in a stage (average and oldest age).
+ */
+export function computeStageMetrics(
+  events: StageEventRow[],
+  now: Date = new Date()
+): { completed: Record<string, StageMetric>; current: Record<string, StageAgeMetric> } {
+  const byApplication = new Map<string, { stage: string; at: number }[]>();
+  for (const event of events) {
+    const at = new Date(event.createdAt).getTime();
+    if (!Number.isFinite(at)) continue;
+    const list = byApplication.get(event.applicationId) ?? [];
+    list.push({ stage: String(event.toStage || "UNKNOWN"), at });
+    byApplication.set(event.applicationId, list);
+  }
+
+  const completed = new Map<string, { total: number; samples: number }>();
+  const current = new Map<string, { total: number; count: number; oldest: number }>();
+  // A last event in a terminal stage is a finished journey, not an age.
+  const terminal = new Set(["ENROLLED", "REJECTED", "WITHDRAWN"]);
+
+  for (const list of byApplication.values()) {
+    list.sort((a, b) => a.at - b.at);
+    for (let i = 0; i < list.length; i += 1) {
+      const stage = list[i].stage;
+      const isLast = i === list.length - 1;
+      const end = isLast ? now.getTime() : list[i + 1].at;
+      const duration = Math.max(0, end - list[i].at);
+      if (isLast) {
+        if (terminal.has(stage)) continue;
+        const age = current.get(stage) ?? { total: 0, count: 0, oldest: 0 };
+        age.total += duration;
+        age.count += 1;
+        age.oldest = Math.max(age.oldest, duration);
+        current.set(stage, age);
+      } else {
+        const bucket = completed.get(stage) ?? { total: 0, samples: 0 };
+        bucket.total += duration;
+        bucket.samples += 1;
+        completed.set(stage, bucket);
+      }
+    }
+  }
+
+  return {
+    completed: Object.fromEntries(
+      [...completed].map(([stage, b]) => [
+        stage,
+        { samples: b.samples, averageMs: Math.round(b.total / b.samples) },
+      ])
+    ),
+    current: Object.fromEntries(
+      [...current].map(([stage, b]) => [
+        stage,
+        { count: b.count, averageMs: Math.round(b.total / b.count), oldestMs: b.oldest },
+      ])
+    ),
+  };
+}
+
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 const MAX_RATE_BUCKETS = 10_000;
 

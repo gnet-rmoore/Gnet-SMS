@@ -1,21 +1,41 @@
 /** Same Turnstile verify as Identity — keep in sync. */
+function isProduction(): boolean {
+  return process.env.NODE_ENV === "production";
+}
+
 export function captchaConfigured(): boolean {
   return Boolean(process.env.CAPTCHA_SECRET?.trim());
 }
 
-export function captchaRequired(): boolean {
-  return captchaConfigured();
+/**
+ * A production deployment without CAPTCHA_SECRET is misconfigured, not
+ * "CAPTCHA disabled": public endpoints must fail closed instead of silently
+ * accepting every submission (A-16).
+ */
+export function captchaMisconfigured(): boolean {
+  return isProduction() && !captchaConfigured();
 }
+
+export function captchaRequired(): boolean {
+  return captchaConfigured() || captchaMisconfigured();
+}
+
+export type CaptchaResult = { ok: boolean; error?: string; unavailable?: boolean };
 
 export async function verifyCaptchaToken(
   token: string | undefined | null,
   remoteIp?: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<CaptchaResult> {
   if (!captchaRequired()) return { ok: true };
+  const secret = process.env.CAPTCHA_SECRET?.trim();
+  if (!secret) {
+    // Production only (captchaRequired is false elsewhere without a secret).
+    console.error("[captcha] CAPTCHA_SECRET is unset in production; refusing public submission.");
+    return { ok: false, error: "CAPTCHA verification unavailable", unavailable: true };
+  }
   const t = String(token || "").trim();
   if (!t) return { ok: false, error: "CAPTCHA required" };
 
-  const secret = process.env.CAPTCHA_SECRET!.trim();
   try {
     const body = new URLSearchParams({ secret, response: t });
     if (remoteIp && remoteIp !== "unknown") body.set("remoteip", remoteIp);
@@ -44,8 +64,8 @@ export async function assertCaptcha(
   const result = await verifyCaptchaToken(token, remoteIp);
   if (!result.ok) {
     throw Object.assign(new Error(result.error || "CAPTCHA required"), {
-      status: 400,
-      code: "CAPTCHA_REQUIRED",
+      status: result.unavailable ? 503 : 400,
+      code: result.unavailable ? "CAPTCHA_UNAVAILABLE" : "CAPTCHA_REQUIRED",
     });
   }
 }

@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
 import prisma from "../lib/prisma";
-import { findOrCreateIdentityUser, getSchoolStudentTotal, linkParentStudent, getIdentitySchool, getIdentityUser, verifyReturningStudent, getStudentParentIds } from "../lib/identityClient";
+import { findOrCreateIdentityUser, getSchoolStudentTotal, linkParentStudent, getIdentitySchool, getIdentityUser, verifyReturningStudent, getStudentParentIds, revealTemporaryPassword } from "../lib/identityClient";
 import { getFee, getFeeReceipt, linkFeeToStudent, randomPassword, resolveOrCreateEntranceFee } from "../lib/financeClient";
 import {
   claimStudentSeat,
   removeStudentSeat,
+  listClassroomMembersStrict,
   getClassroomById,
   getHomeroomPlacedStudentIds,
   fetchGradeLevelsForSchool,
@@ -25,11 +26,15 @@ import {
   requiresEntranceFee,
   type AdmissionPolicy,
 } from "../domain/admissionPolicy";
-import { notifyAdmissionStatusChange } from "../lib/admissionNotifications";
 import { getParentChildIds } from "../lib/identityClient";
 import { nextActionFor } from "../domain/admissionFunnel";
+import { computeStageMetrics } from "../domain/admissionReporting";
+import { resolveTrustedStudentUserId } from "../domain/enrollmentIdentity";
+import { releaseEnrollmentSeat } from "../lib/enrollmentSeat";
 import { normalizeParentEmails, MAX_PARENT_CONTACTS } from "../lib/applicationEmail";
 import { recordAdmissionEvent, type AdmissionActor } from "../lib/admissionAudit";
+import { recordStatusChange } from "../lib/admissionStatusChange";
+import { withPersistedIdempotency } from "../lib/admissionIdempotency";
 import { withoutSensitiveKeys } from "../lib/redaction";
 import { createFeeCheckoutToken, verifyFeeCheckoutToken } from "../lib/tokenSigning";
 import { entranceService } from "./entranceService";
@@ -574,6 +579,17 @@ export const admissionService = {
     return rows.map((r) => ({ status: r.status, count: r._count._all }));
   },
 
+  /** Per-stage average duration and current ages from the stage-event trail (A-27). */
+  async getStageMetrics(schoolId: string, sinceDays = 90) {
+    const since = new Date(Date.now() - sinceDays * 24 * 60 * 60 * 1000);
+    const events = await prisma.admissionStageEvent.findMany({
+      where: { schoolId, createdAt: { gte: since } },
+      select: { applicationId: true, toStage: true, createdAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+    return computeStageMetrics(events);
+  },
+
   async getMyApplications(
     schoolId: string,
     viewer: { id: string; email?: string | null; role: string }
@@ -1040,6 +1056,12 @@ export const admissionService = {
     if (!current) {
       throw Object.assign(new Error("Application not found"), { status: 404 });
     }
+    if (current.status === "ENROLLING") {
+      throw Object.assign(new Error("Enrollment is in progress. Try again shortly."), {
+        status: 409,
+        code: "ENROLLMENT_IN_PROGRESS",
+      });
+    }
 
     // Client-side decision fields are not accepted here; use the dedicated commands.
     for (const key of ["waiveFee", "waiveDocs", "waiveEntrance", "amount", "entranceFeeAmount", "createFee", "force"]) {
@@ -1123,19 +1145,27 @@ export const admissionService = {
     }
     // No-op transitions are idempotent reads, never a reason to create a fee or bump reviewedAt.
     if (target === fromStatus) return current;
+
+    const clientIdempotencyKey = String(opts.idempotencyKey || "").trim();
+    if (clientIdempotencyKey) {
+      return withPersistedIdempotency({
+        schoolId: current.schoolId,
+        applicationId: id,
+        action: `TRANSITION:${target}`,
+        key: clientIdempotencyKey,
+        execute: () => this.transition(id, target, { ...opts, idempotencyKey: undefined }),
+      });
+    }
     assertTransition(fromStatus, target);
     const actor = opts.actor as AdmissionActor;
 
     if (target === "ENROLLED") {
-      const result = await this.enroll(id, {
+      // enroll() owns the ENROLLED status event and notification.
+      return this.enroll(id, {
         classroomId: opts.classroomId ?? null,
         idempotencyKey: opts.idempotencyKey,
         actor,
       });
-      if (!(result as any)?.idempotent) {
-        void notifyAdmissionStatusChange({ ...current, status: "ENROLLED" }, fromStatus);
-      }
-      return result;
     }
 
     if (target === "APPROVED" || target === "FEE_PENDING") {
@@ -1206,12 +1236,9 @@ export const admissionService = {
         include: { admissionDocuments: true },
       });
       if (updated) {
-        void notifyAdmissionStatusChange(updated, fromStatus);
-        await recordAdmissionEvent({
-          schoolId: current.schoolId,
-          applicationId: id,
-          fromStage: fromStatus,
-          toStage: updated.status,
+        await recordStatusChange({
+          application: updated,
+          fromStatus,
           action: "TRANSITION",
           actor,
           metadata: { feePaymentId: updated.feePaymentId },
@@ -1240,12 +1267,9 @@ export const admissionService = {
       include: { admissionDocuments: true },
     });
     if (updated) {
-      void notifyAdmissionStatusChange(updated, fromStatus);
-      await recordAdmissionEvent({
-        schoolId: current.schoolId,
-        applicationId: id,
-        fromStage: fromStatus,
-        toStage: updated.status,
+      await recordStatusChange({
+        application: updated,
+        fromStatus,
         action: "TRANSITION",
         actor,
         metadata: { reason: opts.reason ? String(opts.reason).slice(0, 500) : undefined },
@@ -1338,11 +1362,26 @@ export const admissionService = {
     });
     if (!app) throw Object.assign(new Error("Application not found"), { status: 404 });
 
+    // A retried enrollment with the same Idempotency-Key replays the stored
+    // response instead of creating another set of accounts (A-04).
+    const clientIdempotencyKey = String(opts.idempotencyKey || "").trim();
+    if (clientIdempotencyKey) {
+      return withPersistedIdempotency({
+        schoolId: app.schoolId,
+        applicationId: id,
+        action: "ENROLL",
+        key: clientIdempotencyKey,
+        execute: () => this.enroll(id, { ...opts, idempotencyKey: undefined }),
+      });
+    }
+
     if (app.status === "ENROLLED" && app.studentUserId) {
       return { ...app, idempotent: true, credentials: null };
     }
 
-    if (!isEnrollableStatus(app.status)) {
+    // ENROLLING is our own in-flight claim: resume it below instead of treating
+    // it as an unreviewable status (A-07).
+    if (app.status !== "ENROLLING" && !isEnrollableStatus(app.status)) {
       // Server owns the status machine. Walking an unreviewed application to APPROVED is an
       // explicit, leadership-only override - never the default of "enroll".
       const path = resolveApprovalPath(app.status);
@@ -1391,6 +1430,63 @@ export const admissionService = {
       }
     }
 
+    // A-07: claim the application before any identity/seat side effect so two
+    // requests can never enroll it twice. A crashed attempt leaves ENROLLING
+    // behind; `reconcile-enrolling` reverts stale rows.
+    let resumedFromEnrolling = app.status === "ENROLLING";
+    // Lease fence: an attempt only completes/reverts the claim it saw.
+    let claimStartedAt: Date | null = resumedFromEnrolling ? app.enrollmentStartedAt : null;
+    if (!resumedFromEnrolling) {
+      const startedAt = new Date();
+      const claimed = await prisma.admissionApplication.updateMany({
+        where: { id, status: app.status },
+        data: {
+          status: "ENROLLING",
+          enrollmentStartedAt: startedAt,
+          enrollmentHeartbeatAt: startedAt,
+          enrollmentFromStatus: app.status,
+          enrollmentKey: `enroll:${id}`,
+        },
+      });
+      if (claimed.count > 0) {
+        claimStartedAt = startedAt;
+      } else {
+        const again = await prisma.admissionApplication.findUnique({
+          where: { id },
+          include: { admissionDocuments: true },
+        });
+        if (again?.status === "ENROLLED" && again.studentUserId) {
+          return { ...again, idempotent: true, credentials: null };
+        }
+        if (again?.status === "ENROLLING") {
+          resumedFromEnrolling = true;
+          claimStartedAt = again.enrollmentStartedAt;
+          app = again;
+        } else {
+          throw Object.assign(
+            new Error("Application changed while enrolling. Refresh and retry."),
+            { status: 409, code: "CONCURRENT_UPDATE" }
+          );
+        }
+      }
+    }
+    const enrollmentFromStatus = resumedFromEnrolling
+      ? app.enrollmentFromStatus || "APPROVED"
+      : app.status;
+
+    // Reconciliation only reverts claims with no recent heartbeat, so a slow
+    // but healthy enrollment is never rolled back underneath itself (A-07).
+    const touchEnrollment = async () => {
+      if (!claimStartedAt) return;
+      await prisma.admissionApplication
+        .updateMany({
+          where: { id, status: "ENROLLING", enrollmentStartedAt: claimStartedAt },
+          data: { enrollmentHeartbeatAt: new Date() },
+        })
+        .catch(() => undefined);
+    };
+
+    try {
     const policy = await this.assertEnrollGates(app, opts);
 
     if (policy.requireClassroomOnEnroll && !(opts.classroomId || app.classroomId)) {
@@ -1400,7 +1496,8 @@ export const admissionService = {
       });
     }
 
-    const studentPassword = randomPassword();
+    await touchEnrollment();
+    let studentPassword = randomPassword();
     const feeCohort = applicantTypeFromNotes(app.notes) === "RETURNING" ? "RETURNING" : "NEW";
     const isReturning = feeCohort === "RETURNING";
     const applicationNotes = parseApplicationNotes(app.notes);
@@ -1410,13 +1507,15 @@ export const admissionService = {
 
     // Reuse an existing identity only when the link was set by a trusted path: a verified
     // returning match or a staff direct admission. Public NEW applications never carry one.
-    const trustedExistingId =
-      (isReturning && app.matchedStudentUserId) ||
-      (app.studentUserId && (isReturning || app.source === "STAFF_DIRECT")
-        ? app.studentUserId
-        : null);
+    const trustedExistingId = resolveTrustedStudentUserId({
+      isReturning,
+      matchedStudentUserId: app.matchedStudentUserId,
+      studentUserId: app.studentUserId,
+      source: app.source,
+    });
     let studentUser: Awaited<ReturnType<typeof findOrCreateIdentityUser>>;
     let studentCreated = false;
+    let studentPasswordRecovered = false;
     let studentEmail: string;
     if (trustedExistingId) {
       const existing = await getIdentityUser(trustedExistingId);
@@ -1469,10 +1568,20 @@ export const admissionService = {
         stream,
       });
       studentCreated = studentUser.created !== false;
+      if (!studentCreated) {
+        // A previous attempt created this account but never returned the password:
+        // pick up the stored temporary password once instead of losing it (A-07).
+        const recovered = await revealTemporaryPassword(studentUser.id, app.schoolId);
+        if (recovered?.temporaryPassword) {
+          studentPassword = recovered.temporaryPassword;
+          studentPasswordRecovered = true;
+        }
+      }
     }
     let parentUserId: string | null = app.parentUserId;
     let parentPassword: string | undefined;
     let parentCreated = false;
+    let parentPasswordRecovered = false;
     let parentLinkFailed = false;
     if (isReturning) {
       // Never create or link a guardian from applicant-supplied data for a returning
@@ -1512,6 +1621,13 @@ export const admissionService = {
         } else {
           parentUserId = parentUser.id;
           parentCreated = Boolean(parentUser.created);
+          if (!parentCreated) {
+            const recovered = await revealTemporaryPassword(parentUser.id, app.schoolId);
+            if (recovered?.temporaryPassword) {
+              parentPassword = recovered.temporaryPassword;
+              parentPasswordRecovered = true;
+            }
+          }
           try {
             await linkParentStudent(parentUser.id, studentUser.id);
           } catch (err: any) {
@@ -1568,15 +1684,70 @@ export const admissionService = {
       }
     }
 
+    await touchEnrollment();
     let classAssignFailed = false;
     let classAssignError: string | null = null;
     let claimedClassroomId: string | null = null;
     const classroomId = opts.classroomId || app.classroomId;
     if (classroomId) {
       await assertClassroomAvailable(app.schoolId, classroomId, app.gradeLevelId);
+      if (
+        resumedFromEnrolling &&
+        app.enrollmentClassroomId &&
+        app.enrollmentClassroomId !== classroomId
+      ) {
+        // A crashed attempt may hold a seat in the old room; give it back
+        // before claiming a seat in the new one.
+        await releaseEnrollmentSeat(app);
+      }
+      // Snapshot membership BEFORE claiming: if this process dies in between,
+      // reconciliation still knows whether a seat could be ours to release.
+      let seatWasMember: boolean | null =
+        resumedFromEnrolling &&
+        app.enrollmentClassroomId === classroomId &&
+        app.enrollmentSeatWasMember != null
+          ? app.enrollmentSeatWasMember
+          : null;
+      if (seatWasMember === null) {
+        try {
+          const members = await listClassroomMembersStrict(classroomId);
+          seatWasMember = members.some((member) => member.userId === studentUser.id);
+        } catch (err: any) {
+          console.warn(
+            "[lifecycle] classroom membership snapshot failed:",
+            err?.message || err
+          );
+        }
+      }
+      // Record the target and snapshot BEFORE claiming the seat (A-07).
+      await prisma.admissionApplication.updateMany({
+        where: {
+          id,
+          status: "ENROLLING",
+          ...(claimStartedAt ? { enrollmentStartedAt: claimStartedAt } : {}),
+        },
+        data: { enrollmentClassroomId: classroomId, enrollmentSeatWasMember: seatWasMember },
+      });
       try {
-        await claimStudentSeat(classroomId, studentUser.id);
+        const seat = await claimStudentSeat(classroomId, studentUser.id);
         claimedClassroomId = classroomId;
+        try {
+          // Record whether we added a seat: a returning student may already
+          // have been a member, and that seat must never be released (A-07).
+          await prisma.admissionApplication.updateMany({
+            where: {
+              id,
+              status: "ENROLLING",
+              ...(claimStartedAt ? { enrollmentStartedAt: claimStartedAt } : {}),
+            },
+            data: {
+              // Keep an earlier "we added a seat" fact across resumes.
+              enrollmentSeatClaimed: app.enrollmentSeatClaimed === true || !seat?.alreadyMember,
+            },
+          });
+        } catch (recordErr: any) {
+          console.warn("[lifecycle] could not record the seat claim:", recordErr?.message || recordErr);
+        }
       } catch (err: any) {
         if (err?.code === "CLASSROOM_FULL") throw err;
         console.warn("[lifecycle] classroom seat claim failed:", err.message);
@@ -1585,19 +1756,35 @@ export const admissionService = {
       }
     }
 
+    await touchEnrollment();
     // Conditional claim: only the first concurrent caller flips the row to ENROLLED.
     // Replays/races get count 0 and return the already-enrolled application (idempotent).
-    const idempotencyKey = opts.idempotencyKey || `enroll:${id}`;
+    const idempotencyKey = app.enrollmentKey || opts.idempotencyKey || `enroll:${id}`;
     const claim = await prisma.admissionApplication.updateMany({
-      where: { id, status: { in: ["APPROVED", "FEE_PENDING", "DOCS_PENDING"] } },
+      where: {
+        id,
+        status: "ENROLLING",
+        ...(claimStartedAt ? { enrollmentStartedAt: claimStartedAt } : {}),
+      },
       data: {
         status: "ENROLLED",
         studentUserId: studentUser.id,
         parentUserId,
-        classroomId: claimedClassroomId,
+        // Never wipe an existing assignment just because the seat claim failed.
+        classroomId: claimedClassroomId ?? app.classroomId,
         enrolledAt: new Date(),
         classAssignFailed,
         studentLoginEmail: studentEmail,
+        enrollmentStartedAt: null,
+        enrollmentFromStatus: null,
+        enrollmentKey: null,
+        enrollmentClassroomId: null,
+        enrollmentSeatClaimed: null,
+        enrollmentSeatWasMember: null,
+        enrollmentHeartbeatAt: null,
+        // Identity owns the student ID number; mirror it so the application row
+        // can never drift from the provisioned account (A-27).
+        ...(studentUser.studentIdNumber ? { studentIdNumber: studentUser.studentIdNumber } : {}),
         ...(app.matchedStudentUserId ? { matchConfirmedAt: new Date() } : {}),
       },
     });
@@ -1607,6 +1794,13 @@ export const admissionService = {
         include: { admissionDocuments: true },
       });
       if (already?.status !== "ENROLLED") {
+        // Someone reverted the claim (reconciliation) or moved the row: do not
+        // leave the seat we just claimed behind.
+        if (claimedClassroomId) {
+          await removeStudentSeat(claimedClassroomId, studentUser.id).catch((err: any) => {
+            console.warn("[lifecycle] enrollment seat rollback failed:", err?.message || err);
+          });
+        }
         throw Object.assign(
           new Error("Application changed while enrolling. Refresh and retry."),
           { status: 409, code: "CONCURRENT_UPDATE" }
@@ -1628,24 +1822,28 @@ export const admissionService = {
       include: { admissionDocuments: true },
     });
 
-    await recordAdmissionEvent({
-      schoolId: app.schoolId,
-      applicationId: id,
-      fromStage: app.status,
-      toStage: "ENROLLED",
-      action: "ENROLL",
-      actor: opts.actor,
-      metadata: {
-        studentUserId: studentUser.id,
-        reusedExistingStudent: Boolean(trustedExistingId),
-        classroomId: claimedClassroomId,
-        classAssignFailed,
-        waivedFee: Boolean(opts.waiveFee),
-        waivedDocs: Boolean(opts.waiveDocs),
-        waivedEntrance: Boolean(opts.waiveEntrance),
-        forced: Boolean(opts.force),
-      },
-    });
+    if (updated) {
+      await recordStatusChange({
+        application: updated,
+        fromStatus: enrollmentFromStatus,
+        action: "ENROLL",
+        actor: opts.actor,
+        metadata: {
+          studentUserId: studentUser.id,
+          reusedExistingStudent: Boolean(trustedExistingId),
+          classroomId: claimedClassroomId,
+          classAssignFailed,
+          waivedFee: Boolean(opts.waiveFee),
+          waivedDocs: Boolean(opts.waiveDocs),
+          waivedEntrance: Boolean(opts.waiveEntrance),
+          forced: Boolean(opts.force),
+          studentIdNumber:
+            studentUser.studentIdNumber && studentUser.studentIdNumber !== app.studentIdNumber
+              ? { from: app.studentIdNumber, to: studentUser.studentIdNumber }
+              : undefined,
+        },
+      });
+    }
 
     // Move the entrance fee (created under the `application:<id>` placeholder) onto the real
     // student so it shows in their ledger / parent portal once enrolled. Best-effort: a
@@ -1664,11 +1862,16 @@ export const admissionService = {
       ...(updated as any),
       credentials: {
         studentEmail,
-        studentPassword: studentCreated ? studentPassword : undefined,
-        studentMustChangePassword: studentCreated ? !isReturning : undefined,
+        studentPassword:
+          studentCreated || studentPasswordRecovered ? studentPassword : undefined,
+        studentMustChangePassword: studentCreated
+          ? !isReturning
+          : studentPasswordRecovered
+            ? true
+            : undefined,
         parentEmail: parentCreated || app.parentUserId === parentUserId ? app.parentEmail : null,
-        parentPassword: parentCreated ? parentPassword : undefined,
-        parentMustChangePassword: parentCreated ? true : undefined,
+        parentPassword: parentCreated || parentPasswordRecovered ? parentPassword : undefined,
+        parentMustChangePassword: parentCreated || parentPasswordRecovered ? true : undefined,
         welcomeEmailSent: studentCreated ? !isReturning : false,
       },
       idempotencyKey,
@@ -1684,6 +1887,65 @@ export const admissionService = {
         waivedEntrance: Boolean(opts.waiveEntrance),
       },
     };
+    } catch (err: any) {
+      // Release the claim so the application stays actionable, and leave a
+      // durable trail of the failed step. Accounts created before the failure
+      // are reused (and their temporary password recovered) on retry.
+      // Read the seat target before clearing it: updateMany cannot return it.
+      const seatToRelease = await prisma.admissionApplication
+        .findUnique({
+          where: { id },
+          select: {
+            enrollmentClassroomId: true,
+            enrollmentSeatClaimed: true,
+            enrollmentSeatWasMember: true,
+          },
+        })
+        .catch(() => null);
+      const reverted = await prisma.admissionApplication
+        .updateMany({
+          where: {
+            id,
+            status: "ENROLLING",
+            ...(claimStartedAt ? { enrollmentStartedAt: claimStartedAt } : {}),
+          },
+          data: {
+            status: enrollmentFromStatus,
+            enrollmentStartedAt: null,
+            enrollmentFromStatus: null,
+            enrollmentKey: null,
+            enrollmentClassroomId: null,
+            enrollmentSeatClaimed: null,
+            enrollmentSeatWasMember: null,
+            enrollmentHeartbeatAt: null,
+          },
+        })
+        .catch(() => ({ count: 0 }));
+      if (reverted.count > 0) {
+        if (seatToRelease?.enrollmentClassroomId) {
+          // Never leave a seat claimed for an application that is not enrolled.
+          await releaseEnrollmentSeat({
+            ...app,
+            enrollmentClassroomId: seatToRelease.enrollmentClassroomId,
+            enrollmentSeatClaimed: seatToRelease.enrollmentSeatClaimed,
+            enrollmentSeatWasMember: seatToRelease.enrollmentSeatWasMember,
+          });
+        }
+        await recordAdmissionEvent({
+          schoolId: app.schoolId,
+          applicationId: id,
+          fromStage: enrollmentFromStatus,
+          toStage: enrollmentFromStatus,
+          action: "ENROLL_FAILED",
+          actor: opts.actor,
+          metadata: {
+            error: String(err?.message || err).slice(0, 500),
+            code: err?.code ?? null,
+          },
+        });
+      }
+      throw err;
+    }
   },
 
   async addDocument(applicationId: string, data: any) {
@@ -1957,12 +2219,9 @@ export const admissionService = {
         include: { admissionDocuments: true },
       });
       if (updated) {
-        void notifyAdmissionStatusChange(updated, "FEE_PENDING");
-        await recordAdmissionEvent({
-          schoolId: app.schoolId,
-          applicationId: app.id,
-          fromStage: "FEE_PENDING",
-          toStage: "DOCS_PENDING",
+        await recordStatusChange({
+          application: updated,
+          fromStatus: "FEE_PENDING",
           action: "FEE_PAID",
           metadata: { feeId },
         });
@@ -2062,12 +2321,9 @@ export const admissionService = {
       include: { admissionDocuments: true },
     });
     if (updated) {
-      void notifyAdmissionStatusChange(updated, app.status);
-      await recordAdmissionEvent({
-        schoolId: app.schoolId,
-        applicationId: id,
-        fromStage: app.status,
-        toStage: "WITHDRAWN",
+      await recordStatusChange({
+        application: updated,
+        fromStatus: app.status,
         action: "WITHDRAW",
         actor: opts.actor,
         metadata: { reason: opts.reason ? String(opts.reason).slice(0, 500) : undefined },
@@ -2248,30 +2504,84 @@ export const admissionService = {
       return { feePaymentId: current?.feePaymentId || fee.id, existing: true };
     }
     const updated = await prisma.admissionApplication.findUnique({ where: { id } });
-    await recordAdmissionEvent({
-      schoolId: app.schoolId,
-      applicationId: id,
-      fromStage: app.status,
-      toStage: updated?.status || app.status,
-      action: "ENTRANCE_FEE_CREATED",
-      actor,
-      metadata: { feeId: fee.id, amount },
-    });
+    if (updated && updated.status !== app.status) {
+      // APPROVED -> FEE_PENDING is a real status change: notify through the
+      // same helper as every other transition (A-27).
+      await recordStatusChange({
+        application: updated,
+        fromStatus: app.status,
+        action: "ENTRANCE_FEE_CREATED",
+        actor,
+        metadata: { feeId: fee.id, amount },
+      });
+    } else {
+      await recordAdmissionEvent({
+        schoolId: app.schoolId,
+        applicationId: id,
+        fromStage: app.status,
+        toStage: app.status,
+        action: "ENTRANCE_FEE_CREATED",
+        actor,
+        metadata: { feeId: fee.id, amount },
+      });
+    }
     return { application: updated, fee };
   },
 
   async assignClassroom(id: string, classroomId: string, actor?: AdmissionActor) {
     const app = await prisma.admissionApplication.findUnique({ where: { id } });
     if (!app) throw Object.assign(new Error("Application not found"), { status: 404 });
+    const target = String(classroomId || "").trim();
+    if (!target) {
+      throw Object.assign(new Error("classroomId is required"), {
+        status: 400,
+        code: "CLASSROOM_REQUIRED",
+      });
+    }
     if (app.status !== "ENROLLED" || !app.studentUserId) {
       throw Object.assign(new Error("Application must be enrolled"), { status: 400 });
     }
-    await assertClassroomAvailable(app.schoolId, classroomId, app.gradeLevelId);
-    await claimStudentSeat(classroomId, app.studentUserId);
-    // Transfer, not duplicate: release the previous homeroom seat only after the new one
-    // is secured (a failed release is reported, never a lost seat).
+    if (app.classroomId === target) {
+      // No-op: re-claiming is idempotent, but there is nothing to transfer.
+      return { ...app, previousSeatReleased: true };
+    }
+    await assertClassroomAvailable(app.schoolId, target, app.gradeLevelId);
+    const claim = await claimStudentSeat(target, app.studentUserId);
+    const releaseNewSeat = async () => {
+      if (claim?.alreadyMember) return;
+      await removeStudentSeat(target, app.studentUserId).catch((releaseErr: any) => {
+        console.warn(
+          "[lifecycle] rollback of the new classroom seat failed:",
+          releaseErr?.message || releaseErr
+        );
+      });
+    };
+    let moved;
+    try {
+      // CAS on the old homeroom: a concurrent transfer must not leave two
+      // claimed seats (or release a seat that is no longer ours).
+      moved = await prisma.admissionApplication.updateMany({
+        where: { id, classroomId: app.classroomId },
+        data: { classroomId: target, classAssignFailed: false },
+      });
+    } catch (err) {
+      // The row still points at the old homeroom: give the new seat back so a
+      // failed assignment cannot quietly consume capacity.
+      await releaseNewSeat();
+      throw err;
+    }
+    if (moved.count === 0) {
+      await releaseNewSeat();
+      throw Object.assign(new Error("Classroom changed concurrently. Refresh and retry."), {
+        status: 409,
+        code: "CONCURRENT_UPDATE",
+      });
+    }
+    const updated = await prisma.admissionApplication.findUnique({ where: { id } });
+    // Transfer, not duplicate: release the previous homeroom seat only after the row
+    // points at the new one (a failed release is reported, never a lost seat).
     let previousSeatReleased = true;
-    if (app.classroomId && app.classroomId !== classroomId) {
+    if (app.classroomId) {
       try {
         await removeStudentSeat(app.classroomId, app.studentUserId);
       } catch (err: any) {
@@ -2279,10 +2589,6 @@ export const admissionService = {
         console.warn("[lifecycle] previous classroom seat release failed:", err?.message || err);
       }
     }
-    const updated = await prisma.admissionApplication.update({
-      where: { id },
-      data: { classroomId, classAssignFailed: false },
-    });
     await recordAdmissionEvent({
       schoolId: app.schoolId,
       applicationId: id,
@@ -2291,7 +2597,7 @@ export const admissionService = {
       action: "CLASSROOM_ASSIGNED",
       actor,
       metadata: {
-        classroomId,
+        classroomId: target,
         previousClassroomId: app.classroomId,
         previousSeatReleased,
       },
