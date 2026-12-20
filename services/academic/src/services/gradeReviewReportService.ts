@@ -31,6 +31,10 @@ import {
 import { assessmentTotalForStudent } from "../lib/assessmentRollup";
 import { createReportCache } from "../lib/reportCache";
 import {
+  onGradeReportInvalidated,
+  publishGradeReportInvalidation,
+} from "../lib/gradeReportCacheBus";
+import {
   letterFromScales,
   passThresholdFromScales,
   scaleForScore,
@@ -1914,20 +1918,22 @@ export function buildAudit(context: ReportContext, input: ReportScopeInput) {
       hasUnattached,
     });
     // Normalise each score by its own column maximum: a raw mean across
-    // columns with different max scores is not a grade. Invalid scores are
-    // flagged separately and do not pollute the average.
-    const averages = numericEntries
-      .map((entry) => {
-        const cell = context.expectedBySlot.get(
+    // columns with different max scores is not a grade. Iterating the expected
+    // slots (not raw entries) means a duplicate row can never weight a student
+    // twice and an orphan entry cannot inflate the average (R-06).
+    const averages = expected
+      .map((cell) => {
+        const entry = context.latestEntries.get(
           slotKey({
-            studentId: entry.studentId,
-            subjectId: entry.subjectId,
-            classId: entry.classId,
-            examComponentId: entry.resolvedComponentId,
-            structureColumnId: entry.structureColumnId,
+            studentId: cell.studentId,
+            subjectId: cell.subjectId,
+            classId: cell.classId,
+            examComponentId: cell.examComponentId,
+            structureColumnId: cell.structureColumnId,
           })
         );
-        const max = entryMaxScore(entry, cell?.maxScore ?? 10);
+        if (!entry || entry.score == null) return null;
+        const max = entryMaxScore(entry, cell.maxScore ?? 10);
         const score = Number(entry.score);
         if (max <= 0 || !Number.isFinite(score) || score < 0 || score > max) return null;
         return (score / max) * 100;
@@ -2214,10 +2220,12 @@ const reportCache = createReportCache<CachedReportEntry>({
   // Small by default; configurable for deployments with more concurrent scopes.
   maxEntries: Number(process.env.GRADE_REPORT_CACHE_MAX) || 2,
 });
+// One clear path for local writes and for Redis messages from other instances.
+onGradeReportInvalidated((schoolId) => reportCache.invalidateSchool(schoolId));
 
 /** Drop a school's cached reports after a grade, review or release write. */
 export function invalidateGradeReviewReports(schoolId: string): void {
-  if (schoolId) reportCache.invalidateSchool(schoolId);
+  if (schoolId) publishGradeReportInvalidation(schoolId);
 }
 
 function buildTrend(context: ReportContext) {
