@@ -42,6 +42,8 @@ export type AdmissionPolicy = {
   onlineEntranceInstructions: string | null;
   entrancePassingScorePercent: number;
   credentialEmailEnabled: boolean;
+  /** When false (testing/contingency), guardian email confirmation is skipped. */
+  parentEmailVerificationRequired: boolean;
   parentEmailVerificationTtlMinutes: number;
   parentEmailVerificationResendCooldownSeconds: number;
   parentEmailVerificationMaxAttempts: number;
@@ -89,6 +91,7 @@ export const DEFAULT_ADMISSION_POLICY: AdmissionPolicy = {
   onlineEntranceInstructions: null,
   entrancePassingScorePercent: 50,
   credentialEmailEnabled: true,
+  parentEmailVerificationRequired: true,
   parentEmailVerificationTtlMinutes: 10,
   parentEmailVerificationResendCooldownSeconds: 60,
   parentEmailVerificationMaxAttempts: 5,
@@ -223,6 +226,10 @@ export function parseAdmissionPolicy(raw: unknown): AdmissionPolicy {
       parsed.credentialEmailEnabled !== undefined
         ? Boolean(parsed.credentialEmailEnabled)
         : DEFAULT_ADMISSION_POLICY.credentialEmailEnabled,
+    parentEmailVerificationRequired:
+      parsed.parentEmailVerificationRequired !== undefined
+        ? Boolean(parsed.parentEmailVerificationRequired)
+        : DEFAULT_ADMISSION_POLICY.parentEmailVerificationRequired,
     parentEmailVerificationTtlMinutes:
       Number(parsed.parentEmailVerificationTtlMinutes) > 0
         ? Number(parsed.parentEmailVerificationTtlMinutes)

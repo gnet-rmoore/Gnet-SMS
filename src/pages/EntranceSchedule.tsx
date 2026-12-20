@@ -33,6 +33,7 @@ type EntranceSlot = {
   capacity: number;
   seatsLeft: number;
   mode?: "ON_CAMPUS" | "ONLINE";
+  delivery?: "PAPER" | "CBT";
   joinUrl?: string | null;
 };
 
@@ -531,6 +532,7 @@ export default function EntranceSchedulePage() {
                               {slot.mode === "ONLINE"
                                 ? t("public:entrance.online", "Online")
                                 : t("public:entrance.onCampus", "On campus")}
+                              {slot.delivery ? ` · ${slot.delivery}` : ""}
                             </span>
                             {slot.location ? (
                               <p className="flex items-center gap-1.5 text-xs font-medium text-slate-600">

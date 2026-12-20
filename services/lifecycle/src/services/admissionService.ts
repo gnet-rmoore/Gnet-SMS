@@ -108,11 +108,11 @@ function assertCanWaive(
   }
 }
 
-/** Email verification is enforced by default in production; opt-in elsewhere until the UI ships. */
-function requireVerifiedParentEmail(): boolean {
-  const raw = process.env.ADMISSIONS_REQUIRE_VERIFIED_EMAIL;
-  if (raw !== undefined) return raw === "true";
-  return process.env.NODE_ENV === "production";
+/** The school policy decides; an explicit env override remains for emergencies. */
+function emailVerificationRequired(policy: AdmissionPolicy): boolean {
+  const override = process.env.ADMISSIONS_REQUIRE_VERIFIED_EMAIL;
+  if (override !== undefined) return override === "true";
+  return policy.parentEmailVerificationRequired;
 }
 
 function hashToken(raw: string) {
@@ -453,6 +453,12 @@ async function assertParentEmailVerified(applicationId: string) {
 }
 
 export const admissionService = {
+  /** True when the school (or env override) still requires guardian email confirmation. */
+  async isParentEmailVerificationRequired(schoolId: string): Promise<boolean> {
+    const policy = await loadSchoolPolicy(schoolId);
+    return emailVerificationRequired(policy);
+  },
+
   async getApplications(
     schoolId: string,
     opts?: {
@@ -1048,7 +1054,7 @@ export const admissionService = {
       const policy = await loadSchoolPolicy(current.schoolId);
       if (opts.waiveEntrance) assertCanWaive(actor, { waiveEntrance: true });
       if (policy.entranceRequired && !opts.waiveEntrance) assertEntranceComplete(current);
-      if (target === "APPROVED" && requireVerifiedParentEmail()) {
+      if (target === "APPROVED" && emailVerificationRequired(policy)) {
         await assertParentEmailVerified(current.id);
       }
       let feePaymentId = current.feePaymentId;
@@ -1172,7 +1178,7 @@ export const admissionService = {
     if (policy.entranceRequired && !opts.waiveEntrance) {
       assertEntranceComplete(app);
     }
-    if (requireVerifiedParentEmail()) {
+    if (emailVerificationRequired(policy)) {
       await assertParentEmailVerified(app.id);
     }
 
@@ -1415,17 +1421,24 @@ export const admissionService = {
       }
     }
 
-    // Link additional verified guardian contacts (never unverified ones).
+    // Link additional guardian contacts. Normally only verified ones; when the school
+    // explicitly disabled email confirmation, the submitted contacts are the source.
     if (!isReturning) {
-      const verifiedContacts = await prisma.admissionVerifiedEmail.findMany({
-        where: { applicationId: app.id },
-        select: { email: true },
-        take: MAX_PARENT_CONTACTS,
-      });
+      const contactEmails = emailVerificationRequired(policy)
+        ? (
+            await prisma.admissionVerifiedEmail.findMany({
+              where: { applicationId: app.id },
+              select: { email: true },
+              take: MAX_PARENT_CONTACTS,
+            })
+          ).map((row) => row.email)
+        : parseParentContacts(app.parentContacts)
+            .map((entry) => entry.email)
+            .slice(0, MAX_PARENT_CONTACTS);
       const linkedParentIds = new Set<string>(parentUserId ? [parentUserId] : []);
       const primaryEmail = String(app.parentEmail || "").trim().toLowerCase();
-      for (const contact of verifiedContacts) {
-        const email = String(contact.email || "").trim().toLowerCase();
+      for (const contactEmail of contactEmails) {
+        const email = String(contactEmail || "").trim().toLowerCase();
         if (!email || email === primaryEmail) continue;
         try {
           const contactUser = await findOrCreateIdentityUser({
@@ -1686,7 +1699,21 @@ export const admissionService = {
       status = "UPLOADED";
     }
 
-    const doc = await prisma.admissionDocument.create({
+    if (upload) {
+      // Consume exactly once: two concurrent confirms must not create two documents.
+      const claimedUpload = await prisma.admissionUpload.updateMany({
+        where: { id: upload.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      if (claimedUpload.count === 0) {
+        throw Object.assign(new Error("Upload was already used"), {
+          status: 409,
+          code: "UPLOAD_ALREADY_USED",
+        });
+      }
+    }
+
+    return prisma.admissionDocument.create({
       data: {
         applicationId,
         schoolId: app.schoolId,
@@ -1700,13 +1727,6 @@ export const admissionService = {
         uploadedBy: data.uploadedBy || null,
       },
     });
-    if (upload) {
-      await prisma.admissionUpload.update({
-        where: { id: upload.id },
-        data: { consumedAt: new Date() },
-      });
-    }
-    return doc;
   },
 
   async createDocumentUpload(applicationId: string, data: any) {

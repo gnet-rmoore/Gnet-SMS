@@ -230,6 +230,21 @@ export const entranceExamController = {
     }
   },
 
+  async voidPaper(req: Request, res: Response) {
+    try {
+      res.json(
+        await entranceExamService.voidPaper(
+          req.params.id,
+          req.params.paperId,
+          req.body?.reason ? String(req.body.reason) : undefined,
+          (req as any).user
+        )
+      );
+    } catch (err: any) {
+      sendError(res, err, "Failed to void paper");
+    }
+  },
+
   async recordResult(req: Request, res: Response) {
     try {
       res.json(

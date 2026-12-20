@@ -26,6 +26,7 @@ export function EntranceStage({
   handleIssueEntrancePaper,
   handleRecordEntranceResult,
   handleDecideEntrance,
+  handleVoidEntrancePaper,
 }: {
   selectedApp?: any;
   entranceResult: string;
@@ -46,6 +47,7 @@ export function EntranceStage({
     maxMarks: number;
   }) => Promise<void>;
   handleDecideEntrance?: (admitted: boolean, reason?: string) => Promise<void>;
+  handleVoidEntrancePaper?: (paperId: string) => Promise<void>;
 }) {
   const { t } = useTranslation(["pages", "common"]);
   const feeId = selectedApp?.feePaymentId;
@@ -159,11 +161,24 @@ export function EntranceStage({
                 <span className="font-semibold text-slate-800">
                   {paper.subjectName} · {paper.delivery} · #{paper.attempt}
                 </span>
-                <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-500">
                   {paper.status}
                   {paper.maxMarks != null
                     ? ` · ${paper.obtainedMarks ?? "-"}/${paper.maxMarks}`
                     : ""}
+                  {["ISSUED", "IN_PROGRESS"].includes(paper.status) && handleVoidEntrancePaper ? (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={async () => {
+                        await handleVoidEntrancePaper(paper.id);
+                        setReloadToken((value) => value + 1);
+                      }}
+                      className="rounded-lg border border-rose-100 bg-rose-50 px-2 py-1 text-[11px] font-bold normal-case text-rose-700"
+                    >
+                      {t("admissions.review.voidPaper", { defaultValue: "Void" })}
+                    </button>
+                  ) : null}
                 </span>
               </li>
             ))}

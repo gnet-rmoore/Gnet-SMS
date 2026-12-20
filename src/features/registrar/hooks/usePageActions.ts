@@ -674,6 +674,28 @@ export function usePageActions(deps: PageActionsDeps) {
     }
   };
 
+  const handleVoidEntrancePaper = async (paperId: string) => {
+    if (!selectedApp) return;
+    setSubmitting(true);
+    setErrorMessage("");
+    try {
+      await registrarApi.voidEntrancePaper(selectedApp.id, paperId);
+      setSuccessMessage(
+        t("admissions.toast.entrancePaperVoided", { defaultValue: "Entrance paper voided." })
+      );
+      fetchData();
+    } catch (error) {
+      setErrorMessage(
+        apiErrorMessage(
+          error,
+          t("admissions.toast.entrancePaperVoidFailed", { defaultValue: "Could not void the paper." })
+        )
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleDecideEntrance = async (admitted: boolean, reason?: string) => {
     if (!selectedApp) return;
     setSubmitting(true);
@@ -716,5 +738,6 @@ export function usePageActions(deps: PageActionsDeps) {
     handleIssueEntrancePaper,
     handleRecordEntranceResult,
     handleDecideEntrance,
+    handleVoidEntrancePaper,
   };
 }

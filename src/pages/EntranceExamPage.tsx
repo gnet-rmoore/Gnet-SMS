@@ -442,6 +442,9 @@ export default function EntranceExamPage() {
                 max: submitted.maxMarks,
               })}
               {submitted.late ? ` · ${t("public:exam.late", "Submitted after the time limit")}` : ""}
+              {submitted.status === "SUBMITTED"
+                ? ` · ${t("public:exam.pendingManual", "Some answers are still being graded.")}`
+                : ""}
             </p>
           </div>
         ) : null}

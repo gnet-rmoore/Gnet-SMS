@@ -316,6 +316,13 @@ router.post(
   entranceExamController.gradePaper
 );
 router.post(
+  "/api/applications/:id/entrance/papers/:paperId/void",
+  authenticate,
+  requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),
+  requireResourceTenant(resourceLoaders.application),
+  entranceExamController.voidPaper
+);
+router.post(
   "/api/applications/:id/entrance/results",
   authenticate,
   requireCapability("action.admissions.manage", ["SCHOOL_ADMIN", "REGISTRAR", "PRINCIPAL"]),

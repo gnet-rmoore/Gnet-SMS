@@ -395,6 +395,9 @@ export default function PublicApplyPage() {
           .map((entry: any) => String(entry?.email || "").trim())
           .filter(Boolean)
       : [];
+    const verificationRequired = result.parentEmailVerificationRequired !== false;
+    const schedulingUrl =
+      typeof result.schedulingUrl === "string" ? result.schedulingUrl : "";
     return (
       <div className="relative min-h-screen overflow-hidden">
         <PublicApplyBackground className="pointer-events-none absolute inset-0" imageSrc={school?.backgroundImageUrl} />
@@ -431,7 +434,41 @@ export default function PublicApplyPage() {
               </div>
             </div>
 
-            {verified ? (
+            {!verificationRequired ? (
+              <div className="space-y-4" aria-live="polite">
+                <div className="rounded-2xl border border-amber-100 bg-amber-50 p-4 text-sm font-medium text-amber-900">
+                  {t(
+                    "public:apply.verificationDisabled",
+                    "Email confirmation is turned off for this school (testing mode). Continue below."
+                  )}
+                </div>
+                <div className="space-y-1 rounded-2xl border border-slate-100 bg-slate-50 p-4 text-sm text-slate-600">
+                  <p>
+                    <span className="font-bold text-slate-900">{t("public:apply.statusStudent", "Student")}:</span>{" "}
+                    {result.studentName || "—"}
+                  </p>
+                  <p>
+                    <span className="font-bold text-slate-900">{t("public:apply.statusGrade", "Grade")}:</span>{" "}
+                    {result.gradeLevelName || "—"}
+                  </p>
+                </div>
+                {schedulingUrl ? (
+                  <a
+                    href={schedulingUrl}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white hover:bg-indigo-700"
+                  >
+                    {t("public:apply.scheduleNow", "Schedule my entrance")}
+                    <ArrowRight className="h-4 w-4" />
+                  </a>
+                ) : null}
+                <Link
+                  to={buildStatusUrl(slug || "")}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-6 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  {t("public:apply.checkAdmissionStatus", "Check my admission status")}
+                </Link>
+              </div>
+            ) : verified ? (
               <div className="space-y-4" aria-live="polite">
                 <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm font-medium text-emerald-800">
                   {t(

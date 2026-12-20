@@ -37,6 +37,8 @@ export type AdmissionPolicy = {
   /** Tenant-level mode switches: both may be on so applicants can choose. */
   entranceOnCampusEnabled: boolean;
   entranceOnlineEnabled: boolean;
+  /** When false (testing/contingency), guardian email confirmation is skipped. */
+  parentEmailVerificationRequired: boolean;
   /** Custom background image URL for the public apply page. */
   applyBackgroundUrl?: string;
 };
@@ -59,6 +61,7 @@ export const DEFAULT_ADMISSION_POLICY: AdmissionPolicy = {
   entranceAvailabilityNote: null,
   entranceOnCampusEnabled: true,
   entranceOnlineEnabled: false,
+  parentEmailVerificationRequired: true,
 };
 
 function parseEntranceSlots(value: unknown): AdmissionEntranceSlot[] {
@@ -172,6 +175,7 @@ export function parseAdmissionPolicy(raw: string | null | undefined): AdmissionP
     entranceAvailabilityNote: parseAvailabilityNote(parsed.entranceAvailabilityNote),
     entranceOnCampusEnabled: parsed.entranceOnCampusEnabled !== false,
     entranceOnlineEnabled: parsed.entranceOnlineEnabled === true,
+    parentEmailVerificationRequired: parsed.parentEmailVerificationRequired !== false,
     applyBackgroundUrl: typeof parsed.applyBackgroundUrl === "string" ? parsed.applyBackgroundUrl : "",
   };
 }
@@ -244,6 +248,9 @@ export function mergeAdmissionPolicy(
   }
   if (incoming.entranceOnlineEnabled !== undefined) {
     next.entranceOnlineEnabled = Boolean(incoming.entranceOnlineEnabled);
+  }
+  if (incoming.parentEmailVerificationRequired !== undefined) {
+    next.parentEmailVerificationRequired = Boolean(incoming.parentEmailVerificationRequired);
   }
   if (incoming.applyBackgroundUrl !== undefined) {
     next.applyBackgroundUrl = String(incoming.applyBackgroundUrl || "");

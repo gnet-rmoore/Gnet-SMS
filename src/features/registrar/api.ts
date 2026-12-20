@@ -37,6 +37,8 @@ export type AdmissionPolicyPayload = {
   /** Tenant-level mode switches: both may be on so applicants can choose. */
   entranceOnCampusEnabled: boolean;
   entranceOnlineEnabled: boolean;
+  /** When false (testing/contingency), guardian email confirmation is skipped. */
+  parentEmailVerificationRequired: boolean;
 };
 
 /** Thin API wrappers for the registrar feature. */
@@ -113,6 +115,8 @@ export const registrarApi = {
     applicationId: string,
     data: { subjectId: string; delivery?: "PAPER" | "CBT"; durationMinutes?: number }
   ) => api.post(`/api/applications/${applicationId}/entrance/papers`, data),
+  voidEntrancePaper: (applicationId: string, paperId: string, data?: { reason?: string }) =>
+    api.post(`/api/applications/${applicationId}/entrance/papers/${paperId}/void`, data || {}),
   recordEntranceResult: (
     applicationId: string,
     data: { subjectId: string; marksObtained: number; maxMarks: number; outcome?: string }

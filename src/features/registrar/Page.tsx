@@ -268,6 +268,7 @@ export const Registrar = () => {
     handleIssueEntrancePaper,
     handleRecordEntranceResult,
     handleDecideEntrance,
+    handleVoidEntrancePaper,
   } = usePageActions({
     school,
     accessToken,
@@ -560,6 +561,7 @@ export const Registrar = () => {
           handleIssueEntrancePaper={handleIssueEntrancePaper}
           handleRecordEntranceResult={handleRecordEntranceResult}
           handleDecideEntrance={handleDecideEntrance}
+          handleVoidEntrancePaper={handleVoidEntrancePaper}
           students={students}
           onPhotoError={setErrorMessage}
           onPhotoSuccess={setSuccessMessage}

@@ -130,6 +130,7 @@ const storedPolicy = JSON.stringify({
   publicApplyEnabled: true,
   entranceMode: "ONLINE",
   parentEmailVerificationTtlMinutes: 30,
+  parentEmailVerificationRequired: true,
 });
 const mergedPolicy = JSON.parse(
   mergeAdmissionPolicy(storedPolicy, { publicApplyEnabled: false })
@@ -143,6 +144,15 @@ assert(
 assert(
   parseIdentityPolicy(JSON.stringify(mergedPolicy)).publicApplyEnabled === false,
   "identity parser reads the merged policy"
+);
+assert(
+  mergedPolicy.parentEmailVerificationRequired === true,
+  "email verification toggle is preserved"
+);
+assert(
+  JSON.parse(mergeAdmissionPolicy(storedPolicy, { parentEmailVerificationRequired: false }))
+    .parentEmailVerificationRequired === false,
+  "email verification toggle can be disabled"
 );
 
 // --- Status map sanity ---

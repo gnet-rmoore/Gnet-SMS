@@ -119,6 +119,7 @@ const SCHOOL_SUFFIX_TO_SERVICE: Record<string, ServiceKey> = {
   classrooms: "classroom",
   applications: "lifecycle",
   "entrance-subjects": "lifecycle",
+  "entrance-question-bank": "lifecycle",
   "placement-summary": "lifecycle",
   attendance: "lifecycle",
   "leave-requests": "staff",

@@ -4,6 +4,8 @@ import { getIdentitySchool } from "../lib/identityClient";
 import { parseAdmissionPolicy, type AdmissionPolicy } from "../domain/admissionPolicy";
 import { renderTransactionalEmail, sendTransactionalEmail } from "../lib/mailClient";
 import {
+  buildEntranceUrl,
+  buildStatusUrl,
   MAX_PARENT_CONTACTS,
   normalizeParentEmails,
   sendApplicationReceivedEmail,
@@ -260,8 +262,60 @@ async function sendVerifiedApplicationDetails(
   return delivered;
 }
 
-async function loadApplication(applicationId: string, schoolId?: string): Promise<ApplicationLike> {
-  const app = await prisma.admissionApplication.findUnique({ where: { id: applicationId } });
+/**
+ * Testing/contingency path (guardian email confirmation disabled): issue a
+ * scheduling invite and return the URL so the submitting page can display it.
+ * `sendEmail` is only used for staff-created applications.
+ */
+export async function createSchedulingLinkForApplication(
+  app: ApplicationLike,
+  opts: { sendEmail?: boolean } = {}
+): Promise<{ schedulingUrl: string | null; statusUrl: string; recipient: string | null }> {
+  const { school, policy } = await loadContext(app.schoolId);
+  const slug = String(school?.slug || app.schoolId);
+  const statusUrl = buildStatusUrl(slug);
+  const recipient = knownRecipients(app)[0]?.email || null;
+  if (!recipient || !policy.entranceSchedulingEnabled) {
+    return { schedulingUrl: null, statusUrl, recipient };
+  }
+
+  const token = crypto.randomBytes(24).toString("hex");
+  const deadline = new Date(String(policy.entranceBookingDeadline || ""));
+  const expiresAt = Number.isNaN(deadline.getTime()) ? null : deadline;
+  const invite = await prisma.admissionEntranceInvite.create({
+    data: {
+      schoolId: app.schoolId,
+      applicationId: app.id,
+      recipient,
+      tokenHash: hash(token),
+      expiresAt,
+    },
+  });
+
+  if (opts.sendEmail) {
+    const delivered = await sendApplicationReceivedEmail({
+      schoolName: school?.name || "School",
+      slug,
+      locale: school?.defaultLocale || null,
+      application: {
+        ...app,
+        entranceToken: token,
+        entranceEnabled: true,
+        entranceDeadline: policy.entranceBookingDeadline,
+        entranceAvailabilityNote: policy.entranceAvailabilityNote,
+        parentEmails: [{ email: recipient, role: roleForRecipient(app, recipient) }],
+      },
+    });
+    if (!delivered) {
+      await prisma.admissionEntranceInvite.delete({ where: { id: invite.id } });
+      return { schedulingUrl: null, statusUrl, recipient };
+    }
+  }
+
+  return { schedulingUrl: buildEntranceUrl(slug, token), statusUrl, recipient };
+}
+
+async function loadApplication(applicationId: string, schoolId?: string): Promise<ApplicationLike> {  const app = await prisma.admissionApplication.findUnique({ where: { id: applicationId } });
   if (!app || (schoolId && app.schoolId !== schoolId)) {
     fail("Application not found", 404, "APPLICATION_NOT_FOUND");
   }
@@ -501,6 +555,16 @@ export async function resendApplicationDetailsToVerifiedRecipients(
   return { ok: true, sent };
 }
 
+/** Test/contingency mode: the school policy turned guardian email confirmation off. */
+async function emailVerificationDisabled(schoolId: string): Promise<boolean> {
+  try {
+    const { policy } = await loadContext(schoolId);
+    return policy.parentEmailVerificationRequired === false;
+  } catch {
+    return false; // fail closed
+  }
+}
+
 export async function resolveVerifiedEntranceApplication(rawToken: string) {
   const token = String(rawToken || "").trim();
   if (!token) fail("Not found", 404, "NOT_FOUND");
@@ -517,15 +581,17 @@ export async function resolveVerifiedEntranceApplication(rawToken: string) {
 
   const invite = await prisma.admissionEntranceInvite.findUnique({ where: { tokenHash } });
   if (invite) {
+    const app = await prisma.admissionApplication.findUnique({ where: { id: invite.applicationId } });
+    if (!app) fail("Not found", 404, "NOT_FOUND");
     const verified = await prisma.admissionVerifiedEmail.findUnique({
       where: {
         applicationId_email: { applicationId: invite.applicationId, email: invite.recipient },
       },
       select: { id: true },
     });
-    if (!verified) fail("Verify your email before scheduling", 403, "VERIFICATION_REQUIRED");
-    const app = await prisma.admissionApplication.findUnique({ where: { id: invite.applicationId } });
-    if (!app) fail("Not found", 404, "NOT_FOUND");
+    if (!verified && !(await emailVerificationDisabled(app.schoolId))) {
+      fail("Verify your email before scheduling", 403, "VERIFICATION_REQUIRED");
+    }
     return {
       app,
       expiresAt: earliest(
@@ -541,7 +607,9 @@ export async function resolveVerifiedEntranceApplication(rawToken: string) {
   const verifiedCount = await prisma.admissionVerifiedEmail.count({
     where: { applicationId: app.id },
   });
-  if (!verifiedCount) fail("Verify your email before scheduling", 403, "VERIFICATION_REQUIRED");
+  if (!verifiedCount && !(await emailVerificationDisabled(app.schoolId))) {
+    fail("Verify your email before scheduling", 403, "VERIFICATION_REQUIRED");
+  }
   return {
     app,
     expiresAt: earliest(

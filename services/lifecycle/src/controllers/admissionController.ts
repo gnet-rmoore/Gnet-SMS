@@ -7,6 +7,7 @@ import {
 } from "../domain/admissionReporting";
 import {
   confirmApplicationEmailVerification,
+  createSchedulingLinkForApplication,
   resendApplicationDetailsToVerifiedRecipients,
   sendApplicationEmailVerification,
   startApplicationEmailVerification,
@@ -28,6 +29,41 @@ function publicApplicationPayload(application: any) {
   void statusTokenHash;
   void entranceTokenHash;
   return safe;
+}
+
+/**
+ * Create response for an application. When the school has email confirmation
+ * disabled (testing/contingency), the scheduling link is returned so the page can
+ * display it instead of the verification form.
+ */
+async function buildCreateResponse(
+  application: any,
+  opts: { sendSchedulingEmail: boolean }
+): Promise<{ payload: any; verificationRequired: boolean }> {
+  let verificationRequired = true;
+  try {
+    verificationRequired = await admissionService.isParentEmailVerificationRequired(
+      application.schoolId
+    );
+  } catch (err: any) {
+    // The application already exists: never fail the request because policy lookup is down.
+    console.warn("[lifecycle] admission policy unavailable; requiring verification:", err?.message || err);
+  }
+  const payload: any = publicApplicationPayload(application);
+  payload.parentEmailVerificationRequired = verificationRequired;
+  if (!verificationRequired) {
+    try {
+      const link = await createSchedulingLinkForApplication(application, {
+        sendEmail: opts.sendSchedulingEmail,
+      });
+      payload.schedulingUrl = link.schedulingUrl;
+      payload.statusUrl = link.statusUrl;
+    } catch (err: any) {
+      console.warn("[lifecycle] scheduling link creation failed:", err?.message || err);
+      payload.schedulingUrl = null;
+    }
+  }
+  return { payload, verificationRequired };
 }
 
 export const admissionController = {
@@ -144,14 +180,19 @@ export const admissionController = {
     const { schoolId } = req.params;
     try {
       const application = await admissionService.createApplication(schoolId, req.body, "STAFF_DIRECT");
-      res.json(publicApplicationPayload(application));
-      void startApplicationEmailVerification(
-        application,
-        application.parentEmails,
-        (req as any).user?.id
-      ).catch((err: any) => {
-        console.warn("[lifecycle] application verification start failed:", err?.message || err);
+      const { payload, verificationRequired } = await buildCreateResponse(application, {
+        sendSchedulingEmail: true,
       });
+      res.json(payload);
+      if (verificationRequired) {
+        void startApplicationEmailVerification(
+          application,
+          application.parentEmails,
+          (req as any).user?.id
+        ).catch((err: any) => {
+          console.warn("[lifecycle] application verification start failed:", err?.message || err);
+        });
+      }
     } catch (err: any) {
       console.error(err);
       res.status(err.status || 500).json({ error: err.message || "Failed to create application" });
@@ -404,11 +445,18 @@ export const admissionController = {
         { ...req.body, applicantType },
         "PUBLIC"
       );
-      res.status(201).json(publicApplicationPayload(application));
-
-      void startApplicationEmailVerification(application, application.parentEmails).catch((err: any) => {
-        console.warn("[lifecycle] public verification start failed:", err?.message || err);
+      const { payload, verificationRequired } = await buildCreateResponse(application, {
+        // Public test mode: never email the scheduling link to an unverified address;
+        // the page that just submitted displays it instead.
+        sendSchedulingEmail: false,
       });
+      res.status(201).json(payload);
+
+      if (verificationRequired) {
+        void startApplicationEmailVerification(application, application.parentEmails).catch((err: any) => {
+          console.warn("[lifecycle] public verification start failed:", err?.message || err);
+        });
+      }
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message, code: err.code });
     }

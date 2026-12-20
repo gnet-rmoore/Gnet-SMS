@@ -686,6 +686,35 @@ export const entranceExamService = {
     return paper;
   },
 
+  async voidPaper(
+    applicationId: string,
+    paperId: string,
+    reason: string | undefined,
+    actor?: AdmissionActor
+  ) {
+    const paper = await prisma.admissionEntrancePaper.findUnique({ where: { id: paperId } });
+    if (!paper || paper.applicationId !== applicationId) {
+      fail("Paper not found", 404, "PAPER_NOT_FOUND");
+    }
+    if (!["ISSUED", "IN_PROGRESS"].includes(paper.status)) {
+      fail("Only unsubmitted papers can be voided", 409, "PAPER_NOT_VOIDABLE");
+    }
+    const updated = await prisma.admissionEntrancePaper.update({
+      where: { id: paperId },
+      data: { status: "VOID" },
+    });
+    await recordAdmissionEvent({
+      schoolId: paper.schoolId,
+      applicationId,
+      fromStage: paper.status,
+      toStage: "VOID",
+      action: "ENTRANCE_PAPER_VOIDED",
+      actor,
+      metadata: { paperId, reason: normalizeText(reason, 500) || undefined },
+    });
+    return updated;
+  },
+
   async gradePaper(
     applicationId: string,
     paperId: string,

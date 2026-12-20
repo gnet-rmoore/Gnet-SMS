@@ -17,6 +17,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useAuthStore } from "../../../store/authStore";
+import { confirmAction } from "../../../lib/swal";
 import {
   registrarApi,
   type AdmissionEntranceSlotPayload,
@@ -157,6 +158,7 @@ export function OnlineRegistrationCard({ onMessage }: Props) {
     entranceAvailabilityNote: null,
     entranceOnCampusEnabled: true,
     entranceOnlineEnabled: false,
+    parentEmailVerificationRequired: true,
   };
   const [policy, setPolicy] = useState<AdmissionPolicyPayload>(initialPolicy);
   const [entranceDraft, setEntranceDraft] = useState<EntranceDraft>(() => draftFromPolicy(initialPolicy));
@@ -452,6 +454,50 @@ export function OnlineRegistrationCard({ onMessage }: Props) {
                 </span>
                 <span className="block text-xs text-slate-500 mt-0.5">
                   {t("admissions.onlineRegistration.allowReturningHint")}
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-3 rounded-2xl border border-slate-100 bg-slate-50/60 p-4 cursor-pointer md:col-span-2">
+              <input
+                type="checkbox"
+                className="mt-1 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                checked={policy.parentEmailVerificationRequired !== false}
+                disabled={saving}
+                onChange={async (e) => {
+                  const checked = e.target.checked;
+                  if (!checked) {
+                    const ok = await confirmAction({
+                      title: t(
+                        "admissions.onlineRegistration.confirmDisableVerificationTitle",
+                        { defaultValue: "Turn off guardian email confirmation?" }
+                      ),
+                      text: t(
+                        "admissions.onlineRegistration.confirmDisableVerificationText",
+                        {
+                          defaultValue:
+                            "Applicants will skip email verification and the entrance scheduling link will be shown on the page after submission. Use only for testing or contingency.",
+                        }
+                      ),
+                      confirmText: t("common:confirm", { defaultValue: "Turn off" }),
+                      danger: true,
+                    });
+                    if (!ok) return;
+                  }
+                  void savePatch({ parentEmailVerificationRequired: checked });
+                }}
+              />
+              <span>
+                <span className="block text-sm font-bold text-slate-900">
+                  {t(
+                    "admissions.onlineRegistration.requireEmailVerification",
+                    "Require guardian email confirmation"
+                  )}
+                </span>
+                <span className="block text-xs text-slate-500 mt-0.5">
+                  {t(
+                    "admissions.onlineRegistration.requireEmailVerificationHint",
+                    "When off, applicants skip the email code and the entrance scheduling link is shown on the page right after submission. Use only for testing or contingency."
+                  )}
                 </span>
               </span>
             </label>
