@@ -146,6 +146,18 @@ jobs:
                   echo \"::warning::compose up failed (attempt \$attempt/5); retrying in \$((attempt * 15))s\"
                   sleep \$((attempt * 15))
                 done
+                # Compose can give up while a slow service is still in its first
+                # healthcheck (lifecycle runs prisma db push before it listens).
+                # Wait for lifecycle, then retry once instead of failing a slow boot.
+                if [ \"\$started\" -ne 1 ]; then
+                  echo '--- lifecycle still starting: waiting up to 6 minutes ---'
+                  for attempt in \$(seq 1 24); do
+                    state=\$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' gnet-sms-lifecycle-1 2>/dev/null || true)
+                    [ \"\$state\" = \"running healthy\" ] && break
+                    sleep 15
+                  done
+                  if dc up -d; then started=1; fi
+                fi
                 if [ \"\$started\" -ne 1 ]; then
                   echo '=== compose config check ==='
                   dc config --quiet || true
@@ -169,7 +181,8 @@ jobs:
                   echo '=== academic inspect ==='
                   docker inspect --format '{{json .State}}' gnet-sms-academic-1 || true
                   unhealthy=\$(for cid in \$(dc ps -aq); do docker inspect --format '{{.Name}}={{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}}(exit {{.State.ExitCode}})' \"\$cid\" 2>/dev/null; done | grep -Ev '=(running)/(healthy|n/a)\(exit 0\)\$|=exited/n/a\(exit 0\)\$' || true)
-                  echo \"::error::compose up failed after 5 attempts. Not healthy: \${unhealthy:-unknown}\"
+                  lifecycle_tail=\$(docker logs --tail=6 gnet-sms-lifecycle-1 2>&1 | tr '\n' ' ' | cut -c1-500 || true)
+                  echo \"::error::compose up failed after 5 attempts. Not healthy: \${unhealthy:-unknown}. Lifecycle: \${lifecycle_tail:-no logs}\"
                   exit 1
                 fi
                 echo '--- academic readiness ---'
