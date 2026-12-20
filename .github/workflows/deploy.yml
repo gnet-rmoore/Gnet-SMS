@@ -137,7 +137,12 @@ jobs:
                 fi
                 started=0
                 for attempt in \$(seq 1 5); do
-                  if dc up -d; then started=1; break; fi
+                  if up_out=\$(dc up -d 2>&1); then
+                    started=1
+                    echo \"\$up_out\"
+                    break
+                  fi
+                  echo \"\$up_out\"
                   echo \"::warning::compose up failed (attempt \$attempt/5); retrying in \$((attempt * 15))s\"
                   sleep \$((attempt * 15))
                 done
@@ -163,6 +168,8 @@ jobs:
                   dc logs --no-color --tail=100 academic api-gateway || true
                   echo '=== academic inspect ==='
                   docker inspect --format '{{json .State}}' gnet-sms-academic-1 || true
+                  unhealthy=\$(for cid in \$(dc ps -aq); do docker inspect --format '{{.Name}}={{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}}' \"\$cid\" 2>/dev/null; done | grep -Ev '=(running)/(healthy|n/a)\$' || true)
+                  echo \"::error::compose up failed after 5 attempts. Not healthy: \${unhealthy:-unknown}\"
                   exit 1
                 fi
                 echo '--- academic readiness ---'
