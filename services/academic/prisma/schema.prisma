@@ -129,6 +129,10 @@ model Exam {
   kioskConfig             String?
   /// When true, finalized online-exam attempts auto-post to the gradebook
   autoPostGrades          Boolean      @default(true)
+  /// Randomize question order per attempt (deterministic from the attempt seed)
+  shuffleQuestions        Boolean      @default(false)
+  /// Randomize choice order per question, per attempt (relabelled A, B, C…)
+  shuffleChoices          Boolean      @default(false)
   createdAt               DateTime     @default(now())
   updatedAt               DateTime     @updatedAt
   gradeEntries            GradeEntry[]
@@ -517,6 +521,9 @@ model ExamAttempt {
   endsAt                DateTime
   submittedAt           DateTime?
   violationCount        Int             @default(0)
+  /// Violations before this instant are ignored when counting toward auto-submit
+  /// (set when a proctor-approved reset reopens the attempt).
+  violationsResetAt     DateTime?
   score                 Float?
   maxScore              Float?
   passedCount           Int?
@@ -548,6 +555,19 @@ model ExamAttempt {
   integrityNote         String?
   /// How many times a second session took over this attempt
   concurrentSessionCount Int           @default(0)
+  /// Sitting this attempt belongs to (resolved at start), so extensions can
+  /// never run past the student's own sitting window.
+  examScheduleId        String?
+  /// Seed for the per-attempt deterministic shuffle (null = no shuffle)
+  shuffleSeed           String?
+  /// Points deducted from the final score after a proctor-approved reset
+  penaltyPoints         Float           @default(0)
+  /// How many times a proctor reopened this attempt
+  reopenedCount         Int             @default(0)
+  /// Answer changes/answers saved faster than the rapid-guess threshold
+  rapidGuessCount       Int             @default(0)
+  /// Set when rapidGuessCount crosses the configured flag threshold
+  rapidGuessFlagged     Boolean         @default(false)
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
   exam                  Exam            @relation(fields: [examId], references: [id], onDelete: Cascade)
@@ -561,6 +581,57 @@ model ExamAttempt {
   @@index([examId, status])
   @@index([examId, studentId])
   @@index([status, endsAt]) // P0: speeds up expiry sweep
+  @@index([examScheduleId])
+  @@schema("academic")
+}
+
+/// A student's dispute over a finalized online-exam score (F-03).
+model ExamScoreAppeal {
+  id           String    @id @default(uuid())
+  schoolId     String
+  examId       String
+  attemptId    String
+  studentId    String
+  reason       String
+  /// PENDING | ACCEPTED | REJECTED | WITHDRAWN
+  status       String    @default("PENDING")
+  decisionNote String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  /// Set when accepting the appeal triggered a rescore
+  rescaledAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([schoolId, status, createdAt])
+  @@index([attemptId])
+  @@index([studentId])
+  @@schema("academic")
+}
+
+/// Two-person approval to reopen an attempt auto-submitted at the violation
+/// limit and apply a points deduction. The requester can never approve it.
+model ExamAttemptResetRequest {
+  id            String    @id @default(uuid())
+  schoolId      String
+  examId        String
+  attemptId     String
+  requestedBy   String
+  reason        String
+  /// Points deducted from the final score when approved
+  penaltyPoints Float     @default(0)
+  /// PENDING | APPROVED | REJECTED | CANCELLED
+  status        String    @default("PENDING")
+  decidedBy     String?
+  decidedAt     DateTime?
+  decisionNote  String?
+  metadata      String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([schoolId, status, createdAt])
+  @@index([attemptId, status])
+  @@index([examId, status])
   @@schema("academic")
 }
 

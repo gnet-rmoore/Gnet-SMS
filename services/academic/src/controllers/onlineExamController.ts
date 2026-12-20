@@ -1,7 +1,6 @@
 import type { Request, Response } from "express";
 import { onlineExamService } from "../services/onlineExamService";
 import { assertParentLinked, assertTeacherClassAccess } from "../lib/identityClient";
-import { onLiveExamEvent } from "../lib/liveExamEvents";
 
 function staffCanAuthor(role: string) {
   return ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"].includes(role);
@@ -287,6 +286,28 @@ export const onlineExamController = {
     }
   },
 
+  /** CSV export of one attempt: score breakdown, answers and violations. */
+  async exportAttempt(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!staffCanAuthor(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const csv = await onlineExamService.exportAttemptCsv(
+        req.params.attemptId,
+        user.schoolId
+      );
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="attempt-${req.params.attemptId}.csv"`
+      );
+      res.send(csv);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to export the attempt" });
+    }
+  },
+
   async saveAnswers(req: Request, res: Response) {
     const user = (req as any).user;
     if (user.role !== "STUDENT") {
@@ -480,34 +501,6 @@ export const onlineExamController = {
     }
   },
 
-  /** SSE stream of live exam events (attempt.started, answered, violation, submitted). */
-  async liveStream(req: Request, res: Response) {
-    const user = (req as any).user;
-    if (!staffCanAuthor(user.role)) {
-      return res.status(403).json({ error: "Unauthorized" });
-    }
-    const examId = req.params.id;
-    res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("Connection", "keep-alive");
-    res.flushHeaders();
-
-    const send = (event: string, data: unknown) => {
-      res.write(`event: ${event}\n`);
-      res.write(`data: ${JSON.stringify(data)}\n\n`);
-    };
-
-    send("connected", { examId });
-
-    const unsubscribe = onLiveExamEvent(examId, (event) => {
-      send(event.type, event.payload);
-    });
-
-    req.on("close", () => {
-      unsubscribe();
-    });
-  },
-
   /** Get retake eligibility for a student. */
   async getRetakeEligibility(req: Request, res: Response) {
     const user = (req as any).user;
@@ -663,6 +656,93 @@ export const onlineExamController = {
       res.json(data);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to extend time" });
+    }
+  },
+
+  /** Proctor: request a second-proctor-approved reopen with a point penalty. */
+  async requestAttemptReset(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!staffCanAuthor(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const data = await onlineExamService.requestAttemptReset(
+        req.params.attemptId,
+        user.schoolId,
+        { id: user.id, role: user.role },
+        {
+          reason: req.body?.reason,
+          penaltyPoints: req.body?.penaltyPoints,
+          extraMinutes: req.body?.extraMinutes,
+        }
+      );
+      res.status(201).json(data);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to request a reset", code: err.code });
+    }
+  },
+
+  /** Proctor: approve or reject another proctor's reset request. */
+  async decideAttemptReset(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!staffCanAuthor(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const data = await onlineExamService.decideAttemptReset(
+        req.params.requestId,
+        user.schoolId,
+        { id: user.id, role: user.role },
+        {
+          approve: req.body?.approve === true,
+          note: req.body?.note,
+          extraMinutes: req.body?.extraMinutes,
+        }
+      );
+      res.json(data);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to decide the reset", code: err.code });
+    }
+  },
+
+  /** Proctor: withdraw your own pending reset request. */
+  async cancelAttemptReset(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!staffCanAuthor(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const data = await onlineExamService.cancelAttemptReset(
+        req.params.requestId,
+        user.schoolId,
+        { id: user.id, role: user.role }
+      );
+      res.json(data);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to cancel the reset", code: err.code });
+    }
+  },
+
+  /** Proctor: pending/recent reset requests for an exam. */
+  async listAttemptResets(req: Request, res: Response) {    const user = (req as any).user;
+    if (!staffCanAuthor(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const data = await onlineExamService.listAttemptResetRequests(
+        req.params.id,
+        user.schoolId,
+        { id: user.id, role: user.role }
+      );
+      res.json(data);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to list resets" });
     }
   },
 

@@ -7,6 +7,7 @@
  * module decides severity, override policy and explanations.
  */
 import { holidayWorkKind } from "./holidayPolicy";
+import { safeTimeZone, zonedParts } from "./zonedTime";
 
 export type ExamConflictSeverity = "BLOCK" | "WARN" | "INFO";
 
@@ -290,10 +291,17 @@ export function evaluateCalendarConflicts(input: {
   endAt: Date;
   schoolDays?: SchoolDayHours[];
   holidays?: CalendarHoliday[];
+  /** School timezone: the calendar date and clock are school-local (S-17). */
+  timeZone?: string | null;
 }): ExamConflict[] {
   const conflicts: ExamConflict[] = [];
   const date = input.startAt;
-  const isoDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const zone = input.timeZone ? safeTimeZone(input.timeZone) : null;
+  const parts = zone ? zonedParts(date, zone) : null;
+  const endParts = zone ? zonedParts(new Date(input.endAt), zone) : null;
+  const isoDate = parts
+    ? `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`
+    : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   const dayHolidays = (input.holidays || []).filter((entry) => entry.date === isoDate);
   const nonWorking = dayHolidays.filter(
     (entry) => holidayWorkKind(entry.type) === "NON_WORKING"
@@ -328,7 +336,9 @@ export function evaluateCalendarConflicts(input: {
     });
   }
 
-  const dayOfWeek = date.getDay(); // 0=Sunday
+  const dayOfWeek = parts
+    ? new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()
+    : date.getDay(); // 0=Sunday
   const isoWeekday = dayOfWeek === 0 ? 7 : dayOfWeek;
   const day = (input.schoolDays || []).find((entry) => entry.dayOfWeek === isoWeekday);
   if (input.schoolDays?.length && !day) {
@@ -341,10 +351,16 @@ export function evaluateCalendarConflicts(input: {
       endAt: input.endAt.toISOString(),
     });
   } else if (day) {
-    const startMinutes = date.getHours() * 60 + date.getMinutes();
+    const startMinutes = parts
+      ? parts.hour * 60 + parts.minute
+      : date.getHours() * 60 + date.getMinutes();
     const end = new Date(input.endAt);
-    const endMinutes =
-      end.getHours() * 60 + end.getMinutes() + (end.getDate() !== date.getDate() ? 24 * 60 : 0);
+    const sameDay = parts && endParts
+      ? endParts.year === parts.year && endParts.month === parts.month && endParts.day === parts.day
+      : end.getDate() === date.getDate();
+    const endMinutes = endParts
+      ? endParts.hour * 60 + endParts.minute + (sameDay ? 0 : 24 * 60)
+      : end.getHours() * 60 + end.getMinutes() + (sameDay ? 0 : 24 * 60);
     if (startMinutes < day.startMinutes || endMinutes > day.endMinutes) {
       conflicts.push({
         code: "OUTSIDE_SCHOOL_HOURS",

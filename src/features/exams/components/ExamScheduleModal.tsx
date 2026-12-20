@@ -987,6 +987,15 @@ export function ExamScheduleModal({
                 className={`mt-2 ${fieldInput}`}
               />
             </div>
+            {school?.timezone && (
+              <p className="sm:col-span-2 text-xs font-medium text-slate-500">
+                {t("exams.schedule.timezoneHint", {
+                  defaultValue:
+                    "Sitting times are entered and interpreted in the school's timezone ({{timezone}}).",
+                  timezone: school.timezone,
+                })}
+              </p>
+            )}
             <FriendlyDateTimeField
               id="sched-start"
               label={t("exams.schedule.startAt")}

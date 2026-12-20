@@ -1,6 +1,6 @@
 import prisma from "../lib/prisma";
 import { getClassroomById, getClassroomMembers } from "../lib/classroomClient";
-import { getIdentityUsersByIds, getSchoolLocality } from "../lib/identityClient";
+import { getIdentityUsersByIds, getSchoolLocality, assertParentLinked } from "../lib/identityClient";
 import { getHolidaysForRange } from "../lib/holidayProvider";
 import { normalizeCountryCode } from "../lib/countryCode";
 import { holidayWorkKind } from "../lib/holidayPolicy";
@@ -22,6 +22,7 @@ import {
   evaluateProctorCommitments,
   type ProctorCommitment,
 } from "../lib/examSchedulingRules";
+import { safeTimeZone, zonedDateKey, zonedParts, zonedTimeToUtc } from "../lib/zonedTime";
 import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 
@@ -170,14 +171,32 @@ type ConflictRow = {
   proctorIds: string[];
 };
 
-function isoDateKey(date: Date): string {
+function isoDateKey(date: Date, timeZone?: string | null): string {
+  if (timeZone) return zonedDateKey(date, timeZone);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-/** "HH:mm" / "HH:mm:ss" on the given day (server timezone). */
-function parseClockOnDay(day: Date, value: string | null | undefined): Date | null {
+/** "HH:mm" / "HH:mm:ss" on the given day, in the school's timezone when known. */
+function parseClockOnDay(
+  day: Date,
+  value: string | null | undefined,
+  timeZone?: string | null
+): Date | null {
   const match = /^(\d{1,2}):(\d{2})/.exec(String(value || "").trim());
   if (!match) return null;
+  if (timeZone) {
+    const p = zonedParts(day, timeZone);
+    return zonedTimeToUtc(
+      {
+        year: p.year,
+        month: p.month,
+        day: p.day,
+        hour: Number(match[1]),
+        minute: Number(match[2]),
+      },
+      timeZone
+    );
+  }
   const result = new Date(day);
   result.setHours(Number(match[1]), Number(match[2]), 0, 0);
   return result;
@@ -208,17 +227,16 @@ async function cachedLocality(schoolId: string) {
 }
 
 /**
- * Holidays for one school day.
+ * Holidays for one school-local calendar date.
  * - provider holidays (public / bank / school / observance) filtered by the
  *   school's holiday settings;
  * - manual calendar events, where a "Working Holiday" label marks a working
  *   holiday and any other holiday category closes the school.
  */
-async function loadHolidaysForDay(
+async function loadHolidaysForDateKey(
   schoolId: string,
-  day: Date
+  isoDate: string
 ): Promise<CalendarHolidayEntry[]> {
-  const isoDate = isoDateKey(day);
   const cacheKey = `${schoolId}|${isoDate}`;
   const cached = holidayDayCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
@@ -270,6 +288,16 @@ async function loadHolidaysForDay(
 
   holidayDayCache.set(cacheKey, { value: entries, expiresAt: Date.now() + 60_000 });
   return entries;
+}
+
+/** Holidays for the school-local day containing `day`. */
+async function loadHolidaysForDay(
+  schoolId: string,
+  day: Date
+): Promise<CalendarHolidayEntry[]> {
+  const locality = await cachedLocality(schoolId);
+  const timeZone = safeTimeZone(locality?.timezone);
+  return loadHolidaysForDateKey(schoolId, isoDateKey(day, timeZone));
 }
 
 async function getRosterIds(classId: string | null): Promise<Set<string> | null> {
@@ -404,12 +432,16 @@ async function findScheduleConflicts(
   // --- Rule engine: proctor rest/load/teaching + calendar -------------------
   const ruleProctorIds = [...new Set(requestedProctors)].filter(Boolean);
   if (ruleProctorIds.length) {
-    const dayStart = new Date(startAt);
-    dayStart.setHours(0, 0, 0, 0);
-    const dayEnd = new Date(dayStart);
-    dayEnd.setDate(dayEnd.getDate() + 1);
-    const isoWeekday = dayStart.getDay() === 0 ? 7 : dayStart.getDay();
-    const isoDate = isoDateKey(dayStart);
+    // School hours, holidays and weekdays are school-local, not server-local.
+    const timeZone = safeTimeZone((await cachedLocality(schoolId))?.timezone);
+    const startParts = zonedParts(new Date(startAt), timeZone);
+    const dayStart = zonedTimeToUtc({ ...startParts, hour: 0, minute: 0 }, timeZone);
+    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+    const weekday = new Date(
+      Date.UTC(startParts.year, startParts.month - 1, startParts.day)
+    ).getUTCDay();
+    const isoWeekday = weekday === 0 ? 7 : weekday;
+    const isoDate = isoDateKey(dayStart, timeZone);
 
     const [daySittings, timetable, holidays] = await Promise.all([
       db.examSchedule.findMany({
@@ -464,8 +496,8 @@ async function findScheduleConflicts(
       }
     }
     for (const entry of timetable) {
-      const start = parseClockOnDay(dayStart, entry.schedulePeriod.startTime);
-      const end = parseClockOnDay(dayStart, entry.schedulePeriod.endTime);
+      const start = parseClockOnDay(dayStart, entry.schedulePeriod.startTime, timeZone);
+      const end = parseClockOnDay(dayStart, entry.schedulePeriod.endTime, timeZone);
       if (!start || !end || end <= start) continue;
       commitments.push({
         userId: entry.teacherId,
@@ -491,6 +523,7 @@ async function findScheduleConflicts(
         startAt,
         endAt,
         holidays,
+        timeZone,
       }),
     ];
 
@@ -969,21 +1002,20 @@ export const examScheduleService = {
       include: { periods: true },
       orderBy: { createdAt: "asc" },
     });
+    // School hours are wall-clock times in the school's zone (S-17).
+    const timeZone = safeTimeZone((await cachedLocality(schoolId))?.timezone);
     const rawCandidates = generateExamSlotCandidates({
       rangeStart,
       rangeEnd,
       durationMinutes: input.durationMinutes,
       periods: bell?.periods,
+      timeZone,
     });
     // Only non-working holidays remove a day; working holidays stay schedulable.
     const closedDays = new Set<string>();
     await Promise.all(
       [...new Set(rawCandidates.map((candidate) => candidate.dayKey))].map(async (dayKey) => {
-        const [year, month, dateOfMonth] = dayKey.split("-").map(Number);
-        const entries = await loadHolidaysForDay(
-          schoolId,
-          new Date(year, month - 1, dateOfMonth)
-        );
+        const entries = await loadHolidaysForDateKey(schoolId, dayKey);
         if (entries.some((entry) => holidayWorkKind(entry.type) === "NON_WORKING")) {
           closedDays.add(dayKey);
         }
@@ -1087,9 +1119,12 @@ export const examScheduleService = {
 
       // Same staff rules as manual scheduling: teaching overlap, rest, load.
       if (!proctorIds.length) return true;
-      const day = new Date(candidate.startAt);
-      day.setHours(0, 0, 0, 0);
-      const weekday = day.getDay() === 0 ? 7 : day.getDay();
+      const candidateParts = zonedParts(new Date(candidate.startAt), timeZone);
+      const day = zonedTimeToUtc({ ...candidateParts, hour: 0, minute: 0 }, timeZone);
+      const candidateWeekday = new Date(
+        Date.UTC(candidateParts.year, candidateParts.month - 1, candidateParts.day)
+      ).getUTCDay();
+      const weekday = candidateWeekday === 0 ? 7 : candidateWeekday;
       const commitments: ProctorCommitment[] = [];
       for (const row of busy) {
         const assigned = [row.invigilatorId, ...row.proctorAssignments.map((a) => a.userId)]
@@ -1107,8 +1142,8 @@ export const examScheduleService = {
       }
       for (const entry of proctorTimetable) {
         if (entry.dayOfWeek !== weekday) continue;
-        const start = parseClockOnDay(day, entry.schedulePeriod.startTime);
-        const end = parseClockOnDay(day, entry.schedulePeriod.endTime);
+        const start = parseClockOnDay(day, entry.schedulePeriod.startTime, timeZone);
+        const end = parseClockOnDay(day, entry.schedulePeriod.endTime, timeZone);
         if (!start || !end || end <= start) continue;
         commitments.push({
           userId: entry.teacherId,
@@ -1959,24 +1994,63 @@ export const examScheduleService = {
   },
 
   async generateSeats(scheduleId: string, schoolId: string, actorId: string) {
+    // The preview is what the admin approved. Re-derive the roster and
+    // eligibility inside the transaction and refuse if anything moved: the
+    // preview alone is a TOCTOU snapshot (S-04).
     const preview = await this.previewSeats(scheduleId, schoolId);
+    const previewSignature = [
+      preview.seats.map((seat) => seat.studentId).sort().join(","),
+      preview.seats.filter((seat) => seat.eligible).map((seat) => seat.studentId).sort().join(","),
+    ].join("|");
     try {
       await prisma.$transaction(
         async (tx) => {
           const current = await tx.examSchedule.findFirst({
             where: { id: scheduleId, schoolId },
             include: {
+              exam: { select: { id: true, deliveryMode: true } },
               venues: { include: { venue: true } },
               seatAllocations: { select: { studentId: true, scheduleVenueId: true, seatNumber: true } },
             },
           });
           if (!current) throw httpError("Schedule not found", 404);
+          if (!current.classId) {
+            throw httpError("Seat generation requires a class-specific sitting", 409, "CLASS_REQUIRED");
+          }
           if (
             current.startAt.getTime() !== new Date(preview.sittingStartAt).getTime() ||
             current.endAt.getTime() !== new Date(preview.sittingEndAt).getTime()
           ) {
             throw httpError("Sitting changed; refresh the seating preview", 409, "STALE_SEATING_PREVIEW");
           }
+
+          // Same roster rules as previewSeats, but read now.
+          const members = await getClassroomMembers(current.classId, "STUDENT");
+          let studentIds = [...new Set(members.map((member) => member.userId))].sort();
+          if (current.exam.deliveryMode === "HYBRID") {
+            const offlineFlags = await tx.examPaperRosterFlag.findMany({
+              where: {
+                schoolId,
+                examId: current.examId,
+                leg: "OFFLINE",
+                studentId: { in: studentIds },
+              },
+              select: { studentId: true },
+            });
+            const offlineIds = new Set(offlineFlags.map((flag) => flag.studentId));
+            studentIds = studentIds.filter((studentId) => offlineIds.has(studentId));
+          }
+          const clearance = await getSittingClearance(schoolId, current.startAt, studentIds);
+          const eligibleIds = studentIds.filter((studentId) => clearance.get(studentId)?.eligible);
+          const currentSignature = [studentIds.join(","), eligibleIds.join(",")].join("|");
+          if (currentSignature !== previewSignature) {
+            throw httpError(
+              "The class roster or eligibility changed; refresh the seating preview",
+              409,
+              "STALE_SEATING_PREVIEW"
+            );
+          }
+
           const existing = current.seatAllocations.map((seat) => {
             if (!seat.scheduleVenueId) {
               throw httpError("Legacy seats must be resolved before generation", 409, "LEGACY_SEATS_UNRESOLVED");
@@ -1987,9 +2061,6 @@ export const examScheduleService = {
               seatNumber: seat.seatNumber,
             };
           });
-          const eligibleIds = preview.seats
-            .filter((seat) => seat.eligible)
-            .map((seat) => seat.studentId);
           const allocation = allocateExamSeats(
             current.venues.map((venue) => ({
               id: venue.id,
@@ -2165,7 +2236,12 @@ export const examScheduleService = {
     scheduleId: string,
     schoolId: string,
     actorId: string,
-    input: { allocationIds?: string[]; all?: boolean; reason: string }
+    input: {
+      allocationIds?: string[];
+      all?: boolean;
+      includeCheckedIn?: boolean;
+      reason: string;
+    }
   ) {
     const schedule = await prisma.examSchedule.findFirst({
       where: { id: scheduleId, schoolId },
@@ -2178,7 +2254,7 @@ export const examScheduleService = {
         schoolId,
         ...(input.all ? {} : { id: { in: [...new Set(input.allocationIds || [])] } }),
       },
-      select: { id: true, studentId: true, status: true },
+      select: { id: true, studentId: true, status: true, checkedInAt: true },
     });
     if (!input.all && allocations.length !== new Set(input.allocationIds || []).size) {
       throw httpError("One or more selected cards do not belong to this sitting", 404, "CARD_NOT_FOUND");
@@ -2186,7 +2262,17 @@ export const examScheduleService = {
     if (allocations.length > 5000) {
       throw httpError("Too many cards to revoke in one request", 400, "TOO_MANY_CARDS");
     }
-    const targets = allocations.filter((allocation) => allocation.status !== "REVOKED");
+    // A student who already checked in is sitting the exam: revoking their card
+    // by default would erase the admission record. It takes an explicit
+    // includeCheckedIn (and the required reason) to do it.
+    const checkedIn = allocations.filter(
+      (allocation) => allocation.status !== "REVOKED" && allocation.checkedInAt
+    );
+    const targets = allocations.filter(
+      (allocation) =>
+        allocation.status !== "REVOKED" &&
+        (input.includeCheckedIn === true || !allocation.checkedInAt)
+    );
     const revokedAt = new Date();
     await prisma.$transaction(
       async (tx) => {
@@ -2216,7 +2302,7 @@ export const examScheduleService = {
       },
       { isolationLevel: "Serializable" }
     );
-    return { revokedCount: targets.length };
+    return { revokedCount: targets.length, skippedCheckedIn: checkedIn.length };
   },
 
   async verifyCard(code: string, schoolId: string) {
@@ -2361,6 +2447,82 @@ export const examScheduleService = {
       { isolationLevel: "Serializable" }
     );
     return { checkedIn: true, alreadyCheckedIn: false, checkedInAt };
+  },
+
+  /**
+   * A student's own admit cards (or a linked parent's view of them): upcoming
+   * sittings with venue, seat, sitting time, card status and the check-in code.
+   * Self/parent access is enforced here, not only by the route.
+   */
+  async listStudentAdmitCards(
+    studentId: string,
+    schoolId: string,
+    viewer: { id: string; role: string }
+  ) {
+    if (viewer.role === "STUDENT" && viewer.id !== studentId) {
+      throw httpError("Forbidden", 403);
+    }
+    if (viewer.role === "PARENT") {
+      const linked = await assertParentLinked(viewer.id, studentId);
+      if (!linked) throw httpError("Forbidden", 403);
+    }
+    const allowed = [
+      "STUDENT",
+      "PARENT",
+      "SCHOOL_ADMIN",
+      "PRINCIPAL",
+      "VPI",
+      "VPA",
+      "SUPER_ADMIN",
+    ];
+    if (!allowed.includes(viewer.role)) throw httpError("Forbidden", 403);
+
+    const now = new Date();
+    const allocations = await prisma.examSeatAllocation.findMany({
+      where: { schoolId, studentId },
+      include: {
+        exam: { select: { id: true, title: true } },
+        schedule: { select: { id: true, startAt: true, endAt: true } },
+        scheduleVenue: { include: { venue: { select: { name: true } } } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+
+    return {
+      studentId,
+      serverNow: now.toISOString(),
+      cards: allocations
+        .filter((row) => row.schedule)
+        .map((row) => {
+          const endAt = row.schedule?.endAt ?? null;
+          return {
+            allocationId: row.id,
+            examId: row.examId,
+            examTitle: row.exam?.title ?? "Exam",
+            scheduleId: row.examScheduleId,
+            startAt: row.schedule?.startAt ?? null,
+            endAt,
+            venueName: row.scheduleVenue?.venue?.name || row.room || null,
+            seatNumber: row.seatNumber,
+            status: row.status,
+            checkedInAt: row.checkedInAt,
+            code: row.admitCardCode,
+            // The code is only offered while the card is usable: issued, not
+            // checked in, and the sitting has not ended.
+            codeUsable:
+              row.status === "ISSUED" &&
+              !row.checkedInAt &&
+              Boolean(endAt && endAt >= now) &&
+              Boolean(row.admitCardCode),
+          };
+        })
+        .sort(
+          (a, b) =>
+            (a.startAt ? new Date(a.startAt).getTime() : 0) -
+            (b.startAt ? new Date(b.startAt).getTime() : 0)
+        ),
+    };
   },
 
   /** List validated proctor assignments for one sitting, enriched with names. */

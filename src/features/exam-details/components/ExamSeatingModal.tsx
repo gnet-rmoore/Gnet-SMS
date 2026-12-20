@@ -60,6 +60,18 @@ export function ExamSeatingModal({ scheduleId, examTitle, schoolName, onClose }:
   const [checkInCode, setCheckInCode] = React.useState("");
   const [checkInResult, setCheckInResult] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  // Newest check-ins first, capped: the drawer shows the last few arrivals.
+  const recentCheckIns = React.useMemo(
+    () =>
+      seats
+        .filter((seat) => seat.checkedInAt)
+        .sort(
+          (a, b) =>
+            new Date(b.checkedInAt!).getTime() - new Date(a.checkedInAt!).getTime()
+        )
+        .slice(0, 8),
+    [seats]
+  );
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -168,15 +180,26 @@ export function ExamSeatingModal({ scheduleId, examTitle, schoolName, onClose }:
     if (!confirmed) return;
     setSaving(true);
     try {
-      await api.post(`/api/exam-schedules/${scheduleId}/admit-cards/revoke`, {
+      const result = (await api.post(`/api/exam-schedules/${scheduleId}/admit-cards/revoke`, {
         allocationIds: selectedIds,
         reason: revokeReason.trim(),
-      });
+      })) as { skippedCheckedIn?: number } | undefined;
       setSelectedIds([]);
       setRevokeReason("");
       setIssuedCards([]);
       await load();
-      showToast(t("examDetails.seating.revoked", { defaultValue: "Selected cards revoked." }), "success");
+      if (result?.skippedCheckedIn) {
+        showToast(
+          t("examDetails.seating.revokedCheckedInKept", {
+            defaultValue:
+              "{{count}} checked-in card(s) were kept. Revoke them explicitly from the sitting if needed.",
+            count: result.skippedCheckedIn,
+          }),
+          "info"
+        );
+      } else {
+        showToast(t("examDetails.seating.revoked", { defaultValue: "Selected cards revoked." }), "success");
+      }
     } catch (error: any) {
       showToast(error?.message || t("examDetails.seating.revokeFailed", { defaultValue: "Unable to revoke cards." }), "error");
     } finally {
@@ -301,6 +324,32 @@ export function ExamSeatingModal({ scheduleId, examTitle, schoolName, onClose }:
                 </div>
               </div>
             </section>
+
+            {recentCheckIns.length > 0 && (
+              <section className="rounded-2xl border border-slate-200 bg-white p-4">
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  {t("examDetails.seating.recentCheckIns", { defaultValue: "Recent check-ins" })}
+                </h3>
+                <ul className="mt-2 divide-y divide-slate-100 text-sm">
+                  {recentCheckIns.map((seat, index) => (
+                    <li
+                      key={seat.id || `${seat.studentId}-${index}`}
+                      className="flex items-center justify-between gap-2 py-1.5"
+                    >
+                      <span className="min-w-0 truncate font-medium text-slate-700">
+                        {seat.studentName}
+                        {seat.seatNumber ? (
+                          <span className="ml-2 text-xs text-slate-400">Seat {seat.seatNumber}</span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 text-xs text-slate-400">
+                        {new Date(seat.checkedInAt!).toLocaleTimeString()}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-slate-200 bg-white p-4">

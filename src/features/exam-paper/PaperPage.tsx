@@ -1369,7 +1369,10 @@ export default function ExamPaperPage() {
           })()}
           {canEditDeliveryMode && rosterText.trim() === "" && (
             <p className="text-sm font-medium text-amber-700">
-              The roster is empty: no student can sit the online leg until legs are assigned.
+              {t("examPaper.rosterEmpty", {
+                defaultValue:
+                  "The roster is empty: no student can sit the online leg until legs are assigned.",
+              })}
             </p>
           )}
         </div>

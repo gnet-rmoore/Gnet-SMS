@@ -2,6 +2,14 @@
  * Pure helpers for first-class exam scheduling (Phase 5).
  * Kept dependency-free so they can be unit-tested without a database.
  */
+import {
+  calendarWeekday,
+  nextZonedMidnight,
+  safeTimeZone,
+  zonedDateKey,
+  zonedParts,
+  zonedTimeToUtc,
+} from "./zonedTime";
 
 export type ScheduleWindow = { startAt: Date; endAt: Date };
 
@@ -27,9 +35,22 @@ function localDayKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function parseClock(day: Date, value: string): Date | null {
+function parseClock(day: Date, value: string, timeZone?: string | null): Date | null {
   const match = /^(\d{1,2}):(\d{2})/.exec(String(value || "").trim());
   if (!match) return null;
+  if (timeZone) {
+    const p = zonedParts(day, timeZone);
+    return zonedTimeToUtc(
+      {
+        year: p.year,
+        month: p.month,
+        day: p.day,
+        hour: Number(match[1]),
+        minute: Number(match[2]),
+      },
+      timeZone
+    );
+  }
   const result = new Date(day);
   result.setHours(Number(match[1]), Number(match[2]), 0, 0);
   return result;
@@ -56,6 +77,8 @@ export function generateExamSlotCandidates(input: {
   fallbackEndHour?: number;
   stepMinutes?: number;
   includeWeekends?: boolean;
+  /** School timezone: proposals are wall-clock times in it (S-17). */
+  timeZone?: string | null;
 }): ExamSlotCandidate[] {
   const durationMs = Math.max(1, input.durationMinutes) * 60_000;
   const stepMs = Math.max(5, input.stepMinutes ?? 15) * 60_000;
@@ -63,16 +86,32 @@ export function generateExamSlotCandidates(input: {
     (a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
   );
   const candidates = new Map<number, ExamSlotCandidate>();
+  const zone = input.timeZone ? safeTimeZone(input.timeZone) : null;
 
-  const day = new Date(input.rangeStart);
-  day.setHours(0, 0, 0, 0);
+  const startOfDay = (instant: Date): Date => {
+    if (!zone) {
+      const d = new Date(instant);
+      d.setHours(0, 0, 0, 0);
+      return d;
+    }
+    const p = zonedParts(instant, zone);
+    return zonedTimeToUtc({ ...p, hour: 0, minute: 0 }, zone);
+  };
+  const nextDay = (current: Date): Date => {
+    if (zone) return nextZonedMidnight(current, zone);
+    const d = new Date(current);
+    d.setDate(d.getDate() + 1);
+    return d;
+  };
+
+  let day = startOfDay(input.rangeStart);
   while (day.getTime() < input.rangeEnd.getTime()) {
-    const weekday = day.getDay();
+    const weekday = zone ? calendarWeekday(zonedParts(day, zone)) : day.getDay();
     const isWeekend = weekday === 0 || weekday === 6;
     if (!isWeekend || input.includeWeekends) {
       if (periods.length) {
         for (const period of periods) {
-          const start = parseClock(day, period.startTime);
+          const start = parseClock(day, period.startTime, zone);
           if (!start) continue;
           const end = new Date(start.getTime() + durationMs);
           if (start.getTime() < input.rangeStart.getTime()) continue;
@@ -80,16 +119,23 @@ export function generateExamSlotCandidates(input: {
           candidates.set(start.getTime(), {
             startAt: start,
             endAt: end,
-            dayKey: localDayKey(start),
+            dayKey: zone ? zonedDateKey(start, zone) : localDayKey(start),
             periodId: period.id,
             periodLabel: period.startTime,
           });
         }
       } else {
-        const open = new Date(day);
-        open.setHours(input.fallbackStartHour ?? 7, 0, 0, 0);
-        const close = new Date(day);
-        close.setHours(input.fallbackEndHour ?? 18, 0, 0, 0);
+        const p = zone ? zonedParts(day, zone) : null;
+        const hhmm = (hour: number) =>
+          zone && p
+            ? zonedTimeToUtc({ ...p, hour, minute: 0 }, zone)
+            : (() => {
+                const d = new Date(day);
+                d.setHours(hour, 0, 0, 0);
+                return d;
+              })();
+        const open = hhmm(input.fallbackStartHour ?? 7);
+        const close = hhmm(input.fallbackEndHour ?? 18);
         for (
           let start = open.getTime();
           start + durationMs <= close.getTime();
@@ -101,12 +147,12 @@ export function generateExamSlotCandidates(input: {
           candidates.set(start, {
             startAt,
             endAt: new Date(start + durationMs),
-            dayKey: localDayKey(startAt),
+            dayKey: zone ? zonedDateKey(startAt, zone) : localDayKey(startAt),
           });
         }
       }
     }
-    day.setDate(day.getDate() + 1);
+    day = nextDay(day);
   }
 
   return [...candidates.values()].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
@@ -361,31 +407,61 @@ export function windowsOverlap(
 /**
  * Effective sitting window for one student. Schedules with no classId apply to
  * everyone; class-scoped schedules apply only to students in that class.
- * Falls back to the exam window when no schedule matches.
+ * Falls back to the exam window when the exam has no sittings at all.
  *
  * When several sittings match the same student (e.g. Arts and Science cohorts),
  * the window is NEVER the union of them - that would let a student sit in
  * another cohort's window. A known seat/allocation sitting is preferred; if
  * more than one distinct window remains the result is `ambiguous` and callers
  * must block instead of guessing.
+ *
+ * With `requireExplicitScheduleWhenScheduled`, a student who matches no sitting
+ * gets `noSitting` instead of the exam envelope: sitting in another cohort's
+ * window is not a safe fallback (S-03).
  */
 export function resolveStudentWindow(
   schedules: { id?: string; classId?: string | null; startAt: Date; endAt: Date }[],
   examWindow: { startDate: Date; endDate: Date },
   studentClassIds: Set<string> | null | undefined,
-  opts: { preferredScheduleId?: string | null } = {}
-): { startAt: Date; endAt: Date; ambiguous?: boolean; scheduleIds?: string[] } {
+  opts: {
+    preferredScheduleId?: string | null;
+    requireExplicitScheduleWhenScheduled?: boolean;
+  } = {}
+): {
+  startAt: Date;
+  endAt: Date;
+  ambiguous?: boolean;
+  noSitting?: boolean;
+  /** The sitting this student was matched to (null when ambiguous or none). */
+  scheduleId?: string | null;
+  scheduleIds?: string[];
+} {
   const matching = schedules.filter(
     (s) => !s.classId || (studentClassIds ? studentClassIds.has(s.classId) : false)
   );
   if (!matching.length) {
-    return { startAt: examWindow.startDate, endAt: examWindow.endDate };
+    // No sittings at all: the exam envelope is the real window.
+    if (!schedules.length || !opts.requireExplicitScheduleWhenScheduled) {
+      return { startAt: examWindow.startDate, endAt: examWindow.endDate };
+    }
+    // Sittings exist but none apply to this student (a school-wide sitting has
+    // no classId and would have matched above).
+    return {
+      startAt: examWindow.startDate,
+      endAt: examWindow.endDate,
+      noSitting: true,
+    };
   }
   const preferred = opts.preferredScheduleId
     ? matching.find((s) => s.id === opts.preferredScheduleId)
     : undefined;
   if (preferred) {
-    return { startAt: preferred.startAt, endAt: preferred.endAt, scheduleIds: preferred.id ? [preferred.id] : [] };
+    return {
+      startAt: preferred.startAt,
+      endAt: preferred.endAt,
+      scheduleId: preferred.id ?? null,
+      scheduleIds: preferred.id ? [preferred.id] : [],
+    };
   }
   const distinct = new Map<string, { startAt: Date; endAt: Date }>();
   for (const s of matching) {
@@ -394,15 +470,38 @@ export function resolveStudentWindow(
   }
   if (distinct.size === 1) {
     const only = [...distinct.values()][0];
-    return { startAt: only.startAt, endAt: only.endAt, scheduleIds: matching.map((s) => s.id).filter((id): id is string => Boolean(id)) };
+    return {
+      startAt: only.startAt,
+      endAt: only.endAt,
+      scheduleId: matching[0]?.id ?? null,
+      scheduleIds: matching.map((s) => s.id).filter((id): id is string => Boolean(id)),
+    };
   }
   const windows = [...distinct.values()];
   return {
     startAt: new Date(Math.min(...windows.map((w) => w.startAt.getTime()))),
     endAt: new Date(Math.max(...windows.map((w) => w.endAt.getTime()))),
     ambiguous: true,
+    scheduleId: null,
     scheduleIds: matching.map((s) => s.id).filter((id): id is string => Boolean(id)),
   };
+}
+
+/** Cap a proctor's time extension at the sitting (and exam) end. */
+export function resolveExtensionEnd(input: {
+  currentEndsAt: Date;
+  now: Date;
+  extraMinutes: number;
+  caps: Array<Date | string | null | undefined>;
+}): { endsAt: Date; closed: boolean } {
+  const base = input.currentEndsAt > input.now ? input.currentEndsAt : input.now;
+  const requested = base.getTime() + input.extraMinutes * 60_000;
+  const caps = input.caps
+    .filter((value): value is Date | string => Boolean(value))
+    .map((value) => new Date(value).getTime())
+    .filter((value) => Number.isFinite(value));
+  const endsAt = new Date(caps.length ? Math.min(requested, ...caps) : requested);
+  return { endsAt, closed: endsAt <= base };
 }
 
 /** A synthetic, non-persisted schedule derived from the exam window (legacy fallback). */

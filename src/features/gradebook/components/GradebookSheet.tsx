@@ -1,6 +1,6 @@
 import React, { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Keyboard } from "lucide-react";
+import { AlertTriangle, Keyboard } from "lucide-react";
 import { motion } from "motion/react";
 import type { SyncStatus } from "../hooks/useGradebookAutosave";
 import { UserAvatar } from "../../../components/UserAvatar";
@@ -37,6 +37,8 @@ export type GradebookSheetProps = {
   submitting?: boolean;
   columnLabel?: string;
   readOnlyAll?: boolean;
+  /** Students whose latest autosave failed; shown as a per-row badge (R-09). */
+  errorStudentIds?: string[];
 };
 
 function canEditRow(row: GradebookRow, readOnlyAll?: boolean) {
@@ -60,9 +62,11 @@ export function GradebookSheet({
   submitting,
   columnLabel,
   readOnlyAll,
+  errorStudentIds,
 }: GradebookSheetProps) {
   const { t } = useTranslation(["pages", "common"]);
   const resolvedColumnLabel = columnLabel ?? t("common:scorePercent");
+  const errorSet = useMemo(() => new Set(errorStudentIds || []), [errorStudentIds]);
   const inputRefs = useRef<
     Array<{ card?: HTMLInputElement | null; table?: HTMLInputElement | null }>
   >([]);
@@ -148,6 +152,12 @@ export function GradebookSheet({
                     )}
                   </div>
                   <GradebookStatusBadge status={row.status} />
+                  {errorSet.has(row.studentId) && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                      <AlertTriangle className="h-3 w-3" />
+                      {t("gradebook.notSaved", "Not saved")}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <label className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5 block">
@@ -249,7 +259,15 @@ export function GradebookSheet({
                       />
                     </td>
                     <td className="p-3 sm:p-4">
-                      <GradebookStatusBadge status={row.status} />
+                      <div className="flex items-center gap-1.5">
+                        <GradebookStatusBadge status={row.status} />
+                        {errorSet.has(row.studentId) && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                            <AlertTriangle className="h-3 w-3" />
+                            {t("gradebook.notSaved", "Not saved")}
+                          </span>
+                        )}
+                      </div>
                       {row.feedback && (
                         <p className="text-xs text-rose-600 mt-1 max-w-[14rem] leading-relaxed">
                           {row.feedback}

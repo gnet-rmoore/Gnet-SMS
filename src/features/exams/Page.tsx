@@ -17,6 +17,7 @@ import {
   MonitorPlay,
   Trash2,
   AlarmClock,
+  MoreVertical,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
@@ -64,6 +65,8 @@ export const Exams = () => {
   const [editExamForm, setEditExamForm] = React.useState<Partial<Exam>>({});
   const [editExamId, setEditExamId] = React.useState<string>("");
   const [extendExam, setExtendExam] = React.useState<Exam | null>(null);
+  /** Card whose overflow actions are open (one at a time). */
+  const [openActionMenu, setOpenActionMenu] = React.useState<string | null>(null);
 
   const canSchedule = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "");
   const canManageSchedules = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(
@@ -245,32 +248,6 @@ export const Exams = () => {
     }
   };
 
-  const handleToggleRelease = async (
-    examId: string,
-    currentStatus: boolean,
-    title: string
-  ) => {
-    if (!canSchedule) return;
-    const releasing = !currentStatus;
-    const ok = await confirmAction({
-      title: releasing ? t("exams.confirm.releaseTitle") : t("exams.confirm.hideTitle"),
-      text: releasing
-        ? t("exams.confirm.releaseText", { title })
-        : t("exams.confirm.hideText", { title }),
-      confirmText: releasing ? t("exams.confirm.releaseConfirm") : t("exams.confirm.hideConfirm"),
-      icon: "question",
-    });
-    if (!ok) return;
-
-    try {
-      await examsApi.releaseGrades(examId, releasing);
-      showToast(releasing ? t("exams.toast.released") : t("exams.toast.setPrivate"));
-      fetchExams();
-    } catch (err: any) {
-      showToast(err?.message || t("exams.toast.releaseFailed"), "error");
-    }
-  };
-
   const filteredExams = exams;
 
   const stats = {
@@ -361,26 +338,30 @@ export const Exams = () => {
       </motion.div>
 
       {isStaff && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { label: t("exams.stats.total"), value: stats.total, tone: "bg-slate-100 text-slate-600", icon: Layers },
+            { label: t("exams.stats.total"), value: stats.total, tone: "bg-slate-100 text-slate-600", icon: Layers, scope: "all" },
           {
             label: t("exams.stats.upcoming"),
             value: stats.upcoming,
             tone: "bg-amber-50 text-amber-600",
             icon: Calendar,
+            scope: "page",
           },
           {
             label: t("exams.stats.inProgress"),
             value: stats.active,
             tone: "bg-indigo-50 text-indigo-600",
             icon: Clock,
+            scope: "page",
           },
           {
             label: t("exams.stats.pendingReview"),
             value: stats.pendingReview,
             tone: "bg-rose-50 text-rose-600",
             icon: AlertCircle,
+            scope: "page",
           },
         ].map((card) => {
           const Icon = card.icon;
@@ -391,6 +372,11 @@ export const Exams = () => {
               </div>
               <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                 {card.label}
+                {card.scope === "page" && (
+                  <span className="ml-1 normal-case text-[10px] font-semibold text-slate-400">
+                    ({t("exams.stats.thisPage", { defaultValue: "this page" })})
+                  </span>
+                )}
               </p>
               <p className="text-2xl font-extrabold tracking-tight text-slate-900 font-mono">
                 {card.value}
@@ -398,6 +384,14 @@ export const Exams = () => {
             </div>
           );
         })}
+          </div>
+          <p className="text-xs font-medium text-slate-400">
+            {t("exams.stats.pageHint", {
+              defaultValue:
+                "Only “Total” is school-wide; the other counts cover the {{shown}} exam(s) loaded on this page.",
+              shown: exams.length,
+            })}
+          </p>
         </div>
       )}
 
@@ -526,115 +520,121 @@ export const Exams = () => {
                     >
                       <ClipboardList className="w-6 h-6" />
                     </div>
-                    <div className="flex flex-wrap items-center justify-end gap-2">
+                    <div className="relative flex items-center justify-end gap-2">
                       {exam.hasPendingGrades && (
                         <span className="px-2.5 py-1 bg-rose-50 text-rose-600 text-xs font-bold uppercase tracking-wider rounded-lg border border-rose-100">
                           {t("exams.pendingReviewBadge")}
                         </span>
                       )}
-                      {canManageSchedules && (
-                        <button
-                          type="button"
-                          onClick={() => setScheduleExam(exam)}
-                          className="p-2 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors flex items-center gap-2"
-                          title={t("exams.manageSchedule")}
-                        >
-                          <CalendarDays className="w-4 h-4" />
-                          <span className="text-xs font-bold uppercase tracking-wider">
-                            {t("exams.manageSchedule")}
-                          </span>
-                        </button>
-                      )}
-                      {canSchedule && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPreviewExam(exam);
-                            setShowReleasePreview(true);
-                          }}
-                          className="p-2 rounded-xl bg-slate-50 text-slate-400 hover:bg-slate-100 transition-colors flex items-center gap-2"
-                          title={t("exams.previewTitle", {
-                            defaultValue: "Preview gradesheet",
-                          })}
-                        >
-                          <FileSearch className="w-4 h-4" />
-                          <span className="text-xs font-bold uppercase tracking-wider">
-                            {t("exams.previewShort", { defaultValue: "Preview" })}
-                          </span>
-                        </button>
-                      )}
-                      {canSchedule && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleToggleRelease(
-                              exam.id,
-                              exam.isGradesReleased,
-                              exam.title
-                            )
-                          }
-                          className={`p-2 rounded-xl transition-colors flex items-center gap-2 ${
-                            exam.isGradesReleased
-                              ? "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
-                              : "bg-slate-50 text-slate-400 hover:bg-slate-100"
-                          }`}
-                          title={
-                            exam.isGradesReleased
-                              ? t("exams.gradesVisible")
-                              : t("exams.gradesHidden")
-                          }
-                        >
-                          {exam.isGradesReleased ? (
-                            <Eye className="w-4 h-4" />
-                          ) : (
-                            <EyeOff className="w-4 h-4" />
-                          )}
-                          <span className="text-xs font-bold uppercase tracking-wider">
-                            {exam.isGradesReleased ? t("exams.released") : t("exams.private")}
-                          </span>
-                        </button>
-                      )}
-                      {["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "") && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(exam)}
-                          className="p-2 rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors flex items-center gap-2"
-                          title={t("exams.editExam")}
-                          aria-label={t("exams.editExam")}
-                        >
-                          <Pencil className="w-4 h-4" />
-                          <span className="text-xs font-bold uppercase tracking-wider">
-                            {t("exams.editExam")}
-                          </span>
-                        </button>
-                      )}
-                      {["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "") && (
-                        <button
-                          type="button"
-                          onClick={() => setExtendExam(exam)}
-                          className="p-2 rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors flex items-center gap-2"
-                          title={t("exams.extendDeadline", {
-                            defaultValue: "Extend deadline",
-                          })}
-                        >
-                          <AlarmClock className="w-4 h-4" />
-                          <span className="text-xs font-bold uppercase tracking-wider">
-                            {t("exams.extendDeadlineShort", { defaultValue: "Extend" })}
-                          </span>
-                        </button>
-                      )}
-                      {["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "") && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteExam(exam)}
-                          className="p-2 rounded-xl bg-slate-50 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors flex items-center gap-2"
-                          title={t("exams.deleteExam")}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                          <span className="text-xs font-bold uppercase tracking-wider">
-                            {t("exams.deleteExam")}
-                          </span>
-                        </button>
+                      <Link
+                        to={`/${slug}/exams/${exam.id}`}
+                        className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                      >
+                        {t("exams.details")}
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenActionMenu((current) => (current === exam.id ? null : exam.id))
+                        }
+                        aria-label={t("common:moreActions", { defaultValue: "More actions" })}
+                        aria-expanded={openActionMenu === exam.id}
+                        className="rounded-xl border border-slate-200 bg-white p-2 text-slate-500 hover:bg-slate-50"
+                      >
+                        <MoreVertical className="w-4 h-4" />
+                      </button>
+                      {openActionMenu === exam.id && (
+                        <>
+                          <button
+                            type="button"
+                            aria-label={t("common:close", { defaultValue: "Close" })}
+                            className="fixed inset-0 z-10 cursor-default"
+                            onClick={() => setOpenActionMenu(null)}
+                          />
+                          <div className="absolute right-0 top-full z-20 mt-1 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-lg">
+                            {canManageSchedules && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionMenu(null);
+                                  setScheduleExam(exam);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                <CalendarDays className="h-4 w-4 text-indigo-500" />
+                                {t("exams.manageSchedule")}
+                              </button>
+                            )}
+                            {canSchedule && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionMenu(null);
+                                  setPreviewExam(exam);
+                                  setShowReleasePreview(true);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                <FileSearch className="h-4 w-4 text-slate-500" />
+                                {t("exams.previewTitle", { defaultValue: "Preview gradesheet" })}
+                              </button>
+                            )}
+                            {canSchedule && (
+                              <Link
+                                to={`/${school?.slug}/exams/${exam.id}`}
+                                onClick={() => setOpenActionMenu(null)}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                {exam.isGradesReleased ? (
+                                  <Eye className="h-4 w-4 text-emerald-500" />
+                                ) : (
+                                  <EyeOff className="h-4 w-4 text-slate-500" />
+                                )}
+                                {exam.isGradesReleased
+                                  ? t("exams.released")
+                                  : t("exams.releaseGradesShort", { defaultValue: "Grade release" })}
+                              </Link>
+                            )}
+                            {["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user?.role || "") && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenu(null);
+                                    handleOpenEdit(exam);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-50"
+                                >
+                                  <Pencil className="h-4 w-4 text-indigo-500" />
+                                  {t("exams.editExam")}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenu(null);
+                                    setExtendExam(exam);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-50"
+                                >
+                                  <AlarmClock className="h-4 w-4 text-amber-500" />
+                                  {t("exams.extendDeadline", { defaultValue: "Extend deadline" })}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenu(null);
+                                    handleDeleteExam(exam);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-rose-600 hover:bg-rose-50"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                  {t("exams.deleteExam")}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </>
                       )}
                     </div>
                   </div>
@@ -693,13 +693,6 @@ export const Exams = () => {
                         {delivery.label}
                       </span>
                     </div>
-                    <Link
-                      to={`/${slug}/exams/${exam.id}`}
-                      className="text-indigo-600 font-bold text-sm hover:underline flex items-center gap-1"
-                    >
-                      {t("exams.details")}
-                      <ArrowRight className="w-4 h-4" />
-                    </Link>
                   </div>
                 </div>
               </motion.div>

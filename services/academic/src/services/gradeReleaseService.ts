@@ -15,6 +15,7 @@ import { notifyInAppMany } from "../lib/notifyInApp";
 import { resolveEffectiveAssessmentStructure } from "../lib/assessmentStructure";
 import { resolveReleaseScopes } from "../lib/gradeReleaseScopes";
 import { normalizeStream } from "../lib/streamStructure";
+import { invalidateGradeReviewReports } from "./gradeReviewReportService";
 
 export type ReleaseUser = {
   id: string;
@@ -690,6 +691,8 @@ export const gradeReleaseService = {
     } catch (err: any) {
       console.warn("[academic] GRADE_RELEASED notify failed:", err?.message || err);
     }
+    // Releases change report visibility (R-01).
+    invalidateGradeReviewReports(user.schoolId);
     return {
       releases: result.created,
       readinessAfter: result.readiness,
@@ -700,7 +703,7 @@ export const gradeReleaseService = {
   /** Backward-compatible boolean un-release: revoke every active scope of the exam. */
   async revokeExam(user: ReleaseUser, examId: string, reason?: string) {
     assertCanRelease(user);
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const exam = await tx.exam.findFirst({ where: { id: examId, schoolId: user.schoolId } });
       if (!exam) throw httpError("Exam not found", 404);
       // Include the period: a PERIOD release keeps the exam's grades visible
@@ -772,11 +775,14 @@ export const gradeReleaseService = {
       const refreshed = await tx.exam.findUnique({ where: { id: examId } });
       return warnings.length ? { ...refreshed, releaseWarnings: warnings } : refreshed;
     });
+    // Revoked releases hide grades again (R-01).
+    invalidateGradeReviewReports(user.schoolId);
+    return result;
   },
 
   async revoke(user: ReleaseUser, releaseId: string, reason?: string) {
     assertCanRelease(user);
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const release = await (tx as any).gradeScopeRelease.findFirst({
         where: { id: releaseId, schoolId: user.schoolId },
       });
@@ -858,5 +864,8 @@ export const gradeReleaseService = {
       });
       return { release: updated };
     });
+    // Revoked releases hide grades again (R-01).
+    invalidateGradeReviewReports(user.schoolId);
+    return result;
   },
 };

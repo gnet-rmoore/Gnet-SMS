@@ -123,8 +123,45 @@ export async function confirmAction(opts: ConfirmActionOptions): Promise<boolean
   return result.isConfirmed;
 }
 
-/** @deprecated Prefer confirmAction — kept for existing call sites. */
-export const alertConfirm = (
+export type PromptActionOptions = {
+  title: string;
+  text?: string;
+  input?: "text" | "number";
+  defaultValue?: string;
+  confirmText?: string;
+  cancelText?: string;
+  /** Shown when the value is empty. */
+  validationMessage?: string;
+};
+
+/**
+ * Text/number prompt in the app modal style.
+ * Returns null on cancel (same contract as window.prompt).
+ */
+export async function promptAction(opts: PromptActionOptions): Promise<string | null> {
+  const result = await showSwal.fire({
+    title: opts.title,
+    text: opts.text,
+    input: opts.input || "text",
+    inputValue: opts.defaultValue,
+    showCancelButton: true,
+    confirmButtonText:
+      opts.confirmText ||
+      i18n.t("confirmProceed", { ns: "common", defaultValue: "Yes, proceed" }),
+    cancelButtonText:
+      opts.cancelText || i18n.t("cancel", { ns: "common", defaultValue: "Cancel" }),
+    reverseButtons: true,
+    customClass: { ...slateClasses, popup: "sms-swal-popup" },
+    inputValidator: (value) =>
+      value === undefined || value === null || String(value).trim() === ""
+        ? opts.validationMessage || "Enter a value"
+        : undefined,
+  });
+  if (!result.isConfirmed) return null;
+  return result.value === undefined || result.value === null ? null : String(result.value);
+}
+
+/** @deprecated Prefer confirmAction — kept for existing call sites. */export const alertConfirm = (
   title: string,
   text: string,
   confirmText?: string

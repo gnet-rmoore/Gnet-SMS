@@ -200,6 +200,8 @@ export async function getSchoolStreamSettings(
 export type SchoolLocality = {
   country: string | null;
   region: string | null;
+  /** IANA zone of the school (wall-clock math for scheduling). */
+  timezone: string | null;
   holidayEnabled: boolean;
   holidayTypes: string[] | null;
 };
@@ -219,6 +221,7 @@ export async function getSchoolLocality(schoolId: string): Promise<SchoolLocalit
     return {
       country: typeof school?.country === "string" ? school.country : null,
       region: typeof school?.region === "string" ? school.region : null,
+      timezone: typeof school?.timezone === "string" ? school.timezone : null,
       holidayEnabled: school?.holidayEnabled !== false,
       holidayTypes,
     };

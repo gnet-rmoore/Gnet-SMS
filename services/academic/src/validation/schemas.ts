@@ -44,8 +44,19 @@ export const gradeEntryBulkSchema = z.object({
     .max(500),
 });
 
-export const componentGradeBulkSchema = z.object({
-  classId: z.string().min(1),
+/** Bulk approve/reject from the Grade Review queue; bounded (R-11). */
+export const gradeReviewBatchSchema = z
+  .object({
+    ids: z.array(z.string().min(1)).min(1).max(500),
+    status: z.enum(["ACCEPTED", "REJECTED"]),
+    feedback: z.string().max(5000).nullable().optional(),
+  })
+  .refine((value) => value.status !== "REJECTED" || Boolean((value.feedback || "").trim()), {
+    message: "Feedback is required when rejecting grades",
+    path: ["feedback"],
+  });
+
+export const componentGradeBulkSchema = z.object({  classId: z.string().min(1),
   subjectId: z.string().min(1),
   examComponentId: z.string().min(1),
   periodId: z.string().min(1).optional(),
@@ -359,6 +370,8 @@ export const examVenueUpdateSchema = z.object({
 export const examAdmitCardRevokeSchema = z.object({
   allocationIds: z.array(z.string().min(1)).max(500).optional(),
   all: z.boolean().optional(),
+  /** Checked-in students are protected unless this is explicitly set (S-09). */
+  includeCheckedIn: z.boolean().optional(),
   reason: z.string().trim().min(3).max(500),
 }).refine((data) => data.all === true || Boolean(data.allocationIds?.length), {
   message: "Select card allocations or choose all cards",
@@ -487,6 +500,20 @@ export const onlineExamPushGradebookSchema = z.object({
 /** Manual essay marking. `pointsAwarded: null` resets the answer to pending. */
 export const essayGradeSchema = z.object({
   pointsAwarded: z.coerce.number().min(0).nullable(),
+});
+
+/** Proctor asks for a second-proctor-approved reopen with a point penalty. */
+export const attemptResetRequestSchema = z.object({
+  reason: z.string().trim().min(10).max(500),
+  penaltyPoints: z.coerce.number().min(0).max(1000).optional(),
+  extraMinutes: z.coerce.number().int().min(1).max(180).optional(),
+});
+
+/** Second proctor approves or rejects the reopen. */
+export const attemptResetDecisionSchema = z.object({
+  approve: z.boolean(),
+  note: z.string().trim().max(500).optional(),
+  extraMinutes: z.coerce.number().int().min(1).max(180).optional(),
 });
 
 /** Proctor screen-frame upload request/confirmation (Phase 3). */

@@ -29,6 +29,7 @@ import {
   type AssessmentStructureColumn,
 } from "../lib/assessmentStructure";
 import { assessmentTotalForStudent } from "../lib/assessmentRollup";
+import { createReportCache } from "../lib/reportCache";
 import {
   letterFromScales,
   passThresholdFromScales,
@@ -1186,10 +1187,13 @@ export function buildTeacherRows(context: ReportContext) {
       ].filter((value) => Number.isFinite(value));
       const firstSubmittedAt = timestamps.length ? Math.min(...timestamps) : null;
       const lastSubmittedAt = timestamps.length ? Math.max(...timestamps) : null;
+      // Late when the batch or ANY entry landed after the deadline. Comparing
+      // the earliest timestamp hid lateness for a teacher who started on time
+      // and submitted the rest late (R-02).
       const late =
         Boolean(closesAt) &&
-        firstSubmittedAt !== null &&
-        firstSubmittedAt > new Date(closesAt!).getTime();
+        lastSubmittedAt !== null &&
+        lastSubmittedAt > new Date(closesAt!).getTime();
       assignments.push({
         teacherId: member.userId,
         role: member.role,
@@ -2205,9 +2209,16 @@ type CachedReportEntry = {
 };
 
 /** Short-lived per-scope cache: progressive section requests reuse one load. */
-const REPORT_CACHE_TTL_MS = Number(process.env.GRADE_REPORT_CACHE_TTL_MS) || 60_000;
-const REPORT_CACHE_MAX = 2;
-const reportCache = new Map<string, CachedReportEntry>();
+const reportCache = createReportCache<CachedReportEntry>({
+  ttlMs: Number(process.env.GRADE_REPORT_CACHE_TTL_MS) || 60_000,
+  // Small by default; configurable for deployments with more concurrent scopes.
+  maxEntries: Number(process.env.GRADE_REPORT_CACHE_MAX) || 2,
+});
+
+/** Drop a school's cached reports after a grade, review or release write. */
+export function invalidateGradeReviewReports(schoolId: string): void {
+  if (schoolId) reportCache.invalidateSchool(schoolId);
+}
 
 function buildTrend(context: ReportContext) {
   return context.periods.map((period: Any) => {
@@ -2545,14 +2556,9 @@ async function reportEntry(
   input: ReportScopeInput
 ): Promise<CachedReportEntry> {
   const key = `${schoolId}:${reportScopeKey(input)}`;
-  const now = Date.now();
+  // Fixed TTL: a hit never extends the entry (polling UI, R-01).
   const hit = reportCache.get(key);
-  if (hit && hit.expiresAt > now) {
-    hit.expiresAt = now + REPORT_CACHE_TTL_MS;
-    reportCache.delete(key);
-    reportCache.set(key, hit);
-    return hit;
-  }
+  if (hit) return hit;
 
   const context = await loadContext(schoolId, input);
   const entry: CachedReportEntry = {
@@ -2560,16 +2566,8 @@ async function reportEntry(
     sections: {},
     auditAllRows: [],
     auditBase: null,
-    expiresAt: now + REPORT_CACHE_TTL_MS,
+    expiresAt: Date.now() + (Number(process.env.GRADE_REPORT_CACHE_TTL_MS) || 60_000),
   };
-  for (const [cacheKey, value] of reportCache) {
-    if (value.expiresAt <= now) reportCache.delete(cacheKey);
-  }
-  while (reportCache.size >= REPORT_CACHE_MAX) {
-    const oldest = reportCache.keys().next().value;
-    if (oldest === undefined) break;
-    reportCache.delete(oldest);
-  }
   reportCache.set(key, entry);
   return entry;
 }

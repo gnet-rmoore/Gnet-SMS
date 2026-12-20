@@ -24,7 +24,8 @@ ALTER TABLE academic."ExamAttempt"
   ADD COLUMN IF NOT EXISTS "paperContentVersion" integer,
   ADD COLUMN IF NOT EXISTS "integrityFlagged" boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS "integrityNote" text,
-  ADD COLUMN IF NOT EXISTS "concurrentSessionCount" integer NOT NULL DEFAULT 0;
+  ADD COLUMN IF NOT EXISTS "concurrentSessionCount" integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS "examScheduleId" text;
 
 -- EP-09 / N-18: the composite unique key on GradeEntry contains nullable
 -- columns and Postgres treats NULLs as distinct, so concurrent auto-posts can
@@ -42,3 +43,34 @@ CREATE UNIQUE INDEX IF NOT EXISTS "GradeEntry_online_unique_column"
 CREATE UNIQUE INDEX IF NOT EXISTS "GradeEntry_online_unique_legacy"
   ON academic."GradeEntry" ("examId", "studentId", "subjectId", "classId")
   WHERE "examComponentId" IS NULL AND "structureColumnId" IS NULL;
+
+-- F-01: per-attempt question/choice randomization.
+ALTER TABLE academic."Exam"
+  ADD COLUMN IF NOT EXISTS "shuffleQuestions" boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS "shuffleChoices" boolean NOT NULL DEFAULT false;
+
+ALTER TABLE academic."ExamAttempt"
+  ADD COLUMN IF NOT EXISTS "shuffleSeed" text;
+
+-- F-03: student score appeals.
+CREATE TABLE IF NOT EXISTS academic."ExamScoreAppeal" (
+  "id" text PRIMARY KEY,
+  "schoolId" text NOT NULL,
+  "examId" text NOT NULL,
+  "attemptId" text NOT NULL,
+  "studentId" text NOT NULL,
+  "reason" text NOT NULL,
+  "status" text NOT NULL DEFAULT 'PENDING',
+  "decisionNote" text,
+  "reviewedBy" text,
+  "reviewedAt" timestamp(3),
+  "rescaledAt" timestamp(3),
+  "createdAt" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(3) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "ExamScoreAppeal_schoolId_status_createdAt_idx"
+  ON academic."ExamScoreAppeal" ("schoolId", "status", "createdAt");
+CREATE INDEX IF NOT EXISTS "ExamScoreAppeal_attemptId_idx"
+  ON academic."ExamScoreAppeal" ("attemptId");
+CREATE INDEX IF NOT EXISTS "ExamScoreAppeal_studentId_idx"
+  ON academic."ExamScoreAppeal" ("studentId");

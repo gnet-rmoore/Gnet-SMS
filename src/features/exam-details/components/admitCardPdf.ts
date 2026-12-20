@@ -73,9 +73,17 @@ export async function generateAdmitCardPdf(
       width: 240,
     });
     doc.addImage(qr, "PNG", 155, 55, 42, 42);
+    // Print the full check-in code in monospace under the QR: the QR alone is
+    // useless when the scanner or camera is unavailable (S-12).
+    doc.setFont("courier", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(15, 23, 42);
+    const codeLines = doc.splitTextToSize(card.code, 42);
+    doc.text(codeLines, 176, 102, { align: "center" });
+    doc.setFont("helvetica", "normal");
     doc.setFontSize(7);
     doc.setTextColor(71, 85, 105);
-    doc.text(`Card ${card.id.slice(-8).toUpperCase()}`, 176, 103, { align: "center" });
+    doc.text(`Card ${card.id.slice(-8).toUpperCase()}`, 176, 114, { align: "center" });
   }
   return doc.output("blob");
 }

@@ -8,6 +8,7 @@ import { documentRosterController } from "../controllers/documentRosterControlle
 import { documentBundleAuditController } from "../controllers/documentBundleAuditController";
 import { gradebookScopeController } from "../controllers/gradebookScopeController";
 import { requireExamCapability } from "../middleware/examAccess";
+import { examRateLimit } from "../middleware/examRateLimit";
 import { SCHOOL_EXAM_CREATE_ROLES } from "../lib/examAuthorScope";
 import { GRADE_IMPORT_ROLES as DOMAIN_GRADE_IMPORT_ROLES } from "../domain/gradeImport";
 import {
@@ -28,6 +29,7 @@ import {
   releaseGradesSchema,
   gradeReleaseSchema,
   gradeReleaseRevokeSchema,
+  gradeReviewBatchSchema,
 } from "../validation/schemas";
 
 /** Same paths as monolith src/server/routes/examRoutes.ts. */
@@ -75,7 +77,33 @@ router.post(
   authenticate,
   requireTenant,
   requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
+  validateBody(gradeReviewBatchSchema),
   examController.bulkReviewGradeEntries
+);
+
+// F-03: score appeals. Students file for their own attempt; reviewers decide.
+router.post(
+  "/api/exam-attempts/:attemptId/score-appeal",
+  authenticate,
+  requireRoles(["STUDENT"]),
+  requireResourceTenant(resourceLoaders.examAttempt),
+  examController.createScoreAppeal
+);
+
+router.get(
+  "/api/schools/:schoolId/exam-score-appeals",
+  authenticate,
+  requireTenant,
+  requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
+  examController.listScoreAppeals
+);
+
+router.post(
+  "/api/schools/:schoolId/exam-score-appeals/:id/decision",
+  authenticate,
+  requireTenant,
+  requireExamCapability("action.grade_review.decide", EXAM_ADMIN_ROLES),
+  examController.decideScoreAppeal
 );
 
 // Grade Review → Reports. Keep `export` before `:section`.
@@ -351,6 +379,21 @@ router.get(
   "/api/exam-admit-cards/:code/verify",
   authenticate,
   requireRoles(SCHEDULE_READ_ROLES),
+  async (req, res, next) => {
+    const enabled = process.env.EXAM_RATE_LIMIT_ENABLED !== "false";
+    if (!enabled) return next();
+    const key = `admit-verify:${(req as any).user?.id || req.ip}`;
+    const limit = await examRateLimit(key, 60, 60);
+    if (!limit.allowed) {
+      res.setHeader("Retry-After", String(limit.retryAfter));
+      return res.status(429).json({
+        error: "Too many requests. Wait a moment and try again.",
+        code: "RATE_LIMITED",
+        retryAfter: limit.retryAfter,
+      });
+    }
+    next();
+  },
   examController.verifyExamAdmitCard
 );
 
@@ -359,7 +402,38 @@ router.post(
   authenticate,
   requireRoles(ADMISSION_MANAGE_ROLES),
   requireExamCapability(ADMISSION_MANAGE_CAPABILITY, ADMISSION_MANAGE_ROLES),
+  async (req, res, next) => {
+    const enabled = process.env.EXAM_RATE_LIMIT_ENABLED !== "false";
+    if (!enabled) return next();
+    const key = `admit-checkin:${(req as any).user?.id || req.ip}`;
+    // Check-in is a write: fail closed when the limiter itself is broken.
+    const limit = await examRateLimit(key, 20, 60, { failClosed: true });
+    if (!limit.allowed) {
+      res.setHeader("Retry-After", String(limit.retryAfter));
+      return res.status(429).json({
+        error: "Too many check-in attempts. Wait a moment and try again.",
+        code: "RATE_LIMITED",
+        retryAfter: limit.retryAfter,
+      });
+    }
+    next();
+  },
   examController.checkInExamAdmitCard
+);
+
+router.get(
+  "/api/students/:studentId/exam-admit-cards",
+  authenticate,
+  requireRoles([
+    "STUDENT",
+    "PARENT",
+    "SCHOOL_ADMIN",
+    "PRINCIPAL",
+    "VPI",
+    "VPA",
+    "SUPER_ADMIN",
+  ]),
+  examController.listStudentAdmitCards
 );
 
 router.get(

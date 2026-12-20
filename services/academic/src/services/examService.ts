@@ -46,6 +46,7 @@ import { resolveActiveCalendarPattern } from "../lib/activeCalendar";
 import { buildSubmissionSummary } from "../lib/submissionSummary";
 import { syncSubmissionBatchStatus } from "../lib/submissionBatch";
 import { submissionLockKey } from "../lib/submissionLock";
+import { invalidateGradeReviewReports } from "./gradeReviewReportService";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
 
@@ -1219,6 +1220,13 @@ export const examService = {
     if (!ids.length) {
       throw Object.assign(new Error("At least one grade id is required"), {
         status: 400,
+      });
+    }
+    // The route schema enforces this too; keep the service safe on its own (R-11).
+    if (ids.length > 500) {
+      throw Object.assign(new Error("At most 500 grades can be reviewed at once"), {
+        status: 400,
+        code: "BATCH_TOO_LARGE",
       });
     }
 
@@ -2457,6 +2465,8 @@ export const examService = {
             entryIds: [updated.id],
           });
         }
+        // A grade write changes every report that includes it (R-01).
+        invalidateGradeReviewReports(schoolId);
         return updated;
       });
     }
@@ -2518,6 +2528,7 @@ export const examService = {
         entryIds: [created.id],
       });
     }
+    invalidateGradeReviewReports(schoolId);
     return created;
   },
 
@@ -3792,6 +3803,8 @@ export const examService = {
       });
     }
 
+    // Review decisions change the report's status counts (R-01).
+    invalidateGradeReviewReports(existing.schoolId);
     return updated;
   },
 

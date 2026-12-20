@@ -1144,4 +1144,87 @@ export const examController = {
       });
     }
   },
+
+  /** A student's own cards (or a linked parent's), for the timetable page. */
+  async listStudentAdmitCards(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.listStudentAdmitCards(
+          req.params.studentId,
+          user.schoolId,
+          { id: user.id, role: user.role }
+        )
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to load admit cards",
+        code: err.code,
+      });
+    }
+  },
+
+  /** Student files a score appeal for their own attempt (F-03). */
+  async createScoreAppeal(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (user.role !== "STUDENT") {
+      return res.status(403).json({ error: "Only students can appeal a score" });
+    }
+    try {
+      const { examAppealService } = await import("../services/examAppealService");
+      const data = await examAppealService.createAppeal(
+        req.params.attemptId,
+        user.id,
+        user.schoolId,
+        { reason: req.body?.reason }
+      );
+      res.status(201).json(data);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to file the appeal",
+        code: err.code,
+      });
+    }
+  },
+
+  /** Reviewer queue of score appeals. */
+  async listScoreAppeals(req: Request, res: Response) {
+    try {
+      const { examAppealService } = await import("../services/examAppealService");
+      const rows = await examAppealService.listAppeals(req.params.schoolId, {
+        status: req.query.status ? String(req.query.status) : undefined,
+        limit: req.query.limit ? Number(req.query.limit) : undefined,
+      });
+      res.json(rows);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to load appeals",
+        code: err.code,
+      });
+    }
+  },
+
+  /** Accept/reject an appeal (optionally rescore). */
+  async decideScoreAppeal(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examAppealService } = await import("../services/examAppealService");
+      const data = await examAppealService.decideAppeal(req.params.id, {
+        id: user.id,
+        schoolId: req.params.schoolId,
+        role: user.role,
+      }, {
+        decision: req.body?.decision,
+        note: req.body?.note,
+        rescore: req.body?.rescore,
+      });
+      res.json(data);
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to decide the appeal",
+        code: err.code,
+      });
+    }
+  },
 };

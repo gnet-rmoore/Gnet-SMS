@@ -26,6 +26,7 @@ import { useExamSocket, type ExamSocketEvent } from "./useExamSocket";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { useTranslation } from "react-i18next";
 import { api } from "../../services/api";
+import { confirmAction, promptAction } from "../../lib/swal";
 
 type ConnectionState = "CONNECTED" | "DISCONNECTED";
 
@@ -53,6 +54,8 @@ type LiveAttempt = {
   integrityNote?: string | null;
   concurrentSessionCount?: number;
   startedIp?: string | null;
+  rapidGuessCount?: number;
+  rapidGuessFlagged?: boolean;
 };
 
 type FeedItem = { id: string; at: number; text: string; tone: "info" | "warn" | "danger" };
@@ -86,17 +89,21 @@ export default function OnlineExamProctorPage() {
     setPushingToGradebook(true);
     try {
       const result = await onlineExamApi.pushToGradebook(examId, { pushAll: true });
-      if (result?.skipped) {
+      const pushed = result?.pushed ?? 0;
+      const skipped = result?.skipped ?? 0;
+      const failedCount = result?.failed ?? 0;
+      if (result && ("pushed" in result || "skipped" in result || "failed" in result)) {
+        // A push with failures is not a success.
         showToast(
           t("onlineExams.proctor.pushToGradebookSummary", {
-            pushed: result.pushed ?? 0,
-            skipped: result.skipped ?? 0,
-            failed: result.failed ?? 0,
+            pushed,
+            skipped,
+            failed: failedCount,
           }),
-          "success"
+          failedCount > 0 ? "error" : skipped > 0 ? "info" : "success"
         );
       } else {
-        showToast(t("onlineExams.proctor.pushToGradebookSuccess", { count: result.pushed }), "success");
+        showToast(t("onlineExams.proctor.pushToGradebookSuccess", { count: pushed }), "success");
       }
     } catch (err: any) {
       showToast(t("onlineExams.proctor.pushToGradebookFailed", { error: err?.message }), "error");
@@ -148,6 +155,147 @@ export default function OnlineExamProctorPage() {
       cancelled = true;
     };
   }, [examId, user?.role, user?.id, school?.id]);
+
+  // --- "Recently closed" panel: reopen requests for auto-submitted attempts ---
+  const [closedAttempts, setClosedAttempts] = React.useState<any[]>([]);
+  const [resetRequests, setResetRequests] = React.useState<any[]>([]);
+
+  const loadClosed = React.useCallback(async () => {
+    if (!examId) return;
+    try {
+      const [attemptRows, resets] = await Promise.all([
+        onlineExamApi.listExamAttempts(examId),
+        onlineExamApi.listAttemptResets(examId),
+      ]);
+      setClosedAttempts(
+        (Array.isArray(attemptRows) ? attemptRows : []).filter(
+          (a: any) =>
+            a.status === "AUTO_SUBMITTED" &&
+            String(a.submitReason || "").toUpperCase().startsWith("MAX_VIOLATIONS")
+        )
+      );
+      setResetRequests(Array.isArray(resets) ? resets : []);
+    } catch {
+      /* the panel is best-effort */
+    }
+  }, [examId]);
+
+  React.useEffect(() => {
+    void loadClosed();
+  }, [loadClosed]);
+
+  const requestReset = async (closedAttemptId: string) => {
+    const reason = await promptAction({
+      title: t("onlineExams.proctor.resetRequestTitle", { defaultValue: "Reopen this attempt?" }),
+      input: "text",
+      validationMessage: t("onlineExams.proctor.resetReasonRequired", {
+        defaultValue: "Give a short reason (at least 10 characters).",
+      }),
+      confirmText: t("onlineExams.proctor.resetRequestAction", { defaultValue: "Request reopen" }),
+    });
+    if (reason === null) return;
+    if (String(reason).trim().length < 10) {
+      showToast(
+        t("onlineExams.proctor.resetReasonRequired", {
+          defaultValue: "Give a short reason (at least 10 characters).",
+        }),
+        "error"
+      );
+      return;
+    }
+    const penaltyRaw = await promptAction({
+      title: t("onlineExams.proctor.resetPenaltyTitle", {
+        defaultValue: "Points to deduct (0 = none)",
+      }),
+      input: "number",
+      defaultValue: "0",
+    });
+    if (penaltyRaw === null) return;
+    try {
+      await onlineExamApi.requestAttemptReset(closedAttemptId, {
+        reason: String(reason),
+        penaltyPoints: Math.max(0, Number(penaltyRaw) || 0),
+      });
+      showToast(
+        t("onlineExams.proctor.resetRequested", {
+          defaultValue: "Request sent - waiting for a second proctor",
+        }),
+        "success"
+      );
+      await loadClosed();
+    } catch (err: any) {
+      showToast(
+        `${t("onlineExams.proctor.resetRequestFailed", {
+          defaultValue: "Could not request a reopen",
+        })}: ${err?.message || ""}`,
+        "error"
+      );
+    }
+  };
+
+  const decideReset = async (requestId: string, approve: boolean) => {
+    const ok = await confirmAction({
+      title: approve
+        ? t("onlineExams.proctor.resetApproveTitle", { defaultValue: "Approve this reopen?" })
+        : t("onlineExams.proctor.resetRejectTitle", { defaultValue: "Reject this reopen?" }),
+      text: approve
+        ? t("onlineExams.proctor.resetApproveText", {
+            defaultValue: "The attempt resumes and the penalty is applied to the final score.",
+          })
+        : t("onlineExams.proctor.resetRejectText", { defaultValue: "The attempt stays closed." }),
+      confirmText: approve
+        ? t("onlineExams.proctor.resetApprove", { defaultValue: "Approve & reopen" })
+        : t("onlineExams.proctor.resetReject", { defaultValue: "Reject" }),
+      danger: !approve,
+    });
+    if (!ok) return;
+    try {
+      await onlineExamApi.decideAttemptReset(requestId, { approve });
+      showToast(
+        approve
+          ? t("onlineExams.proctor.resetApproved", { defaultValue: "Attempt reopened" })
+          : t("onlineExams.proctor.resetRejected", { defaultValue: "Request rejected" }),
+        "success"
+      );
+      await loadClosed();
+    } catch (err: any) {
+      showToast(
+        `${t("onlineExams.proctor.resetDecisionFailed", {
+          defaultValue: "Could not save the decision",
+        })}: ${err?.message || ""}`,
+        "error"
+      );
+    }
+  };
+
+  const cancelReset = async (requestId: string) => {
+    const ok = await confirmAction({
+      title: t("onlineExams.proctor.resetCancelTitle", {
+        defaultValue: "Cancel your reopen request?",
+      }),
+      text: t("onlineExams.proctor.resetCancelText", {
+        defaultValue: "The attempt stays closed. You can request again later.",
+      }),
+      confirmText: t("onlineExams.proctor.resetCancel", { defaultValue: "Cancel request" }),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await onlineExamApi.cancelAttemptReset(requestId);
+      showToast(
+        t("onlineExams.proctor.resetCancelled", { defaultValue: "Request cancelled" }),
+        "success"
+      );
+      await loadClosed();
+    } catch (err: any) {
+      showToast(
+        `${t("onlineExams.proctor.resetCancelFailed", {
+          defaultValue: "Could not cancel the request",
+        })}: ${err?.message || ""}`,
+        "error"
+      );
+    }
+  };
 
   const applyEvent = (event: ExamSocketEvent) => {
     const p = event.payload || {};
@@ -238,10 +386,17 @@ export default function OnlineExamProctorPage() {
     }
   };
 
-  const handleWarn = (a: LiveAttempt) => {
-    const message = window.prompt(t("onlineExams.proctor.warnPrompt"), t("onlineExams.proctor.warnDefault"));
+  const handleWarn = async (a: LiveAttempt) => {
+    const message = await promptAction({
+      title: t("onlineExams.proctor.warnPrompt"),
+      defaultValue: t("onlineExams.proctor.warnDefault"),
+      confirmText: t("onlineExams.proctor.warnAction", { defaultValue: "Send warning" }),
+      validationMessage: t("onlineExams.proctor.warnRequired", {
+        defaultValue: "Write a short message for the student.",
+      }),
+    });
     if (message === null) return;
-    withBusy(a.id, async () => {
+    await withBusy(a.id, async () => {
       try {
         await onlineExamApi.warnStudent(a.id, message || t("onlineExams.proctor.warnDefault"));
         showToast(t("onlineExams.proctor.warnSuccess"), "success");
@@ -262,9 +417,17 @@ export default function OnlineExamProctorPage() {
     });
   };
 
-  const handleForceSubmit = (a: LiveAttempt) => {
-    if (!window.confirm(t("onlineExams.proctor.forceSubmitConfirm"))) return;
-    withBusy(a.id, async () => {
+  const handleForceSubmit = async (a: LiveAttempt) => {
+    const ok = await confirmAction({
+      title: t("onlineExams.proctor.forceSubmitConfirm"),
+      text: t("onlineExams.proctor.forceSubmitText", {
+        defaultValue: "The student's answers are submitted now and cannot be edited.",
+      }),
+      confirmText: t("onlineExams.proctor.forceSubmit", { defaultValue: "Force submit" }),
+      danger: true,
+    });
+    if (!ok) return;
+    await withBusy(a.id, async () => {
       try {
         await onlineExamApi.forceSubmitAttempt(a.id);
         setAttempts((prev) => prev.map((x) => (x.id === a.id ? { ...x, status: "AUTO_SUBMITTED" } : x)));
@@ -275,12 +438,27 @@ export default function OnlineExamProctorPage() {
     });
   };
 
-  const handleExtend = (a: LiveAttempt) => {
-    const raw = window.prompt(t("onlineExams.proctor.extendPrompt"), "10");
+  const handleExtend = async (a: LiveAttempt) => {
+    const raw = await promptAction({
+      title: t("onlineExams.proctor.extendPrompt"),
+      input: "number",
+      defaultValue: "10",
+      validationMessage: t("onlineExams.proctor.extendInvalid", {
+        defaultValue: "Enter a number of minutes between 1 and 180.",
+      }),
+    });
     if (raw === null) return;
     const minutes = Math.trunc(Number(raw));
-    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 180) return;
-    withBusy(a.id, async () => {
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 180) {
+      showToast(
+        t("onlineExams.proctor.extendInvalid", {
+          defaultValue: "Enter a number of minutes between 1 and 180.",
+        }),
+        "error"
+      );
+      return;
+    }
+    await withBusy(a.id, async () => {
       try {
         const res = await onlineExamApi.extendAttemptTime(a.id, minutes);
         const endsAt = res?.endsAt ?? a.endsAt;
@@ -444,6 +622,18 @@ export default function OnlineExamProctorPage() {
                                 {a.concurrentSessionCount ? ` · ${a.concurrentSessionCount}` : ""}
                               </span>
                             )}
+                            {a.rapidGuessFlagged && (
+                              <span
+                                title={t("onlineExams.proctor.rapidGuessHint", {
+                                  defaultValue: "Several answers were changed very quickly. Review, do not punish automatically.",
+                                })}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800"
+                              >
+                                <Flag className="w-3 h-3" />
+                                {t("onlineExams.proctor.rapidGuess", { defaultValue: "Rapid" })}
+                                {a.rapidGuessCount ? ` · ${a.rapidGuessCount}` : ""}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-slate-500">{a.studentEmail || a.studentId}</div>
                           {a.integrityNote && (
@@ -507,7 +697,7 @@ export default function OnlineExamProctorPage() {
                                   type="button"
                                   title={t("onlineExams.proctor.warn")}
                                   disabled={busy}
-                                  onClick={() => handleWarn(a)}
+                                  onClick={() => void handleWarn(a)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                                 >
                                   <Bell className="w-3 h-3" /> {t("onlineExams.proctor.warn")}
@@ -516,7 +706,7 @@ export default function OnlineExamProctorPage() {
                                   type="button"
                                   title={t("onlineExams.proctor.extend")}
                                   disabled={busy}
-                                  onClick={() => handleExtend(a)}
+                                  onClick={() => void handleExtend(a)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                                 >
                                   <Timer className="w-3 h-3" /> {t("onlineExams.proctor.extend")}
@@ -525,7 +715,7 @@ export default function OnlineExamProctorPage() {
                                   type="button"
                                   title={t("onlineExams.proctor.forceSubmit")}
                                   disabled={busy}
-                                  onClick={() => handleForceSubmit(a)}
+                                  onClick={() => void handleForceSubmit(a)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
                                 >
                                   <Ban className="w-3 h-3" /> {t("onlineExams.proctor.forceSubmit")}
@@ -564,6 +754,110 @@ export default function OnlineExamProctorPage() {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+
+        <div className="lg:col-span-3 rounded-[32px] border border-slate-200 bg-white shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 font-bold text-slate-600 uppercase tracking-wider text-xs flex items-center justify-between gap-2">
+            <span>
+              {t("onlineExams.proctor.recentlyClosed", {
+                defaultValue: "Recently closed · reopen requests",
+              })}
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadClosed()}
+              className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 normal-case tracking-normal"
+            >
+              {t("common:refresh", { defaultValue: "Refresh" })}
+            </button>
+          </div>
+          <div className="divide-y divide-slate-100 max-h-[320px] overflow-y-auto">
+            {resetRequests
+              .filter((r: any) => r.status === "PENDING")
+              .map((r: any) => (
+                <div
+                  key={r.id}
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm bg-indigo-50/40"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-800">
+                      {t("onlineExams.proctor.resetPending", { defaultValue: "Reopen requested" })} ·{" "}
+                      {r.penaltyPoints}{" "}
+                      {t("onlineExams.proctor.points", { defaultValue: "point(s)" })}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">{r.reason}</p>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {r.requestedBy === user?.id ? (
+                      <button
+                        type="button"
+                        onClick={() => void cancelReset(r.id)}
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      >
+                        {t("onlineExams.proctor.resetCancel", { defaultValue: "Cancel request" })}
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void decideReset(r.id, true)}
+                          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
+                        >
+                          {t("onlineExams.proctor.resetApprove", {
+                            defaultValue: "Approve & reopen",
+                          })}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void decideReset(r.id, false)}
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          {t("onlineExams.proctor.resetReject", { defaultValue: "Reject" })}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            {closedAttempts.map((a: any) => {
+              const hasPending = resetRequests.some(
+                (r: any) => r.attemptId === a.id && r.status === "PENDING"
+              );
+              return (
+                <div
+                  key={a.id}
+                  className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-800">{a.studentId}</p>
+                    <p className="text-xs text-slate-500">
+                      {a.submitReason} · {a.violationCount}{" "}
+                      {t("onlineExams.proctor.violations", { defaultValue: "violations" })}
+                    </p>
+                  </div>
+                  {!hasPending && (
+                    <button
+                      type="button"
+                      onClick={() => void requestReset(a.id)}
+                      className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
+                    >
+                      {t("onlineExams.proctor.resetRequestAction", {
+                        defaultValue: "Request reopen",
+                      })}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {closedAttempts.length === 0 &&
+              !resetRequests.some((r: any) => r.status === "PENDING") && (
+                <div className="px-4 py-8 text-center text-sm text-slate-400">
+                  {t("onlineExams.proctor.noClosed", {
+                    defaultValue: "Nothing closed or pending.",
+                  })}
+                </div>
+              )}
           </div>
         </div>
 

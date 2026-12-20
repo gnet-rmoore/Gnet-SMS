@@ -6,6 +6,8 @@ export type LocalGradeCell = {
   structureColumnId?: string | null;
   isIncomplete?: boolean;
   incompleteNote?: string | null;
+  /** When this cell was last edited locally; older drafts fall back to draft.updatedAt. */
+  savedAt?: string | null;
 };
 
 export type LocalGradebookDraft = {
@@ -85,8 +87,11 @@ export function clearGradebookDraft(parts: {
 }
 
 /**
- * Prefer local draft when it is newer than the newest server updatedAt
- * or when pendingSync is true (unsynced offline edits).
+ * Merge a local draft over server rows, newest write wins per student.
+ * A local cell is applied only when it is newer than that student's server row
+ * (or when the server sends no timestamps and the draft is newer overall).
+ * Cells dropped because the server won are returned as `conflicts` so the UI
+ * can tell the teacher instead of silently losing their edit (R-08).
  */
 export function mergeLocalOverServer(
   serverRows: Array<{
@@ -98,23 +103,36 @@ export function mergeLocalOverServer(
 ): {
   entries: Map<string, number | null>;
   usedLocal: boolean;
+  conflicts: string[];
 } {
   const map = new Map(serverRows.map((r) => [r.studentId, r.grade]));
-  if (!local?.entries?.length) return { entries: map, usedLocal: false };
+  if (!local?.entries?.length) return { entries: map, usedLocal: false, conflicts: [] };
 
+  const hasServerTimestamps = serverRows.some((r) => r.updatedAt);
   const serverNewest = serverRows.reduce((max, r) => {
     const t = r.updatedAt ? new Date(r.updatedAt).getTime() : 0;
     return t > max ? t : max;
   }, 0);
-  const localTs = new Date(local.updatedAt).getTime();
-  const preferLocal = local.pendingSync || localTs >= serverNewest;
+  const draftTs = new Date(local.updatedAt).getTime();
+  const serverTsByStudent = new Map(
+    serverRows.map((r) => [r.studentId, r.updatedAt ? new Date(r.updatedAt).getTime() : 0])
+  );
 
-  if (!preferLocal) return { entries: map, usedLocal: false };
-
-  for (const e of local.entries) {
-    map.set(e.studentId, e.grade);
+  let usedLocal = false;
+  const conflicts: string[] = [];
+  for (const entry of local.entries) {
+    const localTs = entry.savedAt ? new Date(entry.savedAt).getTime() : draftTs;
+    const preferLocal = hasServerTimestamps
+      ? localTs > (serverTsByStudent.get(entry.studentId) ?? 0)
+      : local.pendingSync || localTs >= serverNewest;
+    if (preferLocal) {
+      map.set(entry.studentId, entry.grade);
+      usedLocal = true;
+    } else if (hasServerTimestamps && map.has(entry.studentId)) {
+      conflicts.push(entry.studentId);
+    }
   }
-  return { entries: map, usedLocal: true };
+  return { entries: map, usedLocal, conflicts };
 }
 
 export function clampScore(raw: string, max = 100): number | null {

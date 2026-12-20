@@ -41,10 +41,11 @@ assert(resolveApprovalPath("ENROLLED") === null, "ENROLLED → null (terminal)")
 assert(resolveApprovalPath("SOMETHING_ELSE") === null, "unknown → null");
 
 // Entrance results can be recorded from review onward, including before approval.
-for (const status of ["UNDER_REVIEW", "WAITLISTED", "APPROVED", "FEE_PENDING", "DOCS_PENDING", "ENROLLED"]) {
+for (const status of ["UNDER_REVIEW", "WAITLISTED", "APPROVED", "FEE_PENDING", "DOCS_PENDING"]) {
   assert(canCompleteEntrance(status) === true, `${status} accepts entrance completion`);
 }
-for (const status of ["PENDING", "REJECTED", "WITHDRAWN", "SOMETHING_ELSE"]) {
+// ENROLLED is terminal: the entrance is already behind the student.
+for (const status of ["PENDING", "ENROLLED", "REJECTED", "WITHDRAWN", "SOMETHING_ELSE"]) {
   assert(canCompleteEntrance(status) === false, `${status} rejects entrance completion`);
 }
 

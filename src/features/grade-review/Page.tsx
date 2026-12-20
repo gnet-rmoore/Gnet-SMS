@@ -13,6 +13,7 @@ import { TeacherSubmissions } from "./components/TeacherSubmissions";
 import { RecordsTab } from "./components/RecordsTab";
 import { ApprovalsTab } from "./components/ApprovalsTab";
 import { DuplicatesTab } from "./components/DuplicatesTab";
+import { AppealsTab } from "./components/AppealsTab";
 import type { GradeChangeRequestsResponse, ReviewGrade, TeacherViewTab, UntouchedAssessment } from "./types";
 import { useTranslation } from "react-i18next";
 import { ListPagination } from "../../components/ui";
@@ -20,7 +21,7 @@ import { useListFilters } from "../list-filters";
 
 const REVIEWER_ROLES = new Set(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"]);
 
-type TabKey = "queue" | "records" | "duplicates" | "approvals" | "reports";
+type TabKey = "queue" | "records" | "duplicates" | "approvals" | "appeals" | "reports";
 
 // Reports pull in Recharts and the PDF engine: keep them out of the queue
 // chunk and load the tab only when a reviewer opens it.
@@ -86,6 +87,7 @@ export function GradeReviewPage() {
     (rawTab === "reports" ||
       (rawTab === "records" && canViewRecords) ||
       rawTab === "duplicates" ||
+      rawTab === "appeals" ||
       (rawTab === "approvals" && canDecideRequests))
       ? (rawTab as TabKey)
       : "queue";
@@ -331,6 +333,7 @@ export function GradeReviewPage() {
                 t("gradeReview.tabs.duplicates", { defaultValue: "Duplicates" }),
                 duplicatesSummaryQuery.data?.summary.groups ?? 0,
               ],
+              ["appeals", t("gradeReview.tabs.appeals", { defaultValue: "Appeals" }), 0],
               ...(canDecideRequests
                 ? ([
                     [
@@ -394,6 +397,8 @@ export function GradeReviewPage() {
           showToast={showToast}
           onOpenRecords={openRecords}
         />
+      ) : tab === "appeals" && isReviewer ? (
+        <AppealsTab schoolId={school?.id || ""} showToast={showToast} />
       ) : tab === "approvals" && isReviewer && canDecideRequests ? (
         <ApprovalsTab
           schoolId={school?.id || ""}

@@ -37,6 +37,12 @@ export function ExamGradeEntryPanel({
   const [rows, setRows] = useState<GradebookRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  /** Activity column these exam marks belong to (G-04 SPA half). */
+  const [structureColumnId, setStructureColumnId] = useState<string | null>(null);
+  /** Server updatedAt per student, kept for the local-draft merge (R-08). */
+  const serverUpdatedAtRef = React.useRef(new Map<string, string | null>());
+  /** Merge the local draft once per scope, not on every rows refresh (R-10). */
+  const mergedScopeRef = React.useRef<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -51,6 +57,32 @@ export function ExamGradeEntryPanel({
         feedback: g.feedback,
         updatedAt: g.updatedAt,
       }));
+      serverUpdatedAtRef.current = new Map(
+        server.map((r) => [r.studentId, r.updatedAt ?? null])
+      );
+      // Resolve the activity column so saves never create parallel null-column
+      // rows. The server validates the id and caps the score at its max.
+      if (examComponentId) {
+        try {
+          const structure = await gradebookApi.fetchAssessmentGrades(schoolId, {
+            classId,
+            examComponentId,
+            subjectId,
+          });
+          const columns: any[] = structure?.assessment?.gradebookStructure || [];
+          const examColumn =
+            columns.find((column) =>
+              String(column.componentType || "").toUpperCase().includes("EXAM")
+            ) ||
+            columns[columns.length - 1] ||
+            null;
+          setStructureColumnId(examColumn?.id ?? null);
+        } catch {
+          setStructureColumnId(null);
+        }
+      } else {
+        setStructureColumnId(null);
+      }
       setRows(
         server.map((r) => ({
           studentId: r.studentId,
@@ -82,15 +114,24 @@ export function ExamGradeEntryPanel({
 
   const syncDraft = useCallback(
     async (entries: LocalGradeCell[]) => {
-      await gradebookApi.bulkExamGrades(examId, {
+      const result = await gradebookApi.bulkExamGrades(examId, {
         classId,
         subjectId,
         status: "DRAFT",
         examComponentId: examComponentId || null,
+        structureColumnId,
         entries,
       });
+      const failed = Array.isArray((result as any)?.failed) ? (result as any).failed : [];
+      if (failed.length) {
+        // Never report a clean save when rows failed: the hook keeps them
+        // dirty, retries with backoff and blocks submit (R-09).
+        throw Object.assign(new Error(`${failed.length} mark(s) did not save`), {
+          failed,
+        });
+      }
     },
-    [examId, classId, subjectId, examComponentId]
+    [examId, classId, subjectId, examComponentId, structureColumnId]
   );
 
   const autosave = useGradebookAutosave({
@@ -102,12 +143,31 @@ export function ExamGradeEntryPanel({
 
   useEffect(() => {
     if (loading || !rows.length) return;
+    // One merge per scope: `rows` changes on every keystroke, and re-merging
+    // would resurrect stale local values over fresh server ones (R-10).
+    const scopeId = `${classId}:${examId}:${examComponentId || ""}:${subjectId}`;
+    if (mergedScopeRef.current === scopeId) return;
+    mergedScopeRef.current = scopeId;
+
     const local = autosave.readLocal();
     if (!local) return;
     const merged = mergeLocalOverServer(
-      rows.map((r) => ({ studentId: r.studentId, grade: r.grade, updatedAt: null })),
+      rows.map((r) => ({
+        studentId: r.studentId,
+        grade: r.grade,
+        updatedAt: serverUpdatedAtRef.current.get(r.studentId) ?? null,
+      })),
       local
     );
+    if (merged.conflicts.length) {
+      showToast(
+        t("gradebook.toast.localDraftStale", {
+          defaultValue:
+            "Some unsaved local edits were older than the server and were discarded.",
+        }),
+        "info"
+      );
+    }
     if (!merged.usedLocal) return;
     setRows((prev) =>
       prev.map((r) => ({
@@ -117,8 +177,17 @@ export function ExamGradeEntryPanel({
           : r.grade,
       }))
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, classId, examId]);
+  }, [
+    loading,
+    rows,
+    classId,
+    examId,
+    examComponentId,
+    subjectId,
+    autosave,
+    showToast,
+    t,
+  ]);
 
   const onChangeGrade = (studentId: string, grade: number | null) => {
     setRows((prev) =>
@@ -128,6 +197,16 @@ export function ExamGradeEntryPanel({
   };
 
   const onSubmit = async () => {
+    if (autosave.failedStudentIds.length) {
+      showToast(
+        t("gradebook.toast.unsavedFailures", {
+          defaultValue:
+            "Some marks have not saved yet. Wait for the retry or sync now before submitting.",
+        }),
+        "error"
+      );
+      return;
+    }
     const empty = rows.filter(
       (r) =>
         !r.isLocked &&
@@ -157,6 +236,7 @@ export function ExamGradeEntryPanel({
         subjectId,
         status: "SUBMITTED",
         examComponentId: examComponentId || null,
+        structureColumnId,
         entries: editable.map((r) => ({
           studentId: r.studentId,
           grade: r.grade,
@@ -197,6 +277,7 @@ export function ExamGradeEntryPanel({
       onSubmit={() => void onSubmit()}
       onBack={onBack}
       submitting={submitting}
+      errorStudentIds={autosave.failedStudentIds}
     />
   );
 }

@@ -116,6 +116,7 @@
     "test:clamav": "tsx tests/clamav.test.ts",
     "test:exam-paper": "tsx tests/exam-paper-rules.test.ts && tsx tests/exam-token-shape.test.ts && tsx tests/question-archive.test.ts && tsx tests/revision-retention.test.ts && tsx tests/paper-notices.test.ts",
     "test:exam-token-shape": "tsx tests/exam-token-shape.test.ts",
+    "test:paper-reset-integration": "tsx tests/paper-reset.integration.test.ts",
     "test:exam-hardening": "tsx tests/exam-hardening.test.ts",
     "test:exam-author-scope": "tsx tests/exam-author-scope.test.ts",
     "test:permissions-fix": "tsx tests/permissions-fix.test.ts",

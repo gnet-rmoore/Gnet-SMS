@@ -4,6 +4,7 @@ import type {
   DuplicateDeleteResult,
   DuplicateRestoreResult,
   DuplicatesResponse,
+  ScoreAppeal,
 } from "./types";
 
 function reportQuery(filters: ReportFilters & { section?: string }): string {
@@ -291,4 +292,23 @@ export const gradeReviewApi = {
       `/api/schools/${schoolId}/grade-review/duplicates/archives/${archiveId}/restore`,
       note ? { note } : {}
     ) as Promise<DuplicateRestoreResult>,
+
+  // F-03: score appeals filed by students.
+  fetchScoreAppeals: (schoolId: string, status?: string) =>
+    api.get(
+      `/api/schools/${schoolId}/exam-score-appeals${
+        status ? `?status=${encodeURIComponent(status)}` : ""
+      }`
+    ) as Promise<ScoreAppeal[]>,
+
+  decideScoreAppeal: (
+    schoolId: string,
+    id: string,
+    body: { decision: "ACCEPT" | "REJECT"; note?: string; rescore?: boolean }
+  ) =>
+    api.post(`/api/schools/${schoolId}/exam-score-appeals/${id}/decision`, body) as Promise<{
+      appeal: ScoreAppeal;
+      rescore: unknown;
+      rescoreError: { code: string; message: string } | null;
+    }>,
 };

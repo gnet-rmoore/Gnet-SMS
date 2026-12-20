@@ -11,11 +11,13 @@ import {
   Eye,
   RotateCcw,
   ArrowLeft,
+  CalendarDays,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { useParentChild } from "../../context/ParentChildContext";
 import { ChildSwitcher } from "../../components/ChildSwitcher";
 import { onlineExamApi } from "./api";
+import { retakeReasonLabel } from "./retakeReason";
 import { alertError } from "../../lib/swal";
 import { format } from "date-fns";
 import { useTranslation } from "react-i18next";
@@ -113,6 +115,15 @@ export default function OnlineExamsListPage() {
             onChange={selectChild}
           />
         )}
+        {(isStudent || isParent) && (
+          <Link
+            to={`/${school?.slug}/online-exams/timetable`}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 font-bold text-slate-700 hover:bg-slate-50 shrink-0"
+          >
+            <CalendarDays className="w-4 h-4" />
+            {t("onlineExams.myTimetable", { defaultValue: "My exam timetable" })}
+          </Link>
+        )}
         {isStaff && (
           <Link
             to={`/${school?.slug}/online-exams/sample/preview`}
@@ -202,16 +213,14 @@ export default function OnlineExamsListPage() {
                         {t("onlineExams.retakeExam", { attempt: exam.retakeEligibility.nextAttemptNumber })}
                       </button>
                     )}
-                    {!exam.retakeEligibility?.eligible && !attempt && (
-                      <button
-                        type="button"
-                        onClick={() => startExam(exam.id, attempt)}
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-3 rounded-xl inline-flex items-center gap-2 shrink-0"
-                      >
-                        <Play className="w-4 h-4" />
-                        {t("onlineExams.begin")}
-                      </button>
-                    )}
+                    {!exam.retakeEligibility?.eligible && !attempt && (() => {
+                      const label = retakeReasonLabel(exam.retakeEligibility?.reason);
+                      return label ? (
+                        <p className="text-sm text-slate-500 max-w-xs">
+                          {t(label.key, { defaultValue: label.fallback })}
+                        </p>
+                      ) : null;
+                    })()}
                     {attempt && (
                       <button
                         type="button"

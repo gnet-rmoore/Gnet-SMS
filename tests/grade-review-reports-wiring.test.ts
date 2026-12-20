@@ -4,6 +4,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { csvCell } from "../src/features/grade-review/reports/lib/reportCsv";
 
 const root = path.resolve(import.meta.dirname, "..");
 const read = (relative: string) => fs.readFileSync(path.join(root, relative), "utf8");
@@ -59,6 +60,47 @@ check(
 check(
   controller.includes("sendApiError") && apiErrorHelper.includes("err?.details"),
   "report errors use the shared envelope and carry scope details"
+);
+check(
+  controller.includes("neutralizeFormula") &&
+    csvCell("=1+1") === "'=1+1" &&
+    csvCell("+1") === "'+1" &&
+    csvCell("-1") === "'-1" &&
+    csvCell("@SUM(A1)") === "'@SUM(A1)",
+  "CSV exports neutralize spreadsheet formulas"
+);
+check(
+  csvCell("Alice, Bob") === '"Alice, Bob"' && csvCell("plain") === "plain",
+  "CSV export keeps comma quoting and plain text"
+);
+check(
+  service.includes("context.reportRosterIds.has(studentId)"),
+  "pass/fail stats are restricted to the reported roster (R-03)"
+);
+check(
+  service.includes("scoredCells++") &&
+    !service.includes("scoredCells: numericEntries.length"),
+  "audit counts distinct expected cells, not raw entries (R-06)"
+);
+check(
+  service.includes("attendance ? attendance.attendanceRate >= context.attendanceMin : false"),
+  "missing attendance is unknown/unmet, never an automatic pass (R-04)"
+);
+check(
+  service.includes("lastSubmittedAt > new Date(closesAt!)") &&
+    !service.includes("firstSubmittedAt > new Date(closesAt!)"),
+  "lateness uses the last submission, not the first (R-02)"
+);
+check(
+  !service.includes("hit.expiresAt =") &&
+    service.includes("invalidateGradeReviewReports") &&
+    read("services/academic/src/services/examService.ts").includes(
+      "invalidateGradeReviewReports(schoolId)"
+    ) &&
+    read("services/academic/src/services/gradeReleaseService.ts").includes(
+      "invalidateGradeReviewReports(user.schoolId)"
+    ),
+  "the report cache has a fixed TTL and is invalidated by grade/review/release writes (R-01)"
 );
 
 console.log("");

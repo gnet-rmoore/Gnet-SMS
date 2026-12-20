@@ -2,6 +2,7 @@ import React from "react";
 import { Link, useParams } from "react-router-dom";
 import { motion } from "motion/react";
 import {
+  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   XCircle,
@@ -12,8 +13,9 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { onlineExamApi } from "./api";
+import { retakeReasonLabel } from "./retakeReason";
 import { RichContent } from "./RichContent";
-import { alertError } from "../../lib/swal";
+import { alertError, alertSuccess, promptAction } from "../../lib/swal";
 import { useTranslation } from "react-i18next";
 
 export default function OnlineExamResultsPage() {
@@ -22,9 +24,9 @@ export default function OnlineExamResultsPage() {
   const { school, user } = useAuthStore();
   const [loading, setLoading] = React.useState(true);
   const [data, setData] = React.useState<any>(null);
-  const backTo = ["STUDENT", "PARENT"].includes(user?.role || "")
-    ? `/${school?.slug}/exams`
-    : `/${school?.slug}/online-exams`;
+  const [appealing, setAppealing] = React.useState(false);
+  // Families come from the online-exam list too (which now links the timetable).
+  const backTo = `/${school?.slug}/online-exams`;
 
   React.useEffect(() => {
     if (!attemptId) return;
@@ -44,6 +46,47 @@ export default function OnlineExamResultsPage() {
       cancelled = true;
     };
   }, [attemptId]);
+
+  const requestReview = async () => {
+    if (!attemptId) return;
+    const reason = await promptAction({
+      title: t("onlineExams.results.appealTitle", { defaultValue: "Request a score review" }),
+      text: t("onlineExams.results.appealHint", {
+        defaultValue: "Explain what looks wrong (a question, its marking, or the total).",
+      }),
+      confirmText: t("onlineExams.results.appealSend", { defaultValue: "Send request" }),
+      validationMessage: t("onlineExams.results.appealReasonRequired", {
+        defaultValue: "Give a reason of at least 10 characters.",
+      }),
+    });
+    if (reason === null) return;
+    if (reason.trim().length < 10) {
+      await alertError(
+        t("onlineExams.results.appealTitle", { defaultValue: "Request a score review" }),
+        t("onlineExams.results.appealReasonRequired", {
+          defaultValue: "Give a reason of at least 10 characters.",
+        })
+      );
+      return;
+    }
+    setAppealing(true);
+    try {
+      await onlineExamApi.appealScore(attemptId, reason.trim());
+      await alertSuccess(
+        t("onlineExams.results.appealSent", { defaultValue: "Request sent" }),
+        t("onlineExams.results.appealSentDetail", {
+          defaultValue: "A reviewer will look at this score.",
+        })
+      );
+    } catch (err: any) {
+      await alertError(
+        t("onlineExams.results.appealFailed", { defaultValue: "Could not send the request" }),
+        err?.message
+      );
+    } finally {
+      setAppealing(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -83,6 +126,38 @@ export default function OnlineExamResultsPage() {
 
   const attempt = data.attempt;
 
+  // Explain non-student submit reasons instead of dumping the raw code (U-08).
+  const submitReasonText = (() => {
+    const reason = attempt.submitReason as string | null | undefined;
+    if (!reason) return null;
+    const code = reason.split(":")[0];
+    switch (code) {
+      case "STUDENT_SUBMIT":
+        return null;
+      case "TIME_EXPIRED":
+        return t("onlineExams.results.submitReason.timeExpired", {
+          defaultValue: "Time ran out; your answers were submitted automatically.",
+        });
+      case "MAX_VIOLATIONS":
+        return t("onlineExams.results.submitReason.maxViolations", {
+          defaultValue: "Submitted automatically after too many integrity violations.",
+        });
+      case "SCREEN_SHARE_LOST":
+        return t("onlineExams.results.submitReason.screenShareLost", {
+          defaultValue: "Screen sharing stopped, so the attempt was submitted.",
+        });
+      case "CLIENT_TIMEOUT":
+        return t("onlineExams.results.submitReason.clientTimeout", {
+          defaultValue: "The exam client stopped responding, so the attempt was submitted.",
+        });
+      default:
+        return t("onlineExams.results.submitReason.other", {
+          defaultValue: "Submitted automatically ({{reason}}).",
+          reason,
+        });
+    }
+  })();
+
   return (
     <div className="max-w-6xl mx-auto space-y-8 w-full min-w-0">
       <motion.div
@@ -102,8 +177,13 @@ export default function OnlineExamResultsPage() {
         <p className="text-slate-500 font-medium">
           {t("onlineExams.results.statusLabel")}{" "}
           <span className="font-mono">{attempt.status}</span>
-          {attempt.submitReason ? ` · ${attempt.submitReason}` : ""}
         </p>
+        {submitReasonText && (
+          <p className="mt-2 inline-flex items-center gap-2 rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+            <AlertTriangle className="w-4 h-4" />
+            {submitReasonText}
+          </p>
+        )}
       </motion.div>
 
       <div className="grid sm:grid-cols-4 gap-4">
@@ -159,13 +239,45 @@ export default function OnlineExamResultsPage() {
           </Link>
         </div>
       )}
+      {!data.retakeEligibility?.eligible && (() => {
+        const label = retakeReasonLabel(data.retakeEligibility?.reason);
+        return label ? (
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-600 text-sm inline-flex items-center gap-2">
+            <RotateCcw className="w-4 h-4" />
+            {t(label.key, { defaultValue: label.fallback })}
+          </div>
+        ) : null;
+      })()}
+
+      {user?.role === "STUDENT" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm">
+          <span className="text-slate-600">
+            {t("onlineExams.results.appealPrompt", {
+              defaultValue: "Something looks wrong with this score?",
+            })}
+          </span>
+          <button
+            type="button"
+            onClick={() => void requestReview()}
+            disabled={appealing}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {appealing && <Loader2 className="w-4 h-4 animate-spin" />}
+            {t("onlineExams.results.appealAction", { defaultValue: "Request a review" })}
+          </button>
+        </div>
+      )}
 
       <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
-        <h2 className="font-extrabold tracking-tight text-slate-900">{t("onlineExams.results.questionReview")}</h2>
-        <div className="space-y-4">
+        <h2 className="font-extrabold tracking-tight text-slate-900">{t("onlineExams.results.questionReview")}</h2>        <div className="space-y-4">
           {(data.questions || []).map((q: any, index: number) => {
             const pending = q.answer?.pending === true;
             const ok = q.answer?.isCorrect === true;
+            // Keys are only in the payload when the server allows them (V-02),
+            // so showing them here never leaks an answer early.
+            const correctChoice = (q.choices || []).find((c: any) => c.isCorrect);
+            const correctText =
+              q.type === "FILL_BLANK" ? q.correctAnswer : correctChoice?.text;
             return (
               <div
                 key={q.id}
@@ -207,9 +319,19 @@ export default function OnlineExamResultsPage() {
                     />
                   </p>
                 )}
-                {!pending && !ok && q.type === "FILL_BLANK" && q.correctAnswer && (
+                {!pending && !ok && correctText && (
                   <p className="mt-1 text-sm text-emerald-700">
-                    <RichContent content={q.correctAnswer} className="text-emerald-800" />
+                    <span className="font-semibold">
+                      {t("onlineExams.results.correctAnswer", { defaultValue: "Correct answer" })}:{" "}
+                    </span>
+                    <RichContent content={correctText} className="text-emerald-800" />
+                  </p>
+                )}
+                {pending && (
+                  <p className="mt-2 text-sm text-slate-500">
+                    {t("onlineExams.results.pendingEssay", {
+                      defaultValue: "This answer is waiting for a teacher to mark it.",
+                    })}
                   </p>
                 )}
               </div>

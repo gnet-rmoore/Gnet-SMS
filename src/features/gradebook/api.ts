@@ -85,6 +85,7 @@ export const gradebookApi = {
       subjectId: string;
       status: "DRAFT" | "SUBMITTED";
       examComponentId?: string | null;
+      structureColumnId?: string | null;
       entries: Array<{ studentId: string; grade: number | null }>;
     }
   ) => api.post(`/api/exams/${examId}/grades/bulk`, data),

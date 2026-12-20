@@ -50,6 +50,8 @@ export type OnlineExamConfig = {
   subjectId?: string | null;
   proctorLevel?: ProctorLevel;
   autoPostGrades?: boolean;
+  shuffleQuestions?: boolean;
+  shuffleChoices?: boolean;
   kioskConfig?: Partial<KioskConfig> | null;
   retakePolicy?: {
     maxRetakes?: number;
@@ -223,6 +225,10 @@ export const onlineExamApi = {
 
   getResults: (attemptId: string) => api.get(`/api/exam-attempts/${attemptId}/results`),
 
+  /** Dispute a finalized score; reviewers see the case and decide. */
+  appealScore: (attemptId: string, reason: string) =>
+    api.post(`/api/exam-attempts/${attemptId}/score-appeal`, { reason }),
+
   getExamPreview: (examId: string) => api.get(`/api/exams/${examId}/online-preview`),
 
   scoreExamPreview: (
@@ -269,6 +275,17 @@ export const onlineExamApi = {
 
   extendAttemptTime: (attemptId: string, extraMinutes: number) =>
     api.post(`/api/exam-attempts/${attemptId}/extend`, { extraMinutes }),
+  requestAttemptReset: (
+    attemptId: string,
+    body: { reason: string; penaltyPoints?: number; extraMinutes?: number }
+  ) => api.post(`/api/exam-attempts/${attemptId}/reset-request`, body),
+  decideAttemptReset: (
+    requestId: string,
+    body: { approve: boolean; note?: string; extraMinutes?: number }
+  ) => api.post(`/api/exam-attempt-resets/${requestId}/decision`, body),
+  cancelAttemptReset: (requestId: string) =>
+    api.post(`/api/exam-attempt-resets/${requestId}/cancel`, {}),
+  listAttemptResets: (examId: string) => api.get(`/api/exams/${examId}/attempt-resets`),
 
   // Live screen view (SCREEN_VIEW)
   getScreenConfig: (attemptId: string) =>
@@ -297,9 +314,6 @@ export const onlineExamApi = {
   // Retake
   getRetakeEligibility: (examId: string) =>
     api.get(`/api/exams/${examId}/retake-eligibility`) as Promise<RetakeEligibility>,
-
-  startRetake: (examId: string, accepted: boolean, screenShareConsented = false) =>
-    api.post(`/api/exams/${examId}/retake`, { accepted, screenShareConsented }),
 
   // Gradebook push
   pushToGradebook: (examId: string, data: { attemptId?: string; pushAll?: boolean; dryRun?: boolean; force?: boolean }) =>

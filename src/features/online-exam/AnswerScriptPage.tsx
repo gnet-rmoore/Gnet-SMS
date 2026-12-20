@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Check,
   Download,
+  FileText,
   Loader2,
   Printer,
   ShieldAlert,
@@ -50,13 +51,14 @@ function fmtMinutes(value?: number | null) {
 export default function AnswerScriptPage() {
   const { t } = useTranslation(["pages", "common"]);
   const { examId, attemptId } = useParams();
-  const { school } = useAuthStore();
+  const { school, accessToken } = useAuthStore();
 
   const [loading, setLoading] = React.useState(true);
   const [data, setData] = React.useState<any>(null);
   const [examDetail, setExamDetail] = React.useState<any>(null);
   const [mode, setMode] = React.useState<MarkedMode>("marked");
   const [downloading, setDownloading] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
   const [markDraft, setMarkDraft] = React.useState<Record<string, string>>({});
   const [savingQid, setSavingQid] = React.useState<string | null>(null);
   const [markSavedQid, setMarkSavedQid] = React.useState<string | null>(null);
@@ -124,7 +126,12 @@ export default function AnswerScriptPage() {
   const handleDownloadPDF = async () => {
     const element = document.getElementById("answer-script");
     if (!element) {
-      await alertError("PDF download failed", "The answer script is not available.");
+      await alertError(
+        t("onlineExams.answerScript.pdfFailed", { defaultValue: "PDF download failed" }),
+        t("onlineExams.answerScript.unavailable", {
+          defaultValue: "The answer script is not available.",
+        })
+      );
       return;
     }
     setDownloading(true);
@@ -150,11 +157,42 @@ export default function AnswerScriptPage() {
     } catch (error) {
       console.error("Failed to generate PDF:", error);
       await alertError(
-        "PDF download failed",
+        t("onlineExams.answerScript.pdfFailed", { defaultValue: "PDF download failed" }),
         error instanceof Error ? error.message : undefined
       );
     } finally {
       setDownloading(false);
+    }
+  };
+
+  /** Raw attempt export (answers, score breakdown, violations) as CSV. */
+  const handleExportCsv = async () => {
+    if (!attemptId) return;
+    setExporting(true);
+    try {
+      const res = await fetch(`/api/exam-attempts/${attemptId}/export`, {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}));
+        throw new Error(payload.error || "Export failed");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `attempt-${attemptId}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error: any) {
+      await alertError(
+        t("onlineExams.script.exportFailed", { defaultValue: "CSV export failed" }),
+        error?.message
+      );
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -250,6 +288,19 @@ export default function AnswerScriptPage() {
             >
               <Printer className="w-4 h-4" />
               {t("onlineExams.script.print")}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportCsv()}
+              disabled={exporting}
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 disabled:opacity-50"
+            >
+              {exporting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileText className="w-4 h-4" />
+              )}
+              {t("onlineExams.script.exportCsv", { defaultValue: "Export CSV" })}
             </button>
             <button
               type="button"

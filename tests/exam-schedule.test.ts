@@ -6,6 +6,7 @@ import {
   generateExamSlotCandidates,
   getScheduleConflictReasons,
   isOutsideAvailabilityWindow,
+  resolveExtensionEnd,
   resolveStudentWindow,
   spreadExamSlotProposals,
   synthesizeScheduleFromExam,
@@ -302,6 +303,68 @@ const assert = (cond: boolean, msg: string) => {
   assert(
     none.startAt.getTime() === window.startDate.getTime(),
     "no matching sitting falls back to the exam window"
+  );
+
+  // S-03: with sittings defined, a student matching none must not fall back
+  // into another cohort's window.
+  const otherClass = new Set(["class-other"]);
+  const unmatched = resolveStudentWindow([arts], window, otherClass, {
+    requireExplicitScheduleWhenScheduled: true,
+  });
+  assert(unmatched.noSitting === true, "an unscheduled student gets noSitting, not the envelope");
+  const unmatchedLegacy = resolveStudentWindow([arts], window, otherClass);
+  assert(!unmatchedLegacy.noSitting, "without the option the legacy envelope fallback is kept");
+  const schoolWide = {
+    id: "s-all",
+    classId: null,
+    startAt: new Date("2026-03-02T09:00:00Z"),
+    endAt: new Date("2026-03-02T11:00:00Z"),
+  };
+  const everyone = resolveStudentWindow([arts, schoolWide], window, otherClass, {
+    requireExplicitScheduleWhenScheduled: true,
+  });
+  assert(
+    !everyone.noSitting && everyone.startAt.getTime() === schoolWide.startAt.getTime(),
+    "a school-wide sitting still matches everyone"
+  );
+
+  // S-18: the matched sitting is returned so the attempt can store it.
+  assert(single.scheduleId === "s-arts", "a single matching sitting is identified");
+  assert(ambiguous.scheduleId == null, "an ambiguous match has no sitting id");
+  const preferredId = resolveStudentWindow([arts, science], window, classes, {
+    preferredScheduleId: "s-sci",
+  });
+  assert(preferredId.scheduleId === "s-sci", "the preferred sitting id is returned");
+
+  // S-18: extensions are capped by the sitting end.
+  const now = new Date("2026-03-02T11:55:00Z");
+  const sittingEnded = resolveExtensionEnd({
+    currentEndsAt: new Date("2026-03-02T12:00:00Z"),
+    now,
+    extraMinutes: 15,
+    caps: [new Date("2026-03-02T11:50:00Z")],
+  });
+  assert(sittingEnded.closed === true, "extending an attempt whose sitting ended is refused");
+  const withinSitting = resolveExtensionEnd({
+    currentEndsAt: new Date("2026-03-02T12:00:00Z"),
+    now,
+    extraMinutes: 15,
+    caps: [new Date("2026-03-02T12:10:00Z")],
+  });
+  assert(
+    withinSitting.closed === false &&
+      withinSitting.endsAt.getTime() === new Date("2026-03-02T12:10:00Z").getTime(),
+    "within the sitting the extension is granted but capped at its end"
+  );
+  const noCap = resolveExtensionEnd({
+    currentEndsAt: new Date("2026-03-02T12:00:00Z"),
+    now,
+    extraMinutes: 15,
+    caps: [null, undefined],
+  });
+  assert(
+    noCap.endsAt.getTime() === new Date("2026-03-02T12:15:00Z").getTime(),
+    "without a sitting cap the requested extension applies"
   );
 }
 

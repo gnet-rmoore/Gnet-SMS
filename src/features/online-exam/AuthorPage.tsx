@@ -63,6 +63,8 @@ export default function OnlineExamAuthorPage() {
   const [kioskAllowReconnect, setKioskAllowReconnect] = React.useState(true);
   const [kioskWarnAt, setKioskWarnAt] = React.useState("1");
   const [autoPostGrades, setAutoPostGrades] = React.useState(true);
+  const [shuffleQuestions, setShuffleQuestions] = React.useState(false);
+  const [shuffleChoices, setShuffleChoices] = React.useState(false);
   const [instructions, setInstructions] = React.useState("");
   const [questions, setQuestions] = React.useState<DraftQuestion[]>([emptyQuestion()]);
   const [classId, setClassId] = React.useState("");
@@ -111,6 +113,8 @@ export default function OnlineExamAuthorPage() {
         setExamSubjectId(data.exam?.subjectId || null);
         setProctorLevel(data.exam?.proctorLevel ?? "MONITOR");
         setAutoPostGrades(data.exam?.autoPostGrades !== false);
+        setShuffleQuestions(Boolean(data.exam?.shuffleQuestions));
+        setShuffleChoices(Boolean(data.exam?.shuffleChoices));
         const kiosk = data.exam?.kioskConfig;
         if (kiosk) {
           setKioskFullscreen(kiosk.requireFullscreen !== false);
@@ -216,6 +220,8 @@ export default function OnlineExamAuthorPage() {
         classId: classId || null,
         proctorLevel,
         autoPostGrades,
+        shuffleQuestions,
+        shuffleChoices,
       };
       if (canEditSettings) {
         config.duration = duration;
@@ -510,6 +516,32 @@ export default function OnlineExamAuthorPage() {
               className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
             />
             <span className="font-medium text-slate-800">{t("onlineExams.author.autoPostGrades")}</span>
+          </label>
+          <label className="flex items-center gap-3 rounded-2xl border border-slate-100 p-4">
+            <input
+              type="checkbox"
+              checked={shuffleQuestions}
+              onChange={(e) => setShuffleQuestions(e.target.checked)}
+              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span className="font-medium text-slate-800">
+              {t("onlineExams.author.shuffleQuestions", {
+                defaultValue: "Shuffle question order for each student",
+              })}
+            </span>
+          </label>
+          <label className="flex items-center gap-3 rounded-2xl border border-slate-100 p-4">
+            <input
+              type="checkbox"
+              checked={shuffleChoices}
+              onChange={(e) => setShuffleChoices(e.target.checked)}
+              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span className="font-medium text-slate-800">
+              {t("onlineExams.author.shuffleChoices", {
+                defaultValue: "Shuffle answer choices for each student",
+              })}
+            </span>
           </label>
           <div>
             <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">

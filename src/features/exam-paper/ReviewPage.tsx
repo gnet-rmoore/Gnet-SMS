@@ -395,7 +395,7 @@ export default function ExamPaperReviewPage() {
                       )}
                       {pkg.reviewerIsAuthor && (
                         <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-700">
-                          You are the author
+                          {t("examPaper.review.youAreAuthor", { defaultValue: "You are the author" })}
                         </span>
                       )}
                     </div>
@@ -437,7 +437,7 @@ export default function ExamPaperReviewPage() {
                       className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
                       title="Open formatted question paper document"
                     >
-                      <FileText className="w-4 h-4" /> Formatted
+                      <FileText className="w-4 h-4" /> {t("examPaper.review.formatted", { defaultValue: "Formatted" })}
                     </Link>
                     <Link
                       to={downloadHref}
@@ -446,7 +446,7 @@ export default function ExamPaperReviewPage() {
                       className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
                       title="Download formatted question paper as PDF"
                     >
-                      <Download className="w-4 h-4" /> PDF
+                      <Download className="w-4 h-4" /> {t("examPaper.review.pdf", { defaultValue: "PDF" })}
                     </Link>
                     {pkg.pdfFileName ? (
                       <button
@@ -456,7 +456,7 @@ export default function ExamPaperReviewPage() {
                         className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                         title="Download the original uploaded PDF"
                       >
-                        <Paperclip className="w-4 h-4" /> Original
+                        <Paperclip className="w-4 h-4" /> {t("examPaper.review.original", { defaultValue: "Original" })}
                       </button>
                     ) : null}
                     <Link
@@ -492,7 +492,7 @@ export default function ExamPaperReviewPage() {
                   <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
                     {preview?.loading ? (
                       <div className="flex items-center gap-2 text-sm text-slate-500 py-6 justify-center">
-                        <Loader2 className="w-4 h-4 animate-spin" /> Loading paper…
+                        <Loader2 className="w-4 h-4 animate-spin" /> {t("examPaper.review.loadingPaper", { defaultValue: "Loading paper…" })}
                       </div>
                     ) : preview.error ? (
                       <p className="text-sm text-rose-700">{preview.error}</p>
@@ -578,7 +578,7 @@ export default function ExamPaperReviewPage() {
                         {preview.pdfUrl && (
                           <div className="space-y-2">
                             <h3 className="text-sm font-extrabold text-slate-900">
-                              Original uploaded PDF
+                              {t("examPaper.review.originalPdf", { defaultValue: "Original uploaded PDF" })}
                             </h3>
                             <iframe
                               title="Uploaded exam paper PDF"
@@ -590,10 +590,10 @@ export default function ExamPaperReviewPage() {
 
                         <div className="space-y-2">
                           <h3 className="text-sm font-extrabold text-slate-900 inline-flex items-center gap-2">
-                            <History className="w-4 h-4" /> History
+                            <History className="w-4 h-4" /> {t("examPaper.review.history", { defaultValue: "History" })}
                           </h3>
                           {(preview.revisions || []).length === 0 ? (
-                            <p className="text-sm text-slate-500">No recorded versions.</p>
+                            <p className="text-sm text-slate-500">{t("examPaper.review.noVersions", { defaultValue: "No recorded versions." })}</p>
                           ) : (
                             <ul className="space-y-1">
                               {(preview.revisions || []).map((rev: any) => (
@@ -642,7 +642,7 @@ export default function ExamPaperReviewPage() {
             onClick={() => setFilters((p) => ({ ...p, page: p.page - 1 }))}
             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700 disabled:opacity-40"
           >
-            <ChevronLeft className="w-4 h-4" /> Prev
+            <ChevronLeft className="w-4 h-4" /> {t("common:previous", { defaultValue: "Prev" })}
           </button>
           <button
             type="button"
@@ -650,7 +650,7 @@ export default function ExamPaperReviewPage() {
             onClick={() => setFilters((p) => ({ ...p, page: p.page + 1 }))}
             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700 disabled:opacity-40"
           >
-            Next <ChevronRight className="w-4 h-4" />
+            {t("common:next", { defaultValue: "Next" })} <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       </div>

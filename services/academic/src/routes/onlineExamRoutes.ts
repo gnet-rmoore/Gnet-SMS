@@ -17,6 +17,8 @@ import {
   proctorWarnSchema,
   proctorFlagSchema,
   proctorExtendSchema,
+  attemptResetRequestSchema,
+  attemptResetDecisionSchema,
   essayGradeSchema,
   screenFrameSchema,
 } from "../validation/schemas";
@@ -191,14 +193,6 @@ router.get(
     onlineExamController.getLiveAttempts
   );
 
-  router.get(
-    "/api/exams/:id/live-stream",
-    authenticate,
-    requireRoles(EXAM_WRITE_ROLES),
-    requireResourceTenant(resourceLoaders.exam),
-    onlineExamController.liveStream
-  );
-
   router.post(
   "/api/exams/:id/attempts",
   authenticate,
@@ -310,6 +304,15 @@ router.get(
   onlineExamController.getResults
 );
 
+// F-06: per-attempt CSV export (staff).
+router.get(
+  "/api/exam-attempts/:attemptId/export",
+  authenticate,
+  requireRoles(EXAM_WRITE_ROLES),
+  requireResourceTenant(resourceLoaders.examAttempt),
+  onlineExamController.exportAttempt
+);
+
 // Retake eligibility & retake attempt (student)
 router.get(
   "/api/exams/:id/retake-eligibility",
@@ -387,6 +390,40 @@ router.post(
   requireResourceTenant(resourceLoaders.examAttempt),
   validateBody(proctorExtendSchema),
   onlineExamController.extendAttemptTime
+);
+
+// Reopen an attempt auto-submitted at the violation limit: one proctor
+// requests, a different one approves, and an optional point penalty applies.
+router.post(
+  "/api/exam-attempts/:attemptId/reset-request",
+  authenticate,
+  requireRoles(EXAM_WRITE_ROLES),
+  requireResourceTenant(resourceLoaders.examAttempt),
+  validateBody(attemptResetRequestSchema),
+  onlineExamController.requestAttemptReset
+);
+
+router.post(
+  "/api/exam-attempt-resets/:requestId/decision",
+  authenticate,
+  requireRoles(EXAM_WRITE_ROLES),
+  validateBody(attemptResetDecisionSchema),
+  onlineExamController.decideAttemptReset
+);
+
+router.post(
+  "/api/exam-attempt-resets/:requestId/cancel",
+  authenticate,
+  requireRoles(EXAM_WRITE_ROLES),
+  onlineExamController.cancelAttemptReset
+);
+
+router.get(
+  "/api/exams/:id/attempt-resets",
+  authenticate,
+  requireRoles(EXAM_WRITE_ROLES),
+  requireResourceTenant(resourceLoaders.exam),
+  onlineExamController.listAttemptResets
 );
 
 // Live screen view (Phase 3): student-captured frames, proctor-signed reads.

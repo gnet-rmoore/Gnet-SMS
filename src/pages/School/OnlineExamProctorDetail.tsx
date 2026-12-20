@@ -22,7 +22,7 @@ import { onlineExamApi } from "../../features/online-exam/api";
 import { RichContent } from "../../features/online-exam/RichContent";
 import { useExamSocket } from "../../features/online-exam/useExamSocket";
 import { PageToast, usePageToast } from "../../features/academics-shared/PageToast";
-import { alertError } from "../../lib/swal";
+import { alertError, confirmAction, promptAction } from "../../lib/swal";
 import { useTranslation } from "react-i18next";
 import { api } from "../../services/api";
 import { format } from "date-fns";
@@ -30,7 +30,7 @@ import { format } from "date-fns";
 export const OnlineExamProctorDetail = () => {
   const { t } = useTranslation(["pages", "common"]);
   const { examId, attemptId } = useParams();
-  const { school } = useAuthStore();
+  const { school, user } = useAuthStore();
   const { toast, showToast } = usePageToast();
   const [loading, setLoading] = React.useState(true);
   const [data, setData] = React.useState<any>(null);
@@ -42,6 +42,7 @@ export const OnlineExamProctorDetail = () => {
   >([]);
   const [framesLoading, setFramesLoading] = React.useState(false);
   const [framesError, setFramesError] = React.useState<string | null>(null);
+  const [resetRequests, setResetRequests] = React.useState<any[]>([]);
 
   const loadFrames = React.useCallback(async () => {
     if (!attemptId) return;
@@ -51,7 +52,10 @@ export const OnlineExamProctorDetail = () => {
       setFrames(Array.isArray(res) ? res : []);
       setFramesError(null);
     } catch (err: any) {
-      setFramesError(err?.message || "Failed to load frames");
+      setFramesError(
+        err?.message ||
+          t("onlineExams.proctor.framesLoadFailed", { defaultValue: "Failed to load frames" })
+      );
     } finally {
       setFramesLoading(false);
     }
@@ -61,12 +65,14 @@ export const OnlineExamProctorDetail = () => {
     if (!attemptId || !examId) return;
     setLoading(true);
     try {
-      const [attemptRes, examRes] = await Promise.all([
+      const [attemptRes, examRes, resetsRes] = await Promise.all([
         onlineExamApi.getAttempt(attemptId),
         api.get(`/api/exams/${examId}`),
+        onlineExamApi.listAttemptResets(examId).catch(() => []),
       ]);
       setData(attemptRes);
       setExam(examRes);
+      setResetRequests(Array.isArray(resetsRes) ? resetsRes : []);
     } catch (err: any) {
       await alertError(t("onlineExams.proctor.detailLoadFailed"), err?.message);
     } finally {
@@ -116,6 +122,154 @@ export const OnlineExamProctorDetail = () => {
       showToast(t("onlineExams.proctor.markFailed", { error: err?.message }), "error");
     } finally {
       setSavingQ(null);
+    }
+  };
+
+  const pendingReset = resetRequests.find(
+    (r) => r.attemptId === attemptId && r.status === "PENDING"
+  );
+
+  const handleRequestReset = async () => {
+    if (!attemptId) return;
+    const reason = await promptAction({
+      title: t("onlineExams.proctor.resetRequestTitle", {
+        defaultValue: "Reopen this attempt?",
+      }),
+      input: "text",
+      validationMessage: t("onlineExams.proctor.resetReasonRequired", {
+        defaultValue: "Give a short reason (at least 10 characters).",
+      }),
+      confirmText: t("onlineExams.proctor.resetRequestAction", {
+        defaultValue: "Request reopen",
+      }),
+    });
+    if (reason === null) return;
+    if (String(reason).trim().length < 10) {
+      showToast(
+        t("onlineExams.proctor.resetReasonRequired", {
+          defaultValue: "Give a short reason (at least 10 characters).",
+        }),
+        "error"
+      );
+      return;
+    }
+    const penaltyRaw = await promptAction({
+      title: t("onlineExams.proctor.resetPenaltyTitle", {
+        defaultValue: "Points to deduct (0 = none)",
+      }),
+      input: "number",
+      defaultValue: "0",
+    });
+    if (penaltyRaw === null) return;
+    const penalty = Math.max(0, Number(penaltyRaw) || 0);
+    const minutesRaw = await promptAction({
+      title: t("onlineExams.proctor.resetMinutesTitle", {
+        defaultValue: "Extra minutes (only if the attempt time is already over)",
+      }),
+      input: "number",
+      defaultValue: "0",
+    });
+    if (minutesRaw === null) return;
+    const extraMinutes = Math.trunc(Number(minutesRaw) || 0);
+    const ok = await confirmAction({
+      title: t("onlineExams.proctor.resetConfirmTitle", {
+        defaultValue: "Request a reopen?",
+      }),
+      text: t("onlineExams.proctor.resetConfirmText", {
+        defaultValue:
+          "Another proctor must approve. If approved, the attempt resumes and {{points}} point(s) are deducted from the final score.",
+        points: penalty,
+      }),
+      confirmText: t("common:confirm", { defaultValue: "Confirm" }),
+    });
+    if (!ok) return;
+    try {
+      await onlineExamApi.requestAttemptReset(attemptId, {
+        reason: String(reason),
+        penaltyPoints: penalty,
+        ...(extraMinutes > 0 ? { extraMinutes } : {}),
+      });
+      showToast(
+        t("onlineExams.proctor.resetRequested", {
+          defaultValue: "Request sent - waiting for a second proctor",
+        }),
+        "success"
+      );
+      await loadData();
+    } catch (err: any) {
+      await alertError(
+        t("onlineExams.proctor.resetRequestFailed", {
+          defaultValue: "Could not request a reopen",
+        }),
+        err?.message
+      );
+    }
+  };
+
+  const handleDecideReset = async (requestId: string, approve: boolean) => {
+    const ok = await confirmAction({
+      title: approve
+        ? t("onlineExams.proctor.resetApproveTitle", { defaultValue: "Approve this reopen?" })
+        : t("onlineExams.proctor.resetRejectTitle", { defaultValue: "Reject this reopen?" }),
+      text: approve
+        ? t("onlineExams.proctor.resetApproveText", {
+            defaultValue:
+              "The attempt resumes and the penalty is applied to the final score.",
+          })
+        : t("onlineExams.proctor.resetRejectText", {
+            defaultValue: "The attempt stays closed.",
+          }),
+      confirmText: approve
+        ? t("onlineExams.proctor.resetApprove", { defaultValue: "Approve & reopen" })
+        : t("onlineExams.proctor.resetReject", { defaultValue: "Reject" }),
+      danger: !approve,
+    });
+    if (!ok) return;
+    try {
+      await onlineExamApi.decideAttemptReset(requestId, { approve });
+      showToast(
+        approve
+          ? t("onlineExams.proctor.resetApproved", { defaultValue: "Attempt reopened" })
+          : t("onlineExams.proctor.resetRejected", { defaultValue: "Request rejected" }),
+        "success"
+      );
+      await loadData();
+    } catch (err: any) {
+      await alertError(
+        t("onlineExams.proctor.resetDecisionFailed", {
+          defaultValue: "Could not save the decision",
+        }),
+        err?.message
+      );
+    }
+  };
+
+  const handleCancelReset = async (requestId: string) => {
+    const ok = await confirmAction({
+      title: t("onlineExams.proctor.resetCancelTitle", {
+        defaultValue: "Cancel your reopen request?",
+      }),
+      text: t("onlineExams.proctor.resetCancelText", {
+        defaultValue: "The attempt stays closed. You can request again later.",
+      }),
+      confirmText: t("onlineExams.proctor.resetCancel", { defaultValue: "Cancel request" }),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await onlineExamApi.cancelAttemptReset(requestId);
+      showToast(
+        t("onlineExams.proctor.resetCancelled", { defaultValue: "Request cancelled" }),
+        "success"
+      );
+      await loadData();
+    } catch (err: any) {
+      await alertError(
+        t("onlineExams.proctor.resetCancelFailed", {
+          defaultValue: "Could not cancel the request",
+        }),
+        err?.message
+      );
     }
   };
 
@@ -223,8 +377,91 @@ export const OnlineExamProctorDetail = () => {
             {attempt.violationCount}
             {attempt.violationCount > 0 && <AlertTriangle className="w-4 h-4 text-rose-600" />}
           </p>
+          <p className="text-xs text-slate-500">
+            {t("onlineExams.proctor.rapidGuess", { defaultValue: "Rapid guesses" })}:{" "}
+            {attempt.rapidGuessCount ?? 0}
+            {attempt.rapidGuessFlagged ? " · flagged" : ""}
+          </p>
+          {(attempt.penaltyPoints ?? 0) > 0 && (
+            <p className="text-xs font-bold text-rose-600">
+              {t("onlineExams.proctor.penalty", { defaultValue: "Penalty" })}: -
+              {attempt.penaltyPoints}{" "}
+              {t("onlineExams.proctor.points", { defaultValue: "point(s)" })}
+            </p>
+          )}
         </div>
       </div>
+
+      {attempt.status === "AUTO_SUBMITTED" &&
+        String(attempt.submitReason || "").toUpperCase().startsWith("MAX_VIOLATIONS") &&
+        !pendingReset && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-bold text-amber-900">
+                {t("onlineExams.proctor.autoClosedTitle", {
+                  defaultValue: "Closed automatically at the violation limit",
+                })}
+              </p>
+              <p className="text-sm text-amber-800">
+                {t("onlineExams.proctor.autoClosedHint", {
+                  defaultValue:
+                    "A proctor may reopen it with a points deduction; a second proctor must approve.",
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleRequestReset()}
+              className="rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-amber-700"
+            >
+              {t("onlineExams.proctor.resetRequestAction", { defaultValue: "Request reopen" })}
+            </button>
+          </div>
+        )}
+
+      {pendingReset && (
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-5 space-y-3">
+          <p className="font-bold text-indigo-900">
+            {t("onlineExams.proctor.resetPending", { defaultValue: "Reopen requested" })} ·{" "}
+            {pendingReset.penaltyPoints}{" "}
+            {t("onlineExams.proctor.points", { defaultValue: "point(s)" })}
+          </p>
+          <p className="text-sm text-indigo-800">{pendingReset.reason}</p>
+          {pendingReset.requestedBy !== user?.id ? (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleDecideReset(pendingReset.id, true)}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700"
+              >
+                {t("onlineExams.proctor.resetApprove", { defaultValue: "Approve & reopen" })}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDecideReset(pendingReset.id, false)}
+                className="rounded-xl border border-indigo-200 px-4 py-2 text-sm font-bold text-indigo-800 hover:bg-indigo-100"
+              >
+                {t("onlineExams.proctor.resetReject", { defaultValue: "Reject" })}
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm text-indigo-700">
+                {t("onlineExams.proctor.resetAwaitingSecond", {
+                  defaultValue: "Waiting for a second proctor to approve.",
+                })}
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleCancelReset(pendingReset.id)}
+                className="rounded-xl border border-indigo-200 px-3 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
+              >
+                {t("onlineExams.proctor.resetCancel", { defaultValue: "Cancel request" })}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {isLiveScreen && (
         <div className="rounded-[32px] border border-slate-200 bg-slate-950 p-6 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">

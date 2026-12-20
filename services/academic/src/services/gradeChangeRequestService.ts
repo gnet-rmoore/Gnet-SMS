@@ -42,6 +42,7 @@ import {
 } from "../lib/identityClient";
 import { syncSubmissionBatchStatus } from "../lib/submissionBatch";
 import { resolveStudentStructure } from "../lib/streamStructure";
+import { invalidateGradeReviewReports } from "./gradeReviewReportService";
 import { defaultMaxScoreForColumn } from "../lib/assessmentStructure";
 import { gradeRecordsService } from "./gradeRecordsService";
 
@@ -637,6 +638,8 @@ export const gradeChangeRequestService = {
       )
     );
     await this.notifyTeacher(entries, action, actor, reason);
+    // Returned/rejected marks change the report's status counts (R-01).
+    invalidateGradeReviewReports(entries[0]?.schoolId || "");
     return { entries: applied };
   },
 

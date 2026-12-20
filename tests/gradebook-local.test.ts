@@ -56,8 +56,37 @@ const pendingLocal: LocalGradebookDraft = {
   entries: [{ studentId: "a", grade: 91 }],
 };
 const pendingMerge = mergeLocalOverServer(server, pendingLocal);
-assert(pendingMerge.usedLocal === true, "pendingSync prefers local");
-assert(pendingMerge.entries.get("a") === 91, "applies local grade");
+assert(
+  pendingMerge.usedLocal === false,
+  "an older pending draft does not outrank a newer server row"
+);
+assert(pendingMerge.entries.get("a") === 70, "keeps the newer server score");
+assert(pendingMerge.conflicts.includes("a"), "the stale local edit is reported");
+
+// Per-cell timestamps: a genuinely newer local cell wins even when the draft
+// as a whole is newer only for that cell (R-08).
+const cellNewer: LocalGradebookDraft = {
+  ...olderLocal,
+  pendingSync: true,
+  entries: [{ studentId: "a", grade: 95, savedAt: "2026-02-01T00:00:00.000Z" }],
+};
+const cellNewerMerge = mergeLocalOverServer(server, cellNewer);
+assert(cellNewerMerge.entries.get("a") === 95, "a genuinely newer local cell wins");
+
+const mixedMerge = mergeLocalOverServer(server, {
+  ...olderLocal,
+  updatedAt: "2026-02-01T00:00:00.000Z",
+  pendingSync: true,
+  entries: [
+    { studentId: "a", grade: 95, savedAt: "2026-02-01T00:00:00.000Z" },
+    { studentId: "b", grade: 42, savedAt: "2025-12-01T00:00:00.000Z" },
+  ],
+});
+assert(
+  mixedMerge.entries.get("a") === 95 && mixedMerge.entries.get("b") === 80,
+  "the merge is per student, not whole-draft"
+);
+assert(mixedMerge.conflicts.includes("b"), "only the discarded edit is a conflict");
 
 const newerLocal: LocalGradebookDraft = {
   ...olderLocal,

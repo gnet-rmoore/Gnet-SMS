@@ -867,3 +867,22 @@ export function describeDuplicateGroup(group: DuplicateGroup): string {
     .filter(Boolean)
     .join(" · ");
 }
+
+/** A student's dispute over a finalized online-exam score (F-03). */
+export type ScoreAppeal = {
+  id: string;
+  schoolId: string;
+  examId: string;
+  attemptId: string;
+  studentId: string;
+  reason: string;
+  status: "PENDING" | "ACCEPTED" | "REJECTED" | "WITHDRAWN" | string;
+  decisionNote?: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  rescaledAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  studentName?: string;
+  examTitle?: string;
+};

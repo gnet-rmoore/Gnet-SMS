@@ -1,8 +1,9 @@
 import React from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Send, Loader2, RotateCcw, Play, School, Pencil, ShieldCheck } from "lucide-react";
+import { Send, Loader2, RotateCcw, Play, School, Pencil, ShieldCheck, Maximize } from "lucide-react";
 import { onlineExamApi, type KioskConfig, type ProctorLevel } from "./api";
+import { retakeReasonLabel } from "./retakeReason";
 import {
   ExamRulesBlock,
   IntroFacts,
@@ -128,6 +129,7 @@ export default function TakeOnlineExamPage() {
   const heartbeatFailsRef = React.useRef(0);
   const reportingRef = React.useRef(false);
   const endingRef = React.useRef(false);
+  const hydratedRef = React.useRef(false);
   const answersRef = React.useRef(answers);
   answersRef.current = answers;
   const screenStreamRef = React.useRef<MediaStream | null>(null);
@@ -292,7 +294,12 @@ export default function TakeOnlineExamPage() {
       setClockOffset(serverNow - Date.now());
       const endsMs = new Date(data.attempt.endsAt).getTime();
       setEndsAtMs(endsMs);
-      setTotalMs(Math.max(0, endsMs - serverNow));
+      // The progress bar's denominator is the whole sitting, not the time left:
+      // resuming must not restart the bar at 0% (U-06).
+      const startedMs = data.attempt?.startedAt
+        ? new Date(data.attempt.startedAt).getTime()
+        : serverNow;
+      setTotalMs(Math.max(1, endsMs - startedMs));
       setIntroFacts((prev) => ({
         duration: data.exam?.duration ?? prev.duration,
         count: qs.length,
@@ -307,7 +314,22 @@ export default function TakeOnlineExamPage() {
           textAnswer: a.textAnswer,
         };
       }
+      // Recover answers that were typed but not yet saved (bad network / crash / refresh).
+      try {
+        const raw = localStorage.getItem(`online-exam-draft:${data.attempt.id}`);
+        if (raw) {
+          const draft = JSON.parse(raw) as AnswerMap;
+          for (const [questionId, value] of Object.entries(draft || {})) {
+            if (!value) continue;
+            map[questionId] = { ...map[questionId], ...value };
+            dirtyRef.current.add(questionId);
+          }
+        }
+      } catch {
+        /* ignore corrupt draft */
+      }
       setAnswers(map);
+      hydratedRef.current = true;
       const startIdx = firstUnansweredIndex(qs, map);
       setCurrentIndex(startIdx);
       setMaxReachedIndex(startIdx);
@@ -425,6 +447,16 @@ export default function TakeOnlineExamPage() {
     const id = window.setTimeout(() => void flushAnswers(), 1200);
     return () => window.clearTimeout(id);
   }, [answers, started, attemptId, flushAnswers]);
+
+  // Local backup so unsynced answers survive a refresh/crash on a bad network.
+  React.useEffect(() => {
+    if (!attemptId || !hydratedRef.current) return;
+    try {
+      localStorage.setItem(`online-exam-draft:${attemptId}`, JSON.stringify(answers));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [answers, attemptId]);
 
   // Heartbeat so proctors can show live connection state.
   React.useEffect(() => {
@@ -647,6 +679,11 @@ export default function TakeOnlineExamPage() {
       // End the attempt (grades saved answers) instead of leaving it open:
       // navigating to results with an IN_PROGRESS attempt just 409s.
       await onlineExamApi.submit(id, readAttemptSession(id));
+      try {
+        localStorage.removeItem(`online-exam-draft:${id}`);
+      } catch {
+        /* ignore */
+      }
       goResults(id);
     } catch {
       // If the attempt is already finalized the results page would work, but
@@ -752,6 +789,11 @@ export default function TakeOnlineExamPage() {
         return;
       }
       await onlineExamApi.submit(attemptId, readAttemptSession(attemptId));
+      try {
+        localStorage.removeItem(`online-exam-draft:${attemptId}`);
+      } catch {
+        /* ignore */
+      }
       endingRef.current = true;
       stopScreenShare();
       if (document.fullscreenElement) {
@@ -913,7 +955,15 @@ export default function TakeOnlineExamPage() {
               )}
             </button>
           )}
-          {!retakeEligibility?.eligible && !attemptId && (
+          {!retakeEligibility?.eligible && !attemptId && (() => {
+            const label = retakeReasonLabel(retakeEligibility?.reason);
+            return label ? (
+              <p className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+                {t(label.key, { defaultValue: label.fallback })}
+              </p>
+            ) : null;
+          })()}
+          {retakeEligibility == null && !attemptId && (
             <button
               type="button"
               onClick={beginExam}
@@ -943,28 +993,42 @@ export default function TakeOnlineExamPage() {
   return (
     <div className="min-h-screen bg-[#f1f5f9] select-none">
       <div className="sticky top-0 z-20 border-b-2 border-[#0b1f3b] bg-white/95 backdrop-blur shadow-sm">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-4xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <div className="shrink-0 rounded-xl overflow-hidden bg-white p-1 border border-slate-200">
               <SchoolLogo url={school?.logoUrl} size="sm" />
             </div>
             <div className="min-w-0">
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#1e3a5f] truncate">{school?.name}</p>
-              <p className="font-extrabold tracking-tight text-slate-900 truncate">{examTitle}</p>
+              <p className="hidden sm:block text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#1e3a5f] truncate">{school?.name}</p>
+              <p className="font-extrabold tracking-tight text-slate-900 truncate text-sm sm:text-base">{examTitle}</p>
               <div className="mt-0.5"><ViolationShield count={violationCount} max={maxViolations} /></div>
             </div>
           </div>
-          <div className="flex items-center gap-2 sm:gap-3 flex-wrap justify-end">
-            <SaveIndicator state={saveState} savedAt={lastSavedAt} offline={offline} />
+          {/* Compact bar: on phones the save pill hides, submit is icon-only and
+              fullscreen stays reachable; the timer is always visible (U-13). */}
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <div className="hidden sm:block">
+              <SaveIndicator state={saveState} savedAt={lastSavedAt} offline={offline} />
+            </div>
             <TimerPill remainingMs={remainingMs} />
+            <button
+              type="button"
+              onClick={() => void enterFullscreen()}
+              title={t("onlineExams.take.enterFullscreen")}
+              aria-label={t("onlineExams.take.enterFullscreen")}
+              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
+            >
+              <Maximize className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={() => setReviewOpen(true)}
               disabled={submitting}
-              className="bg-[#1e3a5f] hover:bg-[#172e4a] disabled:opacity-60 text-white font-bold px-5 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-sm"
+              aria-label={t("common:submit")}
+              className="bg-[#1e3a5f] hover:bg-[#172e4a] disabled:opacity-60 text-white font-bold px-3 sm:px-5 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-sm"
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              {t("common:submit")}
+              <span className="hidden sm:inline">{t("common:submit")}</span>
             </button>
           </div>
         </div>
