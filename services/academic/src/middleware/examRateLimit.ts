@@ -16,15 +16,44 @@ export type RateLimitResult = {
   limit: number;
 };
 
+/** Per-process fallback when Redis is not configured (single instance). */
+const memoryBuckets = new Map<string, { count: number; expiresAt: number }>();
+
+function memoryLimit(key: string, limit: number, windowSec: number): RateLimitResult {
+  const now = Date.now();
+  const bucket = Math.floor(now / 1000 / windowSec);
+  const bucketKey = `${key}:${bucket}`;
+  const entry =
+    memoryBuckets.get(bucketKey) || {
+      count: 0,
+      expiresAt: (bucket + 1) * windowSec * 1000,
+    };
+  entry.count += 1;
+  memoryBuckets.set(bucketKey, entry);
+  if (memoryBuckets.size > 5000) {
+    for (const [k, v] of memoryBuckets) if (v.expiresAt <= now) memoryBuckets.delete(k);
+  }
+  return {
+    allowed: entry.count <= limit,
+    remaining: Math.max(0, limit - entry.count),
+    retryAfter: windowSec,
+    limit,
+  };
+}
+
 export async function examRateLimit(
   key: string,
   limit: number,
   windowSec: number,
   opts: { failClosed?: boolean } = {}
 ): Promise<RateLimitResult> {
-  // No Redis configured (e.g. local dev) -> fail open, do not throttle.
+  // No Redis configured (e.g. local dev): autosave/heartbeat stay unlimited,
+  // but critical writes still get the per-process limiter instead of none.
   if (!redis) {
-    return { allowed: true, remaining: limit, retryAfter: windowSec, limit };
+    if (!opts.failClosed) {
+      return { allowed: true, remaining: limit, retryAfter: windowSec, limit };
+    }
+    return memoryLimit(key, limit, windowSec);
   }
   const bucket = Math.floor(Date.now() / 1000 / windowSec);
   const k = `rl:exam:${key}:${bucket}`;

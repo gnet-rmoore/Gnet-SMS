@@ -573,6 +573,9 @@ export const examPaperService = {
         : pkg.deliveryMode;
 
     await prisma.$transaction(async (tx) => {
+      // Canonical lock order (package then Exam) so a concurrent confirm/review
+      // can never deadlock with this update.
+      await tx.$queryRaw`SELECT id FROM academic."ExamPaperPackage" WHERE id = ${pkg!.id} FOR UPDATE`;
       // Update the exam first so the revision snapshot captures the new
       // instructions/limits, then CAS the package. A conflict rolls back both.
       await tx.exam.update({

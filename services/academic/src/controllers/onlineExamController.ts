@@ -174,7 +174,11 @@ export const onlineExamController = {
       return res.status(403).json({ error: "Unauthorized" });
     }
     try {
-      const rows = await onlineExamService.listAttemptsForExam(req.params.id, user.schoolId);
+      const rows = await onlineExamService.listAttemptsForExam(
+        req.params.id,
+        user.schoolId,
+        { id: user.id, role: user.role }
+      );
       res.json(rows);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to list attempts" });
@@ -305,6 +309,47 @@ export const onlineExamController = {
       res.send(csv);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to export the attempt" });
+    }
+  },
+
+  /** D-08 repair list: finalized attempts with ungraded non-essay answers. */
+  async listUngradedAttempts(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!staffCanAuthor(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const data = await onlineExamService.listUngradedFinalizedAttempts(user.schoolId, {
+        examId: req.query.examId ? String(req.query.examId) : undefined,
+        limit: req.query.limit ? Number(req.query.limit) : undefined,
+      });
+      res.json(data);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to list attempts" });
+    }
+  },
+
+  /** Audited bulk rescore of an exam's finalized attempts (E-03). */
+  async rescoreExam(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const data = await onlineExamService.rescoreExamAttempts(
+        req.params.id,
+        user.schoolId,
+        user.id,
+        {
+          attemptIds: Array.isArray(req.body?.attemptIds) ? req.body.attemptIds : undefined,
+          all: req.body?.all === true,
+          reason: req.body?.reason,
+          dryRun: req.body?.dryRun === true,
+        }
+      );
+      res.json(data);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to rescore", code: err.code });
     }
   },
 
@@ -564,19 +609,28 @@ export const onlineExamController = {
       }
 
       if (pushAll) {
-        const results = await onlineExamService.bulkPushToGradebook(req.params.id, user.id, {
+        const bulk = await onlineExamService.bulkPushToGradebook(req.params.id, user.id, {
           dryRun,
           force,
+          limit: req.body?.limit,
+          cursor: req.body?.cursor,
         });
+        const results = bulk.results;
         res.json({
           dryRun: Boolean(dryRun),
           pushed: results.filter((r) => r.success).length,
           skipped: results.filter((r) => r.status === "SKIPPED").length,
           failed: results.filter((r) => r.status === "FAILED").length,
+          nextCursor: bulk.nextCursor,
           details: results,
         });
       } else if (attemptId) {
-        const gradeEntry = await onlineExamService.pushToGradebook(req.params.id, attemptId, user.id);
+        const gradeEntry = await onlineExamService.pushToGradebook(
+          req.params.id,
+          attemptId,
+          user.id,
+          { force: force === true, reason: req.body?.reason }
+        );
         res.json(gradeEntry);
       } else {
         res.status(400).json({ error: "attemptId or pushAll is required" });

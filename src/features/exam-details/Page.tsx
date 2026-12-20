@@ -5,6 +5,7 @@ import { useAuthStore } from "../../store/authStore";
 import { 
   ArrowLeft, 
   AlertCircle,
+  ClipboardList,
   MessageSquare,
   History,
   Users,
@@ -647,6 +648,9 @@ export const ExamDetails = () => {
                   </Link>
                   <Link to={`/${school?.slug}/online-exams/${examId}/proctor`} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50">
                     <ShieldCheck className="w-4 h-4" />{t("onlineExams.proctor.title")}
+                  </Link>
+                  <Link to={`/${school?.slug}/online-exams/${examId}/attempts`} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50">
+                    <ClipboardList className="w-4 h-4" />{t("onlineExams.attempts.title", { defaultValue: "Exam attempts" })}
                   </Link>
                 </>
               )}

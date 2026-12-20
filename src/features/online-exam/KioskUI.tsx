@@ -6,7 +6,7 @@
  */
 import React from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, Check, Clock, Maximize, MonitorUp, ShieldAlert, WifiOff, Loader2, AlertTriangle, Info } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Clock, Maximize, MonitorUp, ShieldAlert, WifiOff, Loader2, AlertTriangle, Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatRemaining } from "./types";
 
@@ -469,37 +469,72 @@ export function ForwardNavButton({
   onNext,
   onFinish,
   submitting,
+  onBack,
+  canGoBack,
+  onSkip,
+  canSkip,
 }: {
   isLast: boolean;
   canAdvance: boolean;
   onNext: () => void;
   onFinish: () => void;
   submitting: boolean;
+  /** Review an earlier answer (never forward into unseen questions). */
+  onBack?: () => void;
+  canGoBack?: boolean;
+  /** Leave this question unanswered after an explicit confirmation. */
+  onSkip?: () => void;
+  canSkip?: boolean;
 }) {
   const { t } = useTranslation(["pages", "common"]);
   return (
-    <div className="flex items-center justify-end w-full">
-      {isLast ? (
-        <button
-          type="button"
-          onClick={onFinish}
-          disabled={submitting || !canAdvance}
-          className="bg-[#1e3a5f] hover:bg-[#172e4a] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-6 py-3 rounded-xl inline-flex items-center gap-2 shadow-sm"
-        >
-          {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-          {t("onlineExams.take.finishExam")}
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={onNext}
-          disabled={!canAdvance}
-          className="bg-[#1e3a5f] hover:bg-[#172e4a] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-6 py-3 rounded-xl inline-flex items-center gap-2 shadow-sm"
-        >
-          {t("onlineExams.take.nextQuestion")}
-          <ArrowRight className="w-4 h-4" />
-        </button>
-      )}
+    <div className="flex w-full items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            disabled={!canGoBack || submitting}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            {t("onlineExams.take.previousQuestion", { defaultValue: "Previous" })}
+          </button>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        {!isLast && onSkip && (
+          <button
+            type="button"
+            onClick={onSkip}
+            disabled={!canSkip || submitting}
+            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+          >
+            {t("onlineExams.take.skipQuestion", { defaultValue: "Skip" })}
+          </button>
+        )}
+        {isLast ? (
+          <button
+            type="button"
+            onClick={onFinish}
+            disabled={submitting || !canAdvance}
+            className="bg-[#1e3a5f] hover:bg-[#172e4a] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-6 py-3 rounded-xl inline-flex items-center gap-2 shadow-sm"
+          >
+            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+            {t("onlineExams.take.finishExam")}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onNext}
+            disabled={!canAdvance}
+            className="bg-[#1e3a5f] hover:bg-[#172e4a] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-6 py-3 rounded-xl inline-flex items-center gap-2 shadow-sm"
+          >
+            {t("onlineExams.take.nextQuestion")}
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

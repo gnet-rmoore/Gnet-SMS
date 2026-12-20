@@ -162,6 +162,11 @@ async function main() {
 
   const { setExamIo } = await import("./lib/liveExamEvents");
   setExamIo(io);
+  // Cross-instance Grade Review report cache invalidation (R-01).
+  const { startGradeReportInvalidationSubscriber } = await import(
+    "./lib/gradeReportCacheBus"
+  );
+  startGradeReportInvalidationSubscriber();
 
   httpServer.listen(PORT, () => {
     console.log(`[academic] listening on :${PORT} (HTTP + Socket.IO)`);

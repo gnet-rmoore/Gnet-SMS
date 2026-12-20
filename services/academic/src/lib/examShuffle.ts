@@ -73,3 +73,34 @@ export function relabelChoices<T extends object>(choices: T[]): Array<T & { labe
     label: String.fromCharCode(65 + index),
   }));
 }
+
+/** Stored mode string for an attempt: Q and/or C (null when nothing shuffles). */
+export function shuffleModeFor(flags: {
+  shuffleQuestions?: boolean | null;
+  shuffleChoices?: boolean | null;
+}): string | null {
+  const mode = `${flags.shuffleQuestions ? "Q" : ""}${flags.shuffleChoices ? "C" : ""}`;
+  return mode || null;
+}
+
+/**
+ * What an attempt actually shuffles. Its stored mode wins over the exam's
+ * current flags, so changing the setting mid-attempt cannot reorder the paper
+ * a student already saw.
+ */
+export function resolveShuffleFlags(input: {
+  attemptMode?: string | null;
+  examShuffleQuestions?: boolean | null;
+  examShuffleChoices?: boolean | null;
+}): { shuffleQuestions: boolean; shuffleChoices: boolean } {
+  if (input.attemptMode != null) {
+    return {
+      shuffleQuestions: input.attemptMode.includes("Q"),
+      shuffleChoices: input.attemptMode.includes("C"),
+    };
+  }
+  return {
+    shuffleQuestions: Boolean(input.examShuffleQuestions),
+    shuffleChoices: Boolean(input.examShuffleChoices),
+  };
+}

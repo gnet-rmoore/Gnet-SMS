@@ -69,6 +69,7 @@ import {
   assertCanConfigureExamSettings,
   assertTeacherCanAuthorExam,
   isQuizComponentType,
+  PAPER_AUTHOR_BYPASS_ROLES,
   paperAuthorAllows,
 } from "../lib/examAuthorScope";
 import { resolveExamComponentType } from "../lib/examComponentType";
@@ -102,8 +103,11 @@ import {
   orderChoicesForAttempt,
   orderQuestionsForAttempt,
   relabelChoices,
+  resolveShuffleFlags,
+  shuffleModeFor,
 } from "../lib/examShuffle";
 import { buildAttemptExportCsv } from "../lib/attemptExport";
+import { attemptForViewer, canSeeAttemptScore, redactQuestionKeys } from "../lib/resultsVisibility";
 
 export type ExamAuthorActor = { id: string; role: string };
 
@@ -112,26 +116,27 @@ function httpError(message: string, status: number, code?: string) {
 }
 
 function stripCorrectFromQuestion(q: any, includeKeys: boolean) {
-  return {
-    id: q.id,
-    examId: q.examId,
-    schoolId: q.schoolId,
-    type: q.type,
-    prompt: q.prompt,
-    points: q.points,
-    orderIndex: q.orderIndex,
-    caseSensitive: q.caseSensitive,
-    ...(includeKeys
-      ? { correctAnswer: q.correctAnswer }
-      : {}),
-    choices: (q.choices || []).map((c: any) => ({
-      id: c.id,
-      label: c.label,
-      text: c.text,
-      orderIndex: c.orderIndex,
-      ...(includeKeys ? { isCorrect: c.isCorrect } : {}),
-    })),
-  };
+  return redactQuestionKeys(
+    {
+      id: q.id,
+      examId: q.examId,
+      schoolId: q.schoolId,
+      type: q.type,
+      prompt: q.prompt,
+      points: q.points,
+      orderIndex: q.orderIndex,
+      caseSensitive: q.caseSensitive,
+      correctAnswer: q.correctAnswer,
+      choices: (q.choices || []).map((c: any) => ({
+        id: c.id,
+        label: c.label,
+        text: c.text,
+        orderIndex: c.orderIndex,
+        isCorrect: c.isCorrect,
+      })),
+    },
+    includeKeys
+  );
 }
 
 /**
@@ -141,22 +146,33 @@ function stripCorrectFromQuestion(q: any, includeKeys: boolean) {
  */
 function questionsForAttempt(
   questions: any[],
-  attempt: { id: string; shuffleSeed?: string | null; exam?: any },
+  attempt: {
+    id: string;
+    shuffleSeed?: string | null;
+    shuffleMode?: string | null;
+    exam?: any;
+  },
   opts: { enabled?: boolean } = {}
 ) {
+  const flags = resolveShuffleFlags({
+    attemptMode: attempt.shuffleMode,
+    examShuffleQuestions: attempt.exam?.shuffleQuestions,
+    examShuffleChoices: attempt.exam?.shuffleChoices,
+  });
   const enable =
-    opts.enabled ??
-    Boolean(attempt.exam?.shuffleQuestions || attempt.exam?.shuffleChoices);
-  if (!enable) return questions;
+    opts.enabled ?? Boolean(flags.shuffleQuestions || flags.shuffleChoices);
+  // No seed means the attempt was taken before shuffling existed: keep the
+  // stored order so the review matches what the student saw.
+  if (!enable || !attempt.shuffleSeed) return questions;
   const seed = attemptSeed(attempt);
   return orderQuestionsForAttempt(questions, {
-    enabled: Boolean(attempt.exam?.shuffleQuestions),
+    enabled: flags.shuffleQuestions,
     seed,
   }).map((q) => ({
     ...q,
     choices: relabelChoices(
       orderChoicesForAttempt(q.choices || [], {
-        enabled: Boolean(attempt.exam?.shuffleChoices),
+        enabled: flags.shuffleChoices,
         seed,
         questionId: q.id,
       })
@@ -597,6 +613,10 @@ async function finalizeAttempt(
   }
   const summary = finalized;
 
+  // Post-finalization side effects are best effort: the attempt is already
+  // final, so a notification or auto-post failure must never fail the request
+  // or hide the submitted attempt (D-08).
+  try {
     emitLiveExamEvent({
       type: "attempt.submitted",
       payload: {
@@ -664,6 +684,13 @@ async function finalizeAttempt(
     String(reason).includes("MAX_VIOLATIONS")
   ) {
     void notifyProctorViolationEmail(attempt, reason);
+  }
+  } catch (err: any) {
+    // Log and continue: the student's attempt is already submitted.
+    console.warn(
+      "[online-exam] post-finalization side effects failed:",
+      err?.message || err
+    );
   }
 
   return prisma.examAttempt.findUnique({
@@ -750,6 +777,8 @@ type GradebookPushOptions = {
   skipManualEntry?: boolean;
   /** Overwrite even a human-entered grade (explicit teacher action). */
   force?: boolean;
+  /** Why a force was used; recorded in the history entry. */
+  reason?: string;
   /** Resolve the target column against the student's Arts/Science structure. */
   streamEnforcement?: boolean;
 };
@@ -977,9 +1006,11 @@ async function pushAttemptToGradebook(
       gradeEntryId: gradeEntry.id,
       score: gradeEntry.score,
       status: gradeEntry.status,
-      feedback: opts.auto
-        ? `Auto-posted from online exam attempt ${attempt.id}`
-        : `Pushed from online exam attempt ${attempt.id}`,
+      feedback: `${
+        opts.auto
+          ? `Auto-posted from online exam attempt ${attempt.id}`
+          : `Pushed from online exam attempt ${attempt.id}`
+      }${opts.reason ? ` · Reason: ${String(opts.reason).slice(0, 500)}` : ""}`,
       changedBy: teacherId,
       changedAt: new Date(),
     },
@@ -1037,8 +1068,8 @@ function readKioskRaw(raw: string | null | undefined): { screenFrameIntervalMs?:
   }
 }
 
-/** Recompute an attempt's score totals from persisted per-answer points. */
-async function recomputeAttemptTotals(attemptId: string) {
+/** Compute an attempt's totals from persisted per-answer points (no write). */
+async function computeAttemptTotals(attemptId: string) {
   const attempt = await prisma.examAttempt.findUnique({
     where: { id: attemptId },
     select: { id: true, examId: true, schoolId: true, penaltyPoints: true },
@@ -1086,12 +1117,14 @@ async function recomputeAttemptTotals(attemptId: string) {
   }
 
   const finalScore = applyScorePenalty(score, attempt.penaltyPoints);
-  await prisma.examAttempt.update({
-    where: { id: attemptId },
-    data: { score: finalScore, maxScore, passedCount, missedCount, pendingCount },
-  });
-
   return { score: finalScore, maxScore, passedCount, missedCount, pendingCount };
+}
+
+/** Recompute and persist an attempt's totals. */
+async function recomputeAttemptTotals(attemptId: string) {
+  const totals = await computeAttemptTotals(attemptId);
+  await prisma.examAttempt.update({ where: { id: attemptId }, data: totals });
+  return totals;
 }
 
 export const onlineExamService = {
@@ -1978,7 +2011,14 @@ export const onlineExamService = {
         scheduleStartAt: win.startAt,
         scheduleEndAt: win.endAt,
         canBeginOnline,
-        attempt: latestAttempt,
+        // Never leak an unreleased score on the list (V-01).
+        attempt: latestAttempt
+          ? attemptForViewer(latestAttempt, {
+              showResultsImmediately: e.showResultsImmediately,
+              isGradesReleased: e.isGradesReleased,
+              viewerRole: "STUDENT",
+            })
+          : null,
         retakeEligibility: eligibility,
       });
     }
@@ -2018,9 +2058,12 @@ export const onlineExamService = {
     });
 
     return attempts.map((a) => {
-      const canSeeScore =
-        a.status !== "IN_PROGRESS" &&
-        (a.exam.showResultsImmediately || a.exam.isGradesReleased);
+      const canSeeScore = canSeeAttemptScore({
+        status: a.status,
+        showResultsImmediately: a.exam.showResultsImmediately,
+        isGradesReleased: a.exam.isGradesReleased,
+        viewerRole: viewer.role,
+      });
       return {
         id: a.id,
         examId: a.examId,
@@ -2044,16 +2087,25 @@ export const onlineExamService = {
     });
   },
 
-  async listAttemptsForExam(examId: string, schoolId: string) {
+  async listAttemptsForExam(
+    examId: string,
+    schoolId: string,
+    actor?: { id: string; role: string }
+  ) {
     const exam = await loadExamOrThrow(examId);
     if (exam.schoolId !== schoolId) throw httpError("Forbidden", 403);
+    // Staff reads are class-scoped for teacher-like roles (P-01/E-02).
+    if (actor?.role === "TEACHER" && exam.classId) {
+      await assertTeacherClassAccess(actor.id, exam.classId, actor.role);
+    }
 
-    return prisma.examAttempt.findMany({
+    const rows = await prisma.examAttempt.findMany({
       where: { examId, schoolId },
       orderBy: { startedAt: "desc" },
       select: {
         id: true,
         studentId: true,
+        attemptNumber: true,
         status: true,
         startedAt: true,
         endsAt: true,
@@ -2065,8 +2117,15 @@ export const onlineExamService = {
         missedCount: true,
         pendingCount: true,
         submitReason: true,
+        gradeEntryId: true,
+        examScheduleId: true,
       },
     });
+    const users = await getIdentityUsersByIds([...new Set(rows.map((row) => row.studentId))]);
+    return rows.map((row) => ({
+      ...row,
+      studentName: users.get(row.studentId)?.name || row.studentId,
+    }));
   },
 
   async getLiveAttempts(examId: string, schoolId: string) {
@@ -2326,7 +2385,7 @@ export const onlineExamService = {
       canForce: isAdmin,
       extraMinutes: opts.extraMinutes,
     });
-    if (!decision.ok) throw httpError(decision.message, 409, decision.code);
+    if (decision.ok === false) throw httpError(decision.message, 409, decision.code);
 
     const pending = await prisma.examAttemptResetRequest.findFirst({
       where: { attemptId, status: "PENDING" },
@@ -2440,7 +2499,7 @@ export const onlineExamService = {
       approverRole: actor.role,
       staffRoles: ["TEACHER", ...PROCTOR_ADMIN_ROLES],
     });
-    if (!approval.ok) {
+    if (approval.ok === false) {
       throw httpError(
         approval.message,
         approval.code === "NOT_PENDING" ? 409 : 403,
@@ -2497,7 +2556,7 @@ export const onlineExamService = {
       canForce: isAdmin,
       extraMinutes,
     });
-    if (!decision.ok) throw httpError(decision.message, 409, decision.code);
+    if (decision.ok === false) throw httpError(decision.message, 409, decision.code);
 
     // Never extend past the exam or the student's sitting.
     const seat = await prisma.examSeatAllocation.findFirst({
@@ -2653,6 +2712,49 @@ export const onlineExamService = {
       throw httpError("Attempt must be submitted before marking", 409);
     }
 
+    // A released scope or a locked/accepted gradebook mark is final: changing
+    // the attempt here would leave the student view and the gradebook disagreeing
+    // (P-10).
+    const examScope = await prisma.exam.findUnique({
+      where: { id: attempt.examId },
+      select: { examComponentId: true },
+    });
+    const { assertScopeNotReleased } = await import("../lib/gradeAccess");
+    try {
+      await assertScopeNotReleased({
+        examId: attempt.examId,
+        examComponentId: examScope?.examComponentId ?? null,
+        schoolId,
+        prisma,
+      });
+    } catch (err: any) {
+      if (err?.code === "GRADES_RELEASED") {
+        throw httpError(
+          "Grades for this exam are released. Revoke the release before changing essay marks.",
+          409,
+          "GRADES_RELEASED"
+        );
+      }
+      throw err;
+    }
+    if (attempt.gradeEntryId) {
+      const linked = await prisma.gradeEntry.findUnique({
+        where: { id: attempt.gradeEntryId },
+        select: { status: true, isLocked: true },
+      });
+      if (
+        linked &&
+        (linked.isLocked ||
+          ["ACCEPTED", "RELEASED"].includes(String(linked.status).toUpperCase()))
+      ) {
+        throw httpError(
+          "The gradebook mark for this attempt is locked. Reopen it in Grade Review first.",
+          409,
+          "GRADE_LOCKED"
+        );
+      }
+    }
+
     const question = await prisma.examQuestion.findFirst({
       where: { id: questionId, examId: attempt.examId, schoolId },
       select: { id: true, type: true, points: true },
@@ -2677,6 +2779,7 @@ export const onlineExamService = {
 
     const totals = await recomputeAttemptTotals(attemptId);
 
+    let posted: any = null;
     if (totals.pendingCount === 0) {
       emitLiveExamEvent({
         type: "attempt.final",
@@ -2688,7 +2791,37 @@ export const onlineExamService = {
           autoSubmitted: false,
         },
       });
-      await autoPostGradeForAttempt(attemptId);
+      posted = await autoPostGradeForAttempt(attemptId);
+    }
+
+    // If the linked gradebook row could not be updated, mark it stale so a
+    // reviewer re-checks it instead of two views keeping different scores.
+    if (attempt.gradeEntryId && !(posted && !posted.skipped)) {
+      const entry = await prisma.gradeEntry.findUnique({
+        where: { id: attempt.gradeEntryId },
+        select: { id: true, score: true, status: true, isLocked: true },
+      });
+      if (
+        entry &&
+        !entry.isLocked &&
+        !["ACCEPTED", "RELEASED"].includes(String(entry.status).toUpperCase())
+      ) {
+        await prisma.gradeEntry.update({
+          where: { id: entry.id },
+          data: { status: "DRAFT" },
+        });
+        await prisma.gradeHistory.create({
+          data: {
+            gradeEntryId: entry.id,
+            score: entry.score,
+            status: "DRAFT",
+            feedback: "Online exam was re-marked after posting; re-review required",
+            changedBy: AUTO_POST_ACTOR,
+            changedAt: new Date(),
+          },
+        });
+        invalidateGradeReviewReports(schoolId);
+      }
     }
 
     return { ok: true, ...totals };
@@ -3116,6 +3249,7 @@ export const onlineExamService = {
           // Deterministic per-attempt question/choice order (F-01).
           shuffleSeed:
             exam.shuffleQuestions || exam.shuffleChoices ? randomUUID() : null,
+          shuffleMode: shuffleModeFor(exam),
         },
       });
     } catch (err: any) {
@@ -3183,10 +3317,16 @@ export const onlineExamService = {
       orderBy: { orderIndex: "asc" },
     });
 
-    const includeKeys = attempt.status !== "IN_PROGRESS";
-    const canSeeScore =
-      attempt.status !== "IN_PROGRESS" &&
-      (attempt.exam.showResultsImmediately || attempt.exam.isGradesReleased);
+    // This path is the student's own kiosk view: keys never go to students,
+    // even after submission (V-02). Staff review uses getResults/getQuestions.
+    const includeKeys = false;
+    const canSeeScore = canSeeAttemptScore({
+      status: attempt.status,
+      showResultsImmediately: attempt.exam.showResultsImmediately,
+      isGradesReleased: attempt.exam.isGradesReleased,
+      // This path is the student's own kiosk view.
+      viewerRole: "STUDENT",
+    });
 
     return {
       attempt: {
@@ -3636,6 +3776,33 @@ export const onlineExamService = {
     return { scanned: expired.length, finalized, failed };
   },
 
+  /**
+   * Finalized attempts that still hold ungraded non-essay answers (the D-08
+   * repair list). New races are closed, but historical rows may exist; admins
+   * can re-score each listed attempt.
+   */
+  async listUngradedFinalizedAttempts(
+    schoolId: string,
+    opts: { examId?: string; limit?: number } = {}
+  ) {
+    const rows = await prisma.examAnswer.findMany({
+      where: {
+        schoolId,
+        pointsAwarded: null,
+        attempt: {
+          status: { in: ["SUBMITTED", "AUTO_SUBMITTED", "EXPIRED"] },
+          ...(opts.examId ? { examId: opts.examId } : {}),
+        },
+        // Essays legitimately wait for a teacher.
+        question: { type: { not: "ESSAY" } },
+      },
+      select: { attemptId: true, questionId: true },
+      take: Math.min(Math.max(Number(opts.limit) || 200, 1), 1000),
+    });
+    const attemptIds = [...new Set(rows.map((row) => row.attemptId))];
+    return { answerCount: rows.length, attemptIds };
+  },
+
   /** Return the student's active (in-progress) attempt for an exam, if any. */
   async getActiveAttempt(examId: string, studentId: string, client?: AttemptClient) {
     const attempt = await prisma.examAttempt.findFirst({
@@ -3704,12 +3871,109 @@ export const onlineExamService = {
     return totals;
   },
 
+  /**
+   * Audited bulk rescore of an exam's finalized attempts (E-03).
+   * A dry run reports before/after without writing. Attempts whose grade is
+   * already in the gradebook are refused per attempt (GRADEBOOK_LOCKED).
+   */
+  async rescoreExamAttempts(
+    examId: string,
+    schoolId: string,
+    actorId: string,
+    input: { attemptIds?: string[]; all?: boolean; reason: string; dryRun?: boolean }
+  ) {
+    const exam = await prisma.exam.findFirst({
+      where: { id: examId, schoolId },
+      select: { id: true },
+    });
+    if (!exam) throw httpError("Exam not found", 404);
+    const reason = String(input.reason || "").trim();
+    if (reason.length < 10) {
+      throw httpError("A reason (10+ characters) is required", 400, "REASON_REQUIRED");
+    }
+    const ids = [...new Set((input.attemptIds || []).filter(Boolean))];
+    if (!input.all && !ids.length) {
+      throw httpError("Select attempts or all", 400, "NO_TARGETS");
+    }
+    const attempts = await prisma.examAttempt.findMany({
+      where: {
+        examId,
+        schoolId,
+        status: { in: ["SUBMITTED", "AUTO_SUBMITTED", "EXPIRED"] },
+        ...(input.all ? {} : { id: { in: ids } }),
+      },
+      select: {
+        id: true,
+        score: true,
+        maxScore: true,
+        pendingCount: true,
+        gradeEntryId: true,
+      },
+      orderBy: { startedAt: "asc" },
+      take: 500,
+    });
+
+    const results: Array<Record<string, unknown>> = [];
+    for (const attempt of attempts) {
+      const before = {
+        score: attempt.score,
+        maxScore: attempt.maxScore,
+        pendingCount: attempt.pendingCount,
+      };
+      if (input.dryRun) {
+        try {
+          const after = await computeAttemptTotals(attempt.id);
+          results.push({
+            attemptId: attempt.id,
+            status: "DRY_RUN",
+            before,
+            after,
+            changed: after.score !== attempt.score,
+          });
+        } catch (err: any) {
+          results.push({ attemptId: attempt.id, status: "FAILED", before, error: err?.message });
+        }
+        continue;
+      }
+      try {
+        const after = await this.rescoreAttempt(attempt.id, actorId, reason);
+        results.push({ attemptId: attempt.id, status: "RESCORED", before, after });
+      } catch (err: any) {
+        results.push({
+          attemptId: attempt.id,
+          status: "SKIPPED",
+          before,
+          reason: err?.code || err?.message,
+        });
+      }
+    }
+    return { dryRun: Boolean(input.dryRun), scanned: attempts.length, results };
+  },
+
   /** Push exam attempt results to gradebook as GradeEntry records. */
-  async pushToGradebook(examId: string, attemptId: string, teacherId: string) {
+  async pushToGradebook(
+    examId: string,
+    attemptId: string,
+    teacherId: string,
+    opts: { force?: boolean; reason?: string } = {}
+  ) {
     const attempt = await loadAttemptOrThrow(attemptId);
     if (attempt.examId !== examId) throw httpError("Mismatched exam", 400);
     if (attempt.status !== "SUBMITTED" && attempt.status !== "AUTO_SUBMITTED" && attempt.status !== "EXPIRED") {
       throw httpError("Attempt must be finalized before pushing to gradebook", 409);
+    }
+    // Unmarked essays mean a partial score: publishing it would lock in a
+    // wrong grade. Force is explicit and needs a reason (G-10).
+    if ((attempt.pendingCount ?? 0) > 0 && !opts.force) {
+      throw httpError(
+        "This attempt still has unmarked essays. Mark them first, or force with a reason.",
+        409,
+        "PENDING_ESSAYS"
+      );
+    }
+    const reason = String(opts.reason || "").trim();
+    if (opts.force && reason.length < 10) {
+      throw httpError("A reason (10+ characters) is required to force a push", 400, "REASON_REQUIRED");
     }
 
     const exam = await loadExamOrThrow(examId);
@@ -3725,7 +3989,13 @@ export const onlineExamService = {
       },
       teacherId,
       streamSettings.gradebookConfig,
-      { force: true, streamEnforcement: streamSettings.enforcement }
+      {
+        // A manual push never clobbers a human-entered grade unless forced.
+        skipManualEntry: !opts.force,
+        force: Boolean(opts.force),
+        reason: reason || undefined,
+        streamEnforcement: streamSettings.enforcement,
+      }
     );
     if (result.skipped) return null;
     return result.gradeEntry;
@@ -3733,13 +4003,14 @@ export const onlineExamService = {
 
   /**
    * Bulk push all submitted attempts for an exam to gradebook.
-   * `dryRun` previews the outcome without writing. Human-entered grades are
-   * skipped unless `force` is set.
+   * `dryRun` runs the exact same resolution inside a rolled-back transaction.
+   * Human-entered grades are skipped unless `force` is set. Results are paged
+   * (`limit`/`cursor`) so a 1,000-student push cannot hit the gateway timeout.
    */
   async bulkPushToGradebook(
     examId: string,
     teacherId: string,
-    opts: { dryRun?: boolean; force?: boolean } = {}
+    opts: { dryRun?: boolean; force?: boolean; limit?: number; cursor?: string } = {}
   ) {
     const exam = await loadExamOrThrow(examId);
     if (!exam.subjectId || !exam.classId) {
@@ -3777,37 +4048,76 @@ export const onlineExamService = {
     // One push per student: pushAttemptToGradebook resolves best/last/average
     // across all of their attempts, so pushing each attempt would overwrite the
     // same GradeEntry with a different retention result (G-02).
-    for (const { studentId, attempt: chosen, skipReason } of planBulkGradebookPush(
-      attempts,
-      { force: opts.force }
-    )) {
+    const planned = planBulkGradebookPush(attempts, { force: opts.force });
+    const limit = Math.min(Math.max(Number(opts.limit) || 500, 1), 1000);
+    const cursor = String(opts.cursor || "");
+    // Exact match: `>` on strings disagrees with the locale sort above.
+    const cursorIndex = cursor
+      ? planned.findIndex((row) => row.studentId === cursor)
+      : -1;
+    const start = cursorIndex >= 0 ? cursorIndex + 1 : 0;
+    const page = planned.slice(start, start + limit);
+    const nextCursor =
+      start + limit < planned.length
+        ? page[page.length - 1]?.studentId ?? null
+        : null;
+
+    const pushOnce = (db: any, chosen: BulkPushAttemptRow, studentId: string) =>
+      pushAttemptToGradebook(
+        db,
+        exam,
+        {
+          id: chosen.id,
+          studentId,
+          score: chosen.score,
+          maxScore: chosen.maxScore,
+        },
+        teacherId,
+        schoolGradebookConfigRaw,
+        {
+          skipManualEntry: true,
+          force: opts.force,
+          streamEnforcement: streamSettings.enforcement,
+        }
+      );
+
+    for (const { studentId, attempt: chosen, skipReason } of page) {
       const base = { studentId, attemptId: chosen.id, attemptNumber: chosen.attemptNumber };
       if (skipReason) {
         results.push({ ...base, status: "SKIPPED", success: false, reason: skipReason });
         continue;
       }
       if (opts.dryRun) {
-        results.push({ ...base, status: "PUSHED", success: true, reason: "DRY_RUN" });
+        // Execute the real resolution, then roll back: a dry run that only
+        // says PUSHED lies about locks, manual entries and stream errors (G-10).
+        try {
+          await prisma.$transaction(async (tx) => {
+            const outcome = await pushOnce(tx, chosen, studentId);
+            throw Object.assign(new Error("DRY_RUN_ROLLBACK"), { dryRunOutcome: outcome });
+          });
+        } catch (err: any) {
+          if (err?.dryRunOutcome) {
+            const outcome = err.dryRunOutcome;
+            if (outcome.skipped) {
+              results.push({ ...base, status: "SKIPPED", success: false, reason: outcome.reason });
+            } else {
+              results.push({ ...base, status: "PUSHED", success: true, reason: "DRY_RUN" });
+            }
+          } else if (err?.code || err?.status) {
+            results.push({
+              ...base,
+              status: "SKIPPED",
+              success: false,
+              reason: err?.code || err?.message,
+            });
+          } else {
+            results.push({ ...base, status: "FAILED", success: false, error: err?.message });
+          }
+        }
         continue;
       }
       try {
-        const result = await pushAttemptToGradebook(
-          prisma,
-          exam,
-          {
-            id: chosen.id,
-            studentId,
-            score: chosen.score,
-            maxScore: chosen.maxScore,
-          },
-          teacherId,
-          schoolGradebookConfigRaw,
-          {
-            skipManualEntry: true,
-            force: opts.force,
-            streamEnforcement: streamSettings.enforcement,
-          }
-        );
+        const result = await pushOnce(prisma, chosen, studentId);
         if (result.skipped) {
           results.push({ ...base, status: "SKIPPED", success: false, reason: result.reason });
         } else {
@@ -3817,7 +4127,7 @@ export const onlineExamService = {
         results.push({ ...base, status: "FAILED", success: false, error: err.message });
       }
     }
-    return results;
+    return { results, nextCursor };
   },
 
   async getResults(
@@ -3848,14 +4158,15 @@ export const onlineExamService = {
       throw httpError("Results not available until the exam is submitted", 409);
     }
 
-    const canSeeScore =
-      attempt.status !== "IN_PROGRESS" &&
-      (attempt.exam.showResultsImmediately || attempt.exam.isGradesReleased);
-    // Keys (and per-question correctness, which is a key oracle) are withheld
-    // from families until the exam window closes or grades are released.
-    const keysVisible =
-      canSeeScore &&
-      (staffViewer || attempt.exam.isGradesReleased || new Date() > attempt.exam.endDate);
+    const canSeeScore = canSeeAttemptScore({
+      status: attempt.status,
+      showResultsImmediately: attempt.exam.showResultsImmediately,
+      isGradesReleased: attempt.exam.isGradesReleased,
+      viewerRole: viewer.role,
+    });
+    // Answer keys never reach families (V-02): the student sees their own
+    // answer, its correctness and points, but not the expected answer.
+    const keysVisible = staffViewer;
     if (
       !canSeeScore &&
       (viewer.role === "STUDENT" || viewer.role === "PARENT")
@@ -3949,18 +4260,24 @@ export const onlineExamService = {
       },
       questions: questionsForAttempt(questions, attempt).map((q) => {
         const a = answerByQ.get(q.id);
+        const scored = scoreByQ.get(q.id);
+        // D-02: a finalized attempt displays the persisted answer, so a marked
+        // essay stops being "pending". The scorer is the fallback for rows
+        // written before marking was persisted.
+        const pending = a ? a.pointsAwarded == null : Boolean(scored?.pending);
         return {
           ...stripCorrectFromQuestion(q, keysVisible),
           answer: {
             selectedChoiceId: a?.selectedChoiceId ?? null,
             textAnswer: a?.textAnswer ?? null,
-            ...(keysVisible
+            // Families get their own result, never the key (V-02).
+            ...(canSeeScore
               ? {
-                  isCorrect: scoreByQ.get(q.id)?.isCorrect ?? a?.isCorrect ?? null,
-                  pointsAwarded: scoreByQ.get(q.id)?.pointsAwarded ?? a?.pointsAwarded ?? null,
+                  isCorrect: a?.isCorrect ?? scored?.isCorrect ?? null,
+                  pointsAwarded: a?.pointsAwarded ?? scored?.pointsAwarded ?? null,
                 }
               : {}),
-            pending: Boolean(scoreByQ.get(q.id)?.pending),
+            pending,
             answered: Boolean(a),
           },
         };

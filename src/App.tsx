@@ -72,6 +72,7 @@ const Exams = lazy(() => import("./pages/School/Exams").then((m) => ({ default: 
 const ExamDetails = lazy(() => import("./pages/School/ExamDetails").then((m) => ({ default: m.ExamDetails })));
 const OnlineExams = lazy(() => import("./pages/School/OnlineExams").then((m) => ({ default: m.OnlineExams })));
 const MyExamTimetable = lazy(() => import("./features/online-exam/MyExamTimetable"));
+const ExamAttempts = lazy(() => import("./features/online-exam/AttemptsPage"));
 const QuestionBank = lazy(() =>
   import("./pages/School/QuestionBank").then((m) => ({ default: m.QuestionBank }))
 );
@@ -551,6 +552,14 @@ export default function App() {
                     element={
                       <ProtectedRoute allowedRoles={["STUDENT", "PARENT"]}>
                         <MyExamTimetable />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="online-exams/:examId/attempts"
+                    element={
+                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"]}>
+                        <ExamAttempts />
                       </ProtectedRoute>
                     }
                   />

@@ -22,7 +22,7 @@ import {
   evaluateProctorCommitments,
   type ProctorCommitment,
 } from "../lib/examSchedulingRules";
-import { safeTimeZone, zonedDateKey, zonedParts, zonedTimeToUtc } from "../lib/zonedTime";
+import { safeTimeZone, nextZonedMidnight, zonedDateKey, zonedParts, zonedTimeToUtc } from "../lib/zonedTime";
 import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 
@@ -436,7 +436,8 @@ async function findScheduleConflicts(
     const timeZone = safeTimeZone((await cachedLocality(schoolId))?.timezone);
     const startParts = zonedParts(new Date(startAt), timeZone);
     const dayStart = zonedTimeToUtc({ ...startParts, hour: 0, minute: 0 }, timeZone);
-    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+    // Not +24h: a DST day is 23 or 25 hours long.
+    const dayEnd = nextZonedMidnight(dayStart, timeZone);
     const weekday = new Date(
       Date.UTC(startParts.year, startParts.month - 1, startParts.day)
     ).getUTCDay();
@@ -1944,6 +1945,7 @@ export const examScheduleService = {
         studentName: users.get(studentId)?.name || "Student",
         venueName: venue?.venue.name || null,
         status: currentSeat?.status || (seat ? "ALLOCATED" : null),
+        checkedInAt: (currentSeat as any)?.checkedInAt ?? null,
         eligible: account?.eligible === true,
         outstanding: account?.outstanding ?? 0,
         reasonCodes: account?.reasonCodes || [],
@@ -2302,7 +2304,10 @@ export const examScheduleService = {
       },
       { isolationLevel: "Serializable" }
     );
-    return { revokedCount: targets.length, skippedCheckedIn: checkedIn.length };
+    return {
+      revokedCount: targets.length,
+      skippedCheckedIn: input.includeCheckedIn === true ? 0 : checkedIn.length,
+    };
   },
 
   async verifyCard(code: string, schoolId: string) {

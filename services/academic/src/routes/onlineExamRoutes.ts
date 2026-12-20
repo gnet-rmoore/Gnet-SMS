@@ -122,6 +122,15 @@ router.patch(
   onlineExamController.updateOnlineConfig
 );
 
+// E-03: audited bulk rescore (dry run supported).
+router.post(
+  "/api/exams/:id/rescore",
+  authenticate,
+  requireRoles(EXAM_WRITE_ROLES),
+  requireResourceTenant(resourceLoaders.exam),
+  onlineExamController.rescoreExam
+);
+
 router.get(
   "/api/exams/:id/questions",
   authenticate,
@@ -311,6 +320,15 @@ router.get(
   requireRoles(EXAM_WRITE_ROLES),
   requireResourceTenant(resourceLoaders.examAttempt),
   onlineExamController.exportAttempt
+);
+
+// D-08: finalized attempts that still hold ungraded non-essay answers.
+router.get(
+  "/api/schools/:schoolId/exam-ungraded-attempts",
+  authenticate,
+  requireTenant,
+  requireRoles(EXAM_WRITE_ROLES),
+  onlineExamController.listUngradedAttempts
 );
 
 // Retake eligibility & retake attempt (student)

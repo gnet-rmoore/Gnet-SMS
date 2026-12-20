@@ -1,7 +1,7 @@
 import React from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Send, Loader2, RotateCcw, Play, School, Pencil, ShieldCheck, Maximize } from "lucide-react";
+import { Send, Loader2, RotateCcw, Play, School, Pencil, ShieldCheck, Maximize, AlertTriangle } from "lucide-react";
 import { onlineExamApi, type KioskConfig, type ProctorLevel } from "./api";
 import { retakeReasonLabel } from "./retakeReason";
 import {
@@ -24,7 +24,7 @@ import {
 import { SketchPad } from "./SketchPad";
 import { RichContent } from "./RichContent";
 import { SchoolLogo } from "../report-cards/components/pages/BifoldChrome";
-import { alertError } from "../../lib/swal";
+import { alertError, confirmAction } from "../../lib/swal";
 import { useAuthStore } from "../../store/authStore";
 import { useTranslation } from "react-i18next";
 import {
@@ -124,6 +124,8 @@ export default function TakeOnlineExamPage() {
   const [offline, setOffline] = React.useState(false);
   const [reviewOpen, setReviewOpen] = React.useState(false);
   const [sketchOpen, setSketchOpen] = React.useState(false);
+  /** Answers edited but not yet accepted by the server (U-07). */
+  const [unsavedCount, setUnsavedCount] = React.useState(0);
   const [totalMs, setTotalMs] = React.useState(0);
   const [introFacts, setIntroFacts] = React.useState<IntroFactsState>(EMPTY_INTRO_FACTS);
   const heartbeatFailsRef = React.useRef(0);
@@ -247,6 +249,7 @@ export default function TakeOnlineExamPage() {
         readAttemptSession(attemptId)
       );
       for (const id of sentIds) dirtyRef.current.delete(id);
+      setUnsavedCount(dirtyRef.current.size);
       setSaveState("saved");
       setLastSavedAt(Date.now());
       setOffline(false);
@@ -268,6 +271,7 @@ export default function TakeOnlineExamPage() {
       } else {
         setSaveState("error");
       }
+      setUnsavedCount(dirtyRef.current.size);
       return { ok: false };
     }
   }, [attemptId, goResults]);
@@ -456,7 +460,17 @@ export default function TakeOnlineExamPage() {
     } catch {
       /* storage unavailable */
     }
+    setUnsavedCount(dirtyRef.current.size);
   }, [answers, attemptId]);
+
+  // Retry unsynced answers as soon as the connection returns (U-07).
+  React.useEffect(() => {
+    const onOnline = () => {
+      if (dirtyRef.current.size > 0) void flushAnswers();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [flushAnswers]);
 
   // Heartbeat so proctors can show live connection state.
   React.useEffect(() => {
@@ -844,6 +858,26 @@ export default function TakeOnlineExamPage() {
     });
   };
 
+  const goPreviousQuestion = () => setCurrentIndex((i) => Math.max(0, i - 1));
+
+  /** Leave a question unanswered, but only after an explicit confirmation. */
+  const skipQuestion = async () => {
+    const ok = await confirmAction({
+      title: t("onlineExams.take.skipConfirmTitle", { defaultValue: "Skip this question?" }),
+      text: t("onlineExams.take.skipConfirmText", {
+        defaultValue:
+          "You can come back to it before submitting. It counts as unanswered in the summary.",
+      }),
+      confirmText: t("onlineExams.take.skipQuestion", { defaultValue: "Skip" }),
+    });
+    if (!ok) return;
+    setCurrentIndex((i) => {
+      const next = Math.min(i + 1, questions.length - 1);
+      setMaxReachedIndex((m) => Math.max(m, next));
+      return next;
+    });
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center gap-2">
@@ -1010,6 +1044,18 @@ export default function TakeOnlineExamPage() {
             <div className="hidden sm:block">
               <SaveIndicator state={saveState} savedAt={lastSavedAt} offline={offline} />
             </div>
+            {unsavedCount > 0 && (
+              <span
+                title={t("onlineExams.take.unsavedHint", {
+                  defaultValue:
+                    "Answers not yet accepted by the server. They are kept on this device and retried automatically.",
+                })}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {unsavedCount}
+              </span>
+            )}
             <TimerPill remainingMs={remainingMs} />
             <button
               type="button"
@@ -1158,6 +1204,12 @@ export default function TakeOnlineExamPage() {
                         </button>
                         <WordCountBadge text={currentAnswer.textAnswer} />
                       </div>
+                      <p className="text-[11px] font-medium text-amber-700">
+                        {t("onlineExams.take.roughWorkNotSubmitted", {
+                          defaultValue:
+                            "Rough work stays on this device and is not submitted with your answer.",
+                        })}
+                      </p>
                     </div>
                   )}
                 </div>
@@ -1176,6 +1228,10 @@ export default function TakeOnlineExamPage() {
             onNext={goNextQuestion}
             onFinish={() => setReviewOpen(true)}
             submitting={submitting}
+            onBack={goPreviousQuestion}
+            canGoBack={currentIndex > 0}
+            onSkip={() => void skipQuestion()}
+            canSkip={!currentAnswered}
           />
         </div>
       </div>

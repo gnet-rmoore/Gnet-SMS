@@ -229,6 +229,12 @@ export const onlineExamApi = {
   appealScore: (attemptId: string, reason: string) =>
     api.post(`/api/exam-attempts/${attemptId}/score-appeal`, { reason }),
 
+  /** Audited bulk rescore (admins). Dry run previews before/after. */
+  rescoreExam: (
+    examId: string,
+    data: { attemptIds?: string[]; all?: boolean; reason: string; dryRun?: boolean }
+  ) => api.post(`/api/exams/${examId}/rescore`, data),
+
   getExamPreview: (examId: string) => api.get(`/api/exams/${examId}/online-preview`),
 
   scoreExamPreview: (
@@ -316,7 +322,7 @@ export const onlineExamApi = {
     api.get(`/api/exams/${examId}/retake-eligibility`) as Promise<RetakeEligibility>,
 
   // Gradebook push
-  pushToGradebook: (examId: string, data: { attemptId?: string; pushAll?: boolean; dryRun?: boolean; force?: boolean }) =>
+  pushToGradebook: (examId: string, data: { attemptId?: string; pushAll?: boolean; dryRun?: boolean; force?: boolean; reason?: string; cursor?: string; limit?: number }) =>
     api.post(`/api/exams/${examId}/push-to-gradebook`, data),
 
   // Manual essay marking (null resets to pending)

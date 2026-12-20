@@ -88,23 +88,27 @@ export default function OnlineExamProctorPage() {
     if (!examId) return;
     setPushingToGradebook(true);
     try {
-      const result = await onlineExamApi.pushToGradebook(examId, { pushAll: true });
-      const pushed = result?.pushed ?? 0;
-      const skipped = result?.skipped ?? 0;
-      const failedCount = result?.failed ?? 0;
-      if (result && ("pushed" in result || "skipped" in result || "failed" in result)) {
-        // A push with failures is not a success.
-        showToast(
-          t("onlineExams.proctor.pushToGradebookSummary", {
-            pushed,
-            skipped,
-            failed: failedCount,
-          }),
-          failedCount > 0 ? "error" : skipped > 0 ? "info" : "success"
-        );
-      } else {
-        showToast(t("onlineExams.proctor.pushToGradebookSuccess", { count: pushed }), "success");
+      // The server pages the push so a large cohort cannot hit the gateway
+      // timeout; keep following nextCursor.
+      let cursor: string | undefined;
+      let pushed = 0;
+      let skipped = 0;
+      let failedCount = 0;
+      for (let round = 0; round < 50; round += 1) {
+        const result = await onlineExamApi.pushToGradebook(examId, {
+          pushAll: true,
+          cursor,
+        });
+        pushed += result?.pushed ?? 0;
+        skipped += result?.skipped ?? 0;
+        failedCount += result?.failed ?? 0;
+        cursor = result?.nextCursor ?? undefined;
+        if (!cursor) break;
       }
+      showToast(
+        t("onlineExams.proctor.pushToGradebookSummary", { pushed, skipped, failed: failedCount }),
+        failedCount > 0 ? "error" : skipped > 0 ? "info" : "success"
+      );
     } catch (err: any) {
       showToast(t("onlineExams.proctor.pushToGradebookFailed", { error: err?.message }), "error");
     } finally {

@@ -7,7 +7,9 @@ import {
   orderChoicesForAttempt,
   orderQuestionsForAttempt,
   relabelChoices,
+  resolveShuffleFlags,
   seededShuffle,
+  shuffleModeFor,
 } from "../services/academic/src/lib/examShuffle.ts";
 
 let failed = 0;
@@ -72,6 +74,29 @@ check(
   attemptSeed({ id: "attempt-1", shuffleSeed: null }) === "attempt-1" &&
     attemptSeed({ id: "attempt-1", shuffleSeed: "seed-9" }) === "seed-9",
   "the persisted seed wins, the attempt id is the fallback"
+);
+
+// The attempt's stored mode wins over later exam-setting changes.
+check(shuffleModeFor({ shuffleQuestions: true, shuffleChoices: false }) === "Q", "mode Q");
+check(shuffleModeFor({ shuffleQuestions: true, shuffleChoices: true }) === "QC", "mode QC");
+check(shuffleModeFor({}) === null, "no shuffle, no mode");
+const stored = resolveShuffleFlags({
+  attemptMode: "C",
+  examShuffleQuestions: true,
+  examShuffleChoices: true,
+});
+check(
+  stored.shuffleQuestions === false && stored.shuffleChoices === true,
+  "the attempt's stored mode wins over the exam's current flags"
+);
+const fallback = resolveShuffleFlags({
+  attemptMode: null,
+  examShuffleQuestions: true,
+  examShuffleChoices: false,
+});
+check(
+  fallback.shuffleQuestions === true && fallback.shuffleChoices === false,
+  "older attempts fall back to the exam flags"
 );
 
 if (failed) {

@@ -103,6 +103,24 @@ check(
   "the grade entry panel sends the resolved structure column (G-04 SPA half)"
 );
 
+// U-04/U-05/U-07: kiosk affordances.
+check(
+  takePage.includes("roughWorkNotSubmitted"),
+  "rough work is explicitly not submitted (U-04)"
+);
+check(
+  takePage.includes("skipQuestion") &&
+    takePage.includes("goPreviousQuestion") &&
+    read("src/features/online-exam/KioskUI.tsx").includes("onSkip") &&
+    read("src/features/online-exam/KioskUI.tsx").includes("onBack"),
+  "the kiosk can go back and skip with a confirmation (U-05)"
+);
+check(
+  takePage.includes('window.addEventListener("online"') &&
+    takePage.includes("unsavedCount"),
+  "unsynced answers are retried on reconnect and shown as unsaved (U-07)"
+);
+
 // U-14: one reason vocabulary on every surface.
 check(retakeReasonLabel("NO_RETAKE_POLICY")?.key === "onlineExams.retake.reason.disabled", "policy reason");
 check(retakeReasonLabel("MAX_RETAKES_REACHED")?.key === "onlineExams.retake.reason.maxReached", "max reason");

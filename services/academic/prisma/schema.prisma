@@ -560,6 +560,8 @@ model ExamAttempt {
   examScheduleId        String?
   /// Seed for the per-attempt deterministic shuffle (null = no shuffle)
   shuffleSeed           String?
+  /// Which parts were shuffled at start: "Q", "C" or "QC" (null = none)
+  shuffleMode           String?
   /// Points deducted from the final score after a proctor-approved reset
   penaltyPoints         Float           @default(0)
   /// How many times a proctor reopened this attempt

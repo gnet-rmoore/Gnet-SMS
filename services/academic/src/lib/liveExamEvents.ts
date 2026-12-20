@@ -9,10 +9,12 @@ export type LiveExamEvent =
   | { type: "attempt.final"; payload: { examId: string; attemptId: string; studentId: string; finalAt: Date; autoSubmitted: boolean } }
   | { type: "attempt.disconnected"; payload: { examId: string; attemptId: string; studentId: string; at: Date } }
   | { type: "attempt.reconnected"; payload: { examId: string; attemptId: string; studentId: string; at: Date } }
-  | { type: "attempt.warning"; payload: { examId: string; attemptId: string; message: string; at: Date } }
+  | { type: "attempt.warning"; payload: { examId: string; attemptId: string; message: string; warningCount?: number; at: Date } }
   | { type: "attempt.flagged"; payload: { examId: string; attemptId: string; flagged: boolean; note?: string } }
   | { type: "attempt.extended"; payload: { examId: string; attemptId: string; endsAt: Date; extraMinutes: number } }
   | { type: "attempt.force_submitted"; payload: { examId: string; attemptId: string; at: Date } }
+  | { type: "attempt.reset"; payload: { examId: string; attemptId: string; penaltyPoints?: number; endsAt?: Date } }
+  | { type: "attempt.rapid_guess"; payload: { examId: string; attemptId: string; rapidGuessCount?: number } }
   | { type: "attempt.integrity"; payload: { examId: string; attemptId: string; studentId: string; note: string; concurrentSessionCount?: number } }
   | { type: "screen.frame"; payload: { examId: string; attemptId: string; storageKey: string; capturedAt: Date } };
 

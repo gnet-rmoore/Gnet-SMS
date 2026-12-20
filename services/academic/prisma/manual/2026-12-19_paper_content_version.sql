@@ -50,7 +50,8 @@ ALTER TABLE academic."Exam"
   ADD COLUMN IF NOT EXISTS "shuffleChoices" boolean NOT NULL DEFAULT false;
 
 ALTER TABLE academic."ExamAttempt"
-  ADD COLUMN IF NOT EXISTS "shuffleSeed" text;
+  ADD COLUMN IF NOT EXISTS "shuffleSeed" text,
+  ADD COLUMN IF NOT EXISTS "shuffleMode" text;
 
 -- F-03: student score appeals.
 CREATE TABLE IF NOT EXISTS academic."ExamScoreAppeal" (

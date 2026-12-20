@@ -509,7 +509,7 @@ export const Exams = () => {
                 initial={{ opacity: 0, y: 15 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2, delay: Math.min(index * 0.05, 0.3) }}
-                className={`group ${cardShell} overflow-hidden`}
+                className={`group ${cardShell}`}
               >
                 <div className="p-6 sm:p-8 space-y-5">
                   <div className="flex items-start justify-between gap-3">
