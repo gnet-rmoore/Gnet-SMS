@@ -168,7 +168,7 @@ jobs:
                   dc logs --no-color --tail=100 academic api-gateway || true
                   echo '=== academic inspect ==='
                   docker inspect --format '{{json .State}}' gnet-sms-academic-1 || true
-                  unhealthy=\$(for cid in \$(dc ps -aq); do docker inspect --format '{{.Name}}={{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}}' \"\$cid\" 2>/dev/null; done | grep -Ev '=(running)/(healthy|n/a)\$' || true)
+                  unhealthy=\$(for cid in \$(dc ps -aq); do docker inspect --format '{{.Name}}={{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}}(exit {{.State.ExitCode}})' \"\$cid\" 2>/dev/null; done | grep -Ev '=(running)/(healthy|n/a)\(exit 0\)\$|=exited/n/a\(exit 0\)\$' || true)
                   echo \"::error::compose up failed after 5 attempts. Not healthy: \${unhealthy:-unknown}\"
                   exit 1
                 fi
