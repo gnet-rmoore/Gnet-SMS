@@ -502,7 +502,25 @@ function createApiProxy(timeoutMs: number) {
       },
       error: (err, req, res) => {
         console.error("[gateway] proxy error:", err.message);
-        if (!res.headersSent) res.status(502).json({ error: "Bad gateway" });
+        // `res` is the client response unless the connection already dropped,
+        // in which case http-proxy-middleware hands us the raw socket.
+        if ("headersSent" in res && !res.headersSent) {
+          // 503, not 502: the edge only rewrites 502/504, so the real reason
+          // reaches the client instead of "API gateway unavailable".
+          const body = JSON.stringify({
+            error: "Upstream service unavailable",
+            code: "UPSTREAM_UNAVAILABLE",
+          });
+          res.writeHead(503, {
+            "Content-Type": "application/json",
+            "Content-Length": Buffer.byteLength(body),
+          });
+          res.end(body);
+          return;
+        }
+        // Never leave the client (and nginx) waiting on a half-sent body:
+        // abort the connection instead of hanging until the read timeout.
+        res.destroy();
       },
     },
   });

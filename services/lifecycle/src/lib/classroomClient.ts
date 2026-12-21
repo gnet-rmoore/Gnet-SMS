@@ -1,3 +1,5 @@
+import { fetchWithTimeout } from "./fetchTimeout";
+
 const CLASSROOM_URL = process.env.CLASSROOM_URL || "http://localhost:3014";
 const ACADEMIC_URL = process.env.ACADEMIC_URL || "http://localhost:3015";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
@@ -10,7 +12,7 @@ function headers() {
 
 export async function listSchoolClassrooms(schoolId: string): Promise<ClassroomRef[]> {
   try {
-    const res = await fetch(`${CLASSROOM_URL}/api/internal/schools/${schoolId}/classrooms`, {
+    const res = await fetchWithTimeout(`${CLASSROOM_URL}/api/internal/schools/${schoolId}/classrooms`, {
       headers: headers(),
     });
     if (!res.ok) return [];
@@ -25,7 +27,7 @@ export async function listClassroomMembers(
   classroomId: string
 ): Promise<Array<{ userId: string; role: string }>> {
   try {
-    const res = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members`, {
+    const res = await fetchWithTimeout(`${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members`, {
       headers: headers(),
     });
     if (!res.ok) return [];
@@ -44,7 +46,7 @@ export async function listClassroomMembers(
 export async function listClassroomMembersStrict(
   classroomId: string
 ): Promise<Array<{ userId: string; role: string }>> {
-  const res = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members`, {
+  const res = await fetchWithTimeout(`${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members`, {
     headers: headers(),
   });
   if (!res.ok) {
@@ -74,7 +76,7 @@ export async function getHomeroomPlacedStudentIds(schoolId: string): Promise<Set
 }
 
 export async function addClassroomMember(classroomId: string, userId: string, role = "STUDENT") {
-  const res = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members`, {
+  const res = await fetchWithTimeout(`${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members`, {
     method: "POST",
     headers: headers(),
     body: JSON.stringify({ userId, role }),
@@ -86,7 +88,7 @@ export async function addClassroomMember(classroomId: string, userId: string, ro
 }
 
 /** Capacity-checked, idempotent student seat claim used by admissions enrollment. */
-export async function claimStudentSeat(classroomId: string, userId: string) {  const res = await fetch(
+export async function claimStudentSeat(classroomId: string, userId: string) {  const res = await fetchWithTimeout(
     `${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members/claim`,
     {
       method: "POST",
@@ -108,7 +110,7 @@ export async function claimStudentSeat(classroomId: string, userId: string) {  c
 
 /** Release a student's seat in a homeroom (used when transferring between class groups). */
 export async function removeStudentSeat(classroomId: string, userId: string) {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members/${userId}`,
     { method: "DELETE", headers: headers() }
   );
@@ -145,7 +147,7 @@ export async function getTeacherClassrooms(
     schoolId,
     roles: "TEACHER,CO_TEACHER",
   });
-  const res = await fetch(`${CLASSROOM_URL}/api/internal/classrooms?${query}`, {
+  const res = await fetchWithTimeout(`${CLASSROOM_URL}/api/internal/classrooms?${query}`, {
     headers: headers(),
   });
   if (!res.ok) {
@@ -162,7 +164,7 @@ export async function fetchGradeLevelsForSchool(
   schoolId: string
 ): Promise<Array<{ id: string; name: string }>> {
   try {
-    const res = await fetch(`${ACADEMIC_URL}/api/internal/schools/${schoolId}/grade-levels`, {
+    const res = await fetchWithTimeout(`${ACADEMIC_URL}/api/internal/schools/${schoolId}/grade-levels`, {
       headers: headers(),
     });
     if (!res.ok) return [];
@@ -212,7 +214,7 @@ export async function resolveStudentNextGrade(
     const query = currentGradeLevelId
       ? `?gradeLevelId=${encodeURIComponent(currentGradeLevelId)}`
       : "";
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${ACADEMIC_URL}/api/internal/schools/${schoolId}/promotion/students/${studentUserId}/next-grade${query}`,
       { headers: headers() }
     );
@@ -233,7 +235,7 @@ export async function resolveStudentNextGrade(
 
 export async function getClassroomById(id: string): Promise<ClassroomRef | null> {
   try {
-    const res = await fetch(`${CLASSROOM_URL}/api/internal/classrooms/${id}`, {
+    const res = await fetchWithTimeout(`${CLASSROOM_URL}/api/internal/classrooms/${id}`, {
       headers: headers(),
     });
     if (res.status === 404) return null;
@@ -253,7 +255,7 @@ export async function assertClassroomTeacherAccess(
   if (!classroom) return false;
   if (classroom.ownerTeacherId === userId) return true;
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${CLASSROOM_URL}/api/internal/classrooms/${classroomId}/members`,
       { headers: headers() }
     );
@@ -286,7 +288,7 @@ export async function checkInstructionalDay(
   date: string
 ): Promise<{ instructional: boolean; reason?: string | null; title?: string | null } | null> {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${ACADEMIC_URL}/api/internal/schools/${schoolId}/instructional-day?date=${encodeURIComponent(date)}`,
       { headers: headers() }
     );
@@ -307,7 +309,7 @@ export async function upsertAttendanceCalendarEvent(payload: {
   createdById?: string;
 }): Promise<void> {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${ACADEMIC_URL}/api/internal/schools/${payload.schoolId}/calendar/attendance-event`,
       {
         method: "POST",

@@ -1,4 +1,6 @@
 /** Same Turnstile verify as Identity — keep in sync. */
+import { fetchWithTimeout } from "./fetchTimeout";
+
 function isProduction(): boolean {
   return process.env.NODE_ENV === "production";
 }
@@ -42,7 +44,7 @@ export async function verifyCaptchaToken(
     const body = new URLSearchParams({ secret, response: t });
     if (remoteIp && remoteIp !== "unknown") body.set("remoteip", remoteIp);
 
-    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+    const res = await fetchWithTimeout("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),

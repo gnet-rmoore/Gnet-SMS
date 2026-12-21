@@ -6,6 +6,8 @@
  * Lifecycle does NOT own the User table, so it now calls Identity's internal API
  * instead of writing those rows itself.
  */
+import { fetchWithTimeout } from "./fetchTimeout";
+
 const IDENTITY_URL =
   process.env.IDENTITY_URL || process.env.MONOLITH_URL || "http://localhost:3011";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
@@ -46,7 +48,7 @@ export async function findOrCreateIdentityUser(data: {
   feeCohort?: string | null;
   stream?: string | null;
 }): Promise<IdentityUserRef & { created?: boolean }> {
-  const res = await fetch(`${IDENTITY_URL}/api/internal/users/find-or-create`, {
+  const res = await fetchWithTimeout(`${IDENTITY_URL}/api/internal/users/find-or-create`, {
     method: "POST",
     headers: internalHeaders(),
     body: JSON.stringify({
@@ -63,7 +65,7 @@ export async function findOrCreateIdentityUser(data: {
 
 /** Create a ParentStudent link in Identity (idempotent). */
 export async function linkParentStudent(parentId: string, studentId: string): Promise<void> {
-  const res = await fetch(`${IDENTITY_URL}/api/internal/parent-links`, {
+  const res = await fetchWithTimeout(`${IDENTITY_URL}/api/internal/parent-links`, {
     method: "POST",
     headers: internalHeaders(),
     body: JSON.stringify({ parentId, studentId }),
@@ -82,7 +84,7 @@ export async function revealTemporaryPassword(
   schoolId: string
 ): Promise<{ userId: string; email: string; temporaryPassword: string } | null> {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${IDENTITY_URL}/api/internal/users/${encodeURIComponent(userId)}/temporary-password/reveal`,
       {
         method: "POST",
@@ -99,7 +101,7 @@ export async function revealTemporaryPassword(
 
 export async function getIdentityUser(id: string): Promise<IdentityUserRef | null> {
   try {
-    const res = await fetch(`${IDENTITY_URL}/api/internal/users/${id}`, {
+    const res = await fetchWithTimeout(`${IDENTITY_URL}/api/internal/users/${id}`, {
       headers: internalHeaders(),
     });
     if (res.status === 404) return null;
@@ -112,7 +114,7 @@ export async function getIdentityUser(id: string): Promise<IdentityUserRef | nul
 
 export async function getSchoolStudentTotal(schoolId: string): Promise<number> {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${IDENTITY_URL}/api/internal/schools/${schoolId}/students?page=1&pageSize=1`,
       { headers: internalHeaders() }
     );
@@ -154,7 +156,7 @@ export async function getSchoolAdmissionPolicy(schoolId: string): Promise<{
   };
 } | null> {
   try {
-    const res = await fetch(`${IDENTITY_URL}/api/internal/schools/${schoolId}/admission-policy`, {
+    const res = await fetchWithTimeout(`${IDENTITY_URL}/api/internal/schools/${schoolId}/admission-policy`, {
       headers: internalHeaders(),
     });
     if (res.status === 404) return null;
@@ -174,7 +176,7 @@ export async function getPublicSchoolBySlug(slug: string): Promise<{
   admissionPolicy?: Record<string, unknown> | null;
 } | null> {
   try {
-    const res = await fetch(`${IDENTITY_URL}/api/public/schools/${encodeURIComponent(slug)}`, {
+    const res = await fetchWithTimeout(`${IDENTITY_URL}/api/public/schools/${encodeURIComponent(slug)}`, {
       headers: internalHeaders(),
     });
     if (!res.ok) return null;
@@ -203,7 +205,7 @@ export async function verifyReturningStudent(
   address: string | null;
   feeCohort: string | null;
 }> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `${IDENTITY_URL}/api/internal/schools/${schoolId}/students/verify-returning`,
     {
       method: "POST",
@@ -243,7 +245,7 @@ export async function getIdentityUsersMap(
 /** Child user ids linked to a parent (Identity ParentStudent). */
 export async function getParentChildIds(parentId: string): Promise<string[]> {
   try {
-    const res = await fetch(`${IDENTITY_URL}/api/internal/parents/${parentId}/children`, {
+    const res = await fetchWithTimeout(`${IDENTITY_URL}/api/internal/parents/${parentId}/children`, {
       headers: internalHeaders(),
     });
     if (!res.ok) return [];
@@ -260,7 +262,7 @@ export async function getParentChildIds(parentId: string): Promise<string[]> {
 /** Parent user ids linked to a student (Identity ParentStudent). */
 export async function getStudentParentIds(studentId: string): Promise<string[]> {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${IDENTITY_URL}/api/internal/students/${encodeURIComponent(studentId)}/parents`,
       { headers: internalHeaders() }
     );
@@ -297,7 +299,7 @@ export type IdentitySchoolRef = {
 
 export async function getIdentitySchool(schoolId: string): Promise<IdentitySchoolRef | null> {
   try {
-    const res = await fetch(`${IDENTITY_URL}/api/internal/schools/${schoolId}`, {
+    const res = await fetchWithTimeout(`${IDENTITY_URL}/api/internal/schools/${schoolId}`, {
       headers: internalHeaders(),
     });
     if (!res.ok) return null;
@@ -322,7 +324,7 @@ async function admissionsEntitled(schoolId: string): Promise<boolean> {
   const cached = admissionsEntitlementCache.get(schoolId);
   if (cached && cached.expiresAt > Date.now()) return cached.entitled;
   try {
-    const res = await fetch(`${IDENTITY_URL}/api/internal/schools/${schoolId}/entitlements`, {
+    const res = await fetchWithTimeout(`${IDENTITY_URL}/api/internal/schools/${schoolId}/entitlements`, {
       headers: internalHeaders(),
     });
     if (!res.ok) throw new Error(`entitlements ${res.status}`);
@@ -396,7 +398,7 @@ export async function lookupSchoolUserByEmail(
   email: string
 ): Promise<IdentityUserRef | null> {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${IDENTITY_URL}/api/internal/schools/${schoolId}/users/lookup?email=${encodeURIComponent(email)}`,
       { headers: internalHeaders() }
     );
@@ -413,7 +415,7 @@ export async function getUsersByRoles(
   roles: string[]
 ): Promise<IdentityUserRef[]> {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `${IDENTITY_URL}/api/internal/schools/${schoolId}/users?roles=${encodeURIComponent(roles.join(","))}`,
       { headers: internalHeaders() }
     );

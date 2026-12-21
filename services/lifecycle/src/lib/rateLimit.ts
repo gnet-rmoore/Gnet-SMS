@@ -28,6 +28,8 @@ async function getRedis(): Promise<any | null> {
     redisClient = new Redis(url, {
       maxRetriesPerRequest: 1,
       lazyConnect: true,
+      // A hung Redis command must not hold an admission request open.
+      commandTimeout: 5000,
       // Fail fast when Redis is down; the memory limiter covers the gap.
       connectTimeout: 2000,
       enableOfflineQueue: false,
