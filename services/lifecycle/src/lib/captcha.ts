@@ -8,16 +8,23 @@ export function captchaConfigured(): boolean {
 }
 
 /**
- * A production deployment without CAPTCHA_SECRET is misconfigured, not
- * "CAPTCHA disabled": public endpoints must fail closed instead of silently
- * accepting every submission (A-16).
+ * True when production has no Turnstile secret. Kept for diagnostics only:
+ * CAPTCHA is an optional abuse control, so a missing secret is a warning, not
+ * a reason to reject every public submission.
  */
 export function captchaMisconfigured(): boolean {
   return isProduction() && !captchaConfigured();
 }
 
+/**
+ * CAPTCHA is enforced only when it is configured (CAPTCHA_SECRET set), which
+ * matches the Identity service and the documented .env contract. Treating an
+ * unset secret as "required" in production returned a 503 for every public
+ * application; the edge renders 503 as "API gateway unavailable", so the
+ * public admission page could never be submitted.
+ */
 export function captchaRequired(): boolean {
-  return captchaConfigured() || captchaMisconfigured();
+  return captchaConfigured();
 }
 
 export type CaptchaResult = { ok: boolean; error?: string; unavailable?: boolean };
@@ -27,12 +34,7 @@ export async function verifyCaptchaToken(
   remoteIp?: string
 ): Promise<CaptchaResult> {
   if (!captchaRequired()) return { ok: true };
-  const secret = process.env.CAPTCHA_SECRET?.trim();
-  if (!secret) {
-    // Production only (captchaRequired is false elsewhere without a secret).
-    console.error("[captcha] CAPTCHA_SECRET is unset in production; refusing public submission.");
-    return { ok: false, error: "CAPTCHA verification unavailable", unavailable: true };
-  }
+  const secret = process.env.CAPTCHA_SECRET!.trim();
   const t = String(token || "").trim();
   if (!t) return { ok: false, error: "CAPTCHA required" };
 

@@ -65,6 +65,7 @@ jobs:
           docker pull "$cache" || true
           docker build \
             --build-arg BUILDKIT_INLINE_CACHE=1 \
+            --build-arg VITE_TURNSTILE_SITE_KEY="${{ vars.VITE_TURNSTILE_SITE_KEY }}" \
             --cache-from "$cache" \
             -t "$image" -f Dockerfile.frontend .
           docker push "$image"

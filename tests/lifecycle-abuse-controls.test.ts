@@ -1,6 +1,6 @@
 /**
- * Lifecycle abuse controls (A-16): CAPTCHA fails closed in production and the
- * shared limiter falls back to the in-process limiter without Redis.
+ * Lifecycle abuse controls (A-16): CAPTCHA is enforced only when configured
+ * and the shared limiter falls back to the in-process limiter without Redis.
  * Run: npx tsx tests/lifecycle-abuse-controls.test.ts
  */
 import {
@@ -52,17 +52,17 @@ async function run() {
   check(devResolved, "dev without a secret does not throw");
 
   process.env.NODE_ENV = "production";
-  check(captchaMisconfigured(), "production without a secret is misconfigured");
-  check(captchaRequired(), "production without a secret requires CAPTCHA");
-  const unavailable = await verifyCaptchaToken("some-token");
-  check(
-    unavailable.ok === false && unavailable.unavailable === true,
-    "production without a secret refuses verification"
-  );
-  check(
-    await rejectsWith(() => assertCaptcha("some-token"), 503, "CAPTCHA_UNAVAILABLE"),
-    "production without a secret throws 503 CAPTCHA_UNAVAILABLE"
-  );
+  check(captchaMisconfigured(), "production without a secret is reported as misconfigured");
+  check(!captchaRequired(), "production without a secret does not require CAPTCHA");
+  const prodNoSecret = await verifyCaptchaToken("some-token");
+  check(prodNoSecret.ok === true, "production without a secret allows submissions");
+  let prodResolved = true;
+  try {
+    await assertCaptcha("some-token");
+  } catch {
+    prodResolved = false;
+  }
+  check(prodResolved, "production without a secret does not throw");
 
   process.env.CAPTCHA_SECRET = "test-secret";
   check(!captchaMisconfigured(), "production with a secret is configured");

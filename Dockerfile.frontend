@@ -22,6 +22,9 @@ RUN npm ci --ignore-scripts
 COPY . .
 ENV NODE_ENV=production
 ENV DATABASE_PROVIDER=postgresql
+# Build-time public config: the Turnstile widget renders only when this is set.
+ARG VITE_TURNSTILE_SITE_KEY=""
+ENV VITE_TURNSTILE_SITE_KEY=$VITE_TURNSTILE_SITE_KEY
 # Placeholder so `prisma generate` (called by `npm run build`) works without a live DB
 ENV DATABASE_URL=postgresql://build:build@localhost:5432/placeholder?schema=public
 RUN npm run build
