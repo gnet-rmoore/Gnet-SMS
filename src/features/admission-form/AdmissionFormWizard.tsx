@@ -250,7 +250,7 @@ export function AdmissionFormWizard({
       (sum, stepErrors) => sum + Object.values(stepErrors || {}).filter(Boolean).length,
       0
     );
-  }, [form, mode]);
+  }, [form, mode, streamEnforcement]);
 
   const stepLabel = (s: AdmissionFormStep) => t(`common:admissionForm.step.${s}`);
   const fieldLabel = (field: keyof AdmissionApplicationForm) =>
