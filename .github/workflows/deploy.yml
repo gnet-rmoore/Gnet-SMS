@@ -122,12 +122,19 @@ jobs:
                   echo 'PARENT_PAC_SECRET_VERSION=1' >> .env
                 fi
                 # lifecycle refuses to boot in production without this secret.
-                if ! grep -Eq '^CHECKOUT_TOKEN_SECRET=.+$' .env; then
+                # The services trim values, so a whitespace-only entry counts as missing.
+                checkout_value=\$(grep -E '^CHECKOUT_TOKEN_SECRET=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]\"\047')
+                if [ -z \"\$checkout_value\" ]; then
                   sed -i '/^CHECKOUT_TOKEN_SECRET=/d' .env
+                  if [ -n \"\$(tail -c 1 .env)\" ]; then echo >> .env; fi
                   checkout_secret=\$(openssl rand -hex 32 2>/dev/null || od -An -tx1 -N32 /dev/urandom | tr -d ' \\n')
                   printf '%s\n' CHECKOUT_TOKEN_SECRET=\${checkout_secret} >> .env
                   unset checkout_secret
+                  echo 'CHECKOUT_TOKEN_SECRET generated in .env'
+                else
+                  echo 'CHECKOUT_TOKEN_SECRET already configured in .env'
                 fi
+                unset checkout_value
                 echo '--- production cleanup (automatic) ---'
                 if ! bash scripts/cleanup-production.sh; then
                   echo '::warning::Production disk is still low after cleanup - check the host'
@@ -189,6 +196,8 @@ jobs:
                   docker inspect --format '{{json .State}}' gnet-sms-academic-1 || true
                   unhealthy=\$(for cid in \$(dc ps -aq); do docker inspect --format '{{.Name}}={{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}n/a{{end}}(exit {{.State.ExitCode}})' \"\$cid\" 2>/dev/null; done | grep -Ev '=(running)/(healthy|n/a)\(exit 0\)\$|=exited/n/a\(exit 0\)\$' || true)
                   lifecycle_tail=\$(docker logs --tail=6 gnet-sms-lifecycle-1 2>&1 | tr '\n' ' ' | cut -c1-500 || true)
+                  lifecycle_env=\$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' gnet-sms-lifecycle-1 2>/dev/null | grep -E '^(CHECKOUT_TOKEN_SECRET|APPLICATION_TOKEN_SECRET)=' | sed 's/=.*/=<set>/' | tr '\n' ' ' || true)
+                  echo \"lifecycle signing env: \${lifecycle_env:-NOT SET}\"
                   echo \"::error::compose up failed after 5 attempts. Not healthy: \${unhealthy:-unknown}. Lifecycle: \${lifecycle_tail:-no logs}\"
                   exit 1
                 fi
