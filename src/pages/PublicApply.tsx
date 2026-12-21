@@ -62,6 +62,7 @@ export default function PublicApplyPage() {
   const [form, setForm] = React.useState<AdmissionApplicationForm>(emptyAdmissionApplicationForm);
   const [website, setWebsite] = React.useState("");
   const [captchaToken, setCaptchaToken] = React.useState("");
+  const [captchaNonce, setCaptchaNonce] = React.useState(0);
   const captchaRequired = captchaEnabledOnClient();
   const [locale, setLocale] = React.useState<AppLocale>(
     () => normalizeLocale(i18n.language) || getStoredLocale() || "en"
@@ -85,8 +86,14 @@ export default function PublicApplyPage() {
         }
         setSchool(data);
         if (data.defaultLocale) {
-          const next = await changeAppLocale(data.defaultLocale);
-          setLocale(next);
+          // Locale is cosmetic: a missing catalog must not leave the form with
+          // an error that only becomes visible on the review step.
+          try {
+            const next = await changeAppLocale(data.defaultLocale);
+            setLocale(next);
+          } catch {
+            /* keep the current locale */
+          }
         }
         if (data.admissionPolicy?.returningApplyEnabled === false) {
           setApplicantType("NEW");
@@ -171,13 +178,17 @@ export default function PublicApplyPage() {
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!school) return;
+    // A returning applicant may submit without a grade; validate the list only
+    // when a grade is required (new applicant) or was actually chosen.
+    const gradeMustBeValid = applicantType === "NEW" || Boolean(form.gradeLevelId);
     if (
-      gradesLoading ||
-      gradesError ||
-      (applicantType === "NEW" && (grades.length === 0 || !grades.some((grade) => grade.id === form.gradeLevelId))) ||
-      (form.gradeLevelId && !grades.some((grade) => grade.id === form.gradeLevelId))
+      gradeMustBeValid &&
+      (gradesLoading || gradesError || !grades.some((grade) => grade.id === form.gradeLevelId))
     ) {
-      setError(gradesError || "Select a valid grade before submitting.");
+      setError(
+        gradesError ||
+          t("public:apply.selectGrade", "Select a valid grade before submitting.")
+      );
       return;
     }
     if (captchaRequired && !captchaToken) {
@@ -225,6 +236,12 @@ export default function PublicApplyPage() {
       setResult(data);
     } catch (err: any) {
       setError(translateApiError(err) || err.message);
+      // Turnstile tokens are single-use: after a failed submit the next attempt
+      // would be rejected as a duplicate, so remount the widget for a fresh one.
+      if (captchaRequired) {
+        setCaptchaToken("");
+        setCaptchaNonce((n) => n + 1);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -759,6 +776,7 @@ export default function PublicApplyPage() {
             finalStepExtra={
               captchaRequired ? (
                 <TurnstileWidget
+                  key={captchaNonce}
                   siteKey={turnstileSiteKey()}
                   onToken={setCaptchaToken}
                   onExpire={() => setCaptchaToken("")}

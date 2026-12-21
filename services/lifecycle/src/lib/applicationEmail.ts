@@ -72,8 +72,18 @@ export function normalizeParentEmails(
     seen.add(`${role}:${value}`);
     out.push({ email: value, role });
   };
-  if (Array.isArray(data)) {
-    for (const entry of data as Array<{ email?: unknown; role?: unknown }>) {
+  // `parentContacts` is persisted as a JSON string; accept both shapes so
+  // callers never silently lose every guardian but the primary email.
+  let source: unknown = data;
+  if (typeof data === "string") {
+    try {
+      source = JSON.parse(data);
+    } catch {
+      source = null;
+    }
+  }
+  if (Array.isArray(source)) {
+    for (const entry of source as Array<{ email?: unknown; role?: unknown }>) {
       const rawRole = String(entry?.role || "").toUpperCase();
       const role: ParentEmailRecipient["role"] =
         rawRole === "FATHER" || rawRole === "MOTHER" || rawRole === "GUARDIAN"

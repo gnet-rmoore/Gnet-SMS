@@ -1,4 +1,6 @@
 /** Internal client for the Academic question bank (entrance question authoring). */
+import { fetchWithTimeout } from "./fetchTimeout";
+
 const ACADEMIC_URL = process.env.ACADEMIC_URL || "http://localhost:3015";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
 
@@ -45,7 +47,7 @@ export async function listQuestionBankItems(
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") search.set(key, String(value));
   }
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `${ACADEMIC_URL}/api/internal/schools/${encodeURIComponent(schoolId)}/question-bank?${search.toString()}`,
     { headers: headers() }
   );
@@ -58,7 +60,7 @@ export async function getQuestionBankItem(
   schoolId: string,
   itemId: string
 ): Promise<QuestionBankItem> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `${ACADEMIC_URL}/api/internal/schools/${encodeURIComponent(schoolId)}/question-bank/${encodeURIComponent(itemId)}`,
     { headers: headers() }
   );
@@ -78,7 +80,7 @@ export async function createQuestionBankItems(
     visibility?: "PRIVATE" | "SHARED";
   }
 ): Promise<QuestionBankItem[]> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `${ACADEMIC_URL}/api/internal/schools/${encodeURIComponent(schoolId)}/question-bank`,
     { method: "POST", headers: headers(), body: JSON.stringify(payload) }
   );

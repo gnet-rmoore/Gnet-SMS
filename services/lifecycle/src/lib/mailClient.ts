@@ -1,6 +1,8 @@
 /**
  * Send transactional email through Identity's internal mail API.
  */
+import { fetchWithTimeout } from "./fetchTimeout";
+
 const IDENTITY_URL =
   process.env.IDENTITY_URL || process.env.MONOLITH_URL || "http://localhost:3011";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
@@ -23,7 +25,7 @@ export async function sendTransactionalEmail(
   input: TransactionalEmailInput
 ): Promise<{ ok: boolean; provider?: string }> {
   try {
-    const res = await fetch(`${IDENTITY_URL}/api/internal/mail/send`, {
+    const res = await fetchWithTimeout(`${IDENTITY_URL}/api/internal/mail/send`, {
       method: "POST",
       headers: internalHeaders(),
       body: JSON.stringify({ ...input, sensitive: input.sensitive === true }),
@@ -50,7 +52,7 @@ export async function renderTransactionalEmail(
   vars: Record<string, string>
 ): Promise<RenderedEmail | null> {
   try {
-    const res = await fetch(`${IDENTITY_URL}/api/internal/mail/render`, {
+    const res = await fetchWithTimeout(`${IDENTITY_URL}/api/internal/mail/render`, {
       method: "POST",
       headers: internalHeaders(),
       body: JSON.stringify({ key, locale: locale || "en", vars }),

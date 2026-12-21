@@ -113,6 +113,7 @@ export function AdmissionApplicationFields({
   const nameRequired = mode !== "public-returning";
   const gradeRequired = mode === "staff" || mode === "public-new";
   const parentRequired = mode === "public-new";
+  const todayIso = new Date().toISOString().slice(0, 10);
   const changedSet = React.useMemo(() => new Set(changedFields), [changedFields]);
   const gradeOptions = React.useMemo(
     () => buildGradeOptions(gradeLevels, [f.gradeLevelId]),
@@ -195,6 +196,13 @@ export function AdmissionApplicationFields({
                       value={f[key]}
                       onChange={(e) => set({ [key]: e.target.value })}
                       className={inputCls(key)}
+                      autoComplete={
+                        key === "firstName"
+                          ? "given-name"
+                          : key === "middleName"
+                            ? "additional-name"
+                            : "family-name"
+                      }
                       placeholder={
                         isReturningPublic && key === "firstName"
                           ? t("admissions.manualAdmission.form.placeholder.keepSchoolRecord")
@@ -226,6 +234,8 @@ export function AdmissionApplicationFields({
                   value={f.dob}
                   onChange={(e) => set({ dob: e.target.value })}
                   className={inputCls("dob")}
+                  autoComplete="bday"
+                  max={todayIso}
                 />
                 <FieldError code={errors?.dob} />
               </div>
@@ -340,6 +350,7 @@ export function AdmissionApplicationFields({
                 value={f.address}
                 onChange={(e) => set({ address: e.target.value })}
                 className={cn(inputCls("address"), "resize-y")}
+                autoComplete="street-address"
               />
               <p className="text-xs text-slate-500">
                 {t("admissions.manualAdmission.form.characterCount", { count: f.address.length, max: 500 })}
@@ -376,6 +387,8 @@ export function AdmissionApplicationFields({
                       value={f[key]}
                       onChange={(e) => set({ [key]: e.target.value })}
                       className={inputCls(key)}
+                      inputMode={key.includes("Email") ? "email" : key.includes("Phone") ? "tel" : undefined}
+                      autoComplete={key.includes("Email") ? "email" : key.includes("Phone") ? "tel" : "name"}
                     />
                     <FieldError code={errors?.[key]} />
                   </div>
@@ -393,6 +406,8 @@ export function AdmissionApplicationFields({
                       value={f[key]}
                       onChange={(e) => set({ [key]: e.target.value })}
                       className={inputCls(key)}
+                      inputMode={key.includes("Email") ? "email" : key.includes("Phone") ? "tel" : undefined}
+                      autoComplete={key.includes("Email") ? "email" : key.includes("Phone") ? "tel" : "name"}
                     />
                     <FieldError code={errors?.[key]} />
                   </div>

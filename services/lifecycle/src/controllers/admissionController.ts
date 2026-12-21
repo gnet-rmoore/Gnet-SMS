@@ -572,7 +572,11 @@ export const admissionController = {
         req.body?.token || req.body?.accessToken || req.query.token || req.query.accessToken || ""
       );
       await admissionService.publicDocumentAccess(req.params.id, token);
-      const doc = await admissionService.addDocument(req.params.id, req.body);
+      // Public callers can never attribute an upload to a staff user.
+      const doc = await admissionService.addDocument(req.params.id, {
+        ...req.body,
+        uploadedBy: null,
+      });
       res.status(201).json(doc);
     } catch (err: any) {
       res.status(err.status || 500).json({
@@ -635,7 +639,11 @@ export const admissionController = {
       }
       const token = String(req.body?.token || req.body?.accessToken || "");
       await admissionService.publicDocumentAccess(req.params.id, token);
-      const result = await admissionService.createDocumentUpload(req.params.id, req.body);
+      // Public callers can never attribute an upload to a staff user.
+      const result = await admissionService.createDocumentUpload(req.params.id, {
+        ...req.body,
+        uploadedBy: null,
+      });
       res.json(result);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message, code: err.code });

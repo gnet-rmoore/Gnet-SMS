@@ -1,4 +1,5 @@
 /** Fire-and-forget in-app notification create via Comms internal API. */
+import { fetchWithTimeout } from "./fetchTimeout";
 
 const COMMS_URL = process.env.COMMS_URL || "http://localhost:3017";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
@@ -21,7 +22,7 @@ export type NotifyInAppInput = {
 
 export async function notifyInApp(input: NotifyInAppInput): Promise<void> {
   try {
-    const res = await fetch(`${COMMS_URL}/api/internal/notifications`, {
+    const res = await fetchWithTimeout(`${COMMS_URL}/api/internal/notifications`, {
       method: "POST",
       headers: internalHeaders(),
       body: JSON.stringify(input),
@@ -41,7 +42,7 @@ export async function notifyInApp(input: NotifyInAppInput): Promise<void> {
 export async function notifyInAppMany(inputs: NotifyInAppInput[]): Promise<void> {
   if (!inputs.length) return;
   try {
-    const res = await fetch(`${COMMS_URL}/api/internal/notifications`, {
+    const res = await fetchWithTimeout(`${COMMS_URL}/api/internal/notifications`, {
       method: "POST",
       headers: internalHeaders(),
       body: JSON.stringify({ notifications: inputs }),

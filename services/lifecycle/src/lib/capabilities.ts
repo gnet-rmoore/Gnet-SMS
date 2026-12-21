@@ -3,6 +3,8 @@
  * Prefer JWT `capabilities` when present; otherwise fall back to legacy role lists
  * and optionally resolve via Identity internal API.
  */
+import { fetchWithTimeout } from "./fetchTimeout";
+
 const IDENTITY_URL = process.env.IDENTITY_URL || process.env.MONOLITH_URL || "http://localhost:3011";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
 
@@ -36,7 +38,7 @@ export async function actorHasCapability(
         schoolId: String(actor.schoolId),
         role: actor.role,
       });
-      const res = await fetch(`${IDENTITY_URL}/api/internal/capabilities?${qs}`, {
+      const res = await fetchWithTimeout(`${IDENTITY_URL}/api/internal/capabilities?${qs}`, {
         headers: internalHeaders(),
       });
       if (res.ok) {

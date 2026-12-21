@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { fetchWithTimeout } from "./fetchTimeout";
 
 const FINANCE_URL = process.env.FINANCE_URL || "http://localhost:3016";
 const INTERNAL_TOKEN = process.env.INTERNAL_SERVICE_TOKEN;
@@ -16,7 +17,7 @@ export async function createEntranceFee(data: {
   amount: number;
   dueDate?: string;
 }) {
-  const res = await fetch(`${FINANCE_URL}/api/internal/fees`, {
+  const res = await fetchWithTimeout(`${FINANCE_URL}/api/internal/fees`, {
     method: "POST",
     headers: headers(),
     body: JSON.stringify({
@@ -50,7 +51,7 @@ export async function resolveEntranceFee(data: {
   divisionId?: string | null;
   cohort?: string | null;
 }): Promise<EntranceFeeResolution> {
-  const res = await fetch(`${FINANCE_URL}/api/internal/entrance-fees/resolve`, {
+  const res = await fetchWithTimeout(`${FINANCE_URL}/api/internal/entrance-fees/resolve`, {
     method: "POST",
     headers: headers(),
     body: JSON.stringify({
@@ -103,7 +104,7 @@ export async function resolveOrCreateEntranceFee(data: {
 }
 
 export async function getFee(feeId: string) {
-  const res = await fetch(`${FINANCE_URL}/api/internal/fees/${feeId}`, {
+  const res = await fetchWithTimeout(`${FINANCE_URL}/api/internal/fees/${feeId}`, {
     headers: headers(),
   });
   if (!res.ok) return null;
@@ -112,7 +113,7 @@ export async function getFee(feeId: string) {
 
 /** Relink an application-scoped (placeholder) entrance fee onto the enrolled student. */
 export async function linkFeeToStudent(feeId: string, studentId: string) {
-  const res = await fetch(`${FINANCE_URL}/api/internal/fees/${feeId}/link-student`, {
+  const res = await fetchWithTimeout(`${FINANCE_URL}/api/internal/fees/${feeId}/link-student`, {
     method: "PATCH",
     headers: headers(),
     body: JSON.stringify({ studentId }),
@@ -125,7 +126,7 @@ export async function linkFeeToStudent(feeId: string, studentId: string) {
 
 /** Latest issued payment receipt for a fee (public status surfacing). */
 export async function getFeeReceipt(feeId: string) {
-  const res = await fetch(`${FINANCE_URL}/api/internal/fees/${feeId}/receipt`, {
+  const res = await fetchWithTimeout(`${FINANCE_URL}/api/internal/fees/${feeId}/receipt`, {
     headers: headers(),
   });
   if (!res.ok) return null;

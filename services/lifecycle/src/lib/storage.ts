@@ -8,6 +8,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import crypto from "node:crypto";
+import { fetchWithTimeout } from "./fetchTimeout";
 
 const BUCKET = process.env.S3_BUCKET || "sms-admissions";
 const REGION = process.env.S3_REGION || "us-east-1";
@@ -224,11 +225,15 @@ export async function runVirusScan(storageKey: string): Promise<"CLEAN" | "INFEC
   }
 
   try {
-    const res = await fetch(`${clamUrl.replace(/\/$/, "")}/scan`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: storageKey }),
-    });
+    const res = await fetchWithTimeout(
+      `${clamUrl.replace(/\/$/, "")}/scan`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: storageKey }),
+      },
+      60_000
+    );
     if (!res.ok) {
       console.warn("[storage] ClamAV scan HTTP error:", res.status);
       if (!failOpen) {

@@ -114,6 +114,17 @@ const contacts = normalizeParentEmails(
 );
 assert(contacts.length === 2, "parent contact list keeps father and mother emails");
 assert(contacts[0].role === "FATHER", "parent contacts preserve roles");
+const storedContacts = normalizeParentEmails(
+  JSON.stringify([
+    { email: "father@example.com", role: "FATHER" },
+    { email: "mother@example.com", role: "MOTHER" },
+  ]),
+  "other@example.com"
+);
+assert(
+  storedContacts.length === 2,
+  "parent contacts persisted as a JSON string still yield both guardians"
+);
 
 const entrancePolicy = parseAdmissionPolicy(
   JSON.stringify({

@@ -631,7 +631,11 @@ export function AdmissionFormWizard({
         ) : null}
 
         {isFinalStep ? finalStepExtra : null}
-        {isFinalStep && error ? <div className="text-sm font-medium text-rose-600">{error}</div> : null}
+        {isFinalStep && error ? (
+          <div role="alert" className="text-sm font-medium text-rose-600">
+            {error}
+          </div>
+        ) : null}
       </motion.div>
 
       <div className="sticky bottom-0 -mx-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white/95 px-5 pb-1 pt-4 backdrop-blur sm:-mx-7 sm:px-7 lg:-mx-8 lg:px-8">

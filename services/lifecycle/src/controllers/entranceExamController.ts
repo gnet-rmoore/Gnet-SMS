@@ -13,9 +13,10 @@ async function limited(
   limit: number,
   scope?: string
 ): Promise<boolean> {
-  const bucket = scope
-    ? `exam:${key}:${scope}`
-    : `exam:${key}:${String(req.ip || "unknown")}`;
+  // Always include the caller: a paper-wide bucket alone would throttle every
+  // applicant of the same paper (autosave runs 120x/min per candidate).
+  const caller = String(req.ip || "unknown");
+  const bucket = scope ? `exam:${key}:${scope}:${caller}` : `exam:${key}:${caller}`;
   if (await allowRequestShared(bucket, limit)) return false;
   res.status(429).json({ error: "Too many requests. Try again shortly." });
   return true;

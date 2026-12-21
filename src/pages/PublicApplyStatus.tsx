@@ -84,6 +84,7 @@ export default function PublicApplyStatusPage() {
   const { t } = useTranslation(["public", "pages", "common"]);
 
   const [school, setSchool] = React.useState<{ id: string; name: string } | null>(null);
+  const [schoolError, setSchoolError] = React.useState("");
   const [data, setData] = React.useState<StatusPayload | null>(null);
   const [error, setError] = React.useState("");
   const [loading, setLoading] = React.useState(false);
@@ -100,14 +101,19 @@ export default function PublicApplyStatusPage() {
     if (!slug) return;
     (async () => {
       try {
+        setSchoolError("");
         const res = await fetch(`/api/public/schools/${slug}`);
         const json = await res.json();
-        if (res.ok) setSchool({ id: json.id, name: json.name });
+        if (!res.ok || !json?.id) {
+          setSchoolError(json?.error || t("public:apply.schoolNotFound"));
+          return;
+        }
+        setSchool({ id: json.id, name: json.name });
       } catch {
-        /* optional */
+        setSchoolError(t("public:apply.schoolNotFound"));
       }
     })();
-  }, [slug]);
+  }, [slug, t]);
 
   React.useEffect(() => {
     const saved = loadReference(slug);
@@ -220,6 +226,15 @@ export default function PublicApplyStatusPage() {
             <p className="text-xs font-semibold text-slate-400">{school.name}</p>
           ) : null}
         </div>
+
+        {schoolError ? (
+          <p
+            role="alert"
+            className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700"
+          >
+            {schoolError}
+          </p>
+        ) : null}
 
         {!data ? (
           <form onSubmit={handleLookup} className="space-y-4">
