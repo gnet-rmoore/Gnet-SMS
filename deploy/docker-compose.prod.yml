@@ -63,6 +63,8 @@ services:
       # Required in production: lifecycle refuses to boot without it.
       CHECKOUT_TOKEN_SECRET: ${CHECKOUT_TOKEN_SECRET:?set in .env}
       CHECKOUT_TOKEN_SECRET_PREVIOUS: ${CHECKOUT_TOKEN_SECRET_PREVIOUS:-}
+      # Optional Turnstile secret; public CAPTCHA is enforced only when set.
+      CAPTCHA_SECRET: ${CAPTCHA_SECRET:-}
       S3_PUBLIC_URL: ${S3_PUBLIC_URL:?set in .env}
       S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?set in .env}
       S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set in .env}

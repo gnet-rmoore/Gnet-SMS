@@ -187,6 +187,8 @@ services:
       S3_REGION: ${S3_REGION:-us-east-1}
       REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-false}
       REQUIRE_REGISTRATION_EMAIL_CONFIRM: ${REQUIRE_REGISTRATION_EMAIL_CONFIRM:-true}
+      # Optional Turnstile secret; CAPTCHA is enforced only when set.
+      CAPTCHA_SECRET: ${CAPTCHA_SECRET:-}
       # Seed runs on every boot; the seed is idempotent and only creates the
       # Super Admin if none exists. Set RUN_SEED=false to disable.
       RUN_SEED: ${RUN_SEED:-true}
@@ -218,6 +220,8 @@ services:
       SUPER_ADMIN_JWT_SECRET: local-dev-super-admin-secret-change-me
       INTERNAL_SERVICE_TOKEN: local-dev-internal-service-token-change-me
       CHECKOUT_TOKEN_SECRET: local-dev-checkout-token-secret-change-me
+      # Optional Turnstile secret; public CAPTCHA is enforced only when set.
+      CAPTCHA_SECRET: ${CAPTCHA_SECRET:-}
       IDENTITY_URL: http://identity:3011
       CLASSROOM_URL: http://classroom:3014
       ACADEMIC_URL: http://academic:3015
@@ -488,6 +492,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.frontend
+      args:
+        # Optional Turnstile site key; the CAPTCHA widget renders only when set.
+        VITE_TURNSTILE_SITE_KEY: ${VITE_TURNSTILE_SITE_KEY:-}
     ports:
       - "8080:80"
     depends_on:
