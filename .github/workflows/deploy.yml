@@ -121,6 +121,13 @@ jobs:
                   sed -i '/^PARENT_PAC_SECRET_VERSION=/d' .env
                   echo 'PARENT_PAC_SECRET_VERSION=1' >> .env
                 fi
+                # lifecycle refuses to boot in production without this secret.
+                if ! grep -Eq '^CHECKOUT_TOKEN_SECRET=.+$' .env; then
+                  sed -i '/^CHECKOUT_TOKEN_SECRET=/d' .env
+                  checkout_secret=\$(openssl rand -hex 32 2>/dev/null || od -An -tx1 -N32 /dev/urandom | tr -d ' \\n')
+                  printf '%s\n' CHECKOUT_TOKEN_SECRET=\${checkout_secret} >> .env
+                  unset checkout_secret
+                fi
                 echo '--- production cleanup (automatic) ---'
                 if ! bash scripts/cleanup-production.sh; then
                   echo '::warning::Production disk is still low after cleanup - check the host'
