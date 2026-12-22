@@ -45,6 +45,8 @@ export async function countStudentGradeEntries(studentId: string): Promise<numbe
 export async function fetchSchoolGradeLevelsInternal(schoolId: string) {
   const res = await fetch(`${ACADEMIC_URL}/api/internal/schools/${schoolId}/grade-levels`, {
     headers: internalHeaders(),
+    // The public apply page must not hang on a stalled Academic service.
+    signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
     throw new Error(`Academic grade-levels returned ${res.status}`);

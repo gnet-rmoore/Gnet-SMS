@@ -246,6 +246,32 @@ export async function getClassroomById(id: string): Promise<ClassroomRef | null>
   }
 }
 
+/**
+ * Like getClassroomById, but an outage is reported instead of being conflated
+ * with "classroom does not exist" (which callers turn into a misleading 404).
+ */
+export async function getClassroomByIdStrict(id: string): Promise<ClassroomRef | null> {
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(`${CLASSROOM_URL}/api/internal/classrooms/${id}`, {
+      headers: headers(),
+    });
+  } catch {
+    throw Object.assign(new Error("Classroom service is unavailable"), {
+      status: 503,
+      code: "CLASSROOM_UNAVAILABLE",
+    });
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw Object.assign(new Error("Classroom service is unavailable"), {
+      status: 503,
+      code: "CLASSROOM_UNAVAILABLE",
+    });
+  }
+  return res.json();
+}
+
 /** True if user is owner or TEACHER/CO_TEACHER member of the classroom. */
 export async function assertClassroomTeacherAccess(
   classroomId: string,

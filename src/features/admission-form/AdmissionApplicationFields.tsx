@@ -113,7 +113,13 @@ export function AdmissionApplicationFields({
   const nameRequired = mode !== "public-returning";
   const gradeRequired = mode === "staff" || mode === "public-new";
   const parentRequired = mode === "public-new";
-  const todayIso = new Date().toISOString().slice(0, 10);
+  // Local calendar date (toISOString would be UTC and can be a day ahead).
+  const todayIso = React.useMemo(() => {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+      .toISOString()
+      .slice(0, 10);
+  }, []);
   const changedSet = React.useMemo(() => new Set(changedFields), [changedFields]);
   const gradeOptions = React.useMemo(
     () => buildGradeOptions(gradeLevels, [f.gradeLevelId]),

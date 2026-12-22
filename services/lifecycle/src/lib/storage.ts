@@ -5,6 +5,7 @@ import {
   HeadObjectCommand,
   HeadBucketCommand,
   CreateBucketCommand,
+  DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import crypto from "node:crypto";
@@ -97,9 +98,22 @@ export async function headAdmissionObject(
   } catch (err: any) {
     if (Number(err?.$metadata?.httpStatusCode) === 404) return null;
     throw Object.assign(new Error("Could not verify the uploaded object"), {
-      status: 502,
+      status: 503,
       code: "UPLOAD_VERIFY_FAILED",
     });
+  }
+}
+
+/** Remove an object that failed validation so rejected uploads don't linger. */
+export async function deleteAdmissionObject(storageKey: string): Promise<void> {
+  const key = String(storageKey || "").trim();
+  if (!key) return;
+  const s3 = getClient();
+  if (!s3) return;
+  try {
+    await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+  } catch (err: any) {
+    console.warn("[storage] delete object failed:", err?.message || err);
   }
 }
 
@@ -200,8 +214,13 @@ export function admissionFileUrl(storageKey: string): string {
 }
 
 /**
- * Async virus scan - ClamAV when CLAMAV_URL is set. Without a scanner the
- * upload is refused in production (fail closed unless explicitly allowed).
+ * Async virus scan - ClamAV when CLAMAV_URL is set.
+ *
+ * No scanner configured means the feature is not part of the deployment, so
+ * uploads proceed with a loud warning (same contract as CAPTCHA). Deployments
+ * that require a scanner can set VIRUS_SCAN_REQUIRE_SCANNER=true to block
+ * instead. A configured scanner that is unreachable still honors
+ * VIRUS_SCAN_FAIL_OPEN, so an outage never silently accepts a file.
  */
 export async function runVirusScan(storageKey: string): Promise<"CLEAN" | "INFECTED"> {
   if (process.env.VIRUS_SCAN_FORCE_INFECTED === "true") return "INFECTED";
@@ -215,7 +234,10 @@ export async function runVirusScan(storageKey: string): Promise<"CLEAN" | "INFEC
 
   const clamUrl = process.env.CLAMAV_URL?.trim();
   if (!clamUrl) {
-    if (!failOpen) {
+    console.warn(
+      "[storage] CLAMAV_URL is not set - admission uploads are accepted without a virus scan"
+    );
+    if (process.env.VIRUS_SCAN_REQUIRE_SCANNER === "true") {
       const err: any = new Error("Virus scanning is not configured - upload blocked");
       err.status = 503;
       err.code = "SCAN_UNAVAILABLE";

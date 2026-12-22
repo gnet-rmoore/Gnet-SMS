@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Loader2, Pencil } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { AdmissionApplicationFields } from "./AdmissionApplicationFields";
@@ -116,6 +116,7 @@ export function AdmissionFormWizard({
   streamEnforcement = false,
 }: AdmissionFormWizardProps) {
   const { t } = useTranslation(["pages", "common"]);
+  const reduceMotion = useReducedMotion();
   const total = ADMISSION_FORM_STEPS.length;
   const [stepIndex, setStepIndex] = React.useState(0);
   const [maxVisited, setMaxVisited] = React.useState(0);
@@ -495,9 +496,9 @@ export function AdmissionFormWizard({
 
       <motion.div
         key={step}
-        initial={{ opacity: 0, y: 8 }}
+        initial={reduceMotion ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.18 }}
+        transition={reduceMotion ? { duration: 0 } : { duration: 0.18 }}
         className="space-y-8"
       >
         {stepIndex === 0 && firstStepExtra ? <div className="space-y-8">{firstStepExtra}</div> : null}

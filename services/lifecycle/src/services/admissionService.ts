@@ -6,7 +6,7 @@ import {
   claimStudentSeat,
   removeStudentSeat,
   listClassroomMembersStrict,
-  getClassroomById,
+  getClassroomByIdStrict,
   getHomeroomPlacedStudentIds,
   fetchGradeLevelsForSchool,
   resolveStudentNextGrade,
@@ -164,7 +164,11 @@ function parentContactsFromData(data: any) {
   const push = (email: unknown, role: "FATHER" | "MOTHER" | "GUARDIAN" | "STUDENT") => {
     if (list.length >= MAX_PARENT_CONTACTS) return;
     const value = String(email || "").trim().toLowerCase();
-    if (value && value.includes("@") && !list.some((entry) => entry.email === value)) {
+    if (
+      value &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value) &&
+      !list.some((entry) => entry.email === value)
+    ) {
       list.push({ email: value, role });
     }
   };
@@ -185,7 +189,7 @@ function parentContactsFromData(data: any) {
 }
 
 async function assertClassroomAvailable(schoolId: string, classroomId: string, gradeLevelId?: string | null) {
-  const room = await getClassroomById(classroomId);
+  const room = await getClassroomByIdStrict(classroomId);
   if (!room) {
     throw Object.assign(new Error("Classroom not found"), { status: 404, code: "CLASSROOM_NOT_FOUND" });
   }
@@ -323,7 +327,7 @@ async function formatPublicStatus(app: {
   entranceScheduledAt?: Date | null;
   entranceLocation?: string | null;
   admissionDocuments?: { docType: string; status: string }[];
-}, opts?: { requireEmailVerification?: boolean; minimal?: boolean }) {
+}, opts?: { requireEmailVerification?: boolean; minimal?: boolean; referenceLookup?: boolean }) {
   let fee: {
     id: string;
     status: string | null;
@@ -388,6 +392,15 @@ async function formatPublicStatus(app: {
   } catch (err: any) {
     console.warn("[lifecycle] public entrance summary failed:", err?.message || err);
   }
+  if (entrance && opts?.referenceLookup) {
+    // The reference number is not proof of identity: never hand out the online
+    // exam join link to a reference-only lookup.
+    entrance = {
+      ...entrance,
+      booking: entrance.booking ? { ...entrance.booking, joinUrl: null } : entrance.booking,
+      slots: entrance.slots.map((slot) => ({ ...slot, joinUrl: null })),
+    };
+  }
   let student = null;
   if (app.studentUserId) {
     student = await getIdentityUser(app.studentUserId);
@@ -411,28 +424,31 @@ async function formatPublicStatus(app: {
   });
 
   const emailVerified = verifiedEmails.length > 0;
-  const revealEmailDetails = !opts?.requireEmailVerification || emailVerified;
+  // A reference number alone is not proof of who is asking: reference lookups
+  // never reveal guardian emails, ID numbers, receipts or verified recipients.
+  const revealContactDetails =
+    (!opts?.requireEmailVerification || emailVerified) && !opts?.referenceLookup;
   return {
     id: app.id,
     applicationNumber: app.applicationNumber,
-    studentIdNumber: revealEmailDetails ? app.studentIdNumber : null,
+    studentIdNumber: revealContactDetails ? app.studentIdNumber : null,
     status: app.status,
     studentName: app.studentName,
     gradeLevelName: app.gradeLevelName,
     appliedAt: app.appliedAt,
     documents: documentEligibility.eligible ? (app.admissionDocuments ?? []) : [],
     feePaymentId: app.feePaymentId,
-    parentEmails: revealEmailDetails ? parseParentContacts(app.parentContacts) : [],
+    parentEmails: revealContactDetails ? parseParentContacts(app.parentContacts) : [],
     entrance,
     entranceAvailability: entrance?.availability || null,
     entranceStatus: entrance?.status || "NOT_SCHEDULED",
     entranceBooking: entrance?.booking || null,
     parentEmailVerifiedAt: app.parentEmailVerifiedAt || null,
     emailVerified,
-    verifiedRecipients: revealEmailDetails ? verifiedEmails.map((entry) => entry.email) : [],
+    verifiedRecipients: revealContactDetails ? verifiedEmails.map((entry) => entry.email) : [],
     checkoutToken: app.feePaymentId ? createFeeCheckoutToken(app.id, app.feePaymentId) : null,
     fee,
-    receipt: revealEmailDetails ? receipt : null,
+    receipt: revealContactDetails ? receipt : null,
     documentEligibility,
   };
 }
@@ -961,6 +977,18 @@ export const admissionService = {
     const normalizedGender = String(gender || "").toUpperCase();
     gender = ["MALE", "FEMALE", "OTHER"].includes(normalizedGender) ? normalizedGender : "MALE";
     if (address != null) address = String(address).slice(0, 500);
+    const publicGradeId = String(gradeLevelId || "").trim();
+    if (
+      source === "PUBLIC" &&
+      applicantType === "NEW" &&
+      (!publicGradeId || publicGradeId === "pending-assignment")
+    ) {
+      throw Object.assign(new Error("Grade level is required"), {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        field: "gradeLevelId",
+      });
+    }
     gradeLevelId = String(gradeLevelId || "pending-assignment").slice(0, 100);
     await assertGradeLevelInSchool(schoolId, gradeLevelId);
 
@@ -979,6 +1007,15 @@ export const admissionService = {
 
     const rawStatusToken = crypto.randomBytes(24).toString("hex");
     const parentContacts = parentContactsFromData(data);
+    if (source === "PUBLIC" && parentContacts.length === 0) {
+      // Verification and status links need a real guardian address; the UI
+      // already requires one, but the API must not create dead-end applications.
+      throw Object.assign(new Error("At least one parent or guardian email is required"), {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        field: "parentEmail",
+      });
+    }
     const policy = await loadSchoolPolicy(schoolId);
     let entranceTokenExpiresAt: Date | null = null;
     if (policy.entranceSchedulingEnabled) {
@@ -1032,7 +1069,7 @@ export const admissionService = {
           metadata: {
             source,
             applicantType,
-            returningMatch: applicantType === "RETURNING" ? app.studentUserId : null,
+            returningMatch: applicantType === "RETURNING" ? app.matchedStudentUserId : null,
           },
         });
         return {
@@ -1972,10 +2009,12 @@ export const admissionService = {
           code: "UPLOAD_EXPIRED",
         });
       }
-      const { headAdmissionObject } = await import("../lib/storage");
+      const { headAdmissionObject, deleteAdmissionObject } = await import("../lib/storage");
       const head = await headAdmissionObject(upload.storageKey);
       if (head) {
         if (head.size != null && head.size > upload.maxSizeBytes) {
+          // Rejected objects must not stay in the bucket.
+          await deleteAdmissionObject(upload.storageKey);
           throw Object.assign(new Error("Document is too large"), {
             status: 400,
             code: "DOCUMENT_TOO_LARGE",
@@ -1983,6 +2022,7 @@ export const admissionService = {
         }
         const headMime = String(head.contentType || "").split(";")[0].trim().toLowerCase();
         if (headMime && headMime !== String(upload.mimeType).toLowerCase()) {
+          await deleteAdmissionObject(upload.storageKey);
           throw Object.assign(new Error("Uploaded file type does not match"), {
             status: 400,
             code: "MIME_MISMATCH",
@@ -2382,7 +2422,7 @@ export const admissionService = {
       include: { admissionDocuments: { select: { docType: true, status: true } } },
     });
     if (!app) throw Object.assign(new Error("Not found"), { status: 404 });
-    return formatPublicStatus(app, { requireEmailVerification: true });
+    return formatPublicStatus(app, { requireEmailVerification: true, referenceLookup: true });
   },
 
   async listPublicClassrooms(slug: string, gradeLevelId?: string | null) {

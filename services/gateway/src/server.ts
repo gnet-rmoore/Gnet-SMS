@@ -103,6 +103,8 @@ const SCHOOL_SUFFIX_TO_SERVICE: Record<string, ServiceKey> = {
   exams: "academic",
   "exam-schedules": "academic",
   "exam-venues": "academic",
+  "exam-score-appeals": "academic",
+  "exam-ungraded-attempts": "academic",
   "online-exams": "academic",
   "question-bank": "academic",
   "exam-papers": "academic",

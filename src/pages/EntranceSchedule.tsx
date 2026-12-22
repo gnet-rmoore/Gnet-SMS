@@ -1,5 +1,5 @@
 import React from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -21,6 +21,8 @@ import {
   PUBLIC_PORTAL_PAGE,
 } from "../lib/publicPortalLayout";
 import { buildStatusUrl } from "../lib/publicApplyStatus";
+import { entrancePath, entranceTokenFromHash } from "../lib/entranceLink";
+import { readJsonBody } from "../lib/httpJson";
 import { alertError, alertSuccess, confirmAction } from "../lib/swal";
 import { canonicalGradeName } from "../features/academics-shared/gradeSubjectLabels";
 
@@ -118,7 +120,8 @@ const weekdayLabels = (days: number[], locale: string) =>
     .join(", ");
 
 export default function EntranceSchedulePage() {
-  const { slug = "", token = "" } = useParams();
+  const { slug = "" } = useParams();
+  const token = entranceTokenFromHash(useLocation().hash);
   const { t, i18n } = useTranslation(["public", "common"]);
   const [data, setData] = React.useState<EntrancePayload | null>(null);
   const [error, setError] = React.useState("");
@@ -144,7 +147,7 @@ export default function EntranceSchedulePage() {
         setData(null);
         return;
       }
-      const json = await res.json();
+      const json = await readJsonBody(res);
       if (!res.ok) {
         throw new Error(translateApiError(json) || json.error || "Could not load entrance dates");
       }
@@ -200,7 +203,7 @@ export default function EntranceSchedulePage() {
         setNotFound(true);
         return;
       }
-      const json = (await res.json()) as MutationResponse;
+      const json = (await readJsonBody(res)) as MutationResponse;
       if (!res.ok || !json.ok) {
         const message = mutationErrorMessage(
           json,
@@ -358,7 +361,7 @@ export default function EntranceSchedulePage() {
             </Link>
             <div className="flex items-center gap-2">
               <Link
-                to={`/entrance/${slug}/${token}/exam`}
+                to={entrancePath(slug, token, { exam: true })}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-bold text-white backdrop-blur-md hover:bg-white/15"
               >
                 {t("public:entrance.takeExam", "Take entrance exam")}

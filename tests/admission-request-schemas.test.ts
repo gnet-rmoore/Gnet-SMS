@@ -41,6 +41,27 @@ check(
   "a normal create payload passes, unknown fields included"
 );
 check(
+  admissionCreateSchema.safeParse({
+    parentEmails: [
+      { email: "father@example.com", role: "FATHER" },
+      { email: "mother@example.com", role: "MOTHER" },
+    ],
+  }).success,
+  "guardian contact objects are accepted"
+);
+check(
+  admissionCreateSchema.safeParse({
+    studentName: "Ama Mensah",
+    address: null,
+    classroomId: null,
+    previousSchool: null,
+    studentIdNumber: null,
+    dob: null,
+    parentPhone: null,
+  }).success,
+  "null optional fields are accepted (clients send null for untouched fields)"
+);
+check(
   !admissionCreateSchema.safeParse({ studentName: "x".repeat(6000) }).success,
   "an oversized string is rejected"
 );

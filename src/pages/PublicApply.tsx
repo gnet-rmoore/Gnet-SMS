@@ -2,11 +2,12 @@ import React from "react";
 import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
-import { GraduationCap, ArrowRight, ArrowLeft, UserPlus, RefreshCw, Ban, FileQuestion, Info, Copy } from "lucide-react";
+import { GraduationCap, ArrowRight, ArrowLeft, UserPlus, RefreshCw, Ban, FileQuestion, Info, Copy, AlertTriangle } from "lucide-react";
 import {
   AdmissionFormWizard,
   buildAdmissionApiPayload,
   emptyAdmissionApplicationForm,
+  isAdmissionFormEmpty,
   type AdmissionApplicationForm,
 } from "../features/admission-form";
 import { LanguageSelect } from "../i18n/LanguageSelect";
@@ -23,6 +24,7 @@ import {
 import { TurnstileWidget } from "../components/TurnstileWidget";
 import { captchaEnabledOnClient, turnstileSiteKey } from "../lib/captcha";
 import { buildStatusUrl, saveReference } from "../lib/publicApplyStatus";
+import { readJsonBody } from "../lib/httpJson";
 import { unwrapItems } from "../lib/apiEnvelope";
 
 type PublicClassroom = {
@@ -31,6 +33,51 @@ type PublicClassroom = {
   gradeLevelName: string | null;
   seatsLeft: number | null;
 };
+
+const DRAFT_PREFIX = "sms:apply-draft";
+
+function draftKey(slug: string | undefined, applicantType: string): string {
+  return `${DRAFT_PREFIX}:${slug || ""}:${applicantType}`;
+}
+
+function loadDraft(
+  slug: string | undefined,
+  applicantType: string
+): AdmissionApplicationForm | null {
+  try {
+    const raw = sessionStorage.getItem(draftKey(slug, applicantType));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    return { ...emptyAdmissionApplicationForm(), ...(parsed as AdmissionApplicationForm) };
+  } catch {
+    return null;
+  }
+}
+
+function saveDraft(
+  slug: string | undefined,
+  applicantType: string,
+  form: AdmissionApplicationForm
+): void {
+  try {
+    if (isAdmissionFormEmpty(form)) {
+      sessionStorage.removeItem(draftKey(slug, applicantType));
+      return;
+    }
+    sessionStorage.setItem(draftKey(slug, applicantType), JSON.stringify(form));
+  } catch {
+    /* quota / private mode */
+  }
+}
+
+function clearDraft(slug: string | undefined, applicantType: string): void {
+  try {
+    sessionStorage.removeItem(draftKey(slug, applicantType));
+  } catch {
+    /* ignore */
+  }
+}
 
 /**
  * Public student application portal (/apply/:slug).
@@ -42,14 +89,18 @@ export default function PublicApplyPage() {
   const { t, i18n } = useTranslation(["public", "common", "errors"]);
   const [school, setSchool] = React.useState<any>(null);
   const [error, setError] = React.useState("");
-  const [gate, setGate] = React.useState<"not_found" | "disabled" | null>(null);
+  const [gate, setGate] = React.useState<"not_found" | "disabled" | "unavailable" | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
+  // A ref guard closes the double-click window before React re-renders the
+  // disabled button; without it a fast double submit creates two applications.
+  const submittingRef = React.useRef(false);
   const [result, setResult] = React.useState<any>(null);
   const [verificationRecipient, setVerificationRecipient] = React.useState("");
   const [verificationCode, setVerificationCode] = React.useState("");
   const [verificationError, setVerificationError] = React.useState("");
   const [verified, setVerified] = React.useState(false);
+  const [detailsPending, setDetailsPending] = React.useState(false);
   const [verifying, setVerifying] = React.useState(false);
   const [resending, setResending] = React.useState(false);
   const [resendMessage, setResendMessage] = React.useState("");
@@ -59,7 +110,9 @@ export default function PublicApplyPage() {
   const [gradesError, setGradesError] = React.useState("");
   const [classrooms, setClassrooms] = React.useState<PublicClassroom[]>([]);
   const [applicantType, setApplicantType] = React.useState<"NEW" | "RETURNING">("NEW");
-  const [form, setForm] = React.useState<AdmissionApplicationForm>(emptyAdmissionApplicationForm);
+  const [form, setForm] = React.useState<AdmissionApplicationForm>(
+    () => loadDraft(slug, "NEW") ?? emptyAdmissionApplicationForm()
+  );
   const [website, setWebsite] = React.useState("");
   const [captchaToken, setCaptchaToken] = React.useState("");
   const [captchaNonce, setCaptchaNonce] = React.useState(0);
@@ -75,9 +128,10 @@ export default function PublicApplyPage() {
       setGate(null);
       try {
         const res = await fetch(`/api/public/schools/${slug}`);
-        const data = await res.json();
+        const data = await readJsonBody(res);
         if (!res.ok) {
-          setGate("not_found");
+          // A gateway/API outage is not "this school does not exist".
+          setGate(res.status >= 500 ? "unavailable" : "not_found");
           throw new Error(translateApiError(data) || data.error || t("public:apply.schoolNotFound"));
         }
         if (!data.admissionPolicy?.publicApplyEnabled) {
@@ -100,6 +154,9 @@ export default function PublicApplyPage() {
         }
         await loadGrades();
       } catch (err: any) {
+        // No gate yet means the request itself failed (network / bad body):
+        // that is an availability problem, not a missing school.
+        setGate((prev) => prev ?? "unavailable");
         setError(translateApiError(err) || err.message);
       } finally {
         setLoading(false);
@@ -114,7 +171,7 @@ export default function PublicApplyPage() {
     setGradesError("");
     try {
       const response = await fetch(`/api/public/schools/${slug}/grade-levels`);
-      const data = await response.json();
+      const data = await readJsonBody(response);
       if (!response.ok) throw new Error(data?.error || "Could not load grades");
       setGrades(unwrapItems(data));
     } catch (err: any) {
@@ -126,6 +183,23 @@ export default function PublicApplyPage() {
   }, [slug]);
 
   const returningEnabled = school?.admissionPolicy?.returningApplyEnabled !== false;
+
+  // Keep a per-applicant-type draft so a refresh or accidental navigation does
+  // not wipe a long 4-step form. Cleared once the application is submitted.
+  React.useEffect(() => {
+    if (result) return;
+    saveDraft(slug, applicantType, form);
+  }, [form, slug, applicantType, result]);
+
+  React.useEffect(() => {
+    if (result || isAdmissionFormEmpty(form)) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [form, result]);
 
   const previousGradeId = React.useRef(form.gradeLevelId);
 
@@ -144,7 +218,7 @@ export default function PublicApplyPage() {
         const params = new URLSearchParams({ gradeLevelId: form.gradeLevelId });
         const response = await fetch(`/api/public/schools/${slug}/classrooms?${params.toString()}`);
         if (!response.ok) return;
-        const data = await response.json();
+        const data = await readJsonBody(response);
         if (active) setClassrooms(unwrapItems<PublicClassroom>(data));
       } catch {
         if (active) setClassrooms([]);
@@ -178,9 +252,10 @@ export default function PublicApplyPage() {
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!school) return;
-    // A returning applicant may submit without a grade; validate the list only
-    // when a grade is required (new applicant) or was actually chosen.
-    const gradeMustBeValid = applicantType === "NEW" || Boolean(form.gradeLevelId);
+    if (submittingRef.current) return;
+    // A returning applicant's grade is resolved server-side; only a new
+    // applicant must have a valid grade from the public list.
+    const gradeMustBeValid = applicantType === "NEW";
     if (
       gradeMustBeValid &&
       (gradesLoading || gradesError || !grades.some((grade) => grade.id === form.gradeLevelId))
@@ -195,6 +270,7 @@ export default function PublicApplyPage() {
       setError(t("public:apply.captchaRequired", "Complete the CAPTCHA check"));
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     setError("");
     try {
@@ -220,11 +296,12 @@ export default function PublicApplyPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await readJsonBody(res);
       if (!res.ok) {
         throw new Error(translateApiError(data) || data.error || t("public:apply.failed"));
       }
       if (slug && data?.applicationNumber) saveReference(slug, data.applicationNumber);
+      clearDraft(slug, applicantType);
       const firstEmail = Array.isArray(data?.parentEmails)
         ? String(data.parentEmails[0]?.email || "")
         : "";
@@ -232,6 +309,7 @@ export default function PublicApplyPage() {
       setVerificationCode("");
       setVerificationError("");
       setVerified(false);
+      setDetailsPending(false);
       setResendMessage("");
       setResult(data);
     } catch (err: any) {
@@ -243,6 +321,7 @@ export default function PublicApplyPage() {
         setCaptchaNonce((n) => n + 1);
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -270,7 +349,7 @@ export default function PublicApplyPage() {
           }),
         }
       );
-      const data = await response.json();
+      const data = await readJsonBody(response);
       if (!response.ok) {
         if (data?.retryAfterSeconds) {
           setResendMessage(
@@ -316,10 +395,11 @@ export default function PublicApplyPage() {
           }),
         }
       );
-      const data = await response.json();
+      const data = await readJsonBody(response);
       if (!response.ok) {
         throw new Error(translateApiError(data) || data.error || t("public:apply.verificationFailed"));
       }
+      setDetailsPending(Boolean(data?.detailsPending));
       setVerified(true);
       setResendMessage("");
     } catch (err: any) {
@@ -383,6 +463,26 @@ export default function PublicApplyPage() {
         />
       );
     }
+    if (gate === "unavailable") {
+      return (
+        <ErrorPageShell
+          langId="public-apply-unavailable-lang"
+          tone="amber"
+          icon={AlertTriangle}
+          code="503"
+          eyebrow={t("public:errorPages.503.eyebrow")}
+          title={t("public:errorPages.503.title")}
+          body={t("public:errorPages.503.body")}
+          hints={[{ icon: Info, text: t("public:errorPages.503.hint") }]}
+          primary={{
+            label: t("public:errorPages.tryAgain"),
+            onClick: () => window.location.reload(),
+          }}
+          secondary={{ to: "/", label: t("public:errorPages.goHome") }}
+          footerNote={t("public:errorPages.footerNote")}
+        />
+      );
+    }
     return (
       <ErrorPageShell
         langId="public-apply-missing-lang"
@@ -442,10 +542,15 @@ export default function PublicApplyPage() {
                   <button
                     type="button"
                     onClick={() => void copyText(result.applicationNumber)}
+                    aria-live="polite"
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    {t("public:apply.copyReference")}
+                    {copyStatus === "copied"
+                      ? t("public:apply.copied", "Copied")
+                      : copyStatus === "failed"
+                        ? t("public:apply.copyFailed", "Copy failed")
+                        : t("public:apply.copyReference")}
                   </button>
                 ) : null}
               </div>
@@ -488,11 +593,17 @@ export default function PublicApplyPage() {
             ) : verified ? (
               <div className="space-y-4" aria-live="polite">
                 <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm font-medium text-emerald-800">
-                  {t(
-                    "public:apply.emailVerified",
-                    "Your email is verified. Application details and the scheduling link have been sent to {{email}}.",
-                    { email: verificationRecipient }
-                  )}
+                  {detailsPending
+                    ? t(
+                        "public:apply.emailVerifiedPending",
+                        "Your email is verified. The details email could not be sent yet - open your status page to see the application and scheduling information.",
+                        { email: verificationRecipient }
+                      )
+                    : t(
+                        "public:apply.emailVerified",
+                        "Your email is verified. Application details and the scheduling link have been sent to {{email}}.",
+                        { email: verificationRecipient }
+                      )}
                 </div>
                 <Link
                   to={buildStatusUrl(slug || "")}
@@ -638,7 +749,7 @@ export default function PublicApplyPage() {
                 type="button"
                 onClick={() => {
                   setApplicantType("NEW");
-                  setForm(emptyAdmissionApplicationForm());
+                  setForm(loadDraft(slug, "NEW") ?? emptyAdmissionApplicationForm());
                   setError("");
                 }}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${
@@ -654,7 +765,7 @@ export default function PublicApplyPage() {
                 type="button"
                 onClick={() => {
                   setApplicantType("RETURNING");
-                  setForm(emptyAdmissionApplicationForm());
+                  setForm(loadDraft(slug, "RETURNING") ?? emptyAdmissionApplicationForm());
                   setError("");
                 }}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${

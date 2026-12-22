@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from "react";
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { useAuthStore } from "./store/authStore";
 import { Layout } from "./components/Layout";
 import { Login } from "./pages/Login";
@@ -9,6 +9,7 @@ import { isSchoolLoginAllowed, buildSchoolUnavailableUrl } from "./lib/schoolUna
 import { scrollAppToTop } from "./lib/scrollToTop";
 import { getPostLoginPath, requiresPasswordChange } from "./lib/postLoginPath";
 import { isImpersonationExpired } from "./lib/impersonation";
+import { entrancePath } from "./lib/entranceLink";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { OfflineGate } from "./components/OfflineGate";
 import { ParentChildProvider } from "./context/ParentChildContext";
@@ -216,6 +217,13 @@ const LogoutAction = () => {
   return <Navigate to="/login" replace />;
 };
 
+// Old entrance links carried the token in the path; keep them working by
+// moving it into the fragment the new pages read.
+const LegacyEntranceRedirect = ({ exam = false }: { exam?: boolean }) => {
+  const { slug = "", token = "" } = useParams();
+  return <Navigate to={entrancePath(slug, token, { exam })} replace />;
+};
+
 export default function App() {
   const { accessToken, user, school, logout, recoverImpersonation } = useAuthStore();
 
@@ -314,8 +322,10 @@ export default function App() {
         <Route path="/invite/:token" element={<InviteAcceptPage />} />
         <Route path="/apply/:slug" element={<PublicApplyPage />} />
         <Route path="/apply/:slug/status" element={<PublicApplyStatusPage />} />
-        <Route path="/entrance/:slug/:token" element={<EntranceSchedulePage />} />
-        <Route path="/entrance/:slug/:token/exam" element={<EntranceExamPage />} />
+        <Route path="/entrance/:slug" element={<EntranceSchedulePage />} />
+        <Route path="/entrance/:slug/exam" element={<EntranceExamPage />} />
+        <Route path="/entrance/:slug/:token" element={<LegacyEntranceRedirect />} />
+        <Route path="/entrance/:slug/:token/exam" element={<LegacyEntranceRedirect exam />} />
         <Route path="/verify/receipt/:code" element={<PublicReceiptVerifyPage />} />
         <Route path="/verify/gradesheet/:code" element={<PublicGradeSheetVerifyPage />} />
         <Route path="/verify/certificate/:code" element={<PublicCertificateVerifyPage />} />

@@ -501,7 +501,9 @@ export const schoolController = {
       res.json(items);
     } catch (err: any) {
       console.warn("[identity] public grade-levels:", err.message);
-      res.status(502).json({ error: "Could not load grade levels. Please try again." });
+      // 503 (not 502): the edge forwards 503 bodies instead of replacing them
+      // with a generic "API gateway unavailable" page.
+      res.status(503).json({ error: "Could not load grade levels. Please try again." });
     }
   },
 };

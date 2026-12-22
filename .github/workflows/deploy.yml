@@ -57,6 +57,7 @@ jobs:
       - name: Build and push frontend image
         env:
           TAG: ${{ github.sha }}
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
         run: |
           set -euo pipefail
           HUB="${{ secrets.DOCKERHUB_USERNAME }}"
@@ -65,7 +66,7 @@ jobs:
           docker pull "$cache" || true
           docker build \
             --build-arg BUILDKIT_INLINE_CACHE=1 \
-            --build-arg VITE_TURNSTILE_SITE_KEY="${{ vars.VITE_TURNSTILE_SITE_KEY }}" \
+            --build-arg VITE_TURNSTILE_SITE_KEY="$VITE_TURNSTILE_SITE_KEY" \
             --cache-from "$cache" \
             -t "$image" -f Dockerfile.frontend .
           docker push "$image"

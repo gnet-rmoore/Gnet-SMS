@@ -57,7 +57,8 @@ export async function verifyCaptchaToken(
     };
   } catch (err: any) {
     console.warn("[captcha] verify error:", err?.message || err);
-    return { ok: false, error: "CAPTCHA verification unavailable" };
+    // An unreachable verification provider is an outage, not a bad token.
+    return { ok: false, error: "CAPTCHA verification unavailable", unavailable: true };
   }
 }
 

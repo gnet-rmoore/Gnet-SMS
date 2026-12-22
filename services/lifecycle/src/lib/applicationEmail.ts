@@ -9,12 +9,16 @@ export function appBaseUrl(): string {
   return raw.split(",")[0].trim().replace(/\/$/, "");
 }
 
-export function buildStatusUrl(slug: string): string {
-  return `${appBaseUrl()}/apply/${encodeURIComponent(slug)}/status`;
+export function buildStatusUrl(slug: string, token?: string | null): string {
+  const base = `${appBaseUrl()}/apply/${encodeURIComponent(slug)}/status`;
+  const value = String(token || "").trim();
+  // Fragment, not query: the access token never reaches server logs.
+  return value ? `${base}#token=${encodeURIComponent(value)}` : base;
 }
 
 export function buildEntranceUrl(slug: string, token: string): string {
-  return `${appBaseUrl()}/entrance/${encodeURIComponent(slug)}/${encodeURIComponent(token)}`;
+  // Fragment, not path: bearer tokens must not reach server access logs.
+  return `${appBaseUrl()}/entrance/${encodeURIComponent(slug)}#token=${encodeURIComponent(token)}`;
 }
 
 function escapeHtml(value: string): string {
@@ -111,6 +115,7 @@ export async function sendApplicationReceivedEmail(opts: {
     entranceDeadline?: string | null;
     entranceAvailabilityNote?: string | null;
     parentEmails?: ParentEmailRecipient[];
+    accessToken?: string | null;
   };
 }): Promise<boolean> {
   try {
@@ -119,7 +124,7 @@ export async function sendApplicationReceivedEmail(opts: {
     if (!recipients.length) return;
 
     const referenceNumber = application.applicationNumber || application.id.slice(0, 8);
-    const statusUrl = buildStatusUrl(slug);
+    const statusUrl = buildStatusUrl(slug, application.accessToken);
     const entranceUrl =
       application.entranceEnabled && application.entranceToken
         ? buildEntranceUrl(slug, application.entranceToken)

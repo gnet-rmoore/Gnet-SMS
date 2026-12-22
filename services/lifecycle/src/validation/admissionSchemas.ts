@@ -34,21 +34,32 @@ const emailOrEmpty = z.preprocess(
 );
 const id = z.string().max(64);
 
+/** Guardian contacts arrive as plain emails or { email, role } objects. */
+const parentEmailEntry = z.union([
+  emailOrEmpty,
+  z
+    .object({
+      email: emailOrEmpty,
+      role: z.string().max(32).optional(),
+    })
+    .passthrough(),
+]);
+
 const applicationFields = {
-  studentName: shortText,
-  gradeLevelId: id,
-  parentName: shortText,
-  parentEmail: emailOrEmpty,
-  parentEmails: z.array(emailOrEmpty).max(5),
-  parentPhone: z.string().max(32),
+  studentName: shortText.nullable(),
+  gradeLevelId: id.nullable(),
+  parentName: shortText.nullable(),
+  parentEmail: emailOrEmpty.nullable(),
+  parentEmails: z.array(parentEmailEntry).max(5),
+  parentPhone: z.string().max(32).nullable(),
   gender: z.enum(["MALE", "FEMALE", "OTHER"]),
-  dob: z.string().max(32),
-  address: z.string().max(500),
-  notes: z.union([z.string().max(5000), z.record(z.string(), z.unknown())]),
-  classroomId: id,
-  divisionId: id,
-  previousSchool: shortText,
-  studentIdNumber: z.string().max(64),
+  dob: z.string().max(32).nullable(),
+  address: z.string().max(500).nullable(),
+  notes: z.union([z.string().max(5000), z.record(z.string(), z.unknown())]).nullable(),
+  classroomId: id.nullable(),
+  divisionId: id.nullable(),
+  previousSchool: shortText.nullable(),
+  studentIdNumber: z.string().max(64).nullable(),
 };
 
 const applicationObject = z.object(applicationFields).partial();

@@ -409,7 +409,12 @@ export const admissionController = {
         return res.status(429).json({ error: "Too many requests. Try again shortly." });
       }
       const token = String(
-        req.query.token || req.body?.token || req.body?.accessToken || req.query.accessToken || ""
+        req.query.token ||
+          req.body?.token ||
+          req.body?.accessToken ||
+          req.query.accessToken ||
+          req.headers["x-status-token"] ||
+          ""
       );
       const result = await admissionService.publicStatus(req.params.id, token);
       res.json(result);

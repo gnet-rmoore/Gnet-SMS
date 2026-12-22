@@ -25,6 +25,7 @@ type ApplicationLike = {
   gradeLevelName: string | null;
   entranceToken: string | null;
   entranceTokenExpiresAt: Date | null;
+  accessToken?: string | null;
 };
 
 type SchoolLike = {
@@ -155,7 +156,7 @@ async function issueVerificationCode(opts: {
   if (!result.ok) {
     // Keep the previous working code valid when the new send fails.
     await prisma.admissionEmailVerification.delete({ where: { id: record.id } }).catch(() => undefined);
-    if (!bestEffort) fail("Failed to send verification email", 502, "EMAIL_SEND_FAILED");
+    if (!bestEffort) fail("Failed to send verification email", 503, "EMAIL_SEND_FAILED");
     return false;
   }
 
@@ -273,7 +274,7 @@ export async function createSchedulingLinkForApplication(
 ): Promise<{ schedulingUrl: string | null; statusUrl: string; recipient: string | null }> {
   const { school, policy } = await loadContext(app.schoolId);
   const slug = String(school?.slug || app.schoolId);
-  const statusUrl = buildStatusUrl(slug);
+  const statusUrl = buildStatusUrl(slug, app.accessToken);
   const recipient = knownRecipients(app)[0]?.email || null;
   if (!recipient || !policy.entranceSchedulingEnabled) {
     return { schedulingUrl: null, statusUrl, recipient };
@@ -407,7 +408,7 @@ export async function sendApplicationEmailVerification(opts: {
     resendCount: (latest?.resendCount || 0) + 1,
     bestEffort: false,
   });
-  if (!sent) fail("Failed to send verification email", 502, "EMAIL_SEND_FAILED");
+  if (!sent) fail("Failed to send verification email", 503, "EMAIL_SEND_FAILED");
 
   return {
     ok: true,

@@ -233,7 +233,11 @@ services:
       S3_BUCKET: sms-admissions
       S3_FORCE_PATH_STYLE: "true"
       # Optional: CLAMAV_URL=http://clamav-rest:8080 with --profile clamav
-      # VIRUS_SCAN_FAIL_OPEN: "true"
+      # With no scanner, uploads proceed unscanned unless REQUIRE_SCANNER=true.
+      VIRUS_SCAN_REQUIRE_SCANNER: ${VIRUS_SCAN_REQUIRE_SCANNER:-false}
+      VIRUS_SCAN_FAIL_OPEN: ${VIRUS_SCAN_FAIL_OPEN:-false}
+      VIRUS_SCAN_FORCE_INFECTED: ${VIRUS_SCAN_FORCE_INFECTED:-false}
+      CLAMAV_URL: ${CLAMAV_URL:-}
     depends_on:
       postgres:
         condition: service_healthy

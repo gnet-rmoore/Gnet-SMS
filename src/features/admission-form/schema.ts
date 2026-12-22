@@ -295,7 +295,12 @@ export function buildAdmissionApiPayload({
     : null;
   const studentName = composeStudentName(form) || (applicantType === "RETURNING" ? "" : "Unnamed Student");
   const parentName = form.fatherName || form.motherName || (applicantType === "RETURNING" ? "" : "Not Specified");
-  const parentEmail = form.fatherEmail || form.motherEmail || null;
+  // Prefer a valid address: an invalid father email must not shadow a valid
+  // mother email (the server rejects the primary contact it receives).
+  const parentEmail =
+    [form.fatherEmail, form.motherEmail]
+      .map((value) => String(value || "").trim())
+      .find((value) => isEmail(value)) || null;
   const parentEmails = Array.from(
     new Map(
       ([
@@ -303,7 +308,7 @@ export function buildAdmissionApiPayload({
         { role: "MOTHER", email: form.motherEmail },
       ] as const)
         .map(({ role, email }) => ({ role, email: String(email || "").trim().toLowerCase() }))
-        .filter(({ email }) => Boolean(email))
+        .filter(({ email }) => isEmail(email))
         .map((item) => [item.email, item] as const)
     ).values()
   );

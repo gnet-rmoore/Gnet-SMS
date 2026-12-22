@@ -384,7 +384,11 @@ router.get("/api/public/entrance/:token/papers", entranceExamController.applican
 router.post("/api/public/entrance/:token/papers/:paperId/start", entranceExamController.applicantStart);
 router.post("/api/public/entrance/:token/papers/:paperId/save", entranceExamController.applicantSave);
 router.post("/api/public/entrance/:token/papers/:paperId/submit", entranceExamController.applicantSubmit);
-router.post("/api/public/applications", admissionController.publicCreate);
+router.post(
+  "/api/public/applications",
+  validateBody(admissionCreateSchema),
+  admissionController.publicCreate
+);
 router.post(
   "/api/public/applications/:id/email-verification/send",
   admissionController.publicSendApplicationEmailVerification

@@ -9,8 +9,15 @@ import prisma from "./lib/prisma";
 const app = express();
 
 // Required so req.ip reflects the client behind the gateway, not the gateway itself.
-const trustProxyHops = Number.parseInt(process.env.TRUST_PROXY_HOPS ?? "1", 10);
-app.set("trust proxy", Number.isFinite(trustProxyHops) && trustProxyHops >= 0 ? trustProxyHops : 1);
+// An explicit hop count still wins; otherwise trust private proxy ranges, which
+// stays correct whether the chain is gateway only or Caddy -> nginx -> gateway.
+const trustProxyHops = process.env.TRUST_PROXY_HOPS;
+if (trustProxyHops !== undefined && trustProxyHops.trim() !== "") {
+  const hops = Number.parseInt(trustProxyHops, 10);
+  app.set("trust proxy", Number.isFinite(hops) && hops >= 0 ? hops : 1);
+} else {
+  app.set("trust proxy", "loopback, linklocal, uniquelocal");
+}
 
 app.use(helmet());
 app.use(express.json({ limit: "2mb" }));

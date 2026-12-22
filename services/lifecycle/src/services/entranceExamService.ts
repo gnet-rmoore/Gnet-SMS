@@ -978,7 +978,13 @@ export const entranceExamService = {
     if (paper.delivery !== "CBT") fail("This paper is written in person", 409, "PAPER_DELIVERY");
     if (paper.status !== "IN_PROGRESS") fail("This paper is not in progress", 409, "PAPER_NOT_IN_PROGRESS");
     const questions = questionsFromJson(paper.questionsJson);
-    const answerList = (Array.isArray(answers) ? answers : []).map((answer) =>
+    // An empty/missing submit body must not discard autosaved work.
+    const submitted = Array.isArray(answers) ? answers : [];
+    const saved = Array.isArray((paper.answersJson as any)?.answers)
+      ? ((paper.answersJson as any).answers as unknown[])
+      : [];
+    const sourceAnswers = submitted.length ? submitted : saved;
+    const answerList = sourceAnswers.map((answer) =>
       String(answer ?? "").slice(0, 20_000)
     );
     let obtained = 0;

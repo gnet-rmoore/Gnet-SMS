@@ -1,8 +1,10 @@
 import React from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, CheckCircle2, Clock, FileText, Loader2, LogIn } from "lucide-react";
 import { confirmAction } from "../lib/swal";
+import { entrancePath, entranceTokenFromHash } from "../lib/entranceLink";
+import { readJsonBody } from "../lib/httpJson";
 
 type PaperSummary = {
   id: string;
@@ -39,7 +41,8 @@ const cardClass =
   "rounded-[28px] border border-slate-200 bg-white p-6 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)]";
 
 export default function EntranceExamPage() {
-  const { slug = "", token = "" } = useParams();
+  const { slug = "" } = useParams();
+  const token = entranceTokenFromHash(useLocation().hash);
   const { t } = useTranslation(["public", "common"]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
@@ -167,7 +170,7 @@ export default function EntranceExamPage() {
     setError("");
     try {
       const res = await fetch(`/api/public/entrance/${encodeURIComponent(token)}/papers`);
-      const json = await res.json();
+      const json = await readJsonBody(res);
       if (!res.ok) throw new Error(json?.error || "Could not load your entrance papers");
       setApprovalStatus(String(json.approvalStatus || "NONE"));
       setDeclineReason(json.declineReason || null);
@@ -201,7 +204,7 @@ export default function EntranceExamPage() {
         `/api/public/entrance/${encodeURIComponent(token)}/papers/${encodeURIComponent(paperId)}/start`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }
       );
-      const json = await res.json();
+      const json = await readJsonBody(res);
       if (!res.ok) throw new Error(json?.error || "Could not start the paper");
       setActive(json as ActivePaper);
       // Server progress (another device / refresh) wins, then this device's unsaved draft.
@@ -259,7 +262,7 @@ export default function EntranceExamPage() {
           body: JSON.stringify({ answers: answerList }),
         }
       );
-      const json = await res.json();
+      const json = await readJsonBody(res);
       if (!res.ok) throw new Error(json?.error || "Could not submit the paper");
       try {
         localStorage.removeItem(`entrance-draft:${active.id}`);
@@ -423,7 +426,7 @@ export default function EntranceExamPage() {
     <div className="min-h-screen bg-slate-100 px-4 py-10">
       <div className="mx-auto max-w-3xl space-y-4">
         <Link
-          to={`/entrance/${slug}/${token}`}
+          to={entrancePath(slug, token)}
           className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-500 hover:text-indigo-600"
         >
           <ArrowLeft className="h-4 w-4" />

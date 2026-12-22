@@ -1,6 +1,8 @@
-/** Token-free public application status URL. */
-export function buildStatusUrl(slug: string): string {
-  return `/apply/${encodeURIComponent(slug)}/status`;
+/** Public application status URL; the access token stays in the fragment. */
+export function buildStatusUrl(slug: string, token?: string | null): string {
+  const base = `/apply/${encodeURIComponent(slug)}/status`;
+  const value = String(token || "").trim();
+  return value ? `${base}#token=${encodeURIComponent(value)}` : base;
 }
 
 export const APPLY_REFERENCE_STORAGE_KEY = "sms:apply-reference";

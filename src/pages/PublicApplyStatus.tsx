@@ -1,5 +1,5 @@
 import React from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, useLocation, Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, Receipt, RefreshCw } from "lucide-react";
 import { LanguageSelect } from "../i18n/LanguageSelect";
@@ -7,6 +7,7 @@ import { getStoredLocale, normalizeLocale } from "../i18n";
 import { translateApiError } from "../i18n/apiErrors";
 import type { AppLocale } from "../i18n/locales";
 import { buildStatusUrl, loadReference, saveReference } from "../lib/publicApplyStatus";
+import { readJsonBody } from "../lib/httpJson";
 import { Button } from "../components/ui";
 import { OnboardingStepper } from "../components/OnboardingStepper";
 import { canonicalGradeName } from "../features/academics-shared/gradeSubjectLabels";
@@ -72,7 +73,20 @@ type StatusPayload = {
 async function fetchStatusByReference(schoolId: string, number: string): Promise<StatusPayload> {
   const params = new URLSearchParams({ schoolId, number: number.trim() });
   const res = await fetch(`/api/public/applications/lookup?${params.toString()}`);
-  const json = await res.json();
+  const json = await readJsonBody(res);
+  if (!res.ok) {
+    throw new Error(translateApiError(json) || json.error || "Not found");
+  }
+  return json;
+}
+
+/** Full view for the token delivered in the applicant's status link. */
+async function fetchStatusById(id: string, token: string): Promise<StatusPayload> {
+  // Header, not query: the token must not land in access logs.
+  const res = await fetch(`/api/public/applications/${encodeURIComponent(id)}/status`, {
+    headers: { "x-status-token": token },
+  });
+  const json = await readJsonBody(res);
   if (!res.ok) {
     throw new Error(translateApiError(json) || json.error || "Not found");
   }
@@ -81,6 +95,10 @@ async function fetchStatusByReference(schoolId: string, number: string): Promise
 
 export default function PublicApplyStatusPage() {
   const { slug = "" } = useParams();
+  // Delivered in the URL fragment so the bearer token is never sent to the
+  // server (or written to access logs) on page load.
+  const statusToken =
+    new URLSearchParams(useLocation().hash.replace(/^#/, "")).get("token") || "";
   const { t } = useTranslation(["public", "pages", "common"]);
 
   const [school, setSchool] = React.useState<{ id: string; name: string } | null>(null);
@@ -102,8 +120,9 @@ export default function PublicApplyStatusPage() {
     (async () => {
       try {
         setSchoolError("");
+        setSchool(null);
         const res = await fetch(`/api/public/schools/${slug}`);
-        const json = await res.json();
+        const json = await readJsonBody(res);
         if (!res.ok || !json?.id) {
           setSchoolError(json?.error || t("public:apply.schoolNotFound"));
           return;
@@ -134,7 +153,16 @@ export default function PublicApplyStatusPage() {
       setLoading(true);
       setError("");
       try {
-        const json = await fetchStatusByReference(school.id, trimmed);
+        let json = await fetchStatusByReference(school.id, trimmed);
+        // A status token from the emailed link unlocks the full record
+        // (guardian contacts, receipt, ...). Without it the lookup stays minimal.
+        if (statusToken && json?.id) {
+          try {
+            json = { ...json, ...(await fetchStatusById(json.id, statusToken)) };
+          } catch {
+            /* keep the limited reference view */
+          }
+        }
         setData(json);
         setReference(trimmed);
         saveReference(slug, trimmed);
@@ -145,7 +173,7 @@ export default function PublicApplyStatusPage() {
         setLoading(false);
       }
     },
-    [school?.id, slug, t]
+    [school?.id, slug, statusToken, t]
   );
 
   const handleLookup = (e: React.FormEvent) => {
@@ -172,7 +200,7 @@ export default function PublicApplyStatusPage() {
           }),
         }
       );
-      const json = await res.json();
+      const json = await readJsonBody(res);
       if (!res.ok || !json?.url) {
         throw new Error(
           translateApiError(json) ||
