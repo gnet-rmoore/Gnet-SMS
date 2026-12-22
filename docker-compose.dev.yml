@@ -85,6 +85,8 @@ services:
       <<: *local-dev-env
       RECEIPT_HMAC_SECRET: ${RECEIPT_HMAC_SECRET:-local-dev-receipt-hmac-secret-change-me}
       S3_PUBLIC_URL: http://localhost:9000
+      # Compose sets NODE_ENV=production; keep the demo checkout usable locally.
+      ALLOW_MOCK_CHECKOUT: ${ALLOW_MOCK_CHECKOUT:-true}
 
   comms:
     environment:
