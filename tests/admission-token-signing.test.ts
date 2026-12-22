@@ -46,6 +46,15 @@ try {
   check(verifyStatusToken("app-1", statusToken) === true, "a status token verifies for its application");
   check(verifyStatusToken("app-2", statusToken) === false, "a status token is scoped to its application");
   check(verifyStatusToken("app-1", "garbage") === false, "a garbage status token is rejected");
+  check(
+    verifyStatusToken("app-1", statusToken, 1) === false,
+    "a bumped revocation epoch rejects the status token"
+  );
+  const expiredStatusToken = createStatusToken("app-1", { ttlMs: -1000 });
+  check(
+    verifyStatusToken("app-1", expiredStatusToken) === false,
+    "an expired status token is rejected"
+  );
 
   // Rotation: the old token keeps working through the previous key.
   process.env.CHECKOUT_TOKEN_SECRET = "secret-two";

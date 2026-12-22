@@ -44,6 +44,8 @@ model AdmissionApplication {
   classroomId       String?
   feePaymentId      String?
   statusTokenHash   String?   @unique
+  /// Bumping this revokes every previously issued status link for the application.
+  statusTokenEpoch  Int       @default(0)
   parentContacts    String?
   entranceTokenHash String?   @unique
   entranceTokenExpiresAt DateTime?

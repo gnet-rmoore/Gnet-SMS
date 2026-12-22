@@ -2007,7 +2007,8 @@ export const admissionService = {
           code: "UPLOAD_EXPIRED",
         });
       }
-      const { headAdmissionObject, deleteAdmissionObject } = await import("../lib/storage");
+      const { headAdmissionObject, deleteAdmissionObject, sniffAdmissionObjectMime } =
+        await import("../lib/storage");
       const head = await headAdmissionObject(upload.storageKey);
       if (head) {
         if (head.size != null && head.size > upload.maxSizeBytes) {
@@ -2031,6 +2032,18 @@ export const admissionService = {
         throw Object.assign(new Error("Uploaded file was not found"), {
           status: 400,
           code: "UPLOAD_NOT_FOUND",
+        });
+      }
+      // Magic-byte check: a declared MIME type must match the real file content.
+      const sniffedMime = await sniffAdmissionObjectMime(upload.storageKey);
+      if (
+        sniffedMime !== undefined &&
+        sniffedMime !== String(upload.mimeType).split(";")[0].trim().toLowerCase()
+      ) {
+        await deleteAdmissionObject(upload.storageKey);
+        throw Object.assign(new Error("Uploaded file content does not match its type"), {
+          status: 400,
+          code: "MIME_MISMATCH",
         });
       }
       data = {
@@ -2279,7 +2292,7 @@ export const admissionService = {
     const key = doc.storageKey || storageKeyFromFileUrl(doc.fileUrl);
     const signed = key ? await createAdmissionDownloadUrl(key) : null;
     if (signed) return { url: signed, expiresInSeconds: 300 };
-    if (/^https?:\/\//i.test(doc.fileUrl)) return { url: doc.fileUrl, expiresInSeconds: null };
+    // The admissions bucket is private: never hand out a raw file URL.
     throw Object.assign(new Error("Document file is not available for download"), {
       status: 409,
       code: "DOCUMENT_NOT_AVAILABLE",
@@ -2377,7 +2390,8 @@ export const admissionService = {
     });
     const tokenAuthorized = Boolean(
       app &&
-        (tokenHashMatches(app.statusTokenHash, rawToken) || verifyStatusToken(app.id, rawToken))
+        (tokenHashMatches(app.statusTokenHash, rawToken) ||
+          verifyStatusToken(app.id, rawToken, app.statusTokenEpoch ?? 0))
     );
     const checkoutAuthorized = Boolean(
       app?.feePaymentId && verifyFeeCheckoutToken(rawToken, app.id, app.feePaymentId)
@@ -2400,11 +2414,14 @@ export const admissionService = {
   async publicDocumentAccess(id: string, rawToken: string) {
     const app = await prisma.admissionApplication.findUnique({
       where: { id },
-      select: { id: true, statusTokenHash: true },
+      select: { id: true, statusTokenHash: true, statusTokenEpoch: true },
     });
     if (
       !app ||
-      !(tokenHashMatches(app.statusTokenHash, rawToken) || verifyStatusToken(app.id, rawToken))
+      !(
+        tokenHashMatches(app.statusTokenHash, rawToken) ||
+        verifyStatusToken(app.id, rawToken, app.statusTokenEpoch ?? 0)
+      )
     ) {
       throw Object.assign(new Error("Not found"), { status: 404 });
     }

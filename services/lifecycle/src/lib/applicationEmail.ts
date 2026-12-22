@@ -119,6 +119,7 @@ export async function sendApplicationReceivedEmail(opts: {
     entranceDeadline?: string | null;
     entranceAvailabilityNote?: string | null;
     parentEmails?: ParentEmailRecipient[];
+    statusTokenEpoch?: number | null;
   };
 }): Promise<boolean> {
   try {
@@ -127,7 +128,12 @@ export async function sendApplicationReceivedEmail(opts: {
     if (!recipients.length) return;
 
     const referenceNumber = application.applicationNumber || application.id.slice(0, 8);
-    const statusUrl = buildStatusUrl(slug, createStatusToken(application.id));
+    const statusUrl = buildStatusUrl(
+      slug,
+      createStatusToken(application.id, {
+        epoch: Number(application.statusTokenEpoch) || 0,
+      })
+    );
     const entranceUrl =
       application.entranceEnabled && application.entranceToken
         ? buildEntranceUrl(slug, application.entranceToken)

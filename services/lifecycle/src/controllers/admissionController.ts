@@ -451,6 +451,11 @@ export const admissionController = {
       }
       const schoolId = String(req.body?.schoolId || "");
       if (!schoolId) return res.status(400).json({ error: "schoolId required" });
+      // Defense in depth for the IP bucket: a client on a private network could
+      // spoof X-Forwarded-For, so cap total applications per school as well.
+      if (!(await allowRequestShared(`apply:school:${schoolId}`, 300))) {
+        return res.status(429).json({ error: "Too many applications. Try again shortly." });
+      }
       const applicantType =
         String(req.body?.applicantType || "").toUpperCase() === "RETURNING" ? "RETURNING" : "NEW";
       const { assertPublicApplyAllowed } = await import("../lib/identityClient");

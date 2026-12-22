@@ -48,35 +48,68 @@ export function hashVerificationCode(code: string): string {
   return signingDigest(`verification-code:${code}`);
 }
 
+/** Status links are long-lived but bounded; revocation bumps statusTokenEpoch. */
+export const STATUS_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
+function statusTokenMac(
+  secret: string,
+  applicationId: string,
+  epoch: number,
+  expiresAtSeconds: number
+): string {
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`status:${applicationId}:${epoch}:${expiresAtSeconds}`)
+    .digest("base64url");
+}
+
 /**
  * Deterministic status/access token. It is derived from the application id and
  * the signing key, so no bearer secret has to be stored at rest: the token can
  * be re-issued for any email and verified by recomputation.
+ *
+ * Tokens carry an expiry and the application's revocation epoch; bumping
+ * `statusTokenEpoch` revokes every link issued before it.
  */
-export function createStatusToken(applicationId: string): string {
+export function createStatusToken(
+  applicationId: string,
+  opts: { epoch?: number; ttlMs?: number } = {}
+): string {
   const id = String(applicationId || "").trim();
   if (!id) return "";
+  const epoch = Math.max(0, Math.trunc(Number(opts.epoch) || 0));
+  const expiresAtSeconds = Math.floor(
+    (Date.now() + (opts.ttlMs ?? STATUS_TOKEN_TTL_MS)) / 1000
+  );
   const { current } = tokenKeys();
-  const mac = crypto
-    .createHmac("sha256", current.secret)
-    .update(`status:${id}`)
-    .digest("base64url");
-  return `st_${current.kid}_${mac}`;
+  return `st_${current.kid}_${epoch}_${expiresAtSeconds}_${statusTokenMac(
+    current.secret,
+    id,
+    epoch,
+    expiresAtSeconds
+  )}`;
 }
 
-/** Verify a status token against the current or previous (rotated) key. */
-export function verifyStatusToken(applicationId: string, rawToken: string): boolean {
+/** Verify a status token: signature, expiry and the current revocation epoch. */
+export function verifyStatusToken(
+  applicationId: string,
+  rawToken: string,
+  epoch = 0
+): boolean {
   const id = String(applicationId || "").trim();
   const raw = String(rawToken || "").trim();
   if (!id || !raw) return false;
+  const match = /^st_[0-9a-f]{12}_(\d+)_(\d+)_([A-Za-z0-9_-]+)$/.exec(raw);
+  if (!match) return false;
+  const tokenEpoch = Number(match[1]);
+  const expiresAtSeconds = Number(match[2]);
+  if (!Number.isFinite(expiresAtSeconds) || expiresAtSeconds * 1000 < Date.now()) return false;
+  if (tokenEpoch !== Math.max(0, Math.trunc(Number(epoch) || 0))) return false;
   const { current, previous } = tokenKeys();
   for (const key of previous ? [current, previous] : [current]) {
-    const expected = `st_${key.kid}_${crypto
-      .createHmac("sha256", key.secret)
-      .update(`status:${id}`)
-      .digest("base64url")}`;
+    const expected = statusTokenMac(key.secret, id, tokenEpoch, expiresAtSeconds);
     const a = Buffer.from(expected);
-    const b = Buffer.from(raw);
+    const b = Buffer.from(match[3]);
     if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
   }
   return false;

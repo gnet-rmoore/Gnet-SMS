@@ -1486,8 +1486,13 @@ export const financeService = {
         { status: 409, code: "INSTALLMENT_CALENDAR_CHANGED" }
       );
     }
-    const planPeriods = new Map(
-      (plan?.periods || []).map((period) => [period.academicPeriodId, period])
+    // The retrying-Prisma proxy erases the relation type, so name the row
+    // shape we know from the FeeInstallmentPeriod model.
+    type SavedInstallmentPeriod = { academicPeriodId: string; percentage: number; dueDate: Date };
+    const planPeriods = new Map<string, SavedInstallmentPeriod>(
+      ((plan?.periods || []) as SavedInstallmentPeriod[]).map(
+        (period) => [period.academicPeriodId, period] as const
+      )
     );
     return {
       schoolYearKey,
@@ -1926,6 +1931,7 @@ export const financeService = {
       select: {
         studentId: true,
         templateId: true,
+        dueDate: true,
         amount: true,
         amountPaid: true,
         status: true,

@@ -651,6 +651,30 @@ async function verifyStorage(apply: boolean) {
 }
 
 // ---------------------------------------------------------------------------
+// Status link revocation
+// ---------------------------------------------------------------------------
+async function revokeStatusTokens(
+  applicationId: string | undefined,
+  schoolId: string | undefined,
+  apply: boolean
+) {
+  if (!applicationId && !schoolId) {
+    warn("revoke-status-tokens needs --application-id ID or --school-id ID");
+    return { matched: 0 };
+  }
+  const where = applicationId ? { id: applicationId } : { schoolId };
+  const matched = await prisma.admissionApplication.count({ where });
+  log(`revoke-status-tokens: matched=${matched}${apply ? "" : " (dry run, pass --apply)"}`);
+  if (!apply || !matched) return { matched };
+  const updated = await prisma.admissionApplication.updateMany({
+    where,
+    data: { statusTokenEpoch: { increment: 1 } },
+  });
+  log(`revoke-status-tokens: revoked=${updated.count}`);
+  return { matched, revoked: updated.count };
+}
+
+// ---------------------------------------------------------------------------
 /**
  * The lifecycle entrypoint runs `prisma db push`, so the saga columns normally
  * exist by the time this script runs. Fail loudly if an environment skipped it:
@@ -728,6 +752,13 @@ async function main() {
     case "verify-storage":
       await verifyStorage(APPLY);
       break;
+    case "revoke-status-tokens":
+      await revokeStatusTokens(
+        flagValue("--application-id"),
+        flagValue("--school-id"),
+        APPLY
+      );
+      break;
     default:
       console.log(
         [
@@ -745,6 +776,7 @@ async function main() {
           "  report-classrooms [--school-id ID]",
           "  retention [--years N] [--apply]",
           "  verify-storage [--apply]",
+          "  revoke-status-tokens (--application-id ID | --school-id ID) [--apply]",
         ].join("\n")
       );
   }

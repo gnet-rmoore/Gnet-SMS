@@ -87,7 +87,7 @@ services:
       timeout: 5s
       retries: 5
 
-  # Browser uploads need CORS + public GET (banner images, admission docs, receipts).
+  # Browser uploads need CORS; only browser-facing asset buckets are public.
   minio-init:
     logging: *default-logging
     image: bitnamilegacy/minio-client:latest

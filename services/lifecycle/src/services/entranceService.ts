@@ -284,7 +284,10 @@ export const entranceService = {
       canReschedule: canReschedule(policy, app.entranceScheduledAt),
       booking: await bookingFor(app, slots),
       slots,
-      statusUrl: buildStatusUrl(school.slug || app.schoolId, createStatusToken(app.id)),
+      statusUrl: buildStatusUrl(
+        school.slug || app.schoolId,
+        createStatusToken(app.id, { epoch: Number(app.statusTokenEpoch) || 0 })
+      ),
     };
   },
 

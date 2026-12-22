@@ -25,6 +25,7 @@ type ApplicationLike = {
   gradeLevelName: string | null;
   entranceToken?: string | null;
   entranceTokenExpiresAt: Date | null;
+  statusTokenEpoch?: number | null;
 };
 
 type SchoolLike = {
@@ -273,7 +274,10 @@ export async function createSchedulingLinkForApplication(
 ): Promise<{ schedulingUrl: string | null; statusUrl: string; recipient: string | null }> {
   const { school, policy } = await loadContext(app.schoolId);
   const slug = String(school?.slug || app.schoolId);
-  const statusUrl = buildStatusUrl(slug, createStatusToken(app.id));
+  const statusUrl = buildStatusUrl(
+    slug,
+    createStatusToken(app.id, { epoch: Number(app.statusTokenEpoch) || 0 })
+  );
   const recipient = knownRecipients(app)[0]?.email || null;
   if (!recipient || !policy.entranceSchedulingEnabled) {
     return { schedulingUrl: null, statusUrl, recipient };

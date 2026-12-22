@@ -117,6 +117,73 @@ export async function deleteAdmissionObject(storageKey: string): Promise<void> {
   }
 }
 
+/**
+ * Detect the document type from magic bytes. Only the types the admission flow
+ * accepts are recognized; anything else returns null.
+ */
+export function sniffDocumentMime(bytes: Uint8Array): string | null {
+  const b = Buffer.from(bytes);
+  if (b.length >= 5 && b.subarray(0, 5).toString("latin1") === "%PDF-") {
+    return "application/pdf";
+  }
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    b.length >= 8 &&
+    b[0] === 0x89 &&
+    b[1] === 0x50 &&
+    b[2] === 0x4e &&
+    b[3] === 0x47 &&
+    b[4] === 0x0d &&
+    b[5] === 0x0a &&
+    b[6] === 0x1a &&
+    b[7] === 0x0a
+  ) {
+    return "image/png";
+  }
+  if (b.length >= 6) {
+    const head = b.subarray(0, 6).toString("latin1");
+    if (head === "GIF87a" || head === "GIF89a") return "image/gif";
+  }
+  if (
+    b.length >= 12 &&
+    b.subarray(0, 4).toString("latin1") === "RIFF" &&
+    b.subarray(8, 12).toString("latin1") === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
+/**
+ * Read the first bytes of an uploaded object and sniff its real type.
+ * `undefined` = storage not configured (development), `null` = unrecognized.
+ */
+export async function sniffAdmissionObjectMime(
+  storageKey: string
+): Promise<string | null | undefined> {
+  const key = String(storageKey || "").trim();
+  if (!key) return undefined;
+  const s3 = getClient();
+  if (!s3) return undefined;
+  const res = await s3.send(
+    new GetObjectCommand({ Bucket: BUCKET, Key: key, Range: "bytes=0-15" })
+  );
+  const body: any = res.Body;
+  if (!body) return null;
+  const bytes =
+    typeof body.transformToByteArray === "function"
+      ? await body.transformToByteArray()
+      : await new Promise<Buffer>((resolve, reject) => {
+          const chunks: Buffer[] = [];
+          body.on("data", (chunk: Buffer) => chunks.push(chunk));
+          body.on("end", () => resolve(Buffer.concat(chunks)));
+          body.on("error", reject);
+        });
+  return sniffDocumentMime(bytes);
+}
+
 async function ensureBucket(s3: S3Client) {
   if (bucketReady) return;
   try {

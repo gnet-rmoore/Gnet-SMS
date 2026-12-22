@@ -23,6 +23,7 @@ import {
 import { admissionController } from "../controllers/admissionController";
 import { entranceController } from "../controllers/entranceController";
 import { entranceExamController } from "../controllers/entranceExamController";
+import { legacyEntranceToken } from "../lib/publicRequest";
 
 const router = express.Router();
 
@@ -385,6 +386,16 @@ router.get("/api/public/entrance/papers", entranceExamController.applicantPapers
 router.post("/api/public/entrance/papers/:paperId/start", entranceExamController.applicantStart);
 router.post("/api/public/entrance/papers/:paperId/save", entranceExamController.applicantSave);
 router.post("/api/public/entrance/papers/:paperId/submit", entranceExamController.applicantSubmit);
+// Deprecated path-token aliases: keep an already-open old SPA tab working for
+// one token lifetime. New links never put the token in the URL.
+router.get("/api/public/entrance/:token", legacyEntranceToken, entranceController.getEntrance);
+router.post("/api/public/entrance/:token/book", legacyEntranceToken, entranceController.book);
+router.post("/api/public/entrance/:token/reschedule", legacyEntranceToken, entranceController.reschedule);
+router.post("/api/public/entrance/:token/cancel", legacyEntranceToken, entranceController.cancel);
+router.get("/api/public/entrance/:token/papers", legacyEntranceToken, entranceExamController.applicantPapers);
+router.post("/api/public/entrance/:token/papers/:paperId/start", legacyEntranceToken, entranceExamController.applicantStart);
+router.post("/api/public/entrance/:token/papers/:paperId/save", legacyEntranceToken, entranceExamController.applicantSave);
+router.post("/api/public/entrance/:token/papers/:paperId/submit", legacyEntranceToken, entranceExamController.applicantSubmit);
 router.post(
   "/api/public/applications",
   validateBody(admissionCreateSchema),

@@ -42,7 +42,12 @@ export async function htmlToPdf(html: string): Promise<Buffer> {
   const browser = await getBrowser();
   const page = await browser.newPage();
   try {
-    await page.setContent(html, { waitUntil: "networkidle0", timeout: 20_000 });
+    await page.setContent(html, {
+      // networkidle0 is a valid Puppeteer lifecycle event at runtime but is
+      // missing from the installed type definitions.
+      waitUntil: "networkidle0" as unknown as "load",
+      timeout: 20_000,
+    });
     const pdf = await page.pdf({
       format: "A4",
       printBackground: true,
