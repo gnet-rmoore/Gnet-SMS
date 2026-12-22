@@ -270,7 +270,17 @@ export default function PublicApplyStatusPage() {
 
   const uploadDocument = async () => {
     if (!data?.id || !docFile || !docType || !statusToken) return;
-    const mimeType = docFile.type || "";
+    const ext = docFile.name.split(".").pop()?.toLowerCase() || "";
+    const extMime: Record<string, string> = {
+      pdf: "application/pdf",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      png: "image/png",
+      webp: "image/webp",
+      gif: "image/gif",
+    };
+    // Some browsers report an empty or generic type for valid files.
+    const mimeType = ALLOWED_DOC_MIME.includes(docFile.type) ? docFile.type : extMime[ext] || "";
     if (!ALLOWED_DOC_MIME.includes(mimeType)) {
       setUploadError(
         t("public:applyStatus.uploadTypeError", "Choose a PDF or an image file (JPEG, PNG, WebP, GIF).")

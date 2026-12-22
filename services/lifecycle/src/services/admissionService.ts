@@ -358,7 +358,7 @@ async function formatPublicStatus(app: {
           balance,
           paid: f.status === "PAID",
         };
-        if (fee.paid && !opts?.minimal) {
+        if (fee.paid && !opts?.minimal && !opts?.referenceLookup) {
           const r = await getFeeReceipt(app.feePaymentId);
           if (r?.verifyCode) {
             receipt = {
