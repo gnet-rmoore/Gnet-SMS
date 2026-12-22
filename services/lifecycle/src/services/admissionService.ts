@@ -36,7 +36,7 @@ import { recordAdmissionEvent, type AdmissionActor } from "../lib/admissionAudit
 import { recordStatusChange } from "../lib/admissionStatusChange";
 import { withPersistedIdempotency } from "../lib/admissionIdempotency";
 import { withoutSensitiveKeys } from "../lib/redaction";
-import { createFeeCheckoutToken, verifyFeeCheckoutToken } from "../lib/tokenSigning";
+import { createFeeCheckoutToken, verifyFeeCheckoutToken, verifyStatusToken } from "../lib/tokenSigning";
 import { entranceService } from "./entranceService";
 import {
   documentEligibilityFor,
@@ -1005,7 +1005,6 @@ export const admissionService = {
       ...(existingStudentUserId ? { existingStudentUserId } : {}),
     };
 
-    const rawStatusToken = crypto.randomBytes(24).toString("hex");
     const parentContacts = parentContactsFromData(data);
     if (source === "PUBLIC" && parentContacts.length === 0) {
       // Verification and status links need a real guardian address; the UI
@@ -1048,11 +1047,10 @@ export const admissionService = {
           notes: JSON.stringify(notesPayload),
           source,
           status: "PENDING",
-          statusTokenHash: hashToken(rawStatusToken),
-          accessToken: rawStatusToken,
+          // Legacy random-token hash; new links use the stateless signed token.
+          statusTokenHash: null,
           parentContacts: JSON.stringify(parentContacts),
           entranceTokenHash: null,
-          entranceToken: null,
           entranceTokenExpiresAt,
           entranceStatus: "NOT_SCHEDULED",
           classroomId: data.classroomId || null,
@@ -2377,7 +2375,10 @@ export const admissionService = {
       where: { id },
       include: { admissionDocuments: { select: { docType: true, status: true } } },
     });
-    const tokenAuthorized = Boolean(app && tokenHashMatches(app.statusTokenHash, rawToken));
+    const tokenAuthorized = Boolean(
+      app &&
+        (tokenHashMatches(app.statusTokenHash, rawToken) || verifyStatusToken(app.id, rawToken))
+    );
     const checkoutAuthorized = Boolean(
       app?.feePaymentId && verifyFeeCheckoutToken(rawToken, app.id, app.feePaymentId)
     );
@@ -2401,7 +2402,10 @@ export const admissionService = {
       where: { id },
       select: { id: true, statusTokenHash: true },
     });
-    if (!app || !tokenHashMatches(app.statusTokenHash, rawToken)) {
+    if (
+      !app ||
+      !(tokenHashMatches(app.statusTokenHash, rawToken) || verifyStatusToken(app.id, rawToken))
+    ) {
       throw Object.assign(new Error("Not found"), { status: 404 });
     }
     return app;

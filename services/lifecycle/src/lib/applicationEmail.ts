@@ -1,8 +1,8 @@
-/**
- * "Application received" confirmation email sent to applicants on submission.
+/** "Application received" confirmation email sent to applicants on submission.
  * Best-effort / fire-and-forget: never throws.
  */
 import { renderTransactionalEmail, sendTransactionalEmail } from "./mailClient";
+import { createStatusToken } from "./tokenSigning";
 
 export function appBaseUrl(): string {
   const raw = process.env.APP_URL || "http://localhost:8080";
@@ -115,7 +115,6 @@ export async function sendApplicationReceivedEmail(opts: {
     entranceDeadline?: string | null;
     entranceAvailabilityNote?: string | null;
     parentEmails?: ParentEmailRecipient[];
-    accessToken?: string | null;
   };
 }): Promise<boolean> {
   try {
@@ -124,7 +123,7 @@ export async function sendApplicationReceivedEmail(opts: {
     if (!recipients.length) return;
 
     const referenceNumber = application.applicationNumber || application.id.slice(0, 8);
-    const statusUrl = buildStatusUrl(slug, application.accessToken);
+    const statusUrl = buildStatusUrl(slug, createStatusToken(application.id));
     const entranceUrl =
       application.entranceEnabled && application.entranceToken
         ? buildEntranceUrl(slug, application.entranceToken)

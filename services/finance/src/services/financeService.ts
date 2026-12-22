@@ -1382,7 +1382,11 @@ export const financeService = {
   },
 
   async completeConsoleCheckout(sessionId: string, actor?: { userId?: string; role?: string }) {
-    const { resolveConsoleSession } = await import("../lib/stripeCheckout");
+    const { resolveConsoleSession, mockCheckoutAllowed } = await import("../lib/stripeCheckout");
+    if (!mockCheckoutAllowed()) {
+      // A demo checkout must never be able to settle a real fee in production.
+      throw Object.assign(new Error("Mock checkout is disabled"), { status: 404 });
+    }
     const session = resolveConsoleSession(sessionId);
     if (!session) throw Object.assign(new Error("Unknown checkout session"), { status: 404 });
     return this.recordPayment(session.feeId, {

@@ -430,7 +430,11 @@ services:
       S3_SECRET_ACCESS_KEY: smsminio-secret
       S3_BUCKET: sms-receipts
       S3_FORCE_PATH_STYLE: "true"
-      # Optional: STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET for live Stripe
+      # Optional: live Stripe. Without it, the mock checkout requires
+      # ALLOW_MOCK_CHECKOUT=true outside development.
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      ALLOW_MOCK_CHECKOUT: ${ALLOW_MOCK_CHECKOUT:-false}
     depends_on:
       postgres:
         condition: service_healthy

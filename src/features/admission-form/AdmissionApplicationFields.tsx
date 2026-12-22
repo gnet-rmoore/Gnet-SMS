@@ -79,11 +79,21 @@ const FAMILY_OPTION_KEYS: Record<string, string> = {
   "Other family arrangement": "admissions.manualAdmission.form.familyOption.other",
 };
 
-function FieldError({ code }: { code?: AdmissionValidationCode }) {
+function FieldError({
+  field,
+  code,
+}: {
+  field: keyof AdmissionApplicationForm;
+  code?: AdmissionValidationCode;
+}) {
   const { t } = useTranslation(["common"]);
   if (!code) return null;
   return (
-    <p role="alert" className="text-xs font-semibold text-rose-600 mt-1">
+    <p
+      id={`admission-${field}-error`}
+      role="alert"
+      className="text-xs font-semibold text-rose-600 mt-1"
+    >
       {t(`common:admissionForm.err.${code}`)}
     </p>
   );
@@ -135,6 +145,10 @@ export function AdmissionApplicationFields({
       errors?.[key] && ERROR_INPUT,
       changedSet.has(key) && !errors?.[key] && CHANGED_INPUT
     );
+
+  /** Link the control to its error message (announced by role="alert"). */
+  const errorAria = (key: keyof AdmissionApplicationForm) =>
+    errors?.[key] ? { "aria-describedby": `admission-${key}-error` } : {};
 
   const label = (
     key: keyof AdmissionApplicationForm,
@@ -199,6 +213,7 @@ export function AdmissionApplicationFields({
                       required={nameRequired && key !== "middleName"}
                       aria-required={(nameRequired && key !== "middleName") || undefined}
                       aria-invalid={Boolean(errors?.[key])}
+                      {...errorAria(key)}
                       value={f[key]}
                       onChange={(e) => set({ [key]: e.target.value })}
                       className={inputCls(key)}
@@ -215,7 +230,7 @@ export function AdmissionApplicationFields({
                           : undefined
                       }
                     />
-                    <FieldError code={errors?.[key]} />
+                    <FieldError field={key} code={errors?.[key]} />
                   </div>
                 ))}
               </div>
@@ -237,19 +252,21 @@ export function AdmissionApplicationFields({
                   required={isReturningPublic}
                   aria-required={isReturningPublic || undefined}
                   aria-invalid={Boolean(errors?.dob)}
+                  {...errorAria("dob")}
                   value={f.dob}
                   onChange={(e) => set({ dob: e.target.value })}
                   className={inputCls("dob")}
                   autoComplete="bday"
                   max={todayIso}
                 />
-                <FieldError code={errors?.dob} />
+                <FieldError field="dob" code={errors?.dob} />
               </div>
               <div className="space-y-1">
                 {label("gender")}
                 <select
                   id="admission-gender"
                   aria-invalid={Boolean(errors?.gender)}
+                  {...errorAria("gender")}
                   value={f.gender}
                   onChange={(e) => set({ gender: e.target.value })}
                   className={cn(inputCls("gender"), "font-bold")}
@@ -258,13 +275,14 @@ export function AdmissionApplicationFields({
                   <option value="FEMALE">{t("common:female")}</option>
                   <option value="OTHER">{t("common:other")}</option>
                 </select>
-                <FieldError code={errors?.gender} />
+                <FieldError field="gender" code={errors?.gender} />
               </div>
               <div className="space-y-1">
                 {label("gradeLevelId")}
                 <select
                   id="admission-gradeLevelId"
                   aria-invalid={Boolean(errors?.gradeLevelId)}
+                  {...errorAria("gradeLevelId")}
                   value={f.gradeLevelId}
                   onChange={(e) => set({ gradeLevelId: e.target.value })}
                   required={gradeRequired}
@@ -298,7 +316,7 @@ export function AdmissionApplicationFields({
                     {gradesStateLabels?.retry || t("admissions.manualAdmission.gradesRetry")}
                   </button>
                 ) : null}
-                <FieldError code={errors?.gradeLevelId} />
+                <FieldError field="gradeLevelId" code={errors?.gradeLevelId} />
               </div>
               {streamEnforcement ? (
                 <div className="space-y-1">
@@ -306,6 +324,7 @@ export function AdmissionApplicationFields({
                   <select
                     id="admission-stream"
                     aria-invalid={Boolean(errors?.stream)}
+                    {...errorAria("stream")}
                     aria-required
                     value={f.stream}
                     onChange={(e) => set({ stream: e.target.value })}
@@ -324,7 +343,7 @@ export function AdmissionApplicationFields({
                       {t("pages:students.streamScience", { defaultValue: "Science" })}
                     </option>
                   </select>
-                  <FieldError code={errors?.stream} />
+                  <FieldError field="stream" code={errors?.stream} />
                 </div>
               ) : null}
             </div>
@@ -338,11 +357,12 @@ export function AdmissionApplicationFields({
                     required
                     aria-required
                     aria-invalid={Boolean(errors?.studentIdNumber)}
+                    {...errorAria("studentIdNumber")}
                     value={f.studentIdNumber}
                     onChange={(e) => set({ studentIdNumber: e.target.value })}
                     className={inputCls("studentIdNumber")}
                   />
-                  <FieldError code={errors?.studentIdNumber} />
+                  <FieldError field="studentIdNumber" code={errors?.studentIdNumber} />
                 </div>
               </div>
             ) : null}
@@ -353,6 +373,7 @@ export function AdmissionApplicationFields({
                 rows={3}
                 maxLength={500}
                 aria-invalid={Boolean(errors?.address)}
+                {...errorAria("address")}
                 value={f.address}
                 onChange={(e) => set({ address: e.target.value })}
                 className={cn(inputCls("address"), "resize-y")}
@@ -361,7 +382,7 @@ export function AdmissionApplicationFields({
               <p className="text-xs text-slate-500">
                 {t("admissions.manualAdmission.form.characterCount", { count: f.address.length, max: 500 })}
               </p>
-              <FieldError code={errors?.address} />
+              <FieldError field="address" code={errors?.address} />
             </div>
           </section>
         </>
@@ -390,13 +411,14 @@ export function AdmissionApplicationFields({
                       required={parentRequired}
                       aria-required={parentRequired || undefined}
                       aria-invalid={Boolean(errors?.[key])}
+                      {...errorAria(key)}
                       value={f[key]}
                       onChange={(e) => set({ [key]: e.target.value })}
                       className={inputCls(key)}
                       inputMode={key.includes("Email") ? "email" : key.includes("Phone") ? "tel" : undefined}
                       autoComplete={key.includes("Email") ? "email" : key.includes("Phone") ? "tel" : "name"}
                     />
-                    <FieldError code={errors?.[key]} />
+                    <FieldError field={key} code={errors?.[key]} />
                   </div>
                 ))}
               </div>
@@ -409,13 +431,14 @@ export function AdmissionApplicationFields({
                       id={`admission-${key}`}
                       type={key.includes("Email") ? "email" : "text"}
                       aria-invalid={Boolean(errors?.[key])}
+                      {...errorAria(key)}
                       value={f[key]}
                       onChange={(e) => set({ [key]: e.target.value })}
                       className={inputCls(key)}
                       inputMode={key.includes("Email") ? "email" : key.includes("Phone") ? "tel" : undefined}
                       autoComplete={key.includes("Email") ? "email" : key.includes("Phone") ? "tel" : "name"}
                     />
-                    <FieldError code={errors?.[key]} />
+                    <FieldError field={key} code={errors?.[key]} />
                   </div>
                 ))}
               </div>
@@ -475,28 +498,31 @@ export function AdmissionApplicationFields({
               <input
                 id="admission-previousSchool"
                 type="text"
+                {...errorAria("previousSchool")}
                 value={f.previousSchool}
                 onChange={(e) => set({ previousSchool: e.target.value })}
                 className={inputCls("previousSchool")}
               />
-              <FieldError code={errors?.previousSchool} />
+              <FieldError field="previousSchool" code={errors?.previousSchool} />
             </div>
             <div className="space-y-1">
               {label("gradeCompleted", { optional: true })}
               <input
                 id="admission-gradeCompleted"
                 type="text"
+                {...errorAria("gradeCompleted")}
                 value={f.gradeCompleted}
                 onChange={(e) => set({ gradeCompleted: e.target.value })}
                 className={inputCls("gradeCompleted")}
               />
-              <FieldError code={errors?.gradeCompleted} />
+              <FieldError field="gradeCompleted" code={errors?.gradeCompleted} />
             </div>
           </div>
           <div className="space-y-1">
             {label("notes", { optional: true })}
             <textarea
               id="admission-notes"
+              {...errorAria("notes")}
               value={f.notes}
               onChange={(e) => set({ notes: e.target.value })}
               rows={4}
@@ -506,7 +532,7 @@ export function AdmissionApplicationFields({
             <p className="text-xs text-slate-500">
               {t("admissions.manualAdmission.form.characterCount", { count: f.notes.length, max: 500 })}
             </p>
-            <FieldError code={errors?.notes} />
+            <FieldError field="notes" code={errors?.notes} />
           </div>
         </section>
       ) : null}

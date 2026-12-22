@@ -25,6 +25,34 @@ const formatDateTime = (value?: string | null) => {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 };
 
+/** Mirrors the server's allowed upload types (services/lifecycle/src/lib/storage.ts). */
+const ALLOWED_DOC_MIME = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"];
+
+const FALLBACK_DOC_TYPES = [
+  "BIRTH_CERTIFICATE",
+  "REPORT_CARD",
+  "PHOTO",
+  "IMMUNIZATION_RECORD",
+  "TRANSFER_CERTIFICATE",
+  "OTHER",
+];
+
+function humanizeDocType(value: string): string {
+  return String(value || "")
+    .toLowerCase()
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function docStatusClasses(status: string): string {
+  const value = String(status || "").toUpperCase();
+  if (value === "APPROVED") return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  if (value === "REJECTED") return "border-rose-200 bg-rose-50 text-rose-700";
+  return "border-amber-200 bg-amber-50 text-amber-700";
+}
+
 type StatusFee = {
   id: string;
   status: string | null;
@@ -54,6 +82,8 @@ type EntranceAvailability = {
   note: string | null;
 };
 
+type StatusDocument = { docType: string; status: string };
+
 type StatusPayload = {
   id: string;
   applicationNumber?: string | null;
@@ -68,6 +98,8 @@ type StatusPayload = {
   entranceStatus?: string | null;
   entranceAvailability?: EntranceAvailability | null;
   entranceBooking?: EntranceBooking | null;
+  documents?: StatusDocument[];
+  documentEligibility?: { eligible: boolean; reason?: string } | null;
 };
 
 async function fetchStatusByReference(schoolId: string, number: string): Promise<StatusPayload> {
@@ -101,7 +133,11 @@ export default function PublicApplyStatusPage() {
     new URLSearchParams(useLocation().hash.replace(/^#/, "")).get("token") || "";
   const { t } = useTranslation(["public", "pages", "common"]);
 
-  const [school, setSchool] = React.useState<{ id: string; name: string } | null>(null);
+  const [school, setSchool] = React.useState<{
+    id: string;
+    name: string;
+    requiredDocTypes: string[];
+  } | null>(null);
   const [schoolError, setSchoolError] = React.useState("");
   const [data, setData] = React.useState<StatusPayload | null>(null);
   const [error, setError] = React.useState("");
@@ -115,6 +151,11 @@ export default function PublicApplyStatusPage() {
   const [paying, setPaying] = React.useState(false);
   const [payError, setPayError] = React.useState("");
 
+  const [docType, setDocType] = React.useState("");
+  const [docFile, setDocFile] = React.useState<File | null>(null);
+  const [uploading, setUploading] = React.useState(false);
+  const [uploadError, setUploadError] = React.useState("");
+
   React.useEffect(() => {
     if (!slug) return;
     (async () => {
@@ -127,7 +168,13 @@ export default function PublicApplyStatusPage() {
           setSchoolError(json?.error || t("public:apply.schoolNotFound"));
           return;
         }
-        setSchool({ id: json.id, name: json.name });
+        setSchool({
+          id: json.id,
+          name: json.name,
+          requiredDocTypes: Array.isArray(json?.admissionPolicy?.requiredDocTypes)
+            ? json.admissionPolicy.requiredDocTypes.map((value: unknown) => String(value))
+            : [],
+        });
       } catch {
         setSchoolError(t("public:apply.schoolNotFound"));
       }
@@ -214,6 +261,79 @@ export default function PublicApplyStatusPage() {
         translateApiError(err) || err.message || t("public:applyStatus.payFeeFailed")
       );
       setPaying(false);
+    }
+  };
+
+  const uploadDocument = async () => {
+    if (!data?.id || !docFile || !docType || !statusToken) return;
+    const mimeType = docFile.type || "";
+    if (!ALLOWED_DOC_MIME.includes(mimeType)) {
+      setUploadError(
+        t("public:applyStatus.uploadTypeError", "Choose a PDF or an image file (JPEG, PNG, WebP, GIF).")
+      );
+      return;
+    }
+    setUploading(true);
+    setUploadError("");
+    try {
+      const presignRes = await fetch(
+        `/api/public/applications/${encodeURIComponent(data.id)}/documents/presign`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            token: statusToken,
+            docType,
+            fileName: docFile.name,
+            mimeType,
+          }),
+        }
+      );
+      const presign = await readJsonBody(presignRes);
+      if (!presignRes.ok || !presign?.uploadId) {
+        throw new Error(presign?.error || t("public:applyStatus.uploadStartFailed", "Could not start the upload."));
+      }
+      if (Number(presign.maxSizeBytes) && docFile.size > Number(presign.maxSizeBytes)) {
+        throw new Error(t("public:applyStatus.uploadTooLarge", "This file is too large."));
+      }
+      if (presign.uploadUrl) {
+        const put = await fetch(String(presign.uploadUrl), {
+          method: "PUT",
+          headers: { "Content-Type": mimeType },
+          body: docFile,
+        });
+        if (!put.ok) {
+          throw new Error(t("public:applyStatus.uploadTransferFailed", "The file could not be uploaded."));
+        }
+      }
+      const confirmRes = await fetch(
+        `/api/public/applications/${encodeURIComponent(data.id)}/documents/confirm`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            token: statusToken,
+            uploadId: presign.uploadId,
+            fileUrl: presign.fileUrl,
+            docType,
+            fileName: docFile.name,
+            mimeType,
+          }),
+        }
+      );
+      const confirmed = await readJsonBody(confirmRes);
+      if (!confirmRes.ok) {
+        throw new Error(confirmed?.error || t("public:applyStatus.uploadSaveFailed", "The document could not be saved."));
+      }
+      setDocFile(null);
+      setDocType("");
+      const input = document.getElementById("admission-doc-file") as HTMLInputElement | null;
+      if (input) input.value = "";
+      await loadStatus(reference);
+    } catch (err: any) {
+      setUploadError(err?.message || t("public:applyStatus.uploadFailed", "Upload failed."));
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -419,6 +539,110 @@ export default function PublicApplyStatusPage() {
                 <Receipt className="w-4 h-4" />
                 {t("public:applyStatus.viewReceipt")}
               </Link>
+            ) : null}
+
+            {statusToken && data.documentEligibility?.eligible ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+                <div>
+                  <p className="text-sm font-bold text-slate-800">
+                    {t("public:applyStatus.documentsTitle", "Documents")}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {t(
+                      "public:applyStatus.documentsHint",
+                      "Upload the documents the school requested. PDF or image, up to 10 MB."
+                    )}
+                  </p>
+                </div>
+                {data.documents?.length ? (
+                  <ul className="divide-y divide-slate-100">
+                    {data.documents.map((doc, index) => (
+                      <li
+                        key={`${doc.docType}-${index}`}
+                        className="flex items-center justify-between gap-2 py-2 text-sm"
+                      >
+                        <span className="font-medium text-slate-700">
+                          {humanizeDocType(doc.docType)}
+                        </span>
+                        <span
+                          className={`rounded-lg border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${docStatusClasses(
+                            doc.status
+                          )}`}
+                        >
+                          {doc.status}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    {t("public:applyStatus.noDocuments", "No documents uploaded yet.")}
+                  </p>
+                )}
+                <div className="space-y-2">
+                  <label className="block">
+                    <span className={labelClass}>
+                      {t("public:applyStatus.documentType", "Document type")}
+                    </span>
+                    <select
+                      value={docType}
+                      onChange={(e) => setDocType(e.target.value)}
+                      className={`${inputClass} mt-1`}
+                    >
+                      <option value="">
+                        {t("public:applyStatus.chooseDocumentType", "Choose a document type")}
+                      </option>
+                      {(school?.requiredDocTypes.length
+                        ? school.requiredDocTypes
+                        : FALLBACK_DOC_TYPES
+                      ).map((type) => (
+                        <option key={type} value={type}>
+                          {humanizeDocType(type)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className={labelClass}>
+                      {t("public:applyStatus.documentFile", "File")}
+                    </span>
+                    <input
+                      id="admission-doc-file"
+                      type="file"
+                      accept={ALLOWED_DOC_MIME.join(",")}
+                      onChange={(e) => {
+                        setDocFile(e.target.files?.[0] ?? null);
+                        setUploadError("");
+                      }}
+                      className={`${inputClass} mt-1 file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:text-sm file:font-bold file:text-indigo-700`}
+                    />
+                  </label>
+                  {uploadError ? (
+                    <p role="alert" className="text-xs font-medium text-rose-600">
+                      {uploadError}
+                    </p>
+                  ) : null}
+                  <Button
+                    type="button"
+                    className="w-full"
+                    disabled={uploading || !docFile || !docType}
+                    onClick={() => void uploadDocument()}
+                  >
+                    {uploading
+                      ? t("public:applyStatus.uploading", "Uploading…")
+                      : t("public:applyStatus.uploadDocument", "Upload document")}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {statusToken && data.documentEligibility && !data.documentEligibility.eligible ? (
+              <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-medium text-slate-600">
+                {t(
+                  "public:applyStatus.documentsLocked",
+                  "Document upload opens once the school approves your application and completes the entrance step."
+                )}
+              </p>
             ) : null}
 
             <p className="text-xs text-slate-500 leading-relaxed">{t("public:applyStatus.statusHint")}</p>

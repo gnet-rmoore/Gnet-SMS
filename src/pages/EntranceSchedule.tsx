@@ -21,7 +21,7 @@ import {
   PUBLIC_PORTAL_PAGE,
 } from "../lib/publicPortalLayout";
 import { buildStatusUrl } from "../lib/publicApplyStatus";
-import { entrancePath, entranceTokenFromHash } from "../lib/entranceLink";
+import { entranceHeaders, entrancePath, entranceTokenFromHash } from "../lib/entranceLink";
 import { readJsonBody } from "../lib/httpJson";
 import { alertError, alertSuccess, confirmAction } from "../lib/swal";
 import { canonicalGradeName } from "../features/academics-shared/gradeSubjectLabels";
@@ -141,7 +141,7 @@ export default function EntranceSchedulePage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`/api/public/entrance/${encodeURIComponent(token)}`);
+      const res = await fetch(`/api/public/entrance`, { headers: entranceHeaders(token) });
       if (res.status === 404) {
         setNotFound(true);
         setData(null);
@@ -194,9 +194,9 @@ export default function EntranceSchedulePage() {
     setError("");
     if (slotId) setBusySlotId(slotId);
     try {
-      const res = await fetch(`/api/public/entrance/${encodeURIComponent(token)}/${path}`, {
+      const res = await fetch(`/api/public/entrance/${path}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: entranceHeaders(token, true),
         body: JSON.stringify(slotId ? { slotId } : {}),
       });
       if (res.status === 404) {

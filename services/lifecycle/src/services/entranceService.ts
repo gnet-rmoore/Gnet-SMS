@@ -14,6 +14,7 @@ import {
   type ParentEmailRecipient,
 } from "../lib/applicationEmail";
 import { notifyEntranceChange } from "../lib/admissionNotifications";
+import { createStatusToken } from "../lib/tokenSigning";
 import { resolveVerifiedEntranceApplication } from "./emailVerificationService";
 
 function parseParentContacts(rows: unknown): ParentEmailRecipient[] {
@@ -283,7 +284,7 @@ export const entranceService = {
       canReschedule: canReschedule(policy, app.entranceScheduledAt),
       booking: await bookingFor(app, slots),
       slots,
-      statusUrl: buildStatusUrl(school.slug || app.schoolId, app.accessToken),
+      statusUrl: buildStatusUrl(school.slug || app.schoolId, createStatusToken(app.id)),
     };
   },
 

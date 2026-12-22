@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, CheckCircle2, Clock, FileText, Loader2, LogIn } from "lucide-react";
 import { confirmAction } from "../lib/swal";
-import { entrancePath, entranceTokenFromHash } from "../lib/entranceLink";
+import { entranceHeaders, entrancePath, entranceTokenFromHash } from "../lib/entranceLink";
 import { readJsonBody } from "../lib/httpJson";
 
 type PaperSummary = {
@@ -81,10 +81,10 @@ export default function EntranceExamPage() {
     const sentSnapshot = JSON.stringify(answersRef.current);
     try {
       const res = await fetch(
-        `/api/public/entrance/${encodeURIComponent(token)}/papers/${encodeURIComponent(active.id)}/save`,
+        `/api/public/entrance/papers/${encodeURIComponent(active.id)}/save`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: entranceHeaders(token, true),
           body: JSON.stringify({
             answers: active.questions.map((_, index) => answersRef.current[index] ?? ""),
             currentIndex: null,
@@ -169,7 +169,7 @@ export default function EntranceExamPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`/api/public/entrance/${encodeURIComponent(token)}/papers`);
+      const res = await fetch(`/api/public/entrance/papers`, { headers: entranceHeaders(token) });
       const json = await readJsonBody(res);
       if (!res.ok) throw new Error(json?.error || "Could not load your entrance papers");
       setApprovalStatus(String(json.approvalStatus || "NONE"));
@@ -201,8 +201,8 @@ export default function EntranceExamPage() {
     setError("");
     try {
       const res = await fetch(
-        `/api/public/entrance/${encodeURIComponent(token)}/papers/${encodeURIComponent(paperId)}/start`,
-        { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }
+        `/api/public/entrance/papers/${encodeURIComponent(paperId)}/start`,
+        { method: "POST", headers: entranceHeaders(token, true), body: "{}" }
       );
       const json = await readJsonBody(res);
       if (!res.ok) throw new Error(json?.error || "Could not start the paper");
@@ -255,10 +255,10 @@ export default function EntranceExamPage() {
     try {
       const answerList = active.questions.map((_, index) => answers[index] ?? "");
       const res = await fetch(
-        `/api/public/entrance/${encodeURIComponent(token)}/papers/${encodeURIComponent(active.id)}/submit`,
+        `/api/public/entrance/papers/${encodeURIComponent(active.id)}/submit`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: entranceHeaders(token, true),
           body: JSON.stringify({ answers: answerList }),
         }
       );

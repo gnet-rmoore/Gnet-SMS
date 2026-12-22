@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { entranceService } from "../services/entranceService";
 import { allowRequestShared } from "../lib/rateLimit";
+import { publicRequestToken } from "../lib/publicRequest";
 
 async function limited(req: Request, res: Response, key: string, limit: number): Promise<boolean> {
   const ip = String(req.ip || "unknown");
@@ -13,7 +14,7 @@ export const entranceController = {
   async getEntrance(req: Request, res: Response) {
     try {
       if (await limited(req, res, "entrance-view", 30)) return;
-      const result = await entranceService.getPublicEntrance(String(req.params.token || ""));
+      const result = await entranceService.getPublicEntrance(publicRequestToken(req));
       res.json(result);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message, code: err.code });
@@ -24,7 +25,7 @@ export const entranceController = {
     try {
       if (await limited(req, res, "entrance-mutate", 10)) return;
       const result = await entranceService.reschedule(
-        String(req.params.token || ""),
+        publicRequestToken(req),
         String(req.body?.slotId || ""),
         "BOOK"
       );
@@ -38,7 +39,7 @@ export const entranceController = {
     try {
       if (await limited(req, res, "entrance-mutate", 10)) return;
       const result = await entranceService.reschedule(
-        String(req.params.token || ""),
+        publicRequestToken(req),
         String(req.body?.slotId || ""),
         "RESCHEDULE"
       );
@@ -51,7 +52,7 @@ export const entranceController = {
   async cancel(req: Request, res: Response) {
     try {
       if (await limited(req, res, "entrance-mutate", 10)) return;
-      const result = await entranceService.cancel(String(req.params.token || ""));
+      const result = await entranceService.cancel(publicRequestToken(req));
       res.json(result);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message, code: err.code });

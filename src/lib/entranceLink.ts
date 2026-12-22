@@ -19,3 +19,10 @@ export function entrancePath(
   const value = String(token || "").trim();
   return value ? `${base}#token=${encodeURIComponent(value)}` : base;
 }
+
+/** Headers for the public entrance API: the token never goes in the URL. */
+export function entranceHeaders(token: string, json = false): Record<string, string> {
+  const headers: Record<string, string> = { "x-entrance-token": String(token || "") };
+  if (json) headers["Content-Type"] = "application/json";
+  return headers;
+}

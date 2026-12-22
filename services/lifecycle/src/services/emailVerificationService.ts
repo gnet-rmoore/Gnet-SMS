@@ -11,7 +11,7 @@ import {
   sendApplicationReceivedEmail,
   type ParentEmailRecipient,
 } from "../lib/applicationEmail";
-import { hashVerificationCode } from "../lib/tokenSigning";
+import { createStatusToken, hashVerificationCode } from "../lib/tokenSigning";
 
 const PURPOSE = "APPLICATION_PARENT_EMAIL";
 
@@ -23,9 +23,8 @@ type ApplicationLike = {
   parentEmail: string | null;
   parentContacts: string | null;
   gradeLevelName: string | null;
-  entranceToken: string | null;
+  entranceToken?: string | null;
   entranceTokenExpiresAt: Date | null;
-  accessToken?: string | null;
 };
 
 type SchoolLike = {
@@ -274,7 +273,7 @@ export async function createSchedulingLinkForApplication(
 ): Promise<{ schedulingUrl: string | null; statusUrl: string; recipient: string | null }> {
   const { school, policy } = await loadContext(app.schoolId);
   const slug = String(school?.slug || app.schoolId);
-  const statusUrl = buildStatusUrl(slug, app.accessToken);
+  const statusUrl = buildStatusUrl(slug, createStatusToken(app.id));
   const recipient = knownRecipients(app)[0]?.email || null;
   if (!recipient || !policy.entranceSchedulingEnabled) {
     return { schedulingUrl: null, statusUrl, recipient };

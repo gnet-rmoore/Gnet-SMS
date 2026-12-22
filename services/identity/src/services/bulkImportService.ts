@@ -2,7 +2,11 @@ import bcrypt from "bcryptjs";
 import prisma from "../lib/prisma";
 import { fetchSchoolGradeLevelsInternal } from "../lib/academicClient";
 import { parseSecurityPolicy, DEFAULT_SECURITY_POLICY } from "../lib/securityPolicy";
-import { staffQuotaHeadroom, studentQuotaHeadroom } from "../lib/quotaEnforcement";
+import {
+  staffQuotaHeadroom,
+  studentQuotaHeadroom,
+  type StaffQuotaClient,
+} from "../lib/quotaEnforcement";
 import { userService } from "./userService";
 import { parentAccessService } from "./parentAccessService";
 import { emailAuthService } from "./emailAuthService";
@@ -1434,7 +1438,10 @@ export const bulkImportService = {
     try {
       created = await prisma.$transaction(
         async (tx) => {
-          const txHeadroom = await staffQuotaHeadroom(schoolId, tx);
+          const txHeadroom = await staffQuotaHeadroom(
+            schoolId,
+            tx as unknown as StaffQuotaClient
+          );
           if (txHeadroom && hashedRows.length > txHeadroom.remaining) {
             throw Object.assign(new Error("Staff seat limit reached"), {
               status: 403,

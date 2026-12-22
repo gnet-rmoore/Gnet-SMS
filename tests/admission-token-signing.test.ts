@@ -5,7 +5,9 @@
 import {
   assertTokenSigningConfigured,
   createFeeCheckoutToken,
+  createStatusToken,
   verifyFeeCheckoutToken,
+  verifyStatusToken,
 } from "../services/lifecycle/src/lib/tokenSigning.ts";
 
 let failed = 0;
@@ -40,12 +42,21 @@ try {
   ).toString("base64url");
   check(verifyFeeCheckoutToken(tampered, "app-1", "fee-1") === false, "a tampered expiry is rejected");
 
+  const statusToken = createStatusToken("app-1");
+  check(verifyStatusToken("app-1", statusToken) === true, "a status token verifies for its application");
+  check(verifyStatusToken("app-2", statusToken) === false, "a status token is scoped to its application");
+  check(verifyStatusToken("app-1", "garbage") === false, "a garbage status token is rejected");
+
   // Rotation: the old token keeps working through the previous key.
   process.env.CHECKOUT_TOKEN_SECRET = "secret-two";
   process.env.CHECKOUT_TOKEN_SECRET_PREVIOUS = "secret-one";
   check(
     verifyFeeCheckoutToken(token, "app-1", "fee-1") === true,
     "a rotated secret still accepts the previous key (kid)"
+  );
+  check(
+    verifyStatusToken("app-1", statusToken) === true,
+    "a rotated secret still accepts the previous status key"
   );
   const rotated = createFeeCheckoutToken("app-1", "fee-1");
   process.env.CHECKOUT_TOKEN_SECRET = "secret-one";

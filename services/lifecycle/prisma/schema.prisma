@@ -44,10 +44,8 @@ model AdmissionApplication {
   classroomId       String?
   feePaymentId      String?
   statusTokenHash   String?   @unique
-  accessToken       String?
   parentContacts    String?
   entranceTokenHash String?   @unique
-  entranceToken     String?
   entranceTokenExpiresAt DateTime?
   entranceStatus    String    @default("NOT_SCHEDULED")
   /// NONE | REQUESTED | APPROVED | DECLINED - school review of the booked entrance.

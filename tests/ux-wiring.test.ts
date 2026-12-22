@@ -312,7 +312,8 @@ assert(
   editSubjectModal.includes("formData.name") &&
     editSubjectModal.includes("formData.code") &&
     editSubjectModal.includes("formData.description") &&
-    editSubjectModal.includes("if (saved) setShowEditSubjectModal(false)"),
+    editSubjectModal.includes("if (!saved) return;") &&
+    editSubjectModal.includes("setShowEditSubjectModal(false)"),
   "subject editor covers name, code, and description"
 );
 

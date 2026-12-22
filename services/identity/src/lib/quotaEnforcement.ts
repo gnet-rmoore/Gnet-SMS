@@ -39,14 +39,14 @@ export async function assertStudentQuota(schoolId: string) {
   );
 }
 
-type StaffQuotaClient = {
+export type StaffQuotaClient = {
   school: { findUnique: (args: any) => Promise<any> };
   user: { groupBy: (args: any) => Promise<any> };
 };
 
 export async function staffQuotaHeadroom(
   schoolId: string,
-  client: StaffQuotaClient = prisma
+  client: StaffQuotaClient = prisma as unknown as StaffQuotaClient
 ): Promise<{ limit: number; remaining: number } | null> {
   const school = await client.school.findUnique({
     where: { id: schoolId },

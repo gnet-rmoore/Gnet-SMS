@@ -21,6 +21,21 @@ export function stripeEnabled(): boolean {
   return Boolean(process.env.STRIPE_SECRET_KEY);
 }
 
+/**
+ * The console/mock checkout is a dev/demo tool. It must never silently settle
+ * a fee in production; a deployment that really wants the demo flow opts in.
+ */
+export function mockCheckoutAllowed(): boolean {
+  return process.env.NODE_ENV !== "production" || process.env.ALLOW_MOCK_CHECKOUT === "true";
+}
+
+function checkoutUnavailable(message: string) {
+  return Object.assign(new Error(message), {
+    status: 503,
+    code: "CHECKOUT_UNAVAILABLE",
+  });
+}
+
 export async function createEntranceCheckout(opts: {
   feeId: string;
   amount: number;
@@ -74,8 +89,18 @@ export async function createEntranceCheckout(opts: {
         amount,
       };
     } catch (err: any) {
-      console.error("[stripe] checkout failed, falling back to console:", err.message);
+      console.error("[stripe] checkout failed:", err.message);
+      // Never fall back to the mock provider in production: that would let a
+      // failed payment session settle a fee without money.
+      if (!mockCheckoutAllowed()) {
+        throw checkoutUnavailable("The payment provider is unavailable. Please try again.");
+      }
+      console.warn("[stripe] falling back to console checkout (non-production)");
     }
+  }
+
+  if (!stripeEnabled() && !mockCheckoutAllowed()) {
+    throw checkoutUnavailable("Online payment is not configured for this school.");
   }
 
   const id = `cs_test_${crypto.randomBytes(12).toString("hex")}`;

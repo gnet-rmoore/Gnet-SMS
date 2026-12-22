@@ -374,16 +374,17 @@ router.post(
   entranceExamController.decide
 );
 
-// Public applicant endpoints
+// Public applicant endpoints. The entrance token travels in the
+// x-entrance-token header, never in the URL (access logs, Referer, history).
 router.get("/api/public/schools/:slug/classrooms", admissionController.publicClassrooms);
-router.get("/api/public/entrance/:token", entranceController.getEntrance);
-router.post("/api/public/entrance/:token/book", entranceController.book);
-router.post("/api/public/entrance/:token/reschedule", entranceController.reschedule);
-router.post("/api/public/entrance/:token/cancel", entranceController.cancel);
-router.get("/api/public/entrance/:token/papers", entranceExamController.applicantPapers);
-router.post("/api/public/entrance/:token/papers/:paperId/start", entranceExamController.applicantStart);
-router.post("/api/public/entrance/:token/papers/:paperId/save", entranceExamController.applicantSave);
-router.post("/api/public/entrance/:token/papers/:paperId/submit", entranceExamController.applicantSubmit);
+router.get("/api/public/entrance", entranceController.getEntrance);
+router.post("/api/public/entrance/book", entranceController.book);
+router.post("/api/public/entrance/reschedule", entranceController.reschedule);
+router.post("/api/public/entrance/cancel", entranceController.cancel);
+router.get("/api/public/entrance/papers", entranceExamController.applicantPapers);
+router.post("/api/public/entrance/papers/:paperId/start", entranceExamController.applicantStart);
+router.post("/api/public/entrance/papers/:paperId/save", entranceExamController.applicantSave);
+router.post("/api/public/entrance/papers/:paperId/submit", entranceExamController.applicantSubmit);
 router.post(
   "/api/public/applications",
   validateBody(admissionCreateSchema),

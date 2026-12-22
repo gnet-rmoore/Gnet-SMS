@@ -48,6 +48,40 @@ export function hashVerificationCode(code: string): string {
   return signingDigest(`verification-code:${code}`);
 }
 
+/**
+ * Deterministic status/access token. It is derived from the application id and
+ * the signing key, so no bearer secret has to be stored at rest: the token can
+ * be re-issued for any email and verified by recomputation.
+ */
+export function createStatusToken(applicationId: string): string {
+  const id = String(applicationId || "").trim();
+  if (!id) return "";
+  const { current } = tokenKeys();
+  const mac = crypto
+    .createHmac("sha256", current.secret)
+    .update(`status:${id}`)
+    .digest("base64url");
+  return `st_${current.kid}_${mac}`;
+}
+
+/** Verify a status token against the current or previous (rotated) key. */
+export function verifyStatusToken(applicationId: string, rawToken: string): boolean {
+  const id = String(applicationId || "").trim();
+  const raw = String(rawToken || "").trim();
+  if (!id || !raw) return false;
+  const { current, previous } = tokenKeys();
+  for (const key of previous ? [current, previous] : [current]) {
+    const expected = `st_${key.kid}_${crypto
+      .createHmac("sha256", key.secret)
+      .update(`status:${id}`)
+      .digest("base64url")}`;
+    const a = Buffer.from(expected);
+    const b = Buffer.from(raw);
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+  }
+  return false;
+}
+
 type FeeCheckoutTokenPayload = {
   applicationId: string;
   feePaymentId: string;

@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { entranceExamService } from "../services/entranceExamService";
 import { allowRequestShared } from "../lib/rateLimit";
+import { publicRequestToken } from "../lib/publicRequest";
 
 function sendError(res: Response, err: any, fallback: string) {
   res.status(err?.status || 500).json({ error: err?.message || fallback, code: err?.code });
@@ -278,7 +279,7 @@ export const entranceExamController = {
   async applicantPapers(req: Request, res: Response) {
     try {
       if (await limited(req, res, "papers", 30)) return;
-      res.json(await entranceExamService.listApplicantPapers(String(req.params.token || "")));
+      res.json(await entranceExamService.listApplicantPapers(publicRequestToken(req)));
     } catch (err: any) {
       sendError(res, err, "Failed to load papers");
     }
@@ -289,7 +290,7 @@ export const entranceExamController = {
       if (await limited(req, res, "start", 10, req.params.paperId)) return;
       res.json(
         await entranceExamService.startApplicantPaper(
-          String(req.params.token || ""),
+          publicRequestToken(req),
           req.params.paperId
         )
       );
@@ -303,7 +304,7 @@ export const entranceExamController = {
       if (await limited(req, res, "submit", 10, req.params.paperId)) return;
       res.json(
         await entranceExamService.submitApplicantPaper(
-          String(req.params.token || ""),
+          publicRequestToken(req),
           req.params.paperId,
           req.body?.answers
         )
@@ -318,7 +319,7 @@ export const entranceExamController = {
       if (await limited(req, res, "save", 120, req.params.paperId)) return;
       res.json(
         await entranceExamService.saveApplicantProgress(
-          String(req.params.token || ""),
+          publicRequestToken(req),
           req.params.paperId,
           req.body || {}
         )
