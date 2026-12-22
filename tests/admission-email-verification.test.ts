@@ -85,8 +85,8 @@ assert(
   "verification rejects recipients not on the application"
 );
 assert(
-  verificationService.includes("hashVerificationCode(code)"),
-  "verification codes use a keyed hash"
+  verificationService.includes("verifyVerificationCode(code, record.codeHash)"),
+  "verification codes are checked against a rotation-aware keyed hash"
 );
 assert(
   !controller.includes("assertCaptcha(req.body?.captchaToken, ip);\n      const result = await sendApplicationEmailVerification"),
@@ -105,8 +105,10 @@ assert(
 );
 
 // A-17: race-free attempts, constant-time compare, no PII resend after verified.
+const tokenSigning = read("services/lifecycle/src/lib/tokenSigning.ts");
 assert(
-  verificationService.includes("crypto.timingSafeEqual"),
+  tokenSigning.includes("crypto.timingSafeEqual") &&
+    verificationService.includes("verifyVerificationCode(code, record.codeHash)"),
   "verification code hashes are compared in constant time (A-17)"
 );
 assert(

@@ -40,6 +40,8 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set in .env}
       SUPER_ADMIN_JWT_SECRET: ${SUPER_ADMIN_JWT_SECRET:?set in .env}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?set in .env}
+      # Caddy -> nginx -> api-gateway: trust exactly those hops.
+      TRUST_PROXY_HOPS: "3"
       # Full-DB admin connection for backup + VACUUM (cluster role `sms`).
       # Leave unset to disable the Settings -> Database feature (returns 503).
       DATABASE_MAINTENANCE_URL: ${DATABASE_MAINTENANCE_URL:-}
@@ -60,6 +62,7 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set in .env}
       SUPER_ADMIN_JWT_SECRET: ${SUPER_ADMIN_JWT_SECRET:?set in .env}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?set in .env}
+      TRUST_PROXY_HOPS: "3"
       # Required in production: lifecycle refuses to boot without it.
       CHECKOUT_TOKEN_SECRET: ${CHECKOUT_TOKEN_SECRET:?set in .env}
       CHECKOUT_TOKEN_SECRET_PREVIOUS: ${CHECKOUT_TOKEN_SECRET_PREVIOUS:-}
@@ -145,6 +148,7 @@ services:
     ports: !override ["127.0.0.1:8081:8081"]   # SSH-tunnel debug access only
     environment:
       APP_URL: ${APP_URL:?set in .env}          # base file hardcodes localhost origins (L5)
+      TRUST_PROXY_HOPS: "3"
       # INTERNAL_SERVICE_TOKEN already interpolates from .env in the base file (H1).
     depends_on:
       identity:    { condition: service_healthy }

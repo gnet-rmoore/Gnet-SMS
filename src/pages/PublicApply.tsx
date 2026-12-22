@@ -757,6 +757,7 @@ export default function PublicApplyPage() {
                     ? "bg-indigo-600 text-white shadow-[0_1px_2px_rgb(15,23,42,0.12)]"
                     : "text-white/85 hover:bg-white/10 hover:text-white"
                 }`}
+                aria-pressed={applicantType === "NEW"}
               >
                 <UserPlus className="w-4 h-4" />
                 {t("public:apply.newApplicant")}
@@ -773,6 +774,7 @@ export default function PublicApplyPage() {
                     ? "bg-indigo-600 text-white shadow-[0_1px_2px_rgb(15,23,42,0.12)]"
                     : "text-white/85 hover:bg-white/10 hover:text-white"
                 }`}
+                aria-pressed={applicantType === "RETURNING"}
               >
                 <RefreshCw className="w-4 h-4" />
                 {t("public:apply.returningApplicant")}
@@ -833,6 +835,9 @@ export default function PublicApplyPage() {
                 <input
                   tabIndex={-1}
                   autoComplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
                 />
@@ -885,15 +890,23 @@ export default function PublicApplyPage() {
               ) : null
             }
             finalStepExtra={
-              captchaRequired ? (
-                <TurnstileWidget
-                  key={captchaNonce}
-                  siteKey={turnstileSiteKey()}
-                  onToken={setCaptchaToken}
-                  onExpire={() => setCaptchaToken("")}
-                  className="flex justify-center"
-                />
-              ) : null
+              <>
+                {captchaRequired ? (
+                  <TurnstileWidget
+                    key={captchaNonce}
+                    siteKey={turnstileSiteKey()}
+                    onToken={setCaptchaToken}
+                    onExpire={() => setCaptchaToken("")}
+                    className="flex justify-center"
+                  />
+                ) : null}
+                <p className="text-center text-xs leading-relaxed text-slate-500">
+                  {t(
+                    "public:apply.consentNotice",
+                    "By submitting, you confirm the information is accurate and agree that the school may use it to process this application."
+                  )}
+                </p>
+              </>
             }
             error={error ? error : null}
           />

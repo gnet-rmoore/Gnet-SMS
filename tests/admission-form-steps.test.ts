@@ -116,7 +116,7 @@ assert(
 );
 assert(
   fields.includes(
-    'sectionHeader(\n              "1",\n              t("admissions.manualAdmission.form.section.personalDetails")'
+    'sectionHeader(\n              "1b",\n              t("admissions.manualAdmission.form.section.personalDetails")'
   ) &&
     fields.includes(
       'sectionHeader(\n              "2",\n              t("admissions.manualAdmission.form.section.parentsGuardians")'

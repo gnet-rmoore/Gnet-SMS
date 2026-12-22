@@ -47,6 +47,14 @@ app.all("/api/*", (req, res) => {
 
 app.use((err: any, _req: any, res: any, _next: any) => {
   console.error("[lifecycle] express_error:", err);
+  const status = Number(err?.status || err?.statusCode);
+  // Body-parser errors are client errors, not internal failures.
+  if (err?.type === "entity.too.large" || status === 413) {
+    return res.status(413).json({ error: "Request body is too large" });
+  }
+  if (err?.type === "entity.parse.failed" || status === 400) {
+    return res.status(400).json({ error: "Invalid request body" });
+  }
   if (process.env.NODE_ENV === "production") {
     res.status(500).json({ error: "Internal Server Error" });
   } else {

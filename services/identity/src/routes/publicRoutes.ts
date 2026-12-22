@@ -1,5 +1,6 @@
 import express from "express";
 import { publicOnboardingController } from "../controllers/publicOnboardingController";
+import { publicLookupRateLimiter } from "../middleware/rateLimit";
 
 const router = express.Router();
 
@@ -73,17 +74,17 @@ router.post(
   publicOnboardingController.resendRegistrationEmail
 );
 router.post("/api/public/invites/:token/accept", publicOnboardingController.acceptInvite);
-router.get("/api/public/schools/:slug", async (req, res) => {
+router.get("/api/public/schools/:slug", publicLookupRateLimiter, async (req, res) => {
   const { schoolController } = await import("../controllers/schoolController");
   return schoolController.getBySlugPublic(req, res);
 });
 
-router.get("/api/public/schools/:slug/admission-background", async (req, res) => {
+router.get("/api/public/schools/:slug/admission-background", publicLookupRateLimiter, async (req, res) => {
   const { schoolController } = await import("../controllers/schoolController");
   return schoolController.getPublicBackground(req, res);
 });
 
-router.get("/api/public/schools/:slug/grade-levels", async (req, res) => {
+router.get("/api/public/schools/:slug/grade-levels", publicLookupRateLimiter, async (req, res) => {
   const { schoolController } = await import("../controllers/schoolController");
   return schoolController.getPublicGradeLevels(req, res);
 });

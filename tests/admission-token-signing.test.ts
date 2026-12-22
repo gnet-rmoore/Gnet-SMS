@@ -2,12 +2,15 @@
  * A-20: admission token signing secrets and rotation.
  * Run: npx tsx tests/admission-token-signing.test.ts
  */
+import crypto from "node:crypto";
 import {
   assertTokenSigningConfigured,
   createFeeCheckoutToken,
   createStatusToken,
+  hashVerificationCode,
   verifyFeeCheckoutToken,
   verifyStatusToken,
+  verifyVerificationCode,
 } from "../services/lifecycle/src/lib/tokenSigning.ts";
 
 let failed = 0;
@@ -66,6 +69,21 @@ try {
   check(
     verifyStatusToken("app-1", statusToken) === true,
     "a rotated secret still accepts the previous status key"
+  );
+  const pendingCodeHash = hashVerificationCode("123456");
+  check(verifyVerificationCode("123456", pendingCodeHash) === true, "a code hash verifies");
+  check(verifyVerificationCode("654321", pendingCodeHash) === false, "a wrong code is rejected");
+  check(
+    verifyVerificationCode("123456", pendingCodeHash) === true,
+    "a rotated secret still verifies codes issued before rotation"
+  );
+  const legacyCodeHash = crypto
+    .createHmac("sha256", "secret-one")
+    .update("verification-code:123456")
+    .digest("hex");
+  check(
+    verifyVerificationCode("123456", legacyCodeHash) === true,
+    "a legacy hash without a key id is still accepted"
   );
   const rotated = createFeeCheckoutToken("app-1", "fee-1");
   process.env.CHECKOUT_TOKEN_SECRET = "secret-one";

@@ -198,6 +198,13 @@ export const loginRateLimiter = createRateLimiter({
   skipSuccessfulRequests: true,
 });
 
+/** Unauthenticated public lookups (school page, grade levels, background). */
+export const publicLookupRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: 120,
+  message: "Too many requests. Please try again shortly.",
+});
+
 function parentRateHash(...parts: string[]): string {
   const secret = process.env.PARENT_PAC_SECRET || "parent-rate-limit-key";
   return crypto

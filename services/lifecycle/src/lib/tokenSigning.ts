@@ -44,8 +44,39 @@ export function signingDigest(value: string): string {
   return crypto.createHmac("sha256", tokenKeys().current.secret).update(value).digest("hex");
 }
 
+function verificationCodeMac(secret: string, code: string): string {
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`verification-code:${code}`)
+    .digest("hex");
+}
+
+/**
+ * Hash a verification code with the current key and record its key id, so a
+ * secret rotation does not silently invalidate codes that are already sent.
+ */
 export function hashVerificationCode(code: string): string {
-  return signingDigest(`verification-code:${code}`);
+  const { current } = tokenKeys();
+  return `${current.kid}:${verificationCodeMac(current.secret, code)}`;
+}
+
+/** Verify a stored code hash against the current or previous (rotated) key. */
+export function verifyVerificationCode(code: string, stored: string): boolean {
+  const value = String(stored || "");
+  if (!value) return false;
+  const separator = value.indexOf(":");
+  const kid = separator > 0 ? value.slice(0, separator) : null;
+  const mac = separator > 0 ? value.slice(separator + 1) : value;
+  const { current, previous } = tokenKeys();
+  const keys = previous ? [current, previous] : [current];
+  const candidates = kid ? keys.filter((key) => key.kid === kid) : keys;
+  for (const key of candidates) {
+    const expected = verificationCodeMac(key.secret, code);
+    const a = Buffer.from(expected);
+    const b = Buffer.from(mac);
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+  }
+  return false;
 }
 
 /** Status links are long-lived but bounded; revocation bumps statusTokenEpoch. */

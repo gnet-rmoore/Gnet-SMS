@@ -11,7 +11,11 @@ import {
   sendApplicationReceivedEmail,
   type ParentEmailRecipient,
 } from "../lib/applicationEmail";
-import { createStatusToken, hashVerificationCode } from "../lib/tokenSigning";
+import {
+  createStatusToken,
+  hashVerificationCode,
+  verifyVerificationCode,
+} from "../lib/tokenSigning";
 
 const PURPOSE = "APPLICATION_PARENT_EMAIL";
 
@@ -38,13 +42,6 @@ type SchoolLike = {
 
 function hash(value: string) {
   return crypto.createHash("sha256").update(value).digest("hex");
-}
-
-function hashesEqual(a: string, b: string): boolean {
-  const left = Buffer.from(String(a || ""));
-  const right = Buffer.from(String(b || ""));
-  if (left.length !== right.length) return false;
-  return crypto.timingSafeEqual(left, right);
 }
 
 function normalizeEmail(value: unknown): string {
@@ -476,7 +473,7 @@ export async function confirmApplicationEmailVerification(opts: {
   if (guard.count === 0) {
     fail("Too many incorrect attempts", 429, "VERIFICATION_TOO_MANY_ATTEMPTS");
   }
-  if (!hashesEqual(hashVerificationCode(code), record.codeHash)) {
+  if (!verifyVerificationCode(code, record.codeHash)) {
     const attempts = record.attempts + 1;
     fail("Invalid verification code", 400, "INVALID_CODE", {
       attemptsRemaining: Math.max(0, policy.parentEmailVerificationMaxAttempts - attempts),

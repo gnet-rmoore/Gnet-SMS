@@ -189,7 +189,7 @@ export function AdmissionApplicationFields({
         <>
           <section className="space-y-5" aria-label={t("admissions.manualAdmission.form.section.studentIdentity")}>
             {sectionHeader(
-              "1",
+              "1a",
               t("admissions.manualAdmission.form.section.studentIdentity"),
               t("admissions.manualAdmission.form.section.studentIdentityHint")
             )}
@@ -240,7 +240,7 @@ export function AdmissionApplicationFields({
 
           <section className="space-y-5" aria-label={t("admissions.manualAdmission.form.section.personalDetails")}>
             {sectionHeader(
-              "1",
+              "1b",
               t("admissions.manualAdmission.form.section.personalDetails"),
               t("admissions.manualAdmission.form.section.personalDetailsHint")
             )}

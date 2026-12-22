@@ -8,6 +8,7 @@ import { translateApiError } from "../i18n/apiErrors";
 import type { AppLocale } from "../i18n/locales";
 import { buildStatusUrl, loadReference, saveReference } from "../lib/publicApplyStatus";
 import { readJsonBody } from "../lib/httpJson";
+import { PublicApplyBackground } from "./PublicApplyBackground";
 import { Button } from "../components/ui";
 import { OnboardingStepper } from "../components/OnboardingStepper";
 import { canonicalGradeName } from "../features/academics-shared/gradeSubjectLabels";
@@ -16,13 +17,16 @@ const inputClass =
   "w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm font-medium text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white";
 const labelClass = "text-xs font-bold uppercase tracking-wider text-slate-500";
 
-const formatMoney = (n: number | null | undefined) =>
-  `$${Number(n || 0).toFixed(2)}`;
+const formatMoney = (n: number | null | undefined, locale?: string) =>
+  new Intl.NumberFormat(locale || undefined, {
+    style: "currency",
+    currency: "USD",
+  }).format(Number(n || 0));
 
-const formatDateTime = (value?: string | null) => {
+const formatDateTime = (value: string | null | undefined, locale?: string) => {
   if (!value) return "";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(locale || undefined);
 };
 
 /** Mirrors the server's allowed upload types (services/lifecycle/src/lib/storage.ts). */
@@ -131,7 +135,7 @@ export default function PublicApplyStatusPage() {
   // server (or written to access logs) on page load.
   const statusToken =
     new URLSearchParams(useLocation().hash.replace(/^#/, "")).get("token") || "";
-  const { t } = useTranslation(["public", "pages", "common"]);
+  const { t, i18n } = useTranslation(["public", "pages", "common"]);
 
   const [school, setSchool] = React.useState<{
     id: string;
@@ -341,19 +345,21 @@ export default function PublicApplyStatusPage() {
     t(`pages:admissions.status.${status}`, { defaultValue: status.replace(/_/g, " ") });
 
   return (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center px-6 py-16">
-      <div className="absolute top-6 end-6">
-        <LanguageSelect
-          id="public-apply-status-lang"
-          value={locale}
-          onChange={setLocale}
-          applyImmediately
-          hint={null}
-          className="w-44 shrink-0"
-        />
-      </div>
+    <div className="relative min-h-screen overflow-hidden">
+      <PublicApplyBackground className="pointer-events-none absolute inset-0" />
+      <div className="relative z-10 flex min-h-screen items-center justify-center px-6 py-16">
+        <div className="absolute top-6 end-6 z-20">
+          <LanguageSelect
+            id="public-apply-status-lang"
+            value={locale}
+            onChange={setLocale}
+            applyImmediately
+            hint={null}
+            className="w-44 shrink-0"
+          />
+        </div>
 
-      <div className="max-w-md w-full rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-6">
+        <div className="max-w-md w-full rounded-[32px] border border-white/20 bg-white p-8 shadow-[0_24px_64px_rgba(2,6,23,0.45)] space-y-6">
         <div className="space-y-2">
           <Link
             to={`/apply/${slug}`}
@@ -443,7 +449,7 @@ export default function PublicApplyStatusPage() {
               {data.appliedAt ? (
                 <p className="text-xs text-slate-500">
                   {t("public:applyStatus.submitted", {
-                    date: new Date(data.appliedAt).toLocaleDateString(),
+                    date: new Date(data.appliedAt).toLocaleDateString(i18n.language),
                   })}
                 </p>
               ) : null}
@@ -475,8 +481,8 @@ export default function PublicApplyStatusPage() {
                       <span className="font-medium text-slate-900">
                         {t("public:applyStatus.entranceDate", "Date & time")}:
                       </span>{" "}
-                      {formatDateTime(data.entranceBooking.startAt)}
-                      {data.entranceBooking.endAt ? ` – ${formatDateTime(data.entranceBooking.endAt)}` : ""}
+                      {formatDateTime(data.entranceBooking.startAt, i18n.language)}
+                      {data.entranceBooking.endAt ? ` – ${formatDateTime(data.entranceBooking.endAt, i18n.language)}` : ""}
                     </p>
                     {data.entranceBooking.location ? (
                       <p>
@@ -498,7 +504,7 @@ export default function PublicApplyStatusPage() {
                     {t("public:applyStatus.feeTitle")}
                   </p>
                   <span className="text-sm font-mono font-bold text-slate-900">
-                    {formatMoney(data.fee.balance ?? data.fee.amount)}
+                    {formatMoney(data.fee.balance ?? data.fee.amount, i18n.language)}
                   </span>
                 </div>
                 {data.fee.paid ? (
@@ -509,7 +515,7 @@ export default function PublicApplyStatusPage() {
                   <>
                     <p className="text-xs text-slate-500">
                       {t("public:applyStatus.feeBalance", {
-                        amount: formatMoney(data.fee.balance ?? data.fee.amount),
+                        amount: formatMoney(data.fee.balance ?? data.fee.amount, i18n.language),
                       })}
                     </p>
                     <p className="text-xs text-slate-500">{t("public:applyStatus.feeDueHint")}</p>
@@ -678,6 +684,7 @@ export default function PublicApplyStatusPage() {
             {t("public:applyStatus.staffLogin")}
           </Link>
         </div>
+      </div>
       </div>
     </div>
   );

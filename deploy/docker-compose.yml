@@ -232,7 +232,7 @@ services:
       S3_SECRET_ACCESS_KEY: smsminio-secret
       S3_BUCKET: sms-admissions
       S3_FORCE_PATH_STYLE: "true"
-      # Optional: CLAMAV_URL=http://clamav-rest:8080 with --profile clamav
+      # Optional: CLAMAV_URL=http://clamav:8080 with --profile clamav
       # With no scanner, uploads proceed unscanned unless REQUIRE_SCANNER=true.
       VIRUS_SCAN_REQUIRE_SCANNER: ${VIRUS_SCAN_REQUIRE_SCANNER:-false}
       VIRUS_SCAN_FAIL_OPEN: ${VIRUS_SCAN_FAIL_OPEN:-false}
