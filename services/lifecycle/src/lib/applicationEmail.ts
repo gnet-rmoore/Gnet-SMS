@@ -87,7 +87,11 @@ export function normalizeParentEmails(
     }
   }
   if (Array.isArray(source)) {
-    for (const entry of source as Array<{ email?: unknown; role?: unknown }>) {
+    for (const entry of source as Array<{ email?: unknown; role?: unknown } | string>) {
+      if (typeof entry === "string") {
+        push(entry, "GUARDIAN");
+        continue;
+      }
       const rawRole = String(entry?.role || "").toUpperCase();
       const role: ParentEmailRecipient["role"] =
         rawRole === "FATHER" || rawRole === "MOTHER" || rawRole === "GUARDIAN"

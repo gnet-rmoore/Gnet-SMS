@@ -125,6 +125,11 @@ assert(
   storedContacts.length === 2,
   "parent contacts persisted as a JSON string still yield both guardians"
 );
+const legacyContacts = normalizeParentEmails(JSON.stringify(["guardian@example.com"]));
+assert(
+  legacyContacts.length === 1 && legacyContacts[0].role === "GUARDIAN",
+  "legacy string parent contacts are still read"
+);
 
 const entrancePolicy = parseAdmissionPolicy(
   JSON.stringify({

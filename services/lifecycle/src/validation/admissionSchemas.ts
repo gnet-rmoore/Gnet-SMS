@@ -52,7 +52,7 @@ const applicationFields = {
   parentEmail: emailOrEmpty.nullable(),
   parentEmails: z.array(parentEmailEntry).max(5),
   parentPhone: z.string().max(32).nullable(),
-  gender: z.enum(["MALE", "FEMALE", "OTHER"]),
+  gender: z.enum(["MALE", "FEMALE", "OTHER"]).or(z.literal("")).nullable(),
   dob: z.string().max(32).nullable(),
   address: z.string().max(500).nullable(),
   notes: z.union([z.string().max(5000), z.record(z.string(), z.unknown())]).nullable(),

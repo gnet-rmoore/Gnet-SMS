@@ -210,6 +210,7 @@ export function AdmissionApplicationFields({
                     <input
                       id={`admission-${key}`}
                       type="text"
+                      maxLength={60}
                       required={nameRequired && key !== "middleName"}
                       aria-required={(nameRequired && key !== "middleName") || undefined}
                       aria-invalid={Boolean(errors?.[key])}
@@ -354,6 +355,7 @@ export function AdmissionApplicationFields({
                   <input
                     id="admission-studentIdNumber"
                     type="text"
+                    maxLength={64}
                     required
                     aria-required
                     aria-invalid={Boolean(errors?.studentIdNumber)}
@@ -408,6 +410,7 @@ export function AdmissionApplicationFields({
                     <input
                       id={`admission-${key}`}
                       type={key.includes("Email") ? "email" : "text"}
+                      maxLength={key.includes("Email") ? 254 : key.includes("Phone") ? 32 : 200}
                       required={parentRequired}
                       aria-required={parentRequired || undefined}
                       aria-invalid={Boolean(errors?.[key])}
@@ -430,6 +433,7 @@ export function AdmissionApplicationFields({
                     <input
                       id={`admission-${key}`}
                       type={key.includes("Email") ? "email" : "text"}
+                      maxLength={key.includes("Email") ? 254 : key.includes("Phone") ? 32 : 200}
                       aria-invalid={Boolean(errors?.[key])}
                       {...errorAria(key)}
                       value={f[key]}
@@ -498,6 +502,7 @@ export function AdmissionApplicationFields({
               <input
                 id="admission-previousSchool"
                 type="text"
+                maxLength={200}
                 {...errorAria("previousSchool")}
                 value={f.previousSchool}
                 onChange={(e) => set({ previousSchool: e.target.value })}
@@ -510,6 +515,7 @@ export function AdmissionApplicationFields({
               <input
                 id="admission-gradeCompleted"
                 type="text"
+                maxLength={200}
                 {...errorAria("gradeCompleted")}
                 value={f.gradeCompleted}
                 onChange={(e) => set({ gradeCompleted: e.target.value })}
