@@ -92,7 +92,18 @@ jobs:
           printf '%s\n' "$KEY" > ~/.ssh/lightsail.pem
           chmod 600 ~/.ssh/lightsail.pem
           echo "Deploying to ${USER}@${HOST}:${DIR} (key ${#KEY} bytes, dir ${#DIR} bytes)"
-          ssh -i ~/.ssh/lightsail.pem \
+          echo "--- ssh preflight ---"
+          echo "target: ${USER}@${HOST} (host ${#HOST} chars, user ${#USER} chars)"
+          if getent hosts "$HOST"; then echo "dns: resolved"; else echo "::warning::dns: HOST did not resolve"; fi
+          if timeout 10 bash -c "</dev/tcp/${HOST}/22" 2>/dev/null; then
+            echo "tcp: port 22 reachable"
+          else
+            echo "::warning::tcp: port 22 NOT reachable within 10s (host down, IP changed or firewall)"
+          fi
+          echo "--- ssh start $(date -u +%FT%TZ) ---"
+          set +e
+          ssh -v -i ~/.ssh/lightsail.pem \
+              -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
               -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
               -o BatchMode=yes \
               "${USER}@${HOST}" "
@@ -237,6 +248,10 @@ jobs:
                 echo '--- disk after deploy ---'
                 df -h / || true
               "
+          rc=$?
+          set -e
+          echo "--- ssh exit=${rc} at $(date -u +%FT%TZ) ---"
+          exit $rc
 
       - name: Health check
         env:
