@@ -277,12 +277,18 @@ jobs:
                 if [ -n \"\$edge_domain\" ] && dc logs --no-color --tail=400 edge 2>&1 | grep -Eqi 'decoding certificate metadata|no matching certificate to load for .*: decoding certificate metadata'; then
                   echo \"::warning::Detected corrupted Caddy cert metadata for \${edge_domain}; quarantining cert artifacts and restarting edge\"
                   repair_ts=\$(date +%s)
-                  for issuer_dir in acme-v02.api.letsencrypt.org-directory acme.zerossl.com-v2-dv90; do
-                    if dc exec -T edge test -e \"/data/caddy/certificates/\${issuer_dir}/\${edge_domain}\" 2>/dev/null; then
-                      dc exec -T edge mv \"/data/caddy/certificates/\${issuer_dir}/\${edge_domain}\" \"/data/caddy/certificates/\${issuer_dir}/\${edge_domain}.corrupt-\${repair_ts}\" 2>&1 || true
-                      echo \"quarantined \${issuer_dir}/\${edge_domain}\"
+                  quarantined=0
+                  while IFS= read -r certdir; do
+                    [ -n \"\$certdir\" ] || continue
+                    if dc exec -T edge mv \"\$certdir\" \"\${certdir}.corrupt-\${repair_ts}\" 2>&1; then
+                      echo \"quarantined \$certdir\"
+                      quarantined=1
                     fi
-                  done
+                  done < <(dc exec -T edge find /data/caddy/certificates -mindepth 2 -maxdepth 3 -type d -name \"\$edge_domain\" 2>/dev/null || true)
+                  if [ \"\$quarantined\" -eq 0 ]; then
+                    echo \"::warning::No cert directory found by name; listing /data/caddy/certificates for manual diagnosis\"
+                    dc exec -T edge find /data/caddy/certificates -maxdepth 3 -type f 2>&1 | head -n 60 || true
+                  fi
                   dc restart edge 2>&1 || true
                   sleep 5
                   echo -n 'internal ask after cert-metadata repair: '
