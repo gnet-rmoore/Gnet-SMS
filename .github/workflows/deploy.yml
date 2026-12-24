@@ -141,6 +141,19 @@ jobs:
                   echo 'CHECKOUT_TOKEN_SECRET already configured in .env'
                 fi
                 unset checkout_value
+                # Caddy/Let's Encrypt rejects the compose fallback ops@localhost;
+                # make sure the TLS edge has a real ACME contact address.
+                acme_email=\$(grep -E '^ACME_EMAIL=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]\"\047' || true)
+                if [ -z \"\$acme_email\" ] || [ \"\$acme_email\" = 'ops@localhost' ]; then
+                  app_domain=\$(grep -E '^APP_DOMAIN=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]\"\047' || true)
+                  sed -i '/^ACME_EMAIL=/d' .env
+                  if [ -n \"\$(tail -c 1 .env)\" ]; then echo >> .env; fi
+                  printf '%s\n' \"ACME_EMAIL=admin@\${app_domain:-gnetsms.com}\" >> .env
+                  echo \"ACME_EMAIL set to admin@\${app_domain:-gnetsms.com} in .env\"
+                else
+                  echo 'ACME_EMAIL already configured in .env'
+                fi
+                unset acme_email app_domain
                 echo '--- production cleanup (automatic) ---'
                 if ! bash scripts/cleanup-production.sh; then
                   echo '::warning::Production disk is still low after cleanup - check the host'
@@ -230,6 +243,13 @@ jobs:
                   exit 1
                 fi
                 echo 'academic readiness check passed'
+                echo '--- edge TLS issuance probe ---'
+                edge_domain=\$(grep -E '^APP_DOMAIN=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]\"\047' || true)
+                if [ -n \"\$edge_domain\" ]; then
+                  curl -sk --resolve \"\${edge_domain}:443:127.0.0.1\" -o /dev/null -w 'local edge https://\${edge_domain}/ -> HTTP %{http_code}\n' --max-time 25 \"https://\${edge_domain}/\" || true
+                fi
+                dc logs --no-color --tail=80 edge 2>&1 || true
+                unset edge_domain
                 echo '--- admission maintenance (non-destructive) ---'
                 if dc exec -T lifecycle node dist/scripts/admissionMaintenance.cjs postdeploy; then
                   echo 'admission maintenance completed'
@@ -264,5 +284,13 @@ jobs:
             echo "attempt ${attempt}/24: ${PUBLIC_URL} -> HTTP ${code:-none}; retrying in 5s"
             sleep 5
           done
+          echo '--- TLS failure diagnostics ---'
+          curl -sv --max-time 10 -o /dev/null "${PUBLIC_URL}" 2>&1 \
+            | grep -Ei 'Trying|Connected|TLS|SSL|ALPN|certificate|error|HTTP/' | head -n 40 || true
+          host_only="$(printf '%s' "${PUBLIC_URL}" | sed -E 's#^https?://##; s#/.*$##')"
+          curl -sS --max-time 8 -o /dev/null -w "domain-tls-ask -> HTTP %{http_code}\n" \
+            "http://${host_only}/api/public/domain-tls-ask?domain=${host_only}" || true
+          curl -sS --max-time 8 -o /dev/null -w "acme-challenge probe -> HTTP %{http_code}\n" \
+            "http://${host_only}/.well-known/acme-challenge/deploy-probe" || true
           echo "::error::${PUBLIC_URL} did not return HTTP 200 over HTTPS (last: ${code:-none}). Check DNS, edge TLS issuance, and that the port-80 ACME challenge is reachable."
           exit 1
