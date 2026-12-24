@@ -141,15 +141,25 @@ jobs:
                   echo 'CHECKOUT_TOKEN_SECRET already configured in .env'
                 fi
                 unset checkout_value
+                # docker-compose.prod.yml and the edge Caddyfile require APP_DOMAIN.
+                app_domain=\$(grep -E '^APP_DOMAIN=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]\"\047' || true)
+                if [ -z \"\$app_domain\" ]; then
+                  sed -i '/^APP_DOMAIN=/d' .env
+                  if [ -n \"\$(tail -c 1 .env)\" ]; then echo >> .env; fi
+                  printf '%s\n' 'APP_DOMAIN=gnetsms.com' >> .env
+                  app_domain=gnetsms.com
+                  echo 'APP_DOMAIN set to gnetsms.com in .env'
+                else
+                  echo 'APP_DOMAIN already configured in .env'
+                fi
                 # Caddy/Let's Encrypt rejects the compose fallback ops@localhost;
                 # make sure the TLS edge has a real ACME contact address.
                 acme_email=\$(grep -E '^ACME_EMAIL=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]\"\047' || true)
                 if [ -z \"\$acme_email\" ] || [ \"\$acme_email\" = 'ops@localhost' ]; then
-                  app_domain=\$(grep -E '^APP_DOMAIN=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]\"\047' || true)
                   sed -i '/^ACME_EMAIL=/d' .env
                   if [ -n \"\$(tail -c 1 .env)\" ]; then echo >> .env; fi
-                  printf '%s\n' \"ACME_EMAIL=admin@\${app_domain:-gnetsms.com}\" >> .env
-                  echo \"ACME_EMAIL set to admin@\${app_domain:-gnetsms.com} in .env\"
+                  printf '%s\n' \"ACME_EMAIL=admin@\${app_domain}\" >> .env
+                  echo \"ACME_EMAIL set to admin@\${app_domain} in .env\"
                 else
                   echo 'ACME_EMAIL already configured in .env'
                 fi
@@ -248,12 +258,14 @@ jobs:
                 # then trigger issuance against the local edge with the real SNI.
                 dc restart edge 2>&1 || true
                 sleep 3
-                echo -n 'internal ask from edge: '
-                dc exec -T edge wget -qO- -T 5 'http://api-gateway:8081/api/public/domain-tls-ask?domain=gnetsms.com' 2>&1 || true
-                echo
                 edge_domain=\$(grep -E '^APP_DOMAIN=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]\"\047' || true)
+                echo -n 'internal ask from edge: '
+                dc exec -T edge wget -qO- -T 5 \"http://api-gateway:8081/api/public/domain-tls-ask?domain=\${edge_domain:-gnetsms.com}\" 2>&1 || true
+                echo
                 if [ -n \"\$edge_domain\" ]; then
-                  curl -sk --resolve \"\${edge_domain}:443:127.0.0.1\" -o /dev/null -w 'local edge -> HTTP %{http_code}\n' --max-time 30 \"https://\${edge_domain}/\" || true
+                  # Strict TLS verification so an invalid/missing cert is visible here.
+                  curl -sS --resolve \"\${edge_domain}:443:127.0.0.1\" -o /dev/null -w 'local edge -> HTTP %{http_code}\n' --max-time 30 \"https://\${edge_domain}/\" \
+                    || echo 'local edge -> TLS/curl error (cert not issued or handshake failed)'
                 fi
                 echo '=== edge logs (tail 120) ==='
                 dc logs --no-color --tail=120 edge 2>&1 || true
@@ -285,9 +297,9 @@ jobs:
           DIR: ${{ secrets.LIGHTSAIL_DEPLOY_DIR }}
         run: |
           set -euo pipefail
-          # GitHub secrets can carry stray CR/LF (LIGHTSAIL_DEPLOY_DIR did);
+          # GitHub secrets/vars can carry stray CR/LF (LIGHTSAIL_DEPLOY_DIR did);
           # normalize before any remote shell interpolation.
-          for v in HOST USER DIR; do
+          for v in HOST USER DIR PUBLIC_URL; do
             export "${v}=$(printf '%s' "${!v:-}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
           done
           echo "Checking ${PUBLIC_URL} over HTTPS (valid cert + final HTTP 200) ..."
@@ -303,13 +315,6 @@ jobs:
             sleep 5
           done
           echo '--- TLS failure diagnostics ---'
-          curl -sv --max-time 10 -o /dev/null "${PUBLIC_URL}" 2>&1 \
-            | grep -Ei 'Trying|Connected|TLS|SSL|ALPN|certificate|error|HTTP/' | head -n 40 || true
-          host_only="$(printf '%s' "${PUBLIC_URL}" | sed -E 's#^https?://##; s#/.*$##')"
-          curl -sS --max-time 8 -o /dev/null -w "domain-tls-ask -> HTTP %{http_code}\n" \
-            "http://${host_only}/api/public/domain-tls-ask?domain=${host_only}" || true
-          curl -sS --max-time 8 -o /dev/null -w "acme-challenge probe -> HTTP %{http_code}\n" \
-            "http://${host_only}/.well-known/acme-challenge/deploy-probe" || true
           bash scripts/deploy-tls-diagnose.sh || true
           echo "::error::${PUBLIC_URL} did not return HTTP 200 over HTTPS (last: ${code:-none}). Check DNS, edge TLS issuance, and that the port-80 ACME challenge is reachable."
           exit 1
