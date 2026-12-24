@@ -172,7 +172,7 @@ dc exec -T edge caddy adapt --config /etc/caddy/Caddyfile --pretty 2>&1 \
   | grep -Ei -A 4 -B 2 'on_demand|ask|email|automation|issuer' | head -n 60 || true
 
 echo '=== caddy certificates ==='
-dc exec -T edge caddy list-certificates 2>&1 | head -n 80 || true
+dc exec -T edge sh -c 'wget -qO- -T 5 http://localhost:2019/config/apps/tls/certificates 2>/dev/null || curl -sS --max-time 5 http://localhost:2019/config/apps/tls/certificates 2>/dev/null || caddy list-certificates 2>&1' 2>&1 | head -n 80 || true
 
 echo '=== ask from inside edge container ==='
 ask_out="$(dc exec -T edge sh -c 'wget -qO- -T 10 "http://api-gateway:8081/api/public/domain-tls-ask?domain=$1" 2>/dev/null' _ "${REMOTE_DOMAIN}" 2>&1 || true)"
@@ -205,6 +205,34 @@ echo '=== decisive Caddy/ACME error lines ==='
 dc logs --no-color --tail=1000 edge 2>&1 \
   | grep -Ei 'could not get certificate from issuer|will retry|certificate not allowed by permission module|non-2xx status code|urn:ietf:params:acme:error|challenge failed|solving challenges|invalid contact|too many|rate.limit|Retry-After|obtaining new certificate|certificate obtained successfully|loading newly-obtained certificate|decoding certificate metadata|no matching certificate to load|no information found to solve challenge|JWS verification|checking http://' \
   | tail -n 40 || true
+
+# Auto-repair: corrupted CertMagic metadata blocks issuance/loading forever
+# until the broken cert artifacts are quarantined.
+if [ -n "$REMOTE_DOMAIN" ] && dc logs --no-color --tail=400 edge 2>&1 | grep -Eqi 'decoding certificate metadata|no matching certificate to load for .*: decoding certificate metadata'; then
+  echo "=== auto-repair: corrupted cert metadata detected for ${REMOTE_DOMAIN} ==="
+  repair_ts="$(date +%s)"
+  quarantined=0
+  while IFS= read -r certpath; do
+    [ -n "$certpath" ] || continue
+    case "$certpath" in *.corrupt-*) continue ;; esac
+    if dc exec -T edge mv "$certpath" "${certpath}.corrupt-${repair_ts}" 2>&1; then
+      echo "quarantined $certpath"
+      quarantined=1
+    fi
+  done < <(dc exec -T edge find /data/caddy/certificates -mindepth 2 -maxdepth 4 \( -type d -name "$REMOTE_DOMAIN" -o -type f -name "${REMOTE_DOMAIN}*" \) 2>/dev/null || true)
+  if [ "$quarantined" -eq 0 ]; then
+    echo "no cert path matched for quarantine; listing /data/caddy/certificates"
+    dc exec -T edge find /data/caddy/certificates -maxdepth 4 2>&1 | head -n 80 || true
+  else
+    dc restart edge 2>&1 || true
+    echo 'edge restarted after cert-metadata quarantine'
+    sleep 5
+    dc exec -T edge wget -qO- -T 10 "http://api-gateway:8081/api/public/domain-tls-ask?domain=${REMOTE_DOMAIN}" 2>&1 || true
+    echo
+    echo '=== edge logs after cert-metadata repair (tail 80) ==='
+    dc logs --no-color --tail=80 edge 2>&1 || true
+  fi
+fi
 
 echo '=== edge logs (tail 250) ==='
 dc logs --no-color --tail=250 edge 2>&1 || true

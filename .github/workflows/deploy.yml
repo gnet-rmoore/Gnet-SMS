@@ -270,7 +270,7 @@ jobs:
                 echo '=== edge logs (tail 120) ==='
                 dc logs --no-color --tail=120 edge 2>&1 || true
                 echo '=== edge certificates ==='
-                dc exec -T edge caddy list-certificates 2>&1 || true
+                dc exec -T edge sh -c 'wget -qO- -T 5 http://localhost:2019/config/apps/tls/certificates 2>/dev/null || curl -sS --max-time 5 http://localhost:2019/config/apps/tls/certificates 2>/dev/null || true' 2>&1 | head -n 80 || true
                 # Auto-repair corrupted CertMagic metadata (seen as decoding certificate
                 # metadata: invalid character ... after top-level value), which blocks
                 # on-demand issuance/loading until the broken cert files are removed.
