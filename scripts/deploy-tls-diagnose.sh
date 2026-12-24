@@ -203,7 +203,7 @@ fi
 
 echo '=== decisive Caddy/ACME error lines ==='
 dc logs --no-color --tail=1000 edge 2>&1 \
-  | grep -Ei 'could not get certificate from issuer|will retry|certificate not allowed by permission module|non-2xx status code|urn:ietf:params:acme:error|challenge failed|solving challenges|invalid contact|too many|rate.limit|Retry-After|obtaining new certificate|certificate obtained successfully|JWS verification|checking http://' \
+  | grep -Ei 'could not get certificate from issuer|will retry|certificate not allowed by permission module|non-2xx status code|urn:ietf:params:acme:error|challenge failed|solving challenges|invalid contact|too many|rate.limit|Retry-After|obtaining new certificate|certificate obtained successfully|loading newly-obtained certificate|decoding certificate metadata|no matching certificate to load|no information found to solve challenge|JWS verification|checking http://' \
   | tail -n 40 || true
 
 echo '=== edge logs (tail 250) ==='
@@ -232,7 +232,7 @@ echo
 echo "================= ROOT CAUSE VERDICT ================="
 verdict=""
 explain=""
-evidence="$(evidence_line 'could not get certificate from issuer|urn:ietf:params:acme:error|certificate not allowed by permission module|non-2xx status code|challenge failed|JWS verification|invalid contact|too many|HOST_INTERNAL_ASK_BODY:.*allow.:false|CHECK_ASK_PUBLIC: [45][0-9][0-9].*allow.:false')"
+evidence="$(evidence_line 'could not get certificate from issuer|urn:ietf:params:acme:error|certificate not allowed by permission module|non-2xx status code|challenge failed|JWS verification|invalid contact|too many|loading newly-obtained certificate|decoding certificate metadata|no matching certificate to load|HOST_INTERNAL_ASK_BODY:.*allow.:false|CHECK_ASK_PUBLIC: [45][0-9][0-9].*allow.:false')"
 
 if marker 'HOST_CD: FAIL'; then
   verdict="Remote deploy directory is wrong or LIGHTSAIL_DEPLOY_DIR has stray whitespace/newlines"
@@ -288,6 +288,9 @@ elif has 'too many certificates|rate limit|too many failed authorizations|Retry-
 elif has 'invalid contact|invalidContact|JWS verification error|urn:ietf:params:acme:error:malformed'; then
   verdict="ACME account/contact rejected by the CA"
   explain="Fix ACME_EMAIL and regenerate Caddy's ACME account in the sms_caddy_data volume."
+elif has 'decoding certificate metadata|no matching certificate to load|invalid character .* after top-level value'; then
+  verdict="Caddy cert metadata is corrupted in sms_caddy_data (blocks certificate load/issuance)"
+  explain="Quarantine the broken certificate files for ${host_only} under /data/caddy/certificates in the caddy_data volume, restart edge, and let Caddy re-obtain a fresh cert."
 elif has 'urn:ietf:params:acme:error:(connection|unauthorized|dns)|challenge failed|incorrect TXT|no valid A records|solving challenges.*timed out|timeout.*acme'; then
   verdict="ACME challenge failed (CA cannot validate the domain on port 80/443)"
   explain="Verify port 80/443 are publicly reachable and Caddy serves /.well-known/acme-challenge/ or TLS-ALPN-01."

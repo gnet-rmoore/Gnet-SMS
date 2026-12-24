@@ -271,6 +271,28 @@ jobs:
                 dc logs --no-color --tail=120 edge 2>&1 || true
                 echo '=== edge certificates ==='
                 dc exec -T edge caddy list-certificates 2>&1 || true
+                # Auto-repair corrupted CertMagic metadata (seen as decoding certificate
+                # metadata: invalid character ... after top-level value), which blocks
+                # on-demand issuance/loading until the broken cert files are removed.
+                if [ -n \"\$edge_domain\" ] && dc logs --no-color --tail=400 edge 2>&1 | grep -Eqi 'decoding certificate metadata|no matching certificate to load for .*: decoding certificate metadata'; then
+                  echo \"::warning::Detected corrupted Caddy cert metadata for \${edge_domain}; quarantining cert artifacts and restarting edge\"
+                  repair_ts=\$(date +%s)
+                  for issuer_dir in acme-v02.api.letsencrypt.org-directory acme.zerossl.com-v2-dv90; do
+                    if dc exec -T edge test -e \"/data/caddy/certificates/\${issuer_dir}/\${edge_domain}\" 2>/dev/null; then
+                      dc exec -T edge mv \"/data/caddy/certificates/\${issuer_dir}/\${edge_domain}\" \"/data/caddy/certificates/\${issuer_dir}/\${edge_domain}.corrupt-\${repair_ts}\" 2>&1 || true
+                      echo \"quarantined \${issuer_dir}/\${edge_domain}\"
+                    fi
+                  done
+                  dc restart edge 2>&1 || true
+                  sleep 5
+                  echo -n 'internal ask after cert-metadata repair: '
+                  dc exec -T edge wget -qO- -T 5 \"http://api-gateway:8081/api/public/domain-tls-ask?domain=\${edge_domain}\" 2>&1 || true
+                  echo
+                  curl -sS --resolve \"\${edge_domain}:443:127.0.0.1\" -o /dev/null -w 'local edge after cert-metadata repair -> HTTP %{http_code}\n' --max-time 45 \"https://\${edge_domain}/\" \
+                    || echo 'local edge after cert-metadata repair -> TLS/curl error (issuance may still be in progress)'
+                  echo '=== edge logs after cert-metadata repair (tail 120) ==='
+                  dc logs --no-color --tail=120 edge 2>&1 || true
+                fi
                 unset edge_domain
                 echo '--- admission maintenance (non-destructive) ---'
                 if dc exec -T lifecycle node dist/scripts/admissionMaintenance.cjs postdeploy; then
