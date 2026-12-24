@@ -8,6 +8,7 @@
 #
 # Inputs (env): HOST, USER (ssh user), optional SSH_PORT, PROBE_TIMEOUT,
 # KEY_FILE (defaults to ~/.ssh/lightsail.pem).
+# Also prints the runner egress IP to help with firewall allowlisting.
 set -uo pipefail
 
 HOST_NAME="${HOST:-}"
