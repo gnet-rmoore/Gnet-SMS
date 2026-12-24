@@ -241,6 +241,7 @@ function collectPlatformHosts(): Set<string> {
   if (appDomain) {
     platformHosts.add(appDomain);
     platformHosts.add(`www.${appDomain}`);
+    platformHosts.add(`files.${appDomain}`);
   }
   return platformHosts;
 }
