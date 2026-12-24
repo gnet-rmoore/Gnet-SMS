@@ -1060,6 +1060,13 @@ const fr: any = {
     admissions: {
       title: "Admissions",
       subtitle: "Examinez les candidatures et inscrivez les élèves.",
+      status: {
+        ENROLLING: "Inscription en cours",
+      },
+      overview: {
+        stageAverage: "moy. {{time}} par étape",
+        stageOldest: "plus ancien {{time}}",
+      },
       toast: {
         studentUpdated: "Dossier élève mis à jour avec succès !",
         studentUpdateFailed: "Échec de la mise à jour du dossier élève.",
@@ -2122,6 +2129,13 @@ const ar: any = {
     admissions: {
       title: "القبول",
       subtitle: "راجع الطلبات وسجّل الطلاب.",
+      status: {
+        ENROLLING: "جارٍ التسجيل",
+      },
+      overview: {
+        stageAverage: "متوسط {{time}} في المرحلة",
+        stageOldest: "الأقدم {{time}}",
+      },
     },
     enrollment: {
       title: "التسجيل",
@@ -2717,6 +2731,13 @@ const es: any = {
     admissions: {
       title: "Admisiones",
       subtitle: "Revise solicitudes y matricule estudiantes.",
+      status: {
+        ENROLLING: "Matriculando",
+      },
+      overview: {
+        stageAverage: "prom. {{time}} en etapa",
+        stageOldest: "más antiguo {{time}}",
+      },
     },
     enrollment: {
       title: "Matrícula",
@@ -3315,6 +3336,13 @@ const de: any = {
     admissions: {
       title: "Zulassungen",
       subtitle: "Bewerbungen prüfen und Schüler einschreiben.",
+      status: {
+        ENROLLING: "Wird eingeschrieben",
+      },
+      overview: {
+        stageAverage: "Ø {{time}} pro Phase",
+        stageOldest: "älteste {{time}}",
+      },
     },
     enrollment: {
       title: "Einschreibung",
@@ -3900,6 +3928,13 @@ const zhHans: any = {
     admissions: {
       title: "招生",
       subtitle: "审核申请并录取学生。",
+      status: {
+        ENROLLING: "正在录取",
+      },
+      overview: {
+        stageAverage: "该阶段平均 {{time}}",
+        stageOldest: "最长 {{time}}",
+      },
     },
     enrollment: {
       title: "注册入学",
@@ -4484,6 +4519,13 @@ const hi: any = {
     admissions: {
       title: "प्रवेश",
       subtitle: "आवेदन की समीक्षा करें और छात्रों का नामांकन करें।",
+      status: {
+        ENROLLING: "नामांकन जारी",
+      },
+      overview: {
+        stageAverage: "चरण में औसत {{time}}",
+        stageOldest: "सबसे पुराना {{time}}",
+      },
     },
     enrollment: {
       title: "नामांकन",
