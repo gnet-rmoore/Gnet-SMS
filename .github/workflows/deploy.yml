@@ -285,6 +285,11 @@ jobs:
           DIR: ${{ secrets.LIGHTSAIL_DEPLOY_DIR }}
         run: |
           set -euo pipefail
+          # GitHub secrets can carry stray CR/LF (LIGHTSAIL_DEPLOY_DIR did);
+          # normalize before any remote shell interpolation.
+          for v in HOST USER DIR; do
+            export "${v}=$(printf '%s' "${!v:-}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          done
           echo "Checking ${PUBLIC_URL} over HTTPS (valid cert + final HTTP 200) ..."
           code=""
           # -L: the canonical URL may redirect (apex -> www, http -> https).
@@ -305,24 +310,6 @@ jobs:
             "http://${host_only}/api/public/domain-tls-ask?domain=${host_only}" || true
           curl -sS --max-time 8 -o /dev/null -w "acme-challenge probe -> HTTP %{http_code}\n" \
             "http://${host_only}/.well-known/acme-challenge/deploy-probe" || true
-          if [ -n "${HOST:-}" ] && [ -f "$HOME/.ssh/lightsail.pem" ]; then
-            echo '--- edge diagnostics from host ---'
-            ssh -i "$HOME/.ssh/lightsail.pem" -o ConnectTimeout=15 -o BatchMode=yes \
-              -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-              "${USER}@${HOST}" "
-                set +e
-                cd '${DIR}'
-                dc() { docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.hub.yml --profile edge \"\$@\"; }
-                echo '=== edge logs (tail 200) ==='
-                dc logs --no-color --tail=200 edge 2>&1
-                echo '=== caddy certificates ==='
-                dc exec -T edge caddy list-certificates 2>&1
-                echo '=== ask from inside edge ==='
-                dc exec -T edge wget -qO- -T 5 'http://api-gateway:8081/api/public/domain-tls-ask?domain=${host_only}' 2>&1
-                echo
-                echo '=== edge env (redacted) ==='
-                docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \$(dc ps -q edge) 2>/dev/null | grep -E '^(ACME_EMAIL|APP_DOMAIN)=' || true
-              " 2>&1 | tail -n 140 || true
-          fi
+          bash scripts/deploy-tls-diagnose.sh || true
           echo "::error::${PUBLIC_URL} did not return HTTP 200 over HTTPS (last: ${code:-none}). Check DNS, edge TLS issuance, and that the port-80 ACME challenge is reachable."
           exit 1
