@@ -280,11 +280,12 @@ jobs:
                   quarantined=0
                   while IFS= read -r certdir; do
                     [ -n \"\$certdir\" ] || continue
+                    case \"\$certdir\" in *.corrupt-*) continue ;; esac
                     if dc exec -T edge mv \"\$certdir\" \"\${certdir}.corrupt-\${repair_ts}\" 2>&1; then
                       echo \"quarantined \$certdir\"
                       quarantined=1
                     fi
-                  done < <(dc exec -T edge find /data/caddy/certificates -mindepth 2 -maxdepth 3 -type d -name \"\$edge_domain\" 2>/dev/null || true)
+                  done < <(dc exec -T edge find /data/caddy/certificates -mindepth 2 -maxdepth 4 \( -type d -name \"\$edge_domain\" -o -type f -name \"\${edge_domain}*\" \) 2>/dev/null || true)
                   if [ \"\$quarantined\" -eq 0 ]; then
                     echo \"::warning::No cert directory found by name; listing /data/caddy/certificates for manual diagnosis\"
                     dc exec -T edge find /data/caddy/certificates -maxdepth 3 -type f 2>&1 | head -n 60 || true
