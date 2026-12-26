@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import {
   BookMarked,
   Plus,
@@ -47,6 +48,7 @@ export function SyllabusViewModal({
   user,
 }: SyllabusViewModalProps) {
   const { t } = useTranslation(["pages", "common"]);
+  const navigate = useNavigate();
 
   const units = useMemo(
     () => parseSyllabusJsonField<any[]>(selectedSyllabus?.units, []),
@@ -63,6 +65,17 @@ export function SyllabusViewModal({
     Boolean(onEditSyllabus);
   const footer = selectedSyllabus ? (
     <div className="flex w-full flex-col gap-3 sm:flex-row sm:justify-end">
+      <button
+        type="button"
+        onClick={() => {
+          setShowSyllabusViewModal(false);
+          navigate("../lesson-plans");
+        }}
+        className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-600 text-white font-bold rounded-xl hover:bg-emerald-700 transition-all text-xs"
+      >
+        <BookOpen className="w-3.5 h-3.5" />
+        {t("curriculum.syllabusView.createLessonPlan", { defaultValue: "Create lesson plan" })}
+      </button>
       {canEdit ? (
         <button
           type="button"
