@@ -1065,7 +1065,7 @@ export const academicService = {
         differentiation,
         accommodations,
         gradingCriteria: typeof gradingCriteria === "string" ? gradingCriteria : JSON.stringify(gradingCriteria),
-        status: status || "PENDING",
+        status: status === "DRAFT" ? "DRAFT" : "PENDING",
       },
     });
   },

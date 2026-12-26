@@ -973,8 +973,8 @@ export const lessonPlanService = {
         where: { id: body.syllabusPlanId, schoolId },
       });
       if (!syllabus) throw planError("Syllabus plan not found", 404, "PREFILL_SOURCE_INVALID");
-      if (syllabus.status !== "APPROVED") {
-        throw planError("Only approved syllabi can seed lesson plans", 409, "PREFILL_SOURCE_INVALID");
+      if (syllabus.status === "REJECTED") {
+        throw planError("Rejected syllabi cannot be used to seed lesson plans", 409, "PREFILL_SOURCE_INVALID");
       }
       const units = parseSyllabusUnits(syllabus.units);
       const unit = units[body.unitIndex];
@@ -1153,8 +1153,8 @@ export const lessonPlanService = {
     if (!syllabus) {
       throw Object.assign(new Error("Syllabus plan not found"), { status: 404 });
     }
-    if (syllabus.status !== "APPROVED") {
-      throw Object.assign(new Error("Only approved syllabi can seed lesson plans"), {
+    if (syllabus.status === "REJECTED") {
+      throw Object.assign(new Error("Rejected syllabi cannot be used to seed lesson plans"), {
         status: 409,
       });
     }

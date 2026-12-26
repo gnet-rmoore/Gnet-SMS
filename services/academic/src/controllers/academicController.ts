@@ -643,7 +643,7 @@ export const academicController = {
         return res.status(404).json({ error: "Syllabus not found" });
       }
 
-      const body = req.body || {};
+      const body = { ...(req.body || {}) };
       const statusOnly =
         body.status !== undefined &&
         !syllabusPayloadHasContentChanges({ ...body, status: undefined });
@@ -651,6 +651,9 @@ export const academicController = {
       if (statusOnly) {
         if (!SYLLABUS_REVIEW_ROLES.has(req.user.role)) {
           return res.status(403).json({ error: "Not authorized to review syllabi" });
+        }
+        if (!["APPROVED", "REJECTED", "PENDING", "DRAFT"].includes(String(body.status))) {
+          return res.status(400).json({ error: "Invalid syllabus status" });
         }
       } else {
         const isOwner = existing.teacherId === req.user.id;
@@ -663,6 +666,9 @@ export const academicController = {
               error: "Teachers can only edit their own returned or draft syllabus plans",
             });
           }
+          // Teachers resubmitting content go back to pending review.
+          body.status = "PENDING";
+          body.feedback = undefined;
           if (body.subjectId !== undefined || body.gradeLevelId !== undefined) {
             const subjectId = body.subjectId ?? existing.subjectId;
             const gradeLevelId = body.gradeLevelId ?? existing.gradeLevelId;
@@ -692,10 +698,17 @@ export const academicController = {
   async deleteSyllabus(req: any, res: Response) {
     const { id } = req.params;
     try {
+      const existing = await prisma.syllabusPlan.findUnique({ where: { id } });
+      if (!existing) return res.status(404).json({ error: "Syllabus not found" });
+      const isOwner = existing.teacherId === req.user?.id;
+      const isReviewer = SYLLABUS_REVIEW_ROLES.has(req.user?.role);
+      if (!isOwner && !isReviewer) {
+        return res.status(403).json({ error: "Not authorized to delete this syllabus" });
+      }
       await academicService.deleteSyllabus(id);
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ error: err.message || "Failed to delete syllabus" });
+      res.status(err?.status || 500).json({ error: err.message || "Failed to delete syllabus" });
     }
   },
 
