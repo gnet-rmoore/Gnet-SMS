@@ -552,20 +552,24 @@ export function LessonPlanBuilder({
             <div className="sm:col-span-2">
               <label className={label}>{b("title")}</label>
               <input
-                className={field}
+                className={`${field} ${formErrors.title ? "border-rose-300 focus:border-rose-400 focus:ring-rose-500/20" : ""}`}
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                 placeholder={b("titlePlaceholder")}
+                aria-invalid={Boolean(formErrors.title)}
               />
+              {formErrors.title ? <p className="mt-1 text-xs font-medium text-rose-600">{formErrors.title}</p> : null}
             </div>
             <div>
               <label className={label}>{b("lessonDate")}</label>
               <input
                 type="date"
-                className={field}
+                className={`${field} ${formErrors.lessonDate ? "border-rose-300 focus:border-rose-400 focus:ring-rose-500/20" : ""}`}
                 value={form.lessonDate}
                 onChange={(e) => setForm((f) => ({ ...f, lessonDate: e.target.value }))}
+                aria-invalid={Boolean(formErrors.lessonDate)}
               />
+              {formErrors.lessonDate ? <p className="mt-1.5 text-xs font-medium text-rose-600">{formErrors.lessonDate}</p> : null}
               {lessonDateWarning ? (
                 <p className="mt-1.5 text-xs font-medium text-amber-700">{lessonDateWarning}</p>
               ) : null}
@@ -642,9 +646,10 @@ export function LessonPlanBuilder({
             <div>
               <label className={label}>{b("subject")}</label>
               <select
-                className={field}
+                className={`${field} ${formErrors.subjectId ? "border-rose-300 focus:border-rose-400 focus:ring-rose-500/20" : ""}`}
                 value={form.subjectId}
                 disabled={lookupsLoading || Boolean(lookupsError)}
+                aria-invalid={Boolean(formErrors.subjectId)}
                 onChange={(e) => {
                   const sub = subjects.find((s) => s.id === e.target.value);
                   const gl = gradeLevels.find((g) => g.id === sub?.gradeLevelId);
@@ -666,6 +671,7 @@ export function LessonPlanBuilder({
                   </option>
                 ))}
               </select>
+              {formErrors.subjectId ? <p className="mt-1 text-xs font-medium text-rose-600">{formErrors.subjectId}</p> : null}
             </div>
             <div>
               <label className={label}>{b("gradeLevel")}</label>
@@ -728,6 +734,7 @@ export function LessonPlanBuilder({
               <Plus className="w-3.5 h-3.5" /> {b("add")}
             </button>
           </div>
+          {formErrors.objectives ? <p className="text-xs font-medium text-rose-600">{formErrors.objectives}</p> : null}
           {form.objectives.map((obj, idx) => (
             <div key={idx} className="flex gap-2">
               <input
@@ -788,6 +795,7 @@ export function LessonPlanBuilder({
               <Plus className="w-3.5 h-3.5" /> {b("addStep")}
             </button>
           </div>
+          {formErrors.activities ? <p className="text-xs font-medium text-rose-600">{formErrors.activities}</p> : null}
           {form.activities.map((act, idx) => (
             <div
               key={idx}
