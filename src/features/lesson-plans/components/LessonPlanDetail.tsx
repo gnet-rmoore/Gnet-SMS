@@ -96,6 +96,11 @@ export function LessonPlanDetail({
               {plan.durationMinutes} {t("lessonPlans.components.list.min")}
               {plan.periodLabel ? ` • ${plan.periodLabel}` : ""}
             </span>
+            {plan.syllabusPlanId ? (
+              <span className="text-xs font-bold px-2.5 py-1 rounded-lg border bg-emerald-50 text-emerald-700 border-emerald-100">
+                {t("lessonPlans.components.detail.fromSyllabus", { defaultValue: "From syllabus" })}
+              </span>
+            ) : null}
           </div>
 
           {plan.feedback && (

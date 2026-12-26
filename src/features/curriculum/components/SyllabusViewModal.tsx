@@ -296,7 +296,19 @@ export function SyllabusViewModal({
                                   <td className="px-4 py-3.5 text-slate-950 font-bold leading-relaxed">{unit.topic}</td>
                                   <td className="px-4 py-3.5 leading-relaxed">{unit.activities || "Classroom lecturing & standard materials"}</td>
                                   <td className="px-4 py-3.5">
-                                    <span className="px-2 py-0.5 bg-slate-50 rounded-lg border border-slate-100 font-bold text-xs">{unit.assessment || "N/A"}</span>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="px-2 py-0.5 bg-slate-50 rounded-lg border border-slate-100 font-bold text-xs">{unit.assessment || "N/A"}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setShowSyllabusViewModal(false);
+                                          navigate(`../lesson-plans?syllabusPlanId=${encodeURIComponent(selectedSyllabus.id)}&unitIndex=${idx}`);
+                                        }}
+                                        className="shrink-0 text-[11px] font-bold text-indigo-600 hover:text-indigo-700 underline underline-offset-2"
+                                      >
+                                        Plan lesson
+                                      </button>
+                                    </div>
                                   </td>
                                 </tr>
                               ))}
