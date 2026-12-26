@@ -1164,9 +1164,22 @@ export const lessonPlanService = {
     );
   },
 
-  async shareToClassroom(id: string, actor: { id: string; role: string }) {
+  async shareToClassroom(id: string, actor: { id: string; role: string; capabilities?: string[] }) {
     const existing = await this.getById(id);
     assertCanOwn(existing, actor, "share");
+    if (existing.classroomPostId) {
+      return existing; // idempotent: already shared
+    }
+    if (!existing.classroomId) {
+      throw Object.assign(new Error("Assign a classroom before sharing this lesson plan"), { status: 400 });
+    }
+    const classroom = await getClassroomById(existing.classroomId).catch(() => null);
+    if (!classroom) {
+      throw Object.assign(new Error("Classroom not found for this lesson plan"), { status: 404 });
+    }
+    if (classroom.schoolId && classroom.schoolId !== existing.schoolId) {
+      throw Object.assign(new Error("Classroom does not belong to this school"), { status: 403 });
+    }
     const post = await shareLessonPlanToClassroom(existing, actor);
     return prisma.lessonPlan.update({
       where: { id },
