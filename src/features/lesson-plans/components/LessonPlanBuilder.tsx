@@ -256,7 +256,7 @@ export function LessonPlanBuilder({
         </div>
       }
     >
-      <div className="bg-slate-50/70 p-4 sm:p-6 lg:p-8 space-y-5 overflow-y-auto">
+      <div className="bg-gradient-to-b from-slate-50 via-indigo-50/20 to-slate-50 p-4 sm:p-6 lg:p-8 space-y-5 overflow-y-auto">
         {draftRestored ? (
           <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-semibold text-amber-900">
