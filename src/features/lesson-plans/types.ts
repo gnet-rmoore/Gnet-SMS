@@ -95,6 +95,7 @@ export type LessonPlanForm = {
   gradeLevelName: string;
   classroomId: string;
   classroomName: string;
+  syllabusPlanId: string;
   objectives: string[];
   standards: string;
   warmUp: string;

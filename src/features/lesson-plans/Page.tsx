@@ -212,6 +212,7 @@ export function LessonPlansPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<LessonPlanForm>(() => emptyForm(todayIso()));
   const [draftRestored, setDraftRestored] = useState(false);
+  const [pendingDraftForm, setPendingDraftForm] = useState<LessonPlanForm | null>(null);
   const draftHydrated = React.useRef(false);
   const draftKey =
     school?.id && user?.id
@@ -223,6 +224,7 @@ export function LessonPlansPage() {
   useEffect(() => {
     draftHydrated.current = false;
     setDraftRestored(false);
+    setPendingDraftForm(null);
     if (!draftKey) return;
     try {
       const raw = window.localStorage.getItem(draftKey);
@@ -238,8 +240,8 @@ export function LessonPlansPage() {
           Array.isArray(value.activities)
         ) {
           if (hasLessonPlanDraftContent(value as LessonPlanForm)) {
-            setForm(value as LessonPlanForm);
-            setDraftRestored(true);
+            // Do not auto-apply: require explicit Restore.
+            setPendingDraftForm(value as LessonPlanForm);
           } else {
             window.localStorage.removeItem(draftKey);
           }
@@ -549,6 +551,8 @@ export function LessonPlansPage() {
       }
       setBuilderOpen(false);
       setEditingId(null);
+      setPendingDraftForm(null);
+      setDraftRestored(false);
       if (!editingId && draftKey) {
         clearLocalDraft();
       }
@@ -688,20 +692,39 @@ export function LessonPlansPage() {
 
   const handleUseTemplate = async (tpl: LessonPlanTemplate) => {
     if (!school?.id) return;
-    setSubmitting(true);
     try {
-      const row = await lessonPlansApi.createFromTemplate(school.id, {
-        templateId: tpl.id,
-        lessonDate: selectedDate || todayIso(),
+      const parseMaybe = (raw: any) => {
+        if (!raw) return null;
+        if (Array.isArray(raw)) return raw;
+        try { return JSON.parse(String(raw)); } catch { return raw; }
+      };
+      const obj = parseMaybe(tpl.objectives);
+      const acts = parseMaybe(tpl.activities);
+      const mats = parseMaybe(tpl.materials);
+      setForm({
+        ...emptyForm(selectedDate || todayIso()),
+        title: tpl.title || "",
+        durationMinutes: tpl.durationMinutes || 45,
+        subjectId: tpl.subjectId || "",
+        subjectName: tpl.subjectName || "",
+        gradeLevelId: tpl.gradeLevelId || "",
+        gradeLevelName: tpl.gradeLevelName || "",
+        objectives: Array.isArray(obj) && obj.length ? obj.map((x: any) => String(x)).filter(Boolean) : [""],
+        standards: tpl.standards || "",
+        warmUp: tpl.warmUp || "",
+        activities: Array.isArray(acts) && acts.length ? acts.map((a: any) => ({ title: String(a?.title || "").trim(), minutes: a?.minutes ?? null, description: String(a?.description || "") })) : [{ title: "", minutes: null, description: "" }],
+        materials: Array.isArray(mats) ? mats.map((x: any) => String(x)).filter(Boolean) : [],
+        assessment: tpl.assessment || "",
+        differentiation: tpl.differentiation || "",
+        homework: tpl.homework || "",
       });
-      showToast(t("lessonPlans.toast.templateUsed"), "success");
+      setEditingId(null);
+      setPrefill(null);
+      setBuilderOpen(true);
       setTab("mine");
-      openEdit(row);
-      await load();
+      showToast(t("lessonPlans.toast.templateUsed"), "success");
     } catch (err: any) {
       showToast(err?.message || t("lessonPlans.toast.templateUseFailed"), "error");
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -724,21 +747,39 @@ export function LessonPlansPage() {
 
   const handleFromSyllabus = async (syllabusPlanId: string, unitIndex: number) => {
     if (!school?.id) return;
-    setSubmitting(true);
     try {
-      const row = await lessonPlansApi.createFromSyllabusUnit(school.id, {
-        syllabusPlanId,
-        unitIndex,
-        lessonDate: selectedDate || todayIso(),
+      const s = syllabi.find((x) => x.id === syllabusPlanId);
+      const unit = s?.units?.[unitIndex];
+      if (!s || !unit) {
+        showToast(t("lessonPlans.toast.syllabusFailed"), "error");
+        return;
+      }
+      const acts = String(unit.activities || "")
+        .split(/[;\n]+/)
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .slice(0, 8)
+        .map((title) => ({ title, minutes: null as number | null, description: "" }));
+      setForm({
+        ...emptyForm(selectedDate || todayIso()),
+        title: unit.topic || `${s.title} - ${unit.week || `Unit ${unitIndex + 1}`}`,
+        subjectId: s.subjectId || "",
+        subjectName: s.subjectName || "",
+        gradeLevelId: s.gradeLevelId || "",
+        gradeLevelName: s.gradeLevelName || "",
+        syllabusPlanId: s.id,
+        objectives: (Array.isArray(s.objectives) && s.objectives.length ? s.objectives : [unit.topic || ""]).map(String).filter(Boolean).slice(0, 8),
+        standards: s.standardsFramework || "",
+        activities: acts.length ? acts : [{ title: "", minutes: null, description: "" }],
+        assessment: unit.assessment || "",
       });
-      showToast(t("lessonPlans.toast.syllabusDraft"), "success");
+      setEditingId(null);
+      setPrefill(null);
+      setBuilderOpen(true);
       setTab("mine");
-      openEdit(row);
-      await load();
+      showToast(t("lessonPlans.toast.syllabusDraft"), "success");
     } catch (err: any) {
       showToast(err?.message || t("lessonPlans.toast.syllabusFailed"), "error");
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -984,10 +1025,18 @@ export function LessonPlansPage() {
             editingId={editingId}
             lookupsLoading={lookupsLoading}
             lookupsError={lookupsError}
-            draftRestored={draftRestored && !editingId}
+            draftRestored={(draftRestored || Boolean(pendingDraftForm)) && !editingId}
+            pendingDraftExists={Boolean(pendingDraftForm) && !editingId}
+            onRestoreDraft={() => {
+              if (!pendingDraftForm) return;
+              setForm(pendingDraftForm);
+              setPendingDraftForm(null);
+              setDraftRestored(true);
+            }}
             onStartBlank={() => {
-              if (!draftKey) return;
-              clearLocalDraft();
+              if (draftKey) clearLocalDraft();
+              setPendingDraftForm(null);
+              setDraftRestored(false);
               setForm(emptyForm(selectedDate || todayIso()));
             }}
             onRetryLookups={() => void load()}

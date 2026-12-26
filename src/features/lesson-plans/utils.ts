@@ -70,6 +70,7 @@ export function emptyForm(today: string): LessonPlanForm {
     gradeLevelName: "",
     classroomId: "",
     classroomName: "",
+    syllabusPlanId: "",
     objectives: [""],
     standards: "",
     warmUp: "",
@@ -89,6 +90,7 @@ export function hasLessonPlanDraftContent(form: LessonPlanForm): boolean {
       form.subjectId ||
       form.gradeLevelId ||
       form.classroomId ||
+      form.syllabusPlanId ||
       hasText(form.periodLabel) ||
       form.schedulePeriodId ||
       form.timetableEntryId ||
@@ -127,6 +129,7 @@ export function formFromPlan(plan: LessonPlan): LessonPlanForm {
     gradeLevelName: plan.gradeLevelName || "",
     classroomId: plan.classroomId || "",
     classroomName: plan.classroomName || "",
+    syllabusPlanId: plan.syllabusPlanId || "",
     objectives: objectives.length ? objectives : [""],
     standards: plan.standards || "",
     warmUp: plan.warmUp || "",
@@ -154,6 +157,7 @@ export function formToPayload(form: LessonPlanForm) {
     gradeLevelName: form.gradeLevelName || null,
     classroomId: form.classroomId || null,
     classroomName: form.classroomName || null,
+    syllabusPlanId: form.syllabusPlanId || null,
     objectives: form.objectives.map((o) => o.trim()).filter(Boolean),
     standards: form.standards.trim() || null,
     warmUp: form.warmUp.trim() || null,

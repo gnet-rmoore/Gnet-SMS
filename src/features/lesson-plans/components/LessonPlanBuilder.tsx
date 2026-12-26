@@ -70,7 +70,9 @@ type Props = {
   lookupsLoading?: boolean;
   lookupsError?: string;
   draftRestored?: boolean;
+  pendingDraftExists?: boolean;
   onStartBlank?: () => void;
+  onRestoreDraft?: () => void;
   onRetryLookups?: () => void;
   onClose: () => void;
   onSave: () => void;
@@ -102,7 +104,9 @@ export function LessonPlanBuilder({
   lookupsLoading = false,
   lookupsError = "",
   draftRestored = false,
+  pendingDraftExists = false,
   onStartBlank,
+  onRestoreDraft,
   onRetryLookups,
   onClose,
   onSave,
@@ -244,13 +248,20 @@ export function LessonPlanBuilder({
     >
       <div className="p-6 sm:p-8 space-y-8 overflow-y-auto">
         {draftRestored ? (
-          <div className="flex flex-col gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm font-semibold text-indigo-900">
-              {b("draftRestored")}
+          <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm font-semibold text-amber-900">
+              {pendingDraftExists ? "An unsaved draft was found. Restore it or discard it." : b("draftRestored")}
             </p>
-            <button type="button" onClick={onStartBlank} className="min-h-11 text-sm font-bold text-indigo-700 underline underline-offset-2">
-              {b("startBlank")}
-            </button>
+            <div className="flex items-center gap-3">
+              {onRestoreDraft ? (
+                <button type="button" onClick={onRestoreDraft} className="min-h-11 text-sm font-bold text-emerald-700 underline underline-offset-2">
+                  {t("common:restore", { defaultValue: "Restore draft" })}
+                </button>
+              ) : null}
+              <button type="button" onClick={onStartBlank} className="min-h-11 text-sm font-bold text-indigo-700 underline underline-offset-2">
+                {t("common:discard", { defaultValue: "Discard draft" })}
+              </button>
+            </div>
           </div>
         ) : null}
         {lookupsLoading ? (
