@@ -356,6 +356,29 @@ export const lessonPlanService = {
       await assertNoLinkedDuplicate(schoolId, timetableEntryId, lessonDate);
     }
 
+    // Canonicalize key references when provided (prevents stale/cross-school names).
+    if (data.subjectId) {
+      const subject = await prisma.subject.findFirst({ where: { id: data.subjectId, schoolId }, select: { id: true, name: true } });
+      if (!subject) throw planError("Subject not found for this school", 400, "INVALID_SUBJECT");
+      data.subjectName = subject.name;
+    }
+    if (data.gradeLevelId) {
+      const grade = await prisma.gradeLevel.findFirst({ where: { id: data.gradeLevelId, schoolId }, select: { id: true, name: true } });
+      if (!grade) throw planError("Grade level not found for this school", 400, "INVALID_GRADE_LEVEL");
+      data.gradeLevelName = grade.name;
+    }
+    if (data.classroomId) {
+      const classroom = await getClassroomById(String(data.classroomId)).catch(() => null);
+      if (!classroom) throw planError("Classroom not found", 404, "INVALID_CLASSROOM");
+      if (classroom.schoolId && classroom.schoolId !== schoolId) throw planError("Classroom does not belong to this school", 403, "INVALID_CLASSROOM");
+      data.classroomName = classroom.name || data.classroomName;
+      if (!data.gradeLevelId && classroom.gradeLevelId) {
+        data.gradeLevelId = classroom.gradeLevelId;
+        const grade = await prisma.gradeLevel.findFirst({ where: { id: classroom.gradeLevelId, schoolId }, select: { name: true } });
+        if (grade?.name) data.gradeLevelName = grade.name;
+      }
+    }
+
     try {
       return await prisma.lessonPlan.create({
         data: {
