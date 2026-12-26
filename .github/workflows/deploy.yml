@@ -254,6 +254,27 @@ jobs:
                 fi
                 echo 'academic readiness check passed'
                 echo '--- edge TLS issuance probe ---'
+                edge_domain=\$(grep -E '^APP_DOMAIN=' .env | tail -n 1 | cut -d= -f2- | tr -d '[:space:]\"\047' || true)
+                edge_domain=\${edge_domain:-gnetsms.com}
+                # Remove corrupted CertMagic cert artifacts for the edge domain so Caddy
+                # can obtain a fresh certificate (fixes stuck "decoding certificate metadata").
+                if dc logs --no-color --tail=400 edge 2>&1 | grep -Eqi 'decoding certificate metadata|no matching certificate to load for .*: decoding certificate metadata'; then
+                  echo \"::warning::Corrupted Caddy cert metadata detected for \${edge_domain}; removing stale cert artifacts\"
+                  repair_ts=\$(date +%s)
+                  quarantined=0
+                  while IFS= read -r certpath; do
+                    [ -n \"\$certpath\" ] || continue
+                    case \"\$certpath\" in *.corrupt-*|*.bad-*) continue ;; esac
+                    if dc exec -T edge mv \"\$certpath\" \"\${certpath}.bad-\${repair_ts}\" 2>&1; then
+                      echo \"quarantined stale/corrupt cert: \$certpath\"
+                      quarantined=1
+                    fi
+                  done < <(dc exec -T edge find /data/caddy/certificates -mindepth 2 -maxdepth 4 \( -type d -name \"\$edge_domain\" -o -type f -name \"\${edge_domain}*\" \) 2>/dev/null || true)
+                  if [ \"\$quarantined\" -eq 0 ]; then
+                    echo \"no matching cert artifacts found for \${edge_domain}; listing cert storage\"
+                    dc exec -T edge find /data/caddy/certificates -maxdepth 4 -type f 2>&1 | head -n 60 || true
+                  fi
+                fi
                 # Clear any in-memory CertMagic failure backoff left from an outage,
                 # then trigger issuance against the local edge with the real SNI.
                 dc restart edge 2>&1 || true
