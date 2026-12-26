@@ -69,7 +69,8 @@ export function SyllabusViewModal({
         type="button"
         onClick={() => {
           setShowSyllabusViewModal(false);
-          navigate("../lesson-plans");
+          const qs = selectedSyllabus?.id ? `?syllabusPlanId=${encodeURIComponent(selectedSyllabus.id)}` : "";
+          navigate(`../lesson-plans${qs}`);
         }}
         className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-600 text-white font-bold rounded-xl hover:bg-emerald-700 transition-all text-xs"
       >

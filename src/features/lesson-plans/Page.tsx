@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { AnimatePresence } from "motion/react";
 import { Download } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
@@ -55,6 +56,7 @@ export function LessonPlansPage() {
   const { t } = useTranslation(["pages", "common"]);
   const { school, user, capabilities } = useAuthStore();
   const { toast, showToast } = usePageToast();
+  const location = useLocation();
   const isReviewer = canReviewLessonPlans(user?.role, capabilities);
   const isTeacher = user?.role === "TEACHER";
 
@@ -467,6 +469,38 @@ export function LessonPlansPage() {
     setSelected(null);
     setBuilderOpen(true);
   };
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const syllabusPlanId = params.get("syllabusPlanId");
+    if (!syllabusPlanId || !syllabi.length || builderOpen || editingId) return;
+    const s = syllabi.find((x) => x.id === syllabusPlanId);
+    if (!s) return;
+    const unit = s.units?.[0];
+    const acts = String(unit?.activities || "")
+      .split(/[;\n]+/)
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .slice(0, 8)
+      .map((title) => ({ title, minutes: null as number | null, description: "" }));
+    setForm({
+      ...emptyForm(selectedDate || todayIso()),
+      title: unit?.topic || `${s.title} - ${unit?.week || "Unit 1"}`,
+      subjectId: s.subjectId || "",
+      subjectName: s.subjectName || "",
+      gradeLevelId: s.gradeLevelId || "",
+      gradeLevelName: s.gradeLevelName || "",
+      syllabusPlanId: s.id,
+      objectives: (Array.isArray(s.objectives) && s.objectives.length ? s.objectives : (unit?.topic ? [unit.topic] : [""])).map(String).filter(Boolean).slice(0, 8),
+      standards: s.standardsFramework || "",
+      activities: acts.length ? acts : [{ title: "", minutes: null, description: "" }],
+      assessment: unit?.assessment || "",
+    });
+    setEditingId(null);
+    setPrefill(null);
+    setBuilderOpen(true);
+    window.history.replaceState({}, "", location.pathname);
+  }, [location.search, location.pathname, syllabi, builderOpen, editingId, selectedDate]);
 
   const handlePrefill = useCallback(
     async (
