@@ -275,17 +275,21 @@ export function LessonPlansPage() {
     return () => window.clearTimeout(timer);
   }, [builderOpen, editingId, draftKey, form, t]);
 
-  const closeBuilder = useCallback(() => {
+  const closeBuilder = useCallback(async () => {
+    if (hasLessonPlanDraftContent(form)) {
+      const ok = await confirmAction({
+        title: t("lessonPlans.confirm.discardTitle", { defaultValue: "Close lesson plan?" }),
+        text: t("lessonPlans.confirm.discardText", { defaultValue: "Your unsaved changes may be lost. Save draft before closing if you need to keep them." }),
+        confirmText: t("common:close", { defaultValue: "Close" }),
+        danger: true,
+      });
+      if (!ok) return;
+    }
     if (!editingId && draftKey && hasLessonPlanDraftContent(form)) {
       try {
         window.localStorage.setItem(draftKey, JSON.stringify({ version: 1, form }));
       } catch (err) {
         console.error("Could not save lesson plan draft", err);
-        setLookupsError(
-          t("lessonPlans.draft.saveFailed", {
-            defaultValue: "Could not save this draft in your browser.",
-          })
-        );
       }
     }
     setBuilderOpen(false);
