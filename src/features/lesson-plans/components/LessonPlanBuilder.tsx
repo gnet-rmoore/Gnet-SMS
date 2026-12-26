@@ -62,7 +62,7 @@ type Props = {
       unitIndex?: number;
     }
   ) => void;
-  onApplyPrefill?: () => void;
+  onApplyPrefill?: (mode?: "fillEmpty" | "overwrite") => void;
   onDismissPrefill?: () => void;
   calendar?: ActiveCalendar | null;
   submitting: boolean;
@@ -511,13 +511,21 @@ export function LessonPlanBuilder({
                 {p("existingPlan", { title: prefill.existingPlan.title })}
               </p>
             ) : null}
-            <div className="flex gap-2">
+            <p className="text-xs text-emerald-800">Default is safe: only empty fields are filled. Use overwrite only if you want to replace existing values.</p>
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={onApplyPrefill}
+                onClick={() => onApplyPrefill?.("fillEmpty")}
                 className="min-h-11 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white"
               >
-                {p("apply")}
+                {p("apply", { defaultValue: "Fill empty fields" })}
+              </button>
+              <button
+                type="button"
+                onClick={() => onApplyPrefill?.("overwrite")}
+                className="min-h-11 rounded-xl border border-amber-300 bg-amber-50 px-4 text-xs font-bold text-amber-800"
+              >
+                {t("common:overwrite", { defaultValue: "Overwrite fields" })}
               </button>
               <button
                 type="button"

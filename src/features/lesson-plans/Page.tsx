@@ -535,11 +535,16 @@ export function LessonPlansPage() {
     [form.lessonDate, school?.id, showToast, t]
   );
 
-  const applyPrefill = () => {
+  const applyPrefill = (mode: "fillEmpty" | "overwrite" = "fillEmpty") => {
     if (!prefill) return;
-    setForm((current) => applyPrefillFields(current, prefill.fields));
+    setForm((current) => applyPrefillFields(current, prefill.fields, mode));
     setPrefill(null);
-    showToast(t("lessonPlans.prefill.applied", { defaultValue: "Auto-fill applied." }), "success");
+    showToast(
+      mode === "overwrite"
+        ? t("lessonPlans.prefill.appliedOverwrite", { defaultValue: "Prefill applied (overwrote fields)." })
+        : t("lessonPlans.prefill.applied", { defaultValue: "Prefill applied (empty fields filled)." }),
+      "success"
+    );
   };
 
   const dismissPrefill = useCallback(() => setPrefill(null), []);

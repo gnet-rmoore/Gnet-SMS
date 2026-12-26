@@ -200,7 +200,8 @@ export function isScheduleOptionOnDate(
 
 export function applyPrefillFields(
   form: LessonPlanForm,
-  fields: Record<string, { value: unknown }>
+  fields: Record<string, { value: unknown }>,
+  mode: "fillEmpty" | "overwrite" = "fillEmpty"
 ): LessonPlanForm {
   const asText = (value: unknown) => (value == null ? "" : String(value));
   const asTextList = (value: unknown): string[] => {
@@ -221,66 +222,43 @@ export function applyPrefillFields(
       : [];
     return rows.length ? rows : [{ title: "", minutes: 10, description: "" }];
   };
+
+  const hasText = (v: unknown) => String(v ?? "").trim().length > 0;
+  const hasList = (v: unknown) => Array.isArray(v) && v.some((x) => String(x ?? "").trim().length > 0);
+  const hasActivities = (v: unknown) =>
+    Array.isArray(v) && v.some((a: any) => String(a?.title ?? "").trim().length > 0);
+
+  const canSet = (key: keyof LessonPlanForm, next: unknown) => {
+    if (mode === "overwrite") return true;
+    const current = form[key] as any;
+    if (key === "objectives" || key === "materials") return !hasList(current) && hasList(next);
+    if (key === "activities") return !hasActivities(current) && hasActivities(next);
+    if (key === "durationMinutes") return !Number(current) || Number(current) === 45;
+    return !hasText(current) && hasText(next);
+  };
+
   const patch: Partial<LessonPlanForm> = {};
   for (const [key, field] of Object.entries(fields || {})) {
     switch (key) {
-      case "timetableEntryId":
-        patch.timetableEntryId = asText(field.value);
-        break;
-      case "schedulePeriodId":
-        patch.schedulePeriodId = asText(field.value);
-        break;
-      case "subjectId":
-        patch.subjectId = asText(field.value);
-        break;
-      case "gradeLevelId":
-        patch.gradeLevelId = asText(field.value);
-        break;
-      case "classroomId":
-        patch.classroomId = asText(field.value);
-        break;
-      case "periodLabel":
-        patch.periodLabel = asText(field.value);
-        break;
-      case "subjectName":
-        patch.subjectName = asText(field.value);
-        break;
-      case "gradeLevelName":
-        patch.gradeLevelName = asText(field.value);
-        break;
-      case "classroomName":
-        patch.classroomName = asText(field.value);
-        break;
-      case "title":
-        patch.title = asText(field.value);
-        break;
-      case "standards":
-        patch.standards = asText(field.value);
-        break;
-      case "warmUp":
-        patch.warmUp = asText(field.value);
-        break;
-      case "assessment":
-        patch.assessment = asText(field.value);
-        break;
-      case "differentiation":
-        patch.differentiation = asText(field.value);
-        break;
-      case "homework":
-        patch.homework = asText(field.value);
-        break;
-      case "durationMinutes":
-        patch.durationMinutes = Number(field.value) > 0 ? Number(field.value) : 45;
-        break;
-      case "objectives":
-        patch.objectives = asTextList(field.value);
-        break;
-      case "materials":
-        patch.materials = asTextList(field.value);
-        break;
-      case "activities":
-        patch.activities = asActivities(field.value);
-        break;
+      case "timetableEntryId": { const v = asText(field.value); if (canSet("timetableEntryId", v)) patch.timetableEntryId = v; break; }
+      case "schedulePeriodId": { const v = asText(field.value); if (canSet("schedulePeriodId", v)) patch.schedulePeriodId = v; break; }
+      case "subjectId": { const v = asText(field.value); if (canSet("subjectId", v)) patch.subjectId = v; break; }
+      case "gradeLevelId": { const v = asText(field.value); if (canSet("gradeLevelId", v)) patch.gradeLevelId = v; break; }
+      case "classroomId": { const v = asText(field.value); if (canSet("classroomId", v)) patch.classroomId = v; break; }
+      case "periodLabel": { const v = asText(field.value); if (canSet("periodLabel", v)) patch.periodLabel = v; break; }
+      case "subjectName": { const v = asText(field.value); if (canSet("subjectName", v)) patch.subjectName = v; break; }
+      case "gradeLevelName": { const v = asText(field.value); if (canSet("gradeLevelName", v)) patch.gradeLevelName = v; break; }
+      case "classroomName": { const v = asText(field.value); if (canSet("classroomName", v)) patch.classroomName = v; break; }
+      case "title": { const v = asText(field.value); if (canSet("title", v)) patch.title = v; break; }
+      case "standards": { const v = asText(field.value); if (canSet("standards", v)) patch.standards = v; break; }
+      case "warmUp": { const v = asText(field.value); if (canSet("warmUp", v)) patch.warmUp = v; break; }
+      case "assessment": { const v = asText(field.value); if (canSet("assessment", v)) patch.assessment = v; break; }
+      case "differentiation": { const v = asText(field.value); if (canSet("differentiation", v)) patch.differentiation = v; break; }
+      case "homework": { const v = asText(field.value); if (canSet("homework", v)) patch.homework = v; break; }
+      case "durationMinutes": { const v = Number(field.value) > 0 ? Number(field.value) : 45; if (canSet("durationMinutes", v)) patch.durationMinutes = v; break; }
+      case "objectives": { const v = asTextList(field.value); if (canSet("objectives", v)) patch.objectives = v; break; }
+      case "materials": { const v = asTextList(field.value); if (canSet("materials", v)) patch.materials = v; break; }
+      case "activities": { const v = asActivities(field.value); if (canSet("activities", v)) patch.activities = v; break; }
       default:
         break;
     }
