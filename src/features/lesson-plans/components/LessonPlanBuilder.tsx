@@ -77,6 +77,7 @@ type Props = {
   onClose: () => void;
   onSave: () => void;
   onSaveAndSubmit: () => void;
+  formErrors?: Record<string, string>;
 };
 
 const field =
@@ -111,6 +112,7 @@ export function LessonPlanBuilder({
   onClose,
   onSave,
   onSaveAndSubmit,
+  formErrors = {},
 }: Props) {
   const { t } = useTranslation(["pages", "common"]);
   const b = (key: string, opts?: Record<string, unknown>) =>
@@ -268,6 +270,14 @@ export function LessonPlanBuilder({
           <p role="status" className="text-sm text-slate-600">
             {b("loadingCatalogs")}
           </p>
+        ) : null}
+        {Object.keys(formErrors).length > 0 ? (
+          <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4">
+            <p className="text-sm font-bold text-rose-900">Please fix the following before saving:</p>
+            <ul className="mt-2 list-disc pl-5 text-sm text-rose-800 space-y-1">
+              {Object.values(formErrors).map((msg, i) => <li key={i}>{msg}</li>)}
+            </ul>
+          </div>
         ) : null}
         {lookupsError ? (
           <div role="alert" className="flex flex-col gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 sm:flex-row sm:items-center sm:justify-between">

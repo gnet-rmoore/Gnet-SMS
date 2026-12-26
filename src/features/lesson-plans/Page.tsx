@@ -215,6 +215,7 @@ export function LessonPlansPage() {
   const [form, setForm] = useState<LessonPlanForm>(() => emptyForm(todayIso()));
   const [draftRestored, setDraftRestored] = useState(false);
   const [pendingDraftForm, setPendingDraftForm] = useState<LessonPlanForm | null>(null);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const draftHydrated = React.useRef(false);
   const draftKey =
     school?.id && user?.id
@@ -545,14 +546,12 @@ export function LessonPlansPage() {
 
   const saveDraft = async (alsoSubmit: boolean) => {
     if (!school?.id || !user) return;
-    if (!form.subjectId) {
-      showToast(t("lessonPlans.toast.selectSubject"), "error");
-      return;
-    }
-    if (!form.lessonDate) {
-      showToast(t("lessonPlans.toast.selectDate", { defaultValue: "Select a lesson date before saving." }), "error");
-      return;
-    }
+    const errs: Record<string, string> = {};
+    if (!form.title.trim()) errs.title = t("lessonPlans.validation.title", { defaultValue: "Lesson title is required." });
+    if (!form.subjectId) errs.subjectId = t("lessonPlans.toast.selectSubject");
+    if (!form.lessonDate) errs.lessonDate = t("lessonPlans.toast.selectDate", { defaultValue: "Select a lesson date before saving." });
+    if (form.objectives.filter((o) => o.trim()).length === 0) errs.objectives = t("lessonPlans.validation.objectives", { defaultValue: "Add at least one objective." });
+    if (form.activities.filter((a) => a.title.trim()).length === 0) errs.activities = t("lessonPlans.validation.activities", { defaultValue: "Add at least one activity." });
     if (
       isTeacher &&
       (!teachingScope ||
@@ -562,12 +561,13 @@ export function LessonPlansPage() {
           form.gradeLevelId
         ))
     ) {
-      showToast(
-        t("curriculum.toast.invalidTeachingPair", {
-          defaultValue: "Choose a subject and grade level you teach.",
-        }),
-        "error"
-      );
+      errs.subjectId = t("curriculum.toast.invalidTeachingPair", {
+        defaultValue: "Choose a subject and grade level you teach.",
+      });
+    }
+    setFormErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      showToast(Object.values(errs)[0], "error");
       return;
     }
     setSubmitting(true);
@@ -593,6 +593,7 @@ export function LessonPlansPage() {
       setEditingId(null);
       setPendingDraftForm(null);
       setDraftRestored(false);
+      setFormErrors({});
       if (!editingId && draftKey) {
         clearLocalDraft();
       }
