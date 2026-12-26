@@ -478,6 +478,23 @@ export const lessonPlanService = {
       throw planError("lessonDate must be a real calendar date (YYYY-MM-DD)", 400, "INVALID_DATE");
     }
 
+    if (updateData.subjectId) {
+      const subject = await prisma.subject.findFirst({ where: { id: updateData.subjectId, schoolId: existing.schoolId }, select: { id: true, name: true } });
+      if (!subject) throw planError("Subject not found for this school", 400, "INVALID_SUBJECT");
+      updateData.subjectName = subject.name;
+    }
+    if (updateData.gradeLevelId) {
+      const grade = await prisma.gradeLevel.findFirst({ where: { id: updateData.gradeLevelId, schoolId: existing.schoolId }, select: { id: true, name: true } });
+      if (!grade) throw planError("Grade level not found for this school", 400, "INVALID_GRADE_LEVEL");
+      updateData.gradeLevelName = grade.name;
+    }
+    if (updateData.classroomId) {
+      const classroom = await getClassroomById(String(updateData.classroomId)).catch(() => null);
+      if (!classroom) throw planError("Classroom not found", 404, "INVALID_CLASSROOM");
+      if (classroom.schoolId && classroom.schoolId !== existing.schoolId) throw planError("Classroom does not belong to this school", 403, "INVALID_CLASSROOM");
+      updateData.classroomName = classroom.name || updateData.classroomName || existing.classroomName;
+    }
+
     const nextLessonDate = updateData.lessonDate ?? existing.lessonDate;
     const nextEntryId =
       updateData.timetableEntryId !== undefined
