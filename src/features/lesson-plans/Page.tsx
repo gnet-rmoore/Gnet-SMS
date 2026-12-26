@@ -476,7 +476,9 @@ export function LessonPlansPage() {
     if (!syllabusPlanId || !syllabi.length || builderOpen || editingId) return;
     const s = syllabi.find((x) => x.id === syllabusPlanId);
     if (!s) return;
-    const unit = s.units?.[0];
+    const idxRaw = params.get("unitIndex");
+    const idx = idxRaw != null && Number.isFinite(Number(idxRaw)) ? Math.max(0, Number(idxRaw)) : 0;
+    const unit = s.units?.[idx] || s.units?.[0];
     const acts = String(unit?.activities || "")
       .split(/[;\n]+/)
       .map((x) => x.trim())
@@ -485,7 +487,7 @@ export function LessonPlansPage() {
       .map((title) => ({ title, minutes: null as number | null, description: "" }));
     setForm({
       ...emptyForm(selectedDate || todayIso()),
-      title: unit?.topic || `${s.title} - ${unit?.week || "Unit 1"}`,
+      title: unit?.topic || `${s.title} - ${unit?.week || `Unit ${idx + 1}`}`,
       subjectId: s.subjectId || "",
       subjectName: s.subjectName || "",
       gradeLevelId: s.gradeLevelId || "",

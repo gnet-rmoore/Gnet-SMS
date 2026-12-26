@@ -1115,9 +1115,14 @@ export const lessonPlanService = {
     await prisma.lessonPlanTemplate.delete({ where: { id } });
   },
 
-  async listSyllabusUnits(schoolId: string) {
+  async listSyllabusUnits(schoolId: string, actor?: { id: string; role: string; capabilities?: string[] }) {
+    const where: any = { schoolId };
+    if (actor?.role === "TEACHER") {
+      // Teachers see their own syllabi (any status) + approved syllabi from school (shared/templates/future approved).
+      where.OR = [{ teacherId: actor.id }, { status: "APPROVED" }];
+    }
     const rows = await prisma.syllabusPlan.findMany({
-      where: { schoolId },
+      where,
       orderBy: { updatedAt: "desc" },
     });
     return rows.map((s) => ({

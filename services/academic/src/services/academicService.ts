@@ -1033,6 +1033,16 @@ export const academicService = {
       differentiation, accommodations, gradingCriteria, status,
     } = data;
 
+    if (!subjectId || !gradeLevelId) {
+      throw Object.assign(new Error("Subject and grade level are required"), { status: 400 });
+    }
+    const [subject, grade] = await Promise.all([
+      prisma.subject.findFirst({ where: { id: subjectId, schoolId }, select: { id: true, name: true } }),
+      prisma.gradeLevel.findFirst({ where: { id: gradeLevelId, schoolId }, select: { id: true, name: true } }),
+    ]);
+    if (!subject) throw Object.assign(new Error("Subject not found for this school"), { status: 400 });
+    if (!grade) throw Object.assign(new Error("Grade level not found for this school"), { status: 400 });
+
     if (!calendarPatternId?.trim()) {
       throw Object.assign(
         new Error("An active academic calendar is required before submitting a syllabus plan"),
@@ -1053,8 +1063,8 @@ export const academicService = {
         gradeLevelId,
         teacherId,
         teacherName,
-        subjectName,
-        gradeLevelName,
+        subjectName: subjectName || subject.name,
+        gradeLevelName: gradeLevelName || grade.name,
         title,
         academicYear,
         calendarPatternId: calendarPatternId.trim(),

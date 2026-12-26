@@ -280,7 +280,12 @@ export const lessonPlanController = {
 
   async listSyllabusUnits(req: any, res: Response) {
     try {
-      const rows = await lessonPlanService.listSyllabusUnits(req.params.schoolId);
+      const actor = actorFrom(req);
+      const rows = await lessonPlanService.listSyllabusUnits(req.params.schoolId, {
+        id: actor.id,
+        role: actor.role,
+        capabilities: actor.capabilities,
+      });
       res.json(rows);
     } catch (err: any) {
       sendErr(res, err, "Failed to fetch syllabus units");
