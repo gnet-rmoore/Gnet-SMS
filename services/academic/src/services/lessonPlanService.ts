@@ -225,6 +225,38 @@ function assertEditable(status: string) {
   }
 }
 
+async function logLessonPlanEvent(data: {
+  schoolId: string;
+  lessonPlanId: string;
+  actorId?: string | null;
+  actorName?: string | null;
+  eventType: string;
+  fromStatus?: string | null;
+  toStatus?: string | null;
+  note?: string | null;
+  meta?: any;
+}) {
+  try {
+    const anyPrisma = prisma as any;
+    if (!anyPrisma.lessonPlanEvent?.create) return;
+    await anyPrisma.lessonPlanEvent.create({
+      data: {
+        schoolId: data.schoolId,
+        lessonPlanId: data.lessonPlanId,
+        actorId: data.actorId || null,
+        actorName: data.actorName || null,
+        eventType: data.eventType,
+        fromStatus: data.fromStatus || null,
+        toStatus: data.toStatus || null,
+        note: data.note || null,
+        meta: data.meta ? JSON.stringify(data.meta) : null,
+      },
+    });
+  } catch (err) {
+    console.warn("lessonPlanEvent not recorded:", err);
+  }
+}
+
 export const lessonPlanService = {
   async list(
     schoolId: string,
@@ -571,13 +603,23 @@ export const lessonPlanService = {
         }))
     );
 
+    await logLessonPlanEvent({
+      schoolId: existing.schoolId,
+      lessonPlanId: existing.id,
+      actorId: actor.id,
+      actorName: actor.name || null,
+      eventType: "SUBMITTED",
+      fromStatus: existing.status,
+      toStatus: "SUBMITTED",
+    });
+
     return updated;
   },
 
   async review(
     id: string,
     body: { status: "APPROVED" | "RETURNED"; feedback?: string },
-    actor: { id: string; role: string; schoolId?: string | null; capabilities?: string[] }
+    actor: { id: string; role: string; name?: string; schoolId?: string | null; capabilities?: string[] }
   ) {
     const canReview = await actorHasCapability(
       actor,
@@ -625,6 +667,17 @@ export const lessonPlanService = {
         : `"${existing.title}" was returned: ${String(body.feedback || '').trim()}`,
       href: "/lesson-plans",
       meta: { lessonPlanId: existing.id },
+    });
+
+    await logLessonPlanEvent({
+      schoolId: existing.schoolId,
+      lessonPlanId: existing.id,
+      actorId: actor.id,
+      actorName: actor.name || null,
+      eventType: approved ? "APPROVED" : "RETURNED",
+      fromStatus: existing.status,
+      toStatus: body.status,
+      note: body.feedback ? String(body.feedback).trim() : null,
     });
 
     return updated;
@@ -1209,7 +1262,7 @@ export const lessonPlanService = {
     );
   },
 
-  async shareToClassroom(id: string, actor: { id: string; role: string; capabilities?: string[] }) {
+  async shareToClassroom(id: string, actor: { id: string; role: string; capabilities?: string[]; name?: string }) {
     const existing = await this.getById(id);
     assertCanOwn(existing, actor, "share");
     if (existing.classroomPostId) {
@@ -1226,9 +1279,36 @@ export const lessonPlanService = {
       throw Object.assign(new Error("Classroom does not belong to this school"), { status: 403 });
     }
     const post = await shareLessonPlanToClassroom(existing, actor);
-    return prisma.lessonPlan.update({
+    const updated = await prisma.lessonPlan.update({
       where: { id },
-      data: { classroomPostId: post.id },
+      data: {
+        classroomPostId: post.id,
+        // These fields are safe after migration is applied; ignored by TS until client regen.
+        ...( { sharedAt: new Date(), sharedById: actor.id, shareStatus: "SHARED" } as any ),
+      } as any,
     });
+
+    // Best-effort audit event (available after migration).
+    try {
+      const anyPrisma = prisma as any;
+      if (anyPrisma.lessonPlanEvent?.create) {
+        await anyPrisma.lessonPlanEvent.create({
+          data: {
+            schoolId: existing.schoolId,
+            lessonPlanId: existing.id,
+            actorId: actor.id,
+            actorName: (actor as any).name || null,
+            eventType: "SHARED_TO_CLASSROOM",
+            fromStatus: existing.status,
+            toStatus: existing.status,
+            meta: JSON.stringify({ classroomPostId: post.id, classroomId: existing.classroomId }),
+          },
+        });
+      }
+    } catch (err) {
+      console.warn("lesson plan share event not recorded:", err);
+    }
+
+    return updated;
   },
 };

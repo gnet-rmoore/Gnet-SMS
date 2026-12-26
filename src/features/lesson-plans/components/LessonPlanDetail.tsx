@@ -101,6 +101,11 @@ export function LessonPlanDetail({
                 {t("lessonPlans.components.detail.fromSyllabus", { defaultValue: "From syllabus" })}
               </span>
             ) : null}
+            {!plan.timetableEntryId && plan.schedulePeriodId ? (
+              <span className="text-xs font-bold px-2.5 py-1 rounded-lg border bg-amber-50 text-amber-700 border-amber-100">
+                {t("lessonPlans.components.detail.scheduleLinkNeedsReview", { defaultValue: "Schedule link needs review" })}
+              </span>
+            ) : null}
           </div>
 
           {plan.feedback && (
