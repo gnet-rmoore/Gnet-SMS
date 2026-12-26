@@ -1249,6 +1249,9 @@ model LessonPlan {
   reviewedById     String?
   reviewedAt       DateTime?
   submittedAt      DateTime?
+  sharedAt         DateTime?
+  sharedById       String?
+  shareStatus      String?   @default("NOT_SHARED")
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -1257,6 +1260,25 @@ model LessonPlan {
   @@index([schoolId, lessonDate])
   @@index([schoolId, timetableEntryId, lessonDate])
   @@unique([schoolId, timetableEntryId, lessonDate])
+  @@schema("academic")
+}
+
+/// Append-only review/share timeline for lesson plans (draft migration only; not applied).
+model LessonPlanEvent {
+  id           String   @id @default(uuid())
+  schoolId     String
+  lessonPlanId String
+  actorId      String?
+  actorName    String?
+  eventType    String
+  fromStatus   String?
+  toStatus     String?
+  note         String?
+  meta         String?
+  createdAt    DateTime @default(now())
+
+  @@index([schoolId, lessonPlanId, createdAt])
+  @@index([lessonPlanId])
   @@schema("academic")
 }
 
