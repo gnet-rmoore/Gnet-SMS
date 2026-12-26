@@ -333,24 +333,45 @@ export function LessonPlansPage() {
         listParams.from = weekStart;
         listParams.to = addDays(weekStart, 6);
       }
+      const lookupFailures: string[] = [];
       const [list, pendingList, tpl, syl, subs, grades, rooms, bells, schedule, summary] = await Promise.all([
         lessonPlansApi.list(school.id, listParams),
         isReviewer
-          ? lessonPlansApi.pending(school.id).catch(() => [])
+          ? lessonPlansApi.pending(school.id).catch(() => {
+              lookupFailures.push("pending reviews");
+              return [];
+            })
           : Promise.resolve([]),
-        lessonPlansApi.listTemplates(school.id).catch(() => []),
-        lessonPlansApi.listSyllabusUnits(school.id).catch(() => []),
+        lessonPlansApi.listTemplates(school.id).catch(() => {
+          lookupFailures.push("templates");
+          return [];
+        }),
+        lessonPlansApi.listSyllabusUnits(school.id).catch(() => {
+          lookupFailures.push("syllabi");
+          return [];
+        }),
         lessonPlansApi.fetchSubjects(school.id).catch((err) => {
+          lookupFailures.push("subjects");
           setLookupsError(err?.message || t("lessonPlans.toast.loadFailed"));
           return [];
         }),
         lessonPlansApi.fetchGradeLevels(school.id).catch((err) => {
+          lookupFailures.push("grade levels");
           setLookupsError(err?.message || t("lessonPlans.toast.loadFailed"));
           return [];
         }),
-        lessonPlansApi.fetchClassrooms(school.id).catch(() => []),
-        lessonPlansApi.fetchBellSchedules(school.id).catch(() => []),
-        lessonPlansApi.listScheduleOptions(school.id).catch(() => []),
+        lessonPlansApi.fetchClassrooms(school.id).catch(() => {
+          lookupFailures.push("classrooms");
+          return [];
+        }),
+        lessonPlansApi.fetchBellSchedules(school.id).catch(() => {
+          lookupFailures.push("bell schedules");
+          return [];
+        }),
+        lessonPlansApi.listScheduleOptions(school.id).catch(() => {
+          lookupFailures.push("schedule options");
+          return [];
+        }),
         lessonPlansApi
           .summary(school.id, {
             scope: isTeacher ? "mine" : scope,
@@ -359,6 +380,13 @@ export function LessonPlansPage() {
           })
           .catch(() => null),
       ]);
+      if (lookupFailures.length > 0) {
+        setLookupsError(
+          t("lessonPlans.toast.partialLoad", {
+            defaultValue: `Some data could not be loaded: ${Array.from(new Set(lookupFailures)).join(", ")}. You can still continue, or retry.`,
+          })
+        );
+      }
       if (list && typeof list === "object" && "items" in (list as object)) {
         const env = list as unknown as { items: LessonPlan[]; total: number };
         setPlans(Array.isArray(env.items) ? env.items : []);
@@ -889,6 +917,13 @@ export function LessonPlansPage() {
         slug={school?.slug}
         isReviewer={isReviewer}
       />
+
+      {lookupsError ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-amber-900">{lookupsError}</p>
+          <button type="button" onClick={() => void load()} className="text-sm font-semibold text-amber-800 underline underline-offset-2">Retry</button>
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
