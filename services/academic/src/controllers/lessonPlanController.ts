@@ -58,6 +58,29 @@ export const lessonPlanController = {
     }
   },
 
+  async summary(req: any, res: Response) {
+    const { schoolId } = req.params;
+    const actor = actorFrom(req);
+    try {
+      const rows = await lessonPlanService.summary(
+        schoolId,
+        {
+          id: actor.id,
+          role: actor.role,
+          capabilities: actor.capabilities,
+        },
+        {
+          scope: (req.query.scope as "mine" | "all" | undefined) || undefined,
+          from: (req.query.from as string) || undefined,
+          to: (req.query.to as string) || undefined,
+        }
+      );
+      res.json(rows);
+    } catch (err: any) {
+      sendErr(res, err, "Failed to fetch lesson plan summary");
+    }
+  },
+
   async listPending(req: any, res: Response) {
     const { schoolId } = req.params;
     const actor = actorFrom(req);

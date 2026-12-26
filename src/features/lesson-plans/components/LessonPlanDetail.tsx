@@ -72,7 +72,7 @@ export function LessonPlanDetail({
             </p>
             <h2 className="text-xl font-extrabold tracking-tight mt-0.5 truncate">{plan.title}</h2>
             <p className="text-sm text-slate-300 font-medium mt-1">
-              {formatDayLabel(plan.lessonDate)} · {plan.subjectName} · {plan.teacherName}
+              {formatDayLabel(plan.lessonDate)} • {plan.subjectName} • {plan.teacherName}
             </p>
           </div>
           <button
@@ -94,7 +94,7 @@ export function LessonPlanDetail({
             </span>
             <span className="text-xs font-mono font-bold text-slate-400">
               {plan.durationMinutes} {t("lessonPlans.components.list.min")}
-              {plan.periodLabel ? ` · ${plan.periodLabel}` : ""}
+              {plan.periodLabel ? ` • ${plan.periodLabel}` : ""}
             </span>
           </div>
 

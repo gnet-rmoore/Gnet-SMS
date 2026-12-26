@@ -260,25 +260,55 @@ export const lessonPlanService = {
       ];
     }
 
-    const wantsPaging = opts.page != null || opts.pageSize != null;
     const page = Math.max(1, Number(opts.page) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number(opts.pageSize) || 50));
+    const pageSize = Math.min(200, Math.max(1, Number(opts.pageSize) || 50));
     const orderBy = [{ lessonDate: "desc" as const }, { updatedAt: "desc" as const }];
 
-    if (wantsPaging) {
-      const [total, items] = await Promise.all([
-        prisma.lessonPlan.count({ where }),
-        prisma.lessonPlan.findMany({
-          where,
-          orderBy,
-          skip: (page - 1) * pageSize,
-          take: pageSize,
-        }),
-      ]);
-      return { items, total, page, pageSize };
+    const [total, items] = await Promise.all([
+      prisma.lessonPlan.count({ where }),
+      prisma.lessonPlan.findMany({
+        where,
+        orderBy,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+    return { items, total, page, pageSize };
+  },
+
+  async summary(
+    schoolId: string,
+    actor: { id: string; role: string; capabilities?: string[] },
+    opts: { scope?: "mine" | "all"; from?: string; to?: string } = {}
+  ) {
+    const isReviewer = await actorHasCapability(actor, "action.lesson_plans.approve", [
+      ...LESSON_REVIEWER_ROLES,
+    ]);
+    const mineOnly = opts.scope === "mine" || !isReviewer;
+    const where: any = mineOnly ? { schoolId, teacherId: actor.id } : { schoolId };
+    const rangeWhere = { ...where };
+    if (opts.from || opts.to) {
+      rangeWhere.lessonDate = {};
+      if (opts.from) rangeWhere.lessonDate.gte = opts.from;
+      if (opts.to) rangeWhere.lessonDate.lte = opts.to;
     }
 
-    return prisma.lessonPlan.findMany({ where, orderBy });
+    const [draft, submitted, approved, returned, total, weekItems] = await Promise.all([
+      prisma.lessonPlan.count({ where: { ...where, status: "DRAFT" } }),
+      prisma.lessonPlan.count({ where: { ...where, status: "SUBMITTED" } }),
+      prisma.lessonPlan.count({ where: { ...where, status: "APPROVED" } }),
+      prisma.lessonPlan.count({ where: { ...where, status: "RETURNED" } }),
+      prisma.lessonPlan.count({ where }),
+      prisma.lessonPlan.findMany({
+        where: rangeWhere,
+        orderBy: [{ lessonDate: "asc" }, { updatedAt: "desc" }],
+      }),
+    ]);
+
+    return {
+      counts: { draft, submitted, approved, returned, total },
+      weekItems,
+    };
   },
 
   async listPending(schoolId: string) {
@@ -495,7 +525,7 @@ export const lessonPlanService = {
           userId: a.id,
           eventKey: "LESSON_PLAN_SUBMITTED",
           title: "Lesson plan pending review",
-          body: `${existing.teacherName}: “${existing.title}” (${existing.lessonDate}) needs approval.`,
+          body: `${existing.teacherName}: "${existing.title}" (${existing.lessonDate}) needs approval.`,
           href: "/lesson-plans",
           meta: { lessonPlanId: existing.id },
         }))
@@ -551,8 +581,8 @@ export const lessonPlanService = {
       eventKey: approved ? "LESSON_PLAN_APPROVED" : "LESSON_PLAN_RETURNED",
       title: approved ? "Lesson plan approved" : "Lesson plan returned",
       body: approved
-        ? `“${existing.title}” was approved.`
-        : `“${existing.title}” was returned: ${String(body.feedback).trim()}`,
+        ? `"${existing.title}" was approved.`
+        : `"${existing.title}" was returned: ${String(body.feedback || '').trim()}`,
       href: "/lesson-plans",
       meta: { lessonPlanId: existing.id },
     });
@@ -578,7 +608,13 @@ export const lessonPlanService = {
     }
 
     let timetableEntryId: string | null = null;
-    if (existing.timetableEntryId && lessonDate !== existing.lessonDate) {
+    let schedulePeriodId: string | null = null;
+    let periodLabel: string | null = null;
+    if (existing.timetableEntryId && lessonDate === existing.lessonDate) {
+      timetableEntryId = existing.timetableEntryId;
+      schedulePeriodId = existing.schedulePeriodId ?? null;
+      periodLabel = existing.periodLabel ?? null;
+    } else if (existing.timetableEntryId && lessonDate !== existing.lessonDate) {
       try {
         await resolveLinkedEntry({
           schoolId: existing.schoolId,
@@ -592,9 +628,17 @@ export const lessonPlanService = {
           lessonDate
         );
         timetableEntryId = existing.timetableEntryId;
+        schedulePeriodId = existing.schedulePeriodId ?? null;
+        periodLabel = existing.periodLabel ?? null;
       } catch {
+        // Date no longer matches the linked timetable slot; drop link to avoid inconsistent metadata.
         timetableEntryId = null;
+        schedulePeriodId = null;
+        periodLabel = null;
       }
+    } else {
+      schedulePeriodId = existing.schedulePeriodId ?? null;
+      periodLabel = existing.periodLabel ?? null;
     }
 
     try {
@@ -613,8 +657,8 @@ export const lessonPlanService = {
           title: existing.title,
           lessonDate,
           durationMinutes: existing.durationMinutes,
-          periodLabel: existing.periodLabel,
-          schedulePeriodId: existing.schedulePeriodId,
+          periodLabel,
+          schedulePeriodId,
           timetableEntryId,
           objectives: existing.objectives,
           standards: existing.standards,
@@ -900,7 +944,7 @@ export const lessonPlanService = {
         source: "syllabus",
         sourceId: syllabus.id,
         sourceLabel: unit.topic || unit.week || null,
-        title: unit.topic || `${syllabus.title} · ${unit.week || "Unit"}`,
+        title: unit.topic || `${syllabus.title} - ${unit.week || "Unit"}`,
         objectives:
           parseObjectives(syllabus.objectives).slice(0, 3).length > 0
             ? parseObjectives(syllabus.objectives).slice(0, 3)
@@ -1014,13 +1058,18 @@ export const lessonPlanService = {
     );
   },
 
-  async deleteTemplate(id: string, actor: { id: string; role: string }) {
+  async deleteTemplate(
+    id: string,
+    actor: { id: string; role: string; capabilities?: string[] }
+  ) {
     const tpl = await prisma.lessonPlanTemplate.findUnique({ where: { id } });
     if (!tpl) {
       throw Object.assign(new Error("Template not found"), { status: 404 });
     }
-    const isReviewer = LESSON_REVIEWER_ROLES.includes(actor.role as any);
-    if (!isReviewer && tpl.createdById !== actor.id) {
+    const canManage = await actorHasCapability(actor, "action.lesson_plans.approve", [
+      ...LESSON_REVIEWER_ROLES,
+    ]);
+    if (!canManage && tpl.createdById !== actor.id) {
       throw Object.assign(new Error("You can only delete your own templates"), { status: 403 });
     }
     await prisma.lessonPlanTemplate.delete({ where: { id } });
@@ -1028,7 +1077,7 @@ export const lessonPlanService = {
 
   async listSyllabusUnits(schoolId: string) {
     const rows = await prisma.syllabusPlan.findMany({
-      where: { schoolId, status: "APPROVED" },
+      where: { schoolId },
       orderBy: { updatedAt: "desc" },
     });
     return rows.map((s) => ({
@@ -1100,7 +1149,7 @@ export const lessonPlanService = {
         classroomId: body.classroomId,
         classroomName: body.classroomName,
         syllabusPlanId: syllabus.id,
-        title: unit.topic || `${syllabus.title} — ${unit.week || "Unit"}`,
+        title: unit.topic || `${syllabus.title} - ${unit.week || "Unit"}`,
         lessonDate: body.lessonDate,
         durationMinutes: 45,
         objectives,

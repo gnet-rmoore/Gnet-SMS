@@ -266,6 +266,98 @@ export function LessonPlanBuilder({
             </button>
           </div>
         ) : null}
+
+        {!editingId ? (
+          <section className="space-y-3 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4">
+            <div>
+              <p className="text-sm font-extrabold text-slate-900">Start from syllabus or template (recommended)</p>
+              <p className="text-xs text-slate-600 mt-1">Pick a syllabus unit or a lesson plan template to prefill your plan. You can edit everything before saving.</p>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div>
+                <label className={label}>Syllabus / Syllabus Template (future syllabi included)</label>
+                <select
+                  className={field}
+                  value=""
+                  onChange={(e) => {
+                    const [syllabusPlanId, idxStr] = e.target.value.split("::");
+                    const idx = Number(idxStr);
+                    const s = syllabi.find((x) => x.id === syllabusPlanId);
+                    const unit = s && Number.isFinite(idx) ? s.units[idx] : null;
+                    if (!s || !unit) return;
+                    setForm((f) => ({
+                      ...f,
+                      subjectId: s.subjectId || f.subjectId,
+                      subjectName: s.subjectName || f.subjectName,
+                      gradeLevelId: s.gradeLevelId || f.gradeLevelId,
+                      gradeLevelName: s.gradeLevelName || f.gradeLevelName,
+                      syllabusPlanId: s.id,
+                      title: unit.topic || f.title || `${s.title} - ${unit.week || `Unit ${idx + 1}`}`,
+                      objectives: (Array.isArray(s.objectives) && s.objectives.length ? s.objectives : (unit.topic ? [unit.topic] : f.objectives)).slice(0, 8),
+                      standards: s.standardsFramework || f.standards,
+                      activities: unit.activities
+                        ? String(unit.activities).split(/[;\n]+/).map((t) => t.trim()).filter(Boolean).slice(0, 8).map((t) => ({ title: t, minutes: null, description: "" }))
+                        : f.activities,
+                      assessment: unit.assessment || f.assessment,
+                    }));
+                  }}
+                >
+                  <option value="">Choose a syllabus unit...</option>
+                  {syllabi.map((s) => (
+                    <optgroup key={s.id} label={`${s.title} (${s.subjectName} • ${s.gradeLevelName})`}>
+                      {(s.units || []).map((u, idx) => (
+                        <option key={`${s.id}-${idx}`} value={`${s.id}::${idx}`}>
+                          {(u.week ? `${u.week}: ` : "") + (u.topic || `Unit ${idx + 1}`)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                {syllabi.length === 0 ? <p className="text-xs text-slate-500 mt-1">No syllabus found yet. You can still plan manually, or create a syllabus first.</p> : null}
+              </div>
+              <div>
+                <label className={label}>Lesson plan template</label>
+                <select
+                  className={field}
+                  value=""
+                  onChange={(e) => {
+                    const tpl = templates.find((x) => x.id === e.target.value);
+                    if (!tpl) return;
+                    const parseMaybe = (raw: any) => {
+                      if (!raw) return null;
+                      try { const v = JSON.parse(raw); return v; } catch { return raw; }
+                    };
+                    const obj = parseMaybe(tpl.objectives);
+                    const acts = parseMaybe(tpl.activities);
+                    const mats = parseMaybe(tpl.materials);
+                    setForm((f) => ({
+                      ...f,
+                      subjectId: tpl.subjectId || f.subjectId,
+                      subjectName: tpl.subjectName || f.subjectName,
+                      gradeLevelId: tpl.gradeLevelId || f.gradeLevelId,
+                      gradeLevelName: tpl.gradeLevelName || f.gradeLevelName,
+                      title: tpl.title || f.title,
+                      durationMinutes: tpl.durationMinutes || f.durationMinutes,
+                      objectives: Array.isArray(obj) ? obj.map(String).filter(Boolean) : f.objectives,
+                      standards: tpl.standards || f.standards,
+                      warmUp: tpl.warmUp || f.warmUp,
+                      activities: Array.isArray(acts) ? acts.map((a: any) => ({ title: String(a?.title || "").trim(), minutes: a?.minutes ?? null, description: String(a?.description || "") })) : f.activities,
+                      materials: Array.isArray(mats) ? mats.map(String).filter(Boolean) : f.materials,
+                      assessment: tpl.assessment || f.assessment,
+                      differentiation: tpl.differentiation || f.differentiation,
+                      homework: tpl.homework || f.homework,
+                    }));
+                  }}
+                >
+                  <option value="">Choose a lesson plan template...</option>
+                  {templates.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>{tpl.title}{tpl.subjectName ? ` (${tpl.subjectName})` : ""}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </section>
+        ) : null}
         {scheduleOptions.length > 0 ? (
           <section className="space-y-3 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4">
             <label className={label}>{p("scheduledClass")}</label>
@@ -281,8 +373,8 @@ export function LessonPlanBuilder({
               <option value="">{p("manualClass")}</option>
               {datedScheduleOptions.map((option) => (
                 <option key={option.timetableEntryId} value={option.timetableEntryId}>
-                  {option.periodLabel || option.shortCode} · {option.classroomName}
-                  {option.subjectName ? ` · ${option.subjectName}` : ""}
+                  {option.periodLabel || option.shortCode} • {option.classroomName}
+                  {option.subjectName ? ` • ${option.subjectName}` : ""}
                 </option>
               ))}
               {linkedOption &&
@@ -290,7 +382,7 @@ export function LessonPlanBuilder({
                 (option) => option.timetableEntryId === linkedOption.timetableEntryId
               ) ? (
                 <option value={linkedOption.timetableEntryId}>
-                  {linkedOption.periodLabel || linkedOption.shortCode} · {linkedOption.classroomName}
+                  {linkedOption.periodLabel || linkedOption.shortCode} • {linkedOption.classroomName}
                 </option>
               ) : null}
             </select>
@@ -491,7 +583,7 @@ export function LessonPlanBuilder({
                   <option value="">{b("bellNone")}</option>
                   {schedulePeriods.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.shortCode} · {p.label} ({p.startTime}–{p.endTime})
+                      {p.shortCode} • {p.label} ({p.startTime}–{p.endTime})
                     </option>
                   ))}
                 </select>

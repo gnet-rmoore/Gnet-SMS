@@ -81,6 +81,8 @@ export function LessonPlansPage() {
 
   const [plans, setPlans] = useState<LessonPlan[]>([]);
   const [plansTotal, setPlansTotal] = useState(0);
+  const [weekPlanItems, setWeekPlanItems] = useState<LessonPlan[]>([]);
+  const [summaryCounts, setSummaryCounts] = useState({ draft: 0, submitted: 0, approved: 0, returned: 0, total: 0 });
   const [pending, setPending] = useState<LessonPlan[]>([]);
   const [templates, setTemplates] = useState<LessonPlanTemplate[]>([]);
   const [syllabi, setSyllabi] = useState<SyllabusWithUnits[]>([]);
@@ -322,7 +324,7 @@ export function LessonPlansPage() {
         listParams.from = weekStart;
         listParams.to = addDays(weekStart, 6);
       }
-      const [list, pendingList, tpl, syl, subs, grades, rooms, bells, schedule] = await Promise.all([
+      const [list, pendingList, tpl, syl, subs, grades, rooms, bells, schedule, summary] = await Promise.all([
         lessonPlansApi.list(school.id, listParams),
         isReviewer
           ? lessonPlansApi.pending(school.id).catch(() => [])
@@ -340,6 +342,13 @@ export function LessonPlansPage() {
         lessonPlansApi.fetchClassrooms(school.id).catch(() => []),
         lessonPlansApi.fetchBellSchedules(school.id).catch(() => []),
         lessonPlansApi.listScheduleOptions(school.id).catch(() => []),
+        lessonPlansApi
+          .summary(school.id, {
+            scope: isTeacher ? "mine" : scope,
+            from: weekStart,
+            to: addDays(weekStart, 6),
+          })
+          .catch(() => null),
       ]);
       if (list && typeof list === "object" && "items" in (list as object)) {
         const env = list as unknown as { items: LessonPlan[]; total: number };
@@ -349,6 +358,21 @@ export function LessonPlansPage() {
         const rows = Array.isArray(list) ? list : [];
         setPlans(rows);
         setPlansTotal(rows.length);
+      }
+      if (summary && typeof summary === "object") {
+        const s = summary as any;
+        if (Array.isArray(s.weekItems)) setWeekPlanItems(s.weekItems);
+        if (s.counts) setSummaryCounts({
+          draft: Number(s.counts.draft || 0),
+          submitted: Number(s.counts.submitted || 0),
+          approved: Number(s.counts.approved || 0),
+          returned: Number(s.counts.returned || 0),
+          total: Number(s.counts.total || 0),
+        });
+      } else {
+        // Fallback: use loaded list so board still works.
+        const fallback = (list && typeof list === "object" && "items" in (list as any)) ? (list as any).items : (Array.isArray(list) ? list : []);
+        setWeekPlanItems(Array.isArray(fallback) ? fallback : []);
       }
       setPending(Array.isArray(pendingList) ? pendingList : []);
       setTemplates(Array.isArray(tpl) ? tpl : []);
@@ -394,8 +418,8 @@ export function LessonPlansPage() {
   const weekEnd = addDays(weekStart, 6);
 
   const weekPlans = useMemo(
-    () => plans.filter((p) => p.lessonDate >= weekStart && p.lessonDate <= weekEnd),
-    [plans, weekStart, weekEnd]
+    () => weekPlanItems.filter((p) => p.lessonDate >= weekStart && p.lessonDate <= weekEnd),
+    [weekPlanItems, weekStart, weekEnd]
   );
 
   const countsByDate = useMemo(() => {
@@ -727,16 +751,16 @@ export function LessonPlansPage() {
   const canDragPlan = (plan: LessonPlan) => canEditPlan(plan);
 
   const stats = {
-    draft: plans.filter((p) => p.status === "DRAFT").length,
-    submitted: isReviewer ? pending.length : plans.filter((p) => p.status === "SUBMITTED").length,
-    approved: plans.filter((p) => p.status === "APPROVED").length,
-    returned: plans.filter((p) => p.status === "RETURNED").length,
+    draft: summaryCounts.draft,
+    submitted: isReviewer ? pending.length : summaryCounts.submitted,
+    approved: summaryCounts.approved,
+    returned: summaryCounts.returned,
   };
 
   const selectedFresh =
     (selected && [...plans, ...pending].find((p) => p.id === selected.id)) || selected;
 
-  const weekLabel = `${formatDayLabel(weekStart)} – ${formatDayLabel(weekEnd)}`;
+  const weekLabel = `${formatDayLabel(weekStart)} - ${formatDayLabel(weekEnd)}`;
 
   const tabs: { id: Tab; label: string }[] = isReviewer
     ? [

@@ -9,12 +9,30 @@ import type {
   SyllabusWithUnits,
 } from "./types";
 
+type Paged<T> = { items: T[]; total: number; page: number; pageSize: number };
+
 export const lessonPlansApi = {
-  list: (schoolId: string, params?: Record<string, string>) => {
+  list: async (schoolId: string, params?: Record<string, string>) => {
     const qs = new URLSearchParams(params || {}).toString();
-    return api.get(`/api/schools/${schoolId}/lesson-plans${qs ? `?${qs}` : ""}`) as Promise<
-      LessonPlan[]
-    >;
+    const res = (await api.get(
+      `/api/schools/${schoolId}/lesson-plans${qs ? `?${qs}` : ""}`
+    )) as LessonPlan[] | Paged<LessonPlan>;
+    if (Array.isArray(res)) {
+      return { items: res, total: res.length, page: 1, pageSize: res.length || 50 };
+    }
+    return {
+      items: Array.isArray(res?.items) ? res.items : [],
+      total: Number(res?.total || 0),
+      page: Number(res?.page || 1),
+      pageSize: Number(res?.pageSize || 50),
+    };
+  },
+  summary: (schoolId: string, params?: Record<string, string>) => {
+    const qs = new URLSearchParams(params || {}).toString();
+    return api.get(`/api/schools/${schoolId}/lesson-plans/summary${qs ? `?${qs}` : ""}`) as Promise<{
+      counts: { draft: number; submitted: number; approved: number; returned: number; total: number };
+      weekItems: LessonPlan[];
+    }>;
   },
   pending: (schoolId: string) =>
     api.get(`/api/schools/${schoolId}/lesson-plans/pending`) as Promise<LessonPlan[]>,

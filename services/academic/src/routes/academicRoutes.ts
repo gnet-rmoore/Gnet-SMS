@@ -344,6 +344,14 @@ router.delete(
 );
 
 router.get(
+  "/api/schools/:schoolId/lesson-plans/summary",
+  authenticate,
+  requireTenant,
+  requireRoles(ACADEMIC_STAFF),
+  lessonPlanController.summary
+);
+
+router.get(
   "/api/schools/:schoolId/lesson-plans/pending",
   authenticate,
   requireTenant,

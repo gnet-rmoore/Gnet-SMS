@@ -46,8 +46,8 @@ export function TemplatesPanel({ templates, onUse, onDelete, canDelete }: Props)
                 </p>
                 <p className="text-xs text-slate-500 font-medium mt-0.5 truncate">
                   {tpl.subjectName}
-                  {tpl.gradeLevelName ? ` · ${tpl.gradeLevelName}` : ""}
-                  {" · "}
+                  {tpl.gradeLevelName ? ` • ${tpl.gradeLevelName}` : ""}
+                  {" • "}
                   {tpl.createdByName}
                 </p>
               </div>

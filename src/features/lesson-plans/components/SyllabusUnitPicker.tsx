@@ -26,6 +26,9 @@ export function SyllabusUnitPicker({ syllabi, onCreate, busy }: Props) {
           <p className="text-sm text-slate-500 font-medium">
             {t("lessonPlans.components.syllabus.hint")}
           </p>
+          <p className="text-xs text-emerald-700 font-medium mt-1">
+            Includes syllabus templates and any future syllabus you create.
+          </p>
         </div>
       </div>
 
@@ -51,7 +54,7 @@ export function SyllabusUnitPicker({ syllabi, onCreate, busy }: Props) {
                   <div className="min-w-0">
                     <p className="text-sm font-extrabold text-slate-900 truncate">{s.title}</p>
                     <p className="text-xs text-slate-500 font-medium truncate">
-                      {s.subjectName} · {s.gradeLevelName} · {s.units.length} {unitLabel}
+                      {s.subjectName} • {s.gradeLevelName} • {s.units.length} {unitLabel}
                     </p>
                   </div>
                   <span className="text-xs font-bold text-indigo-600 shrink-0">
