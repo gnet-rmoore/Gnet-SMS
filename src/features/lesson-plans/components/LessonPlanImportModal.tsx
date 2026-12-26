@@ -42,6 +42,7 @@ export function LessonPlanImportModal({
   const [error, setError] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
+  const [result, setResult] = React.useState<{ created: number; failed: number; total: number; message?: string } | null>(null);
 
   const prepared = React.useMemo<LessonPlanImportResult | null>(
     () => (rows ? validateLessonPlanImportRows(rows, lookups) : null),
@@ -64,6 +65,7 @@ export function LessonPlanImportModal({
       setError("");
       setSaving(false);
       setProgress(0);
+      setResult(null);
     }
   }, [open]);
 
@@ -74,6 +76,7 @@ export function LessonPlanImportModal({
     setRows(null);
     setFileName(file.name);
     setError("");
+    setResult(null);
     try {
       const parsed = await parseLessonPlanSheet(file);
       setRows(parsed.rows);
@@ -117,6 +120,8 @@ export function LessonPlanImportModal({
         created += 1;
         setProgress(created);
       }
+      const summary = { created, failed: 0, total: prepared.valid.length };
+      setResult(summary);
       await alertSuccess(
         t("lessonPlans.import.success", {
           count: created,
@@ -126,6 +131,13 @@ export function LessonPlanImportModal({
       await onImported();
       onClose();
     } catch (err: any) {
+      const summary = {
+        created,
+        failed: Math.max(0, prepared.valid.length - created),
+        total: prepared.valid.length,
+        message: err?.message || "Import failed",
+      };
+      setResult(summary);
       await alertError(
         t("lessonPlans.import.failed", {
           defaultValue: "Import failed",
@@ -233,6 +245,14 @@ export function LessonPlanImportModal({
           >
             {error}
           </p>
+        ) : null}
+
+        {result ? (
+          <div className={`rounded-xl border p-3 text-sm ${result.failed > 0 ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}>
+            <p className="font-bold">Import result</p>
+            <p>Created: {result.created} / {result.total}. {result.failed > 0 ? `Failed: ${result.failed}.` : "All rows imported."}</p>
+            {result.message ? <p className="mt-1 text-xs">{result.message}</p> : null}
+          </div>
         ) : null}
 
         {prepared ? (
