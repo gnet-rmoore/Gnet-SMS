@@ -24,21 +24,21 @@ const sectionHint = "text-sm text-slate-500 mt-1";
 
 type Session = { frequency: string; subject: string; topic: string; objectives: string; methods: string; initiatingActivity: string; teacherDoes: string; guidedActivity: string; independentActivity: string; highlights: string; evaluation: string; assignments: string; materials: string; remarks: string; };
 const emptySession = (): Session => ({ frequency:"",subject:"",topic:"",objectives:"",methods:"",initiatingActivity:"",teacherDoes:"",guidedActivity:"",independentActivity:"",highlights:"",evaluation:"",assignments:"",materials:"",remarks:"" });
-const ROWS: {key:keyof Session; label:string; hint?:string}[] = [
-  {key:"frequency",label:"Frequency"},
-  {key:"subject",label:"Subject"},
-  {key:"topic",label:"Topic"},
-  {key:"objectives",label:"Objective(s)",hint:"By the end of the lesson, learners will be able to:"},
-  {key:"methods",label:"Method(s)"},
-  {key:"initiatingActivity",label:"Initiating activity"},
-  {key:"teacherDoes",label:"Teacher does"},
-  {key:"guidedActivity",label:"Guided activity(ies)",hint:"Educator and learners"},
-  {key:"independentActivity",label:"Learner's independent activity(ies)"},
-  {key:"highlights",label:"Highlights of key learning points"},
-  {key:"evaluation",label:"Evaluation",hint:"Exercise or questions for instant feedback"},
-  {key:"assignments",label:"Assignments"},
-  {key:"materials",label:"Materials, aids and references"},
-  {key:"remarks",label:"Remarks",hint:"Statement of success and/or challenges"},
+const ROWS: {key:keyof Session; label:string; hint?:string; placeholder?: string; important?: boolean}[] = [
+  {key:"topic",label:"Topic (what you will teach)", hint:"Start here for each day.", placeholder:"e.g. Fractions - comparing denominators", important:true},
+  {key:"objectives",label:"Objectives (what learners will learn)",hint:"What should learners be able to do by the end?", placeholder:"e.g. Learners will be able to compare two fractions.", important:true},
+  {key:"teacherDoes",label:"What the teacher will do", hint:"Main teaching steps.", placeholder:"e.g. Explain, show examples, ask questions.", important:true},
+  {key:"evaluation",label:"How you will check understanding",hint:"Quick questions, exercise, observation, exit ticket.", placeholder:"e.g. Ask 3 questions / short exercise.", important:true},
+  {key:"subject",label:"Subject", hint:"Optional if same as main subject.", placeholder:"e.g. Mathematics"},
+  {key:"frequency",label:"How often / period", hint:"Optional (e.g. 1st period, 3 times/week).", placeholder:"e.g. 1st period"},
+  {key:"methods",label:"Teaching method(s)", hint:"Optional.", placeholder:"e.g. Discussion, demonstration"},
+  {key:"initiatingActivity",label:"How the lesson starts", hint:"Warm-up / starter activity.", placeholder:"e.g. Quick review question"},
+  {key:"guidedActivity",label:"Work together (teacher + learners)",hint:"Guided practice.", placeholder:"e.g. Solve examples together"},
+  {key:"independentActivity",label:"Learners work on their own", hint:"Independent practice.", placeholder:"e.g. Worksheet / classwork"},
+  {key:"highlights",label:"Main points to remember", hint:"Key takeaways.", placeholder:"e.g. Denominators must be compared carefully"},
+  {key:"assignments",label:"Homework / assignment", hint:"Optional.", placeholder:"e.g. Exercise 2, page 10"},
+  {key:"materials",label:"Materials and books", hint:"Optional.", placeholder:"e.g. Textbook, chalkboard, chart"},
+  {key:"remarks",label:"What went well / challenges",hint:"Optional notes after class.", placeholder:"e.g. Most learners understood; reteach question 3"},
 ];
 
 export const WEEKLY_MARKER = "__WEEKLY_PLAN_V1__";
@@ -118,6 +118,14 @@ export function WeeklyGridLessonPlanBuilder(props: Props) {
     )}>
       <div className="space-y-5">
         {lookupsError ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 flex items-center justify-between gap-3"><span>{lookupsError}</span>{onRetryLookups && <button type="button" onClick={onRetryLookups} className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-800 text-xs font-semibold">Retry</button>}</div> : null}
+        <section className={sectionCard + " space-y-3"}>
+          <div><p className={sectionTitle}>How to use this weekly plan</p><p className={sectionHint}>Simple steps. You do not need to fill every box.</p></div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm text-slate-700">
+            <div className="rounded-xl border border-white/80 bg-white/70 p-3"><p className="font-semibold text-slate-900">1. Fill week details</p><p className="mt-1 text-slate-600">Choose the classroom, date, and subject. Your name is filled in for you.</p></div>
+            <div className="rounded-xl border border-white/80 bg-white/70 p-3"><p className="font-semibold text-slate-900">2. Start with the important rows</p><p className="mt-1 text-slate-600">For each day, fill <span className="font-medium">Topic</span>, <span className="font-medium">Objectives</span>, <span className="font-medium">What the teacher will do</span>, and <span className="font-medium">How you will check understanding</span>.</p></div>
+            <div className="rounded-xl border border-white/80 bg-white/70 p-3"><p className="font-semibold text-slate-900">3. Add the rest if you need</p><p className="mt-1 text-slate-600">The other rows are optional. You can save now and finish later.</p></div>
+          </div>
+        </section>
         <section className={sectionCard + " space-y-4"}>
           <div><p className={sectionTitle}>Week details</p><p className={sectionHint}>These details apply to the whole week.</p></div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -125,7 +133,7 @@ export function WeeklyGridLessonPlanBuilder(props: Props) {
             <div><label className={label}>Week start date <span className="text-rose-500">*</span></label><input type="date" className={field + (formErrors.lessonDate?" border-rose-300 bg-rose-50/30":"")} value={payload.weekStart} onChange={(e)=>setMeta("weekStart", e.target.value)} />{formErrors.lessonDate ? <p className="mt-1 text-xs font-medium text-rose-600">{formErrors.lessonDate}</p> : null}</div>
             <div><label className={label}>Educator name</label><input className={field} value={payload.educatorName} onChange={(e)=>setMeta("educatorName", e.target.value)} /></div>
             <div className="md:col-span-2"><label className={label}>Classroom</label><select className={field} value={form.classroomId} onChange={(e)=>{const c=classrooms.find(x=>x.id===e.target.value); const sub=subjects.find((s:any)=>String(s.id)===String(c?.subjectId||"")); const gr=gradeLevels.find((g:any)=>String(g.id)===String(c?.gradeLevelId||"")); setForm(f=>({...f,classroomId:e.target.value,classroomName:c?.name||"", subjectId: (c?.subjectId as string) || f.subjectId, subjectName: (sub as any)?.name || f.subjectName, gradeLevelId: (c?.gradeLevelId as string) || f.gradeLevelId, gradeLevelName: (gr as any)?.name || f.gradeLevelName})); setMeta("className", c?.name || ""); }}><option value="">Select classroom...</option>{classrooms.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><p className="mt-1 text-[11px] text-slate-500">Selecting a classroom auto-fills subject and grade.</p></div>
-            <div><label className={label}>Main subject</label><select className={field} value={form.subjectId} onChange={(e)=>{const s=subjectOptions.find(x=>x.value===e.target.value); setForm(f=>({...f,subjectId:e.target.value,subjectName:s?.label||"", gradeLevelId:s?.gradeLevelId||f.gradeLevelId, gradeLevelName:s?.gradeLevelName||f.gradeLevelName}));}}><option value="">Select subject...</option>{subjectOptions.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select></div>
+            <div><label className={label}>Main subject</label><select className={field} value={form.subjectId} onChange={(e)=>{const s=subjectOptions.find(x=>x.value===e.target.value); setForm(f=>({...f,subjectId:e.target.value,subjectName:s?.label||"", gradeLevelId:s?.gradeLevelId||f.gradeLevelId, gradeLevelName:s?.gradeLevelName||f.gradeLevelName}));}}><option value="">Select subject...</option>{subjectOptions.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}</select><p className="mt-1 text-[11px] text-slate-500">Auto-fills when you choose a classroom.</p></div>
             <div><label className={label}>Term / Week</label><input className={field} value={payload.termWeek} onChange={(e)=>setMeta("termWeek", e.target.value)} placeholder="e.g. Term 2 Week 4" /></div>
             <div><label className={label}>Duration</label><input className={field} value={payload.duration} onChange={(e)=>setMeta("duration", e.target.value)} placeholder="55 mins" /></div>
           </div>
@@ -145,12 +153,15 @@ export function WeeklyGridLessonPlanBuilder(props: Props) {
                 {ROWS.map((row)=> (
                   <tr key={row.key} className="align-top">
                     <th className="text-left p-3 border-b border-r border-slate-200 bg-slate-50/70 sticky left-0 z-10 font-semibold text-slate-700">
-                      <div>{row.label}</div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span>{row.label}</span>
+                        {row.important ? <span className="inline-flex items-center rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold">Start here</span> : <span className="inline-flex items-center rounded-full bg-slate-100 text-slate-500 border border-slate-200 px-2 py-0.5 text-[11px] font-semibold">Optional</span>}
+                      </div>
                       {row.hint ? <div className="text-[11px] font-normal text-slate-500 mt-1">{row.hint}</div> : null}
                     </th>
                     {payload.sessions.map((s,i)=> (
                       <td key={i} className="p-2 border-b border-r border-slate-200">
-                        <textarea className="w-full min-h-[72px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 resize-y" value={(s as any)[row.key] || ""} onChange={(e)=>setSession(i, row.key, e.target.value)} />
+                        <textarea className="w-full min-h-[72px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 resize-y" value={(s as any)[row.key] || ""} placeholder={row.placeholder || ""} onChange={(e)=>setSession(i, row.key, e.target.value)} />
                       </td>
                     ))}
                   </tr>
