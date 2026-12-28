@@ -1235,7 +1235,7 @@ export function GradingSettingsTab({
                       <th className={dataTableClass.th}>{g("maxPoints", { defaultValue: "Max pts" })}</th>
                       <th className={dataTableClass.th}>{g("weight")}</th>
                       <th className={`${dataTableClass.th} w-20 text-center`}>{g("active")}</th>
-                      <th className={`${dataTableClass.th} min-w-[11rem]`}>
+                      <th className={`${dataTableClass.th} w-[16rem]`}>
                         {g("appliesTo", { defaultValue: "Applies to" })}
                       </th>
                       <th className={`${dataTableClass.th} w-12`} />
@@ -1356,25 +1356,20 @@ export function GradingSettingsTab({
                               .filter(Boolean);
                             const allActive = scope.length === 0;
                             const chip = (active: boolean) =>
-                              `inline-flex items-center justify-center rounded-xl border px-3 py-1.5 text-[11px] font-semibold transition-all duration-150 ${
+                              `inline-flex items-center justify-center rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-all duration-150 ${
                                 active
                                   ? "border-indigo-500 bg-indigo-600 text-white shadow-[0_1px_2px_rgba(79,70,229,0.2)]"
                                   : "border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-slate-900"
                               }`;
                             return (
-                              <div className="min-w-[220px] rounded-2xl border border-slate-200/80 bg-gradient-to-br from-emerald-50/50 via-white to-sky-50/60 p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                                <div className="flex items-start justify-between gap-3">
-                                  <div className="min-w-0">
-                                    <p className="text-[11px] font-extrabold uppercase tracking-[0.06em] text-slate-600">
-                                      {g("appliesTo", { defaultValue: "Applies to" })}
-                                    </p>
-                                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-                                      {allActive
-                                        ? g("appliesToAllHint", { defaultValue: "Used for all exam/assessment types." })
-                                        : g("appliesToSomeHint", { defaultValue: "Only used for the selected type(s)." })}
-                                    </p>
-                                  </div>
-                                  <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                              <div className="w-full max-w-full rounded-2xl border border-slate-200/80 bg-gradient-to-br from-emerald-50/50 via-white to-sky-50/60 p-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <p className="min-w-0 text-[11px] font-medium text-slate-500">
+                                    {allActive
+                                      ? g("appliesToAllHint", { defaultValue: "All exam types" })
+                                      : g("appliesToSomeHint", { defaultValue: "Selected types only" })}
+                                  </p>
+                                  <span className={`inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
                                     allActive
                                       ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                                       : "border-indigo-200 bg-indigo-50 text-indigo-700"
@@ -1382,7 +1377,7 @@ export function GradingSettingsTab({
                                     {allActive ? g("allTypes", { defaultValue: "All" }) : `${scope.length} selected`}
                                   </span>
                                 </div>
-                                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                <div className="mt-2 flex flex-wrap gap-1.5">
                                   <button
                                     type="button"
                                     aria-pressed={allActive}
