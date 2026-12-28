@@ -75,8 +75,8 @@ export const typeClass = {
 
 /** List / directory tables — fixed layout, compact cells, no desktop horizontal scroll. */
 export const dataTableClass = {
-  wrap: "min-w-0",
-  table: "w-full table-fixed text-left border-collapse",
+  wrap: "min-w-0 overflow-x-auto",
+  table: "w-full min-w-[720px] table-fixed text-left border-collapse",
   thead: "bg-slate-50 text-slate-500 text-xs font-bold uppercase tracking-wider",
   th: "px-4 py-3",
   thEnd: "px-4 py-3 text-end",
