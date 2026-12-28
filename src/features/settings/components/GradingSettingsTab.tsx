@@ -937,7 +937,7 @@ export function GradingSettingsTab({
                         </button>
                       </div>
                     </div>
-                    <div className="p-5">
+                    <div className="p-5 overflow-x-auto">
                       <DataTable>
                         <table className={dataTableClass.table}>
                           <thead className={dataTableClass.thead}>
@@ -1224,7 +1224,7 @@ export function GradingSettingsTab({
               </button>
             </div>
 
-            <div className="p-5">
+            <div className="p-5 overflow-x-auto">
               <DataTable>
                 <table className={dataTableClass.table}>
                   <thead className={dataTableClass.thead}>
