@@ -342,6 +342,9 @@ export const schoolService = {
           ? { holidayTypes: serializeHolidayTypes(data.holidayTypes) }
           : {}),
         gradeSheetTemplate: data.gradeSheetTemplate,
+        ...(data.lessonPlanTemplate !== undefined
+          ? { lessonPlanTemplate: String(data.lessonPlanTemplate || "GNET_DEFAULT") }
+          : {}),
         ...(data.gradeSheetPeriodSettings !== undefined
           ? { gradeSheetPeriodSettings: data.gradeSheetPeriodSettings }
           : {}),

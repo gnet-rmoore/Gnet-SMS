@@ -104,6 +104,7 @@ export type LessonPlanForm = {
   assessment: string;
   differentiation: string;
   homework: string;
+  reflection: string;
 };
 
 export type LessonScheduleOption = {

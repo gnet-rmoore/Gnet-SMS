@@ -6,6 +6,7 @@ import { useAuthStore } from "../../store/authStore";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { confirmAction } from "../../lib/swal";
 import { lessonPlansApi } from "./api";
+import { api } from "../../services/api";
 import { LessonPlansChrome, LessonPlansEmpty } from "./components/LessonPlansChrome";
 import { LessonPlansHelp } from "./components/LessonPlansHelp";
 import { useAcademicCalendarQuery } from "../academic-calendar/hooks/useAcademicCalendarQuery";
@@ -19,6 +20,8 @@ import { WeekStrip } from "./components/WeekStrip";
 import { WeekBoard } from "./components/WeekBoard";
 import { LessonPlanList } from "./components/LessonPlanList";
 import { LessonPlanBuilder } from "./components/LessonPlanBuilder";
+import { Standard5ELessonPlanBuilder } from "./components/Standard5ELessonPlanBuilder";
+import { WeeklyGridLessonPlanBuilder } from "./components/WeeklyGridLessonPlanBuilder";
 import { LessonPlanImportModal } from "./components/LessonPlanImportModal";
 import { LessonPlanDetail } from "./components/LessonPlanDetail";
 import { TemplatesPanel } from "./components/TemplatesPanel";
@@ -59,6 +62,26 @@ export function LessonPlansPage() {
   const location = useLocation();
   const isReviewer = canReviewLessonPlans(user?.role, capabilities);
   const isTeacher = user?.role === "TEACHER";
+  const [lessonPlanFormat, setLessonPlanFormat] = useState<"GNET_DEFAULT" | "STANDARD_5E" | "WEEKLY_GRID">(() => {
+    const v = String((school as any)?.lessonPlanTemplate || "GNET_DEFAULT").toUpperCase();
+    return v === "STANDARD_5E" || v === "WEEKLY_GRID" ? v : "GNET_DEFAULT";
+  });
+  useEffect(() => {
+    const schoolId = (school as any)?.id;
+    if (!schoolId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api.get(`/api/schools/${schoolId}`);
+        const s = (res as any)?.data?.data || (res as any)?.data || res || {};
+        const v = String((s as any)?.lessonPlanTemplate || "GNET_DEFAULT").toUpperCase();
+        if (!cancelled) setLessonPlanFormat(v === "STANDARD_5E" || v === "WEEKLY_GRID" ? (v as any) : "GNET_DEFAULT");
+      } catch {
+        // keep default/current value
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [(school as any)?.id]);
 
   const filterFields: FilterFieldDef[] = useMemo(
     () => [
@@ -1085,47 +1108,53 @@ export function LessonPlansPage() {
       </AnimatePresence>
 
       <AnimatePresence>
-        {builderOpen && (
-          <LessonPlanBuilder
-            open={builderOpen}
-            form={form}
-            setForm={setForm}
-            subjects={builderSubjects}
-            gradeLevels={builderGradeLevels}
-            classrooms={builderClassrooms}
-            schedulePeriods={schedulePeriods}
-            scheduleOptions={scheduleOptions}
-            templates={templates}
-            syllabi={syllabi}
-            prefill={prefill}
-            onPrefill={(entryId, source, opts) => void handlePrefill(entryId, source, opts)}
-            onApplyPrefill={applyPrefill}
-            onDismissPrefill={dismissPrefill}
-            calendar={calendar}
-            submitting={submitting}
-            editingId={editingId}
-            lookupsLoading={lookupsLoading}
-            lookupsError={lookupsError}
-            draftRestored={(draftRestored || Boolean(pendingDraftForm)) && !editingId}
-            pendingDraftExists={Boolean(pendingDraftForm) && !editingId}
-            onRestoreDraft={() => {
+        {builderOpen && (() => {
+          const isWeekly = String(form.reflection || "").startsWith("__WEEKLY_PLAN_V1__");
+          const activeFormat = isWeekly ? "WEEKLY_GRID" : lessonPlanFormat;
+          const commonProps = {
+            open: builderOpen,
+            form,
+            setForm,
+            subjects: builderSubjects,
+            gradeLevels: builderGradeLevels,
+            classrooms: builderClassrooms,
+            schedulePeriods,
+            scheduleOptions,
+            templates,
+            syllabi,
+            prefill,
+            onPrefill: (entryId: string, source: any, opts: any) => void handlePrefill(entryId, source, opts),
+            onApplyPrefill: applyPrefill,
+            onDismissPrefill: dismissPrefill,
+            calendar,
+            submitting,
+            editingId,
+            lookupsLoading,
+            lookupsError,
+            draftRestored: (draftRestored || Boolean(pendingDraftForm)) && !editingId,
+            pendingDraftExists: Boolean(pendingDraftForm) && !editingId,
+            onRestoreDraft: () => {
               if (!pendingDraftForm) return;
               setForm(pendingDraftForm);
               setPendingDraftForm(null);
               setDraftRestored(true);
-            }}
-            onStartBlank={() => {
+            },
+            onStartBlank: () => {
               if (draftKey) clearLocalDraft();
               setPendingDraftForm(null);
               setDraftRestored(false);
               setForm(emptyForm(selectedDate || todayIso()));
-            }}
-            onRetryLookups={() => void load()}
-            onClose={closeBuilder}
-            onSave={() => void saveDraft(false)}
-            onSaveAndSubmit={() => void saveDraft(true)}
-          />
-        )}
+            },
+            onRetryLookups: () => void load(),
+            onClose: closeBuilder,
+            onSave: () => void saveDraft(false),
+            onSaveAndSubmit: () => void saveDraft(true),
+            formErrors,
+          } as const;
+          if (activeFormat === "WEEKLY_GRID") return <WeeklyGridLessonPlanBuilder {...commonProps} />;
+          if (activeFormat === "STANDARD_5E") return <Standard5ELessonPlanBuilder {...commonProps} />;
+          return <LessonPlanBuilder {...commonProps} />;
+        })()}
       </AnimatePresence>
 
       <AnimatePresence>

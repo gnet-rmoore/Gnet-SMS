@@ -79,6 +79,7 @@ export function emptyForm(today: string): LessonPlanForm {
     assessment: "",
     differentiation: "",
     homework: "",
+    reflection: "",
   };
 }
 
@@ -140,6 +141,7 @@ export function formFromPlan(plan: LessonPlan): LessonPlanForm {
     assessment: plan.assessment || "",
     differentiation: plan.differentiation || "",
     homework: plan.homework || "",
+    reflection: plan.reflection || "",
   };
 }
 
@@ -172,6 +174,7 @@ export function formToPayload(form: LessonPlanForm) {
     assessment: form.assessment.trim() || null,
     differentiation: form.differentiation.trim() || null,
     homework: form.homework.trim() || null,
+    reflection: form.reflection.trim() || null,
   };
 }
 

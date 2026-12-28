@@ -255,6 +255,9 @@ export const schoolUpdateSchema = z
       .refine(isKnownGradeSheetTemplateId, {
         message: "Invalid grade sheet template id",
       }),
+    lessonPlanTemplate: z
+      .enum(["GNET_DEFAULT", "STANDARD_5E", "WEEKLY_GRID"])
+      .optional(),
     gradeSheetPeriodSettings: z
       .string()
       .nullable()

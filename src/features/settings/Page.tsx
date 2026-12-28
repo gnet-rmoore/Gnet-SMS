@@ -259,6 +259,7 @@ export const Settings = () => {
   const [guideRequired, setGuideRequired] = React.useState(false);
   const [logoPreview, setLogoPreview] = React.useState<string | null>(null);
   const [gradeSheetTemplate, setGradeSheetTemplate] = React.useState("TEMPLATE_1");
+  const [lessonPlanTemplate, setLessonPlanTemplate] = React.useState<"GNET_DEFAULT" | "STANDARD_5E" | "WEEKLY_GRID">("GNET_DEFAULT");
   const [gradeSheetPeriodSettings, setGradeSheetPeriodSettings] =
     React.useState<GradeSheetPeriodSettings>(DEFAULT_GRADE_SHEET_PERIOD_SETTINGS);
   // "Auto" = no explicit choice stored: columns follow the Academic Calendar.
@@ -359,6 +360,8 @@ export const Settings = () => {
     setTimezone(resolveTimezoneForCountry(c, s.timezone || "UTC"));
     setLogoPreview(s.logoUrl || null);
     setGradeSheetTemplate(resolveGradeSheetTemplateKey(s.gradeSheetTemplate || "TEMPLATE_1"));
+    const lpTpl = String(s.lessonPlanTemplate || "GNET_DEFAULT").toUpperCase();
+    setLessonPlanTemplate(lpTpl === "STANDARD_5E" || lpTpl === "WEEKLY_GRID" ? lpTpl : "GNET_DEFAULT");
     setGradeSheetPeriodSettings(parseGradeSheetPeriodSettings(s.gradeSheetPeriodSettings));
     setPeriodSettingsAuto(!s.gradeSheetPeriodSettings);
     setPeriodSettingsDirty(false);
@@ -815,6 +818,7 @@ export const Settings = () => {
         guideRequired,
         logoUrl: logoPreview,
         gradeSheetTemplate,
+        lessonPlanTemplate,
         templateCustomizations: serializeTemplateCustomizations(templateCustomizations),
         // Leave the stored choice untouched unless the user edited it; "auto"
         // saves as null so future calendar changes keep flowing through.
@@ -1235,6 +1239,7 @@ export const Settings = () => {
               logoPreview={logoPreview}
               brandColor={brandColor}
               gradeSheetTemplate={gradeSheetTemplate}
+              lessonPlanTemplate={lessonPlanTemplate}
               gradeSheetPeriodSettings={gradeSheetPeriodSettings}
               derivedGradeSheetPeriodSettings={derivedGradeSheetPeriodSettings}
               academicCalendarHref={`/${slug}/settings/academic-calendar`}
@@ -1249,6 +1254,7 @@ export const Settings = () => {
               onRemoveLogo={() => setLogoPreview(null)}
               setBrandColor={setBrandColor}
               setGradeSheetTemplate={setGradeSheetTemplate}
+              setLessonPlanTemplate={setLessonPlanTemplate}
               setGradeSheetPeriodSettings={(next) => {
                 setGradeSheetPeriodSettings(next);
                 setPeriodSettingsDirty(true);

@@ -84,10 +84,19 @@ const BRAND_COLORS = [
   { nameKey: "Slate", hex: "#475569" },
 ] as const;
 
+export const LESSON_PLAN_FORMAT_OPTIONS = [
+  { id: "GNET_DEFAULT", label: "Current (GNET default)", description: "The existing GNET lesson plan form and layout." },
+  { id: "STANDARD_5E", label: "Standard lesson plan (5E)", description: "Single-lesson format with objectives, checks, and a 5E lesson sequence." },
+  { id: "WEEKLY_GRID", label: "Weekly lesson plan", description: "Weekly grid format for planning multiple sessions across the week." },
+] as const;
+
+export type LessonPlanFormatId = (typeof LESSON_PLAN_FORMAT_OPTIONS)[number]["id"];
+
 export type AppearanceSettingsTabProps = {
   logoPreview: string | null;
   brandColor: string;
   gradeSheetTemplate: string;
+  lessonPlanTemplate: LessonPlanFormatId | string;
   gradeSheetPeriodSettings: GradeSheetPeriodSettings;
   /** Assessment columns derived from the Academic Calendar shape. */
   derivedGradeSheetPeriodSettings: GradeSheetPeriodSettings;
@@ -107,6 +116,7 @@ export type AppearanceSettingsTabProps = {
   onRemoveLogo?: () => void;
   setBrandColor: (hex: string) => void;
   setGradeSheetTemplate: (id: string) => void;
+  setLessonPlanTemplate: (id: LessonPlanFormatId) => void;
   setGradeSheetPeriodSettings: (next: GradeSheetPeriodSettings) => void;
   setReportCardTemplate: (id: string) => void;
   setTranscriptTemplate: (id: string) => void;
@@ -1050,6 +1060,7 @@ export function AppearanceSettingsTab({
   logoPreview,
   brandColor,
   gradeSheetTemplate,
+  lessonPlanTemplate,
   gradeSheetPeriodSettings,
   derivedGradeSheetPeriodSettings,
   periodSettingsAuto,
@@ -1066,6 +1077,7 @@ export function AppearanceSettingsTab({
   onRemoveLogo,
   setBrandColor,
   setGradeSheetTemplate,
+  setLessonPlanTemplate,
   setGradeSheetPeriodSettings,
   setReportCardTemplate,
   setTranscriptTemplate,
@@ -1317,6 +1329,45 @@ export function AppearanceSettingsTab({
           canEditStaffSignatures={canEditStaffSignatures}
           onSaveStaffSignature={onSaveStaffSignature}
         />
+      </section>
+
+      <section className="space-y-4">
+        <h3 className="text-sm font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
+          <FileText className="w-4 h-4 text-indigo-600" />
+          Lesson plan format
+        </h3>
+        <p className="text-sm text-slate-500">
+          Choose which lesson plan template your school uses. The current GNET format stays available.
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {LESSON_PLAN_FORMAT_OPTIONS.map((opt) => {
+            const selected = (lessonPlanTemplate || "GNET_DEFAULT") === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setLessonPlanTemplate(opt.id)}
+                className={`text-left rounded-xl border p-4 transition-colors ${
+                  selected
+                    ? "border-indigo-500 bg-indigo-50/60 ring-1 ring-indigo-200"
+                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">{opt.label}</p>
+                    <p className="mt-1 text-xs text-slate-500 leading-relaxed">{opt.description}</p>
+                  </div>
+                  <span className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${
+                    selected ? "border-indigo-500 bg-indigo-600 text-white" : "border-slate-300 text-transparent"
+                  }`}>
+                    ✓
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       <section className="space-y-4">
