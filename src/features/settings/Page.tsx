@@ -1246,8 +1246,6 @@ export const Settings = () => {
               calendar={calendar}
               reportCardTemplate={reportCardTemplate}
               transcriptTemplate={transcriptTemplate}
-              certificateTemplate={certificateTemplate}
-              certificateDefaults={certificateDefaults}
               documentSignatories={documentSignatories}
               staff={staffForSignatures}
               handleLogoChange={handleLogoChange}
@@ -1266,8 +1264,6 @@ export const Settings = () => {
               }}
               setReportCardTemplate={setReportCardTemplate}
               setTranscriptTemplate={setTranscriptTemplate}
-              setCertificateTemplate={setCertificateTemplate}
-              setCertificateDefaults={setCertificateDefaults}
               setDocumentSignatories={setDocumentSignatories}
               canEditStaffSignatures={canEditStaffSignatures}
               onSaveStaffSignature={handleSaveStaffSignature}
@@ -1296,6 +1292,8 @@ export const Settings = () => {
               saving={saving}
               setCertificateTemplate={setCertificateTemplate}
               setCertificateDefaults={setCertificateDefaults}
+              setPreviewType={setPreviewType}
+              setPreviewTemplate={setPreviewTemplate}
               onSave={() => void handleSaveCertificates()}
             />
           )}

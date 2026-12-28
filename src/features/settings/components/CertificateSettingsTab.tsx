@@ -1,7 +1,15 @@
 import React from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { Award, GraduationCap, Image as ImageIcon, Search, Trash2 } from "lucide-react";
+import {
+  Award,
+  Check,
+  Eye,
+  GraduationCap,
+  Image as ImageIcon,
+  Search,
+  Trash2,
+} from "lucide-react";
 import {
   CERTIFICATE_TEMPLATES,
   resolveCertificateTemplateKey,
@@ -19,8 +27,78 @@ type Props = {
   saving: boolean;
   setCertificateTemplate: (id: string) => void;
   setCertificateDefaults: (next: CertificateDefaults) => void;
+  setPreviewType: (t: "GRADE" | "REPORT" | "TRANSCRIPT" | "CERT" | "RECEIPT") => void;
+  setPreviewTemplate: (id: string | null) => void;
   onSave: () => void;
 };
+
+function CertificatePick({
+  selected,
+  onSelect,
+  onPreview,
+}: {
+  selected: string;
+  onSelect: (id: string) => void;
+  onPreview: (id: string) => void;
+}) {
+  const { t } = useTranslation("common");
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {CERTIFICATE_TEMPLATES.map((template) => {
+        const key = template.id;
+        const active = resolveCertificateTemplateKey(selected) === key;
+        return (
+          <div
+            key={template.id}
+            role="button"
+            tabIndex={0}
+            onClick={() => onSelect(key)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") onSelect(key);
+            }}
+            className={`p-4 rounded-2xl border-2 text-start cursor-pointer transition-colors ${
+              active
+                ? "border-indigo-600 bg-indigo-50/50"
+                : "border-slate-100 bg-white hover:border-slate-200"
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  active ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-400"
+                }`}
+              >
+                <GraduationCap className="w-5 h-5" />
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPreview(key);
+                }}
+                className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-indigo-600 hover:border-indigo-200 bg-white"
+                title={t("preview")}
+              >
+                <Eye className="w-4 h-4" />
+              </button>
+            </div>
+            <h4 className="text-sm font-extrabold tracking-tight text-slate-900 mt-3">
+              {template.name}
+            </h4>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              {template.description}
+            </p>
+            {active && (
+              <p className="mt-3 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-indigo-600">
+                <Check className="w-3.5 h-3.5" /> {t("selected")}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export function CertificateSettingsTab({
   schoolId,
@@ -31,6 +109,8 @@ export function CertificateSettingsTab({
   saving,
   setCertificateTemplate,
   setCertificateDefaults,
+  setPreviewType,
+  setPreviewTemplate,
   onSave,
 }: Props) {
   const { t } = useTranslation(["pages", "common"]);
@@ -133,6 +213,24 @@ export function CertificateSettingsTab({
         </p>
       </div>
 
+      <section className="space-y-4">
+        <h3 className="text-sm font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
+          <GraduationCap className="w-4 h-4 text-indigo-600" />
+          {t("pages:settings.certificateTemplate")}
+        </h3>
+        <p className="text-sm text-slate-500">
+          {t("pages:settings.certificateTemplateHint")}
+        </p>
+        <CertificatePick
+          selected={certificateTemplate}
+          onSelect={setCertificateTemplate}
+          onPreview={(id) => {
+            setPreviewType("CERT");
+            setPreviewTemplate(id);
+          }}
+        />
+      </section>
+
       <section className="space-y-4 rounded-2xl border border-slate-100 bg-white p-6">
         <h3 className="text-sm font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
           <Award className="w-4 h-4 text-indigo-600" />
@@ -142,22 +240,6 @@ export function CertificateSettingsTab({
           {t("pages:settings.certificateWordingHint")}
         </p>
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1.5">
-            <span className="text-xs font-bold text-slate-500">
-              {t("pages:settings.certificateTitleField")}
-            </span>
-            <select
-              value={resolveCertificateTemplateKey(certificateTemplate)}
-              onChange={(e) => setCertificateTemplate(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900"
-            >
-              {CERTIFICATE_TEMPLATES.map((template) => (
-                <option key={template.id} value={template.id}>
-                  {template.name}
-                </option>
-              ))}
-            </select>
-          </label>
           <TextField
             label={t("pages:settings.certificateIdPrefix")}
             value={certificateDefaults.certificateIdPrefix}
@@ -257,6 +339,15 @@ export function CertificateSettingsTab({
           <GraduationCap className="w-4 h-4 text-indigo-600" />
           {t("pages:settings.certificateDefaultsTitle")}
         </h3>
+        <p className="text-xs text-slate-500">
+          {t("pages:settings.certificateDefaultsHint")}
+        </p>
+        <p className="text-xs text-slate-500">
+          {t("pages:settings.certificateSignatoriesFallbackHint", {
+            defaultValue:
+              "Leave a slot blank to use the Principal or Secondary signatory from Document signatures in Appearance.",
+          })}
+        </p>
         <div className="grid gap-4 md:grid-cols-2">
           {(["sig1", "sig2"] as const).map((slot) => {
             const prefix = slot === "sig1" ? "sig1" : "sig2";

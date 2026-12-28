@@ -12,7 +12,6 @@ import {
   School as SchoolIcon,
   FileText,
   Award,
-  GraduationCap,
   Receipt,
   ReceiptText,
   BadgeDollarSign,
@@ -34,12 +33,6 @@ import type {
 } from "../../gradesheets";
 import { MAX_GRADE_SHEET_ASSESSMENTS } from "../../gradesheets";
 import { academicShapeFromCalendar } from "../../academics-shared/calendar/selectors";
-import {
-  CERTIFICATE_TEMPLATES,
-  resolveCertificateTemplateKey,
-  type CertificateDefaults,
-} from "../../certificates";
-import { TextField } from "../../../components/ui";
 import { confirmAction } from "../../../lib/swal";
 import {
   DOCUMENT_SIGNATORY_SLOTS,
@@ -108,8 +101,6 @@ export type AppearanceSettingsTabProps = {
   calendar?: GradeSheetCalendarLike;
   reportCardTemplate: string;
   transcriptTemplate: string;
-  certificateTemplate: string;
-  certificateDefaults: CertificateDefaults;
   documentSignatories: DocumentSignatories;
   staff: StaffSignatureRef[];
   handleLogoChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -120,8 +111,6 @@ export type AppearanceSettingsTabProps = {
   setGradeSheetPeriodSettings: (next: GradeSheetPeriodSettings) => void;
   setReportCardTemplate: (id: string) => void;
   setTranscriptTemplate: (id: string) => void;
-  setCertificateTemplate: (id: string) => void;
-  setCertificateDefaults: (next: CertificateDefaults) => void;
   setDocumentSignatories: (next: DocumentSignatories) => void;
   /** Staff signature editing is limited to roles allowed to PATCH staff users. */
   canEditStaffSignatures?: boolean;
@@ -673,74 +662,6 @@ function GradeSheetAssessmentsPick({
   );
 }
 
-function CertificatePick({
-  selected,
-  onSelect,
-  onPreview,
-}: {
-  selected: string;
-  onSelect: (id: string) => void;
-  onPreview: (id: string) => void;
-}) {
-  const { t } = useTranslation("common");
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {CERTIFICATE_TEMPLATES.map((template) => {
-        const key = template.id;
-        const active = resolveCertificateTemplateKey(selected) === key;
-        return (
-          <div
-            key={template.id}
-            role="button"
-            tabIndex={0}
-            onClick={() => onSelect(key)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") onSelect(key);
-            }}
-            className={`p-4 rounded-2xl border-2 text-start cursor-pointer transition-colors ${
-              active
-                ? "border-indigo-600 bg-indigo-50/50"
-                : "border-slate-100 bg-white hover:border-slate-200"
-            }`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div
-                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  active ? "bg-indigo-600 text-white" : "bg-slate-50 text-slate-400"
-                }`}
-              >
-                <GraduationCap className="w-5 h-5" />
-              </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onPreview(key);
-                }}
-                className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-indigo-600 hover:border-indigo-200 bg-white"
-                title={t("preview")}
-              >
-                <Eye className="w-4 h-4" />
-              </button>
-            </div>
-            <h4 className="text-sm font-extrabold tracking-tight text-slate-900 mt-3">
-              {template.name}
-            </h4>
-            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-              {template.description}
-            </p>
-            {active && (
-              <p className="mt-3 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-indigo-600">
-                <Check className="w-3.5 h-3.5" /> {t("selected")}
-              </p>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 function ReportCardPick({
   groups,
   selected,
@@ -1069,8 +990,6 @@ export function AppearanceSettingsTab({
   calendar,
   reportCardTemplate,
   transcriptTemplate,
-  certificateTemplate,
-  certificateDefaults,
   documentSignatories,
   staff,
   handleLogoChange,
@@ -1081,8 +1000,6 @@ export function AppearanceSettingsTab({
   setGradeSheetPeriodSettings,
   setReportCardTemplate,
   setTranscriptTemplate,
-  setCertificateTemplate,
-  setCertificateDefaults,
   setDocumentSignatories,
   canEditStaffSignatures,
   onSaveStaffSignature,
@@ -1151,23 +1068,6 @@ export function AppearanceSettingsTab({
       next[slot] = { userId };
     }
     setDocumentSignatories(next);
-
-    if (slot === "principal") {
-      const u = userId ? staff.find((s) => s.id === userId) : undefined;
-      setCertificateDefaults({
-        ...certificateDefaults,
-        sig1UserId: userId,
-        sig1Name: userId ? certificateDefaults.sig1Name || u?.name || "" : "",
-      });
-    }
-    if (slot === "secondary") {
-      const u = userId ? staff.find((s) => s.id === userId) : undefined;
-      setCertificateDefaults({
-        ...certificateDefaults,
-        sig2UserId: userId,
-        sig2Name: userId ? certificateDefaults.sig2Name || u?.name || "" : "",
-      });
-    }
   };
   return (
     <motion.div
@@ -1406,62 +1306,6 @@ export function AppearanceSettingsTab({
             setPreviewTemplate(id);
           }}
         />
-      </section>
-
-      <section className="space-y-4">
-        <h3 className="text-sm font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
-          <GraduationCap className="w-4 h-4 text-indigo-600" />
-          {t("pages:settings.certificateTemplate")}
-        </h3>
-        <p className="text-sm text-slate-500">
-          {t("pages:settings.certificateTemplateHint")}
-        </p>
-        <CertificatePick
-          selected={certificateTemplate}
-          onSelect={setCertificateTemplate}
-          onPreview={(id) => {
-            setPreviewType("CERT");
-            setPreviewTemplate(id);
-          }}
-        />
-        <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 space-y-3">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            {t("pages:settings.certificateDefaultsTitle")}
-          </p>
-          <p className="text-sm text-slate-500">
-            {t("pages:settings.certificateDefaultsHint")}
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <TextField
-              label={t("pages:certificates.sig1Name")}
-              value={certificateDefaults.sig1Name}
-              onChange={(e) =>
-                setCertificateDefaults({ ...certificateDefaults, sig1Name: e.target.value })
-              }
-            />
-            <TextField
-              label={t("pages:certificates.sig1Title")}
-              value={certificateDefaults.sig1Title}
-              onChange={(e) =>
-                setCertificateDefaults({ ...certificateDefaults, sig1Title: e.target.value })
-              }
-            />
-            <TextField
-              label={t("pages:certificates.sig2Name")}
-              value={certificateDefaults.sig2Name}
-              onChange={(e) =>
-                setCertificateDefaults({ ...certificateDefaults, sig2Name: e.target.value })
-              }
-            />
-            <TextField
-              label={t("pages:certificates.sig2Title")}
-              value={certificateDefaults.sig2Title}
-              onChange={(e) =>
-                setCertificateDefaults({ ...certificateDefaults, sig2Title: e.target.value })
-              }
-            />
-          </div>
-        </div>
       </section>
 
       <section className="space-y-4">
