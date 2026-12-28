@@ -59,7 +59,7 @@ router.get(
   "/api/schools/:schoolId",
   authenticate,
   requireTenant,
-  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "IT_ADMIN", "VPI", "VPA", "REGISTRAR", "ACCOUNTANT"]),
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "IT_ADMIN", "VPI", "VPA", "REGISTRAR", "ACCOUNTANT", "TEACHER"]),
   schoolController.getSchool
 );
 
