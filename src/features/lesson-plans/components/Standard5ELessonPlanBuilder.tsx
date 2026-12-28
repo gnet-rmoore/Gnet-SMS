@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { FeatureModalShell } from "../../academics-shared/FeatureModalShell";
 import { normalizeCalendarPeriods, periodContainingDate, type ActiveCalendar } from "../../academics-shared/syllabusCalendar";
-import { buildGradeOptions, buildSubjectOptions, canonicalGradeName, canonicalSubjectName } from "../../academics-shared/gradeSubjectLabels";
+import { buildSubjectOptions } from "../../academics-shared/gradeSubjectLabels";
 import type { LessonPlanForm, LessonPlanTemplate, LessonPrefillResponse, LessonPrefillSource, LessonScheduleOption, SyllabusWithUnits } from "../types";
 import { isScheduleOptionOnDate } from "../utils";
 
@@ -84,7 +84,6 @@ export function Standard5ELessonPlanBuilder(props: Props) {
   const selectedSyllabus = useMemo(() => syllabi.find((s) => s.id === syllabusId) || null, [syllabi, syllabusId]);
   const calendarPeriods = useMemo(() => normalizeCalendarPeriods(calendar?.periods), [calendar]);
   const subjectOptions = useMemo(() => buildSubjectOptions(subjects as any[], classrooms as any[]), [subjects, classrooms]);
-  const gradeOptions = useMemo(() => buildGradeOptions(gradeLevels as any[], classrooms as any[]), [gradeLevels, classrooms]);
 
   function update(patch: Partial<LessonPlanForm>) { setForm((f) => ({ ...f, ...patch })); }
   function setPhase(i: number, patch: Partial<Phase>) {
@@ -129,10 +128,10 @@ export function Standard5ELessonPlanBuilder(props: Props) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="md:col-span-2"><label className={label}>Lesson topic / title <span className="text-rose-500">*</span></label><input className={field + (formErrors.title ? " border-rose-300 bg-rose-50/30" : "")} value={form.title} onChange={(e)=>update({title:e.target.value})} placeholder="e.g. Fractions: comparing unlike denominators" />{formErrors.title ? <p className="mt-1 text-xs font-medium text-rose-600">{formErrors.title}</p> : null}</div>
             <div><label className={label}>Subject</label><select className={field} value={form.subjectId} onChange={(e)=>{const o=subjectOptions.find(s=>s.value===e.target.value); update({subjectId:e.target.value, subjectName:o?.label||"", gradeLevelId:o?.gradeLevelId||form.gradeLevelId, gradeLevelName:o?.gradeLevelName||form.gradeLevelName});}}><option value="">Select subject...</option>{subjectOptions.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
-            <div><label className={label}>Grade level</label><select className={field} value={form.gradeLevelId} onChange={(e)=>{const o=gradeOptions.find(g=>g.value===e.target.value); update({gradeLevelId:e.target.value, gradeLevelName:o?.label||""});}}><option value="">Select grade...</option>{gradeOptions.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
+            
             <div><label className={label}>Date <span className="text-rose-500">*</span></label><input type="date" className={field + (formErrors.lessonDate ? " border-rose-300 bg-rose-50/30" : "")} value={form.lessonDate} onChange={(e)=>update({lessonDate:e.target.value})} />{formErrors.lessonDate ? <p className="mt-1 text-xs font-medium text-rose-600">{formErrors.lessonDate}</p> : null}</div>
             <div><label className={label}>Duration (minutes)</label><input type="number" min={5} className={field} value={form.durationMinutes} onChange={(e)=>update({durationMinutes:Number(e.target.value||0)})} /></div>
-            <div><label className={label}>Classroom</label><select className={field} value={form.classroomId} onChange={(e)=>{const c=classrooms.find(x=>x.id===e.target.value); update({classroomId:e.target.value, classroomName:c?.name||""});}}><option value="">Select classroom...</option>{classrooms.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+            <div><label className={label}>Classroom</label><select className={field} value={form.classroomId} onChange={(e)=>{const c=classrooms.find(x=>x.id===e.target.value); const sub=subjects.find((s:any)=>String(s.id)===String(c?.subjectId||"")); const gr=gradeLevels.find((g:any)=>String(g.id)===String(c?.gradeLevelId||"")); update({classroomId:e.target.value, classroomName:c?.name||"", subjectId:(c?.subjectId as string)||form.subjectId, subjectName:(sub as any)?.name||form.subjectName, gradeLevelId:(c?.gradeLevelId as string)||form.gradeLevelId, gradeLevelName:(gr as any)?.name||form.gradeLevelName});}}><option value="">Select classroom...</option>{classrooms.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><p className="mt-1 text-[11px] text-slate-500">Selecting a classroom auto-fills subject and grade.</p></div>
             <div><label className={label}>Number of learners (optional)</label><input type="number" min={0} className={field} value={learnersCount} onChange={(e)=>setLearnersCount(e.target.value)} placeholder="e.g. 28" /></div>
           </div>
         </section>
