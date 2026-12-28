@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FeatureModalShell } from "../../academics-shared/FeatureModalShell";
 import { buildSubjectOptions } from "../../academics-shared/gradeSubjectLabels";
+import { useAuthStore } from "../../../store/authStore";
 import type { LessonPlanForm, LessonPlanTemplate, LessonPrefillResponse, LessonPrefillSource, LessonScheduleOption, SyllabusWithUnits } from "../types";
 
 type Subject = { id: string; name: string; gradeLevelId?: string };
@@ -50,8 +51,12 @@ export function parseWeeklyPayload(raw: string | undefined | null): WeeklyPayloa
 }
 export function serializeWeeklyPayload(p: WeeklyPayload): string { return WEEKLY_MARKER + JSON.stringify(p); }
 
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"] as const;
+
 export function WeeklyGridLessonPlanBuilder(props: Props) {
   const { open, form, setForm, subjects, gradeLevels, classrooms, submitting, editingId, onClose, onSave, onSaveAndSubmit, formErrors = {}, lookupsError = "", onRetryLookups } = props;
+  const { user } = useAuthStore();
+  const accountName = String((user as any)?.fullName || (user as any)?.name || (user as any)?.teacherName || "").trim();
   const [payload, setPayload] = useState<WeeklyPayload>({ educatorName:"", className:"", termWeek:"", duration:"55 mins", weekStart: form.lessonDate || "", briefNotes:"", sessions: Array.from({length:5}, emptySession) });
   const payloadRef = useRef(payload);
   useEffect(() => { payloadRef.current = payload; }, [payload]);
@@ -60,11 +65,11 @@ export function WeeklyGridLessonPlanBuilder(props: Props) {
     if (!open) return;
     const parsed = parseWeeklyPayload(form.reflection);
     if (parsed && Array.isArray(parsed.sessions)) {
-      const next = { ...parsed, sessions: Array.from({length:5}, (_,i)=> ({...emptySession(), ...(parsed.sessions[i]||{})})) , weekStart: parsed.weekStart || form.lessonDate || "" } as WeeklyPayload;
+      const next = { ...parsed, educatorName: parsed.educatorName || accountName, sessions: Array.from({length:5}, (_,i)=> ({...emptySession(), ...(parsed.sessions[i]||{})})) , weekStart: parsed.weekStart || form.lessonDate || "" } as WeeklyPayload;
       payloadRef.current = next;
       setPayload(next);
     } else {
-      const next = { educatorName:"", className: form.classroomName || "", termWeek: form.periodLabel || "", duration:"55 mins", weekStart: form.lessonDate || "", briefNotes: form.warmUp || "", sessions: Array.from({length:5}, emptySession) };
+      const next = { educatorName: accountName, className: form.classroomName || "", termWeek: form.periodLabel || "", duration:"55 mins", weekStart: form.lessonDate || "", briefNotes: form.warmUp || "", sessions: Array.from({length:5}, emptySession) };
       payloadRef.current = next;
       setPayload(next);
       // initialize marker so the format is detectable/persisted (new weekly plans only)
@@ -133,7 +138,7 @@ export function WeeklyGridLessonPlanBuilder(props: Props) {
               <thead>
                 <tr className="bg-slate-50">
                   <th className="text-left p-3 border-b border-r border-slate-200 w-56 sticky left-0 bg-slate-50 z-10">Session detail</th>
-                  {payload.sessions.map((_,i)=>(<th key={i} className="text-left p-3 border-b border-r border-slate-200 min-w-[220px]">Session {i+1}</th>))}
+                  {payload.sessions.map((_,i)=>(<th key={i} className="text-left p-3 border-b border-r border-slate-200 min-w-[220px]">{DAY_NAMES[i] || `Session ${i+1}`}</th>))}
                 </tr>
               </thead>
               <tbody>
