@@ -1230,15 +1230,15 @@ export function GradingSettingsTab({
                   <thead className={dataTableClass.thead}>
                     <tr>
                       <th className={`${dataTableClass.th} w-12 text-center`}>{g("order")}</th>
-                      <th className={dataTableClass.th}>{g("name")}</th>
-                      <th className={dataTableClass.th}>{g("code")}</th>
-                      <th className={dataTableClass.th}>{g("maxPoints", { defaultValue: "Max pts" })}</th>
-                      <th className={dataTableClass.th}>{g("weight")}</th>
+                      <th className={`${dataTableClass.th} w-[14rem]`}>{g("name")}</th>
+                      <th className={`${dataTableClass.th} w-28`}>{g("code")}</th>
+                      <th className={`${dataTableClass.th} w-28`}>{g("maxPoints", { defaultValue: "Max pts" })}</th>
+                      <th className={`${dataTableClass.th} w-32`}>{g("weight")}</th>
                       <th className={`${dataTableClass.th} w-20 text-center`}>{g("active")}</th>
-                      <th className={`${dataTableClass.th} w-[16rem]`}>
+                      <th className={`${dataTableClass.th} w-[18rem]`}>
                         {g("appliesTo", { defaultValue: "Applies to" })}
                       </th>
-                      <th className={`${dataTableClass.th} w-12`} />
+                      <th className={`${dataTableClass.th} w-16`} />
                     </tr>
                   </thead>
                   <tbody className={dataTableClass.tbody}>
