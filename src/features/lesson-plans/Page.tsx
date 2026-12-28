@@ -1110,7 +1110,10 @@ export function LessonPlansPage() {
       <AnimatePresence>
         {builderOpen && (() => {
           const isWeekly = String(form.reflection || "").startsWith("__WEEKLY_PLAN_V1__");
-          const activeFormat = isWeekly ? "WEEKLY_GRID" : lessonPlanFormat;
+          // New plan: use school-selected format. Existing plan: preserve weekly marker; otherwise use a compatible format.
+          const activeFormat = !editingId
+            ? lessonPlanFormat
+            : (isWeekly ? "WEEKLY_GRID" : (lessonPlanFormat === "STANDARD_5E" ? "STANDARD_5E" : "GNET_DEFAULT"));
           const commonProps = {
             open: builderOpen,
             form,

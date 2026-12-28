@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FeatureModalShell } from "../../academics-shared/FeatureModalShell";
 import { buildGradeOptions, buildSubjectOptions, canonicalGradeName, canonicalSubjectName } from "../../academics-shared/gradeSubjectLabels";
 import type { LessonPlanForm, LessonPlanTemplate, LessonPrefillResponse, LessonPrefillSource, LessonScheduleOption, SyllabusWithUnits } from "../types";
@@ -53,18 +53,24 @@ export function serializeWeeklyPayload(p: WeeklyPayload): string { return WEEKLY
 export function WeeklyGridLessonPlanBuilder(props: Props) {
   const { open, form, setForm, subjects, gradeLevels, classrooms, submitting, editingId, onClose, onSave, onSaveAndSubmit, formErrors = {}, lookupsError = "", onRetryLookups } = props;
   const [payload, setPayload] = useState<WeeklyPayload>({ educatorName:"", className:"", termWeek:"", duration:"55 mins", weekStart: form.lessonDate || "", briefNotes:"", sessions: Array.from({length:5}, emptySession) });
+  const payloadRef = useRef(payload);
+  useEffect(() => { payloadRef.current = payload; }, [payload]);
 
   useEffect(() => {
     if (!open) return;
     const parsed = parseWeeklyPayload(form.reflection);
     if (parsed && Array.isArray(parsed.sessions)) {
       const next = { ...parsed, sessions: Array.from({length:5}, (_,i)=> ({...emptySession(), ...(parsed.sessions[i]||{})})) , weekStart: parsed.weekStart || form.lessonDate || "" } as WeeklyPayload;
+      payloadRef.current = next;
       setPayload(next);
     } else {
       const next = { educatorName:"", className: form.classroomName || "", termWeek: form.periodLabel || "", duration:"55 mins", weekStart: form.lessonDate || "", briefNotes: form.warmUp || "", sessions: Array.from({length:5}, emptySession) };
+      payloadRef.current = next;
       setPayload(next);
-      // initialize marker so the format is detectable/persisted
-      setForm((f)=> ({ ...f, lessonDate: next.weekStart || f.lessonDate, reflection: serializeWeeklyPayload(next), title: f.title || "" }));
+      // initialize marker so the format is detectable/persisted (new weekly plans only)
+      if (!editingId) {
+        setForm((f)=> ({ ...f, lessonDate: next.weekStart || f.lessonDate, reflection: serializeWeeklyPayload(next), title: f.title || "" }));
+      }
     }
   }, [open, editingId]);
 
@@ -72,6 +78,7 @@ export function WeeklyGridLessonPlanBuilder(props: Props) {
   const gradeOptions = useMemo(() => buildGradeOptions(gradeLevels as any[], classrooms as any[]), [gradeLevels, classrooms]);
 
   function sync(next: WeeklyPayload) {
+    payloadRef.current = next;
     setPayload(next);
     const topics = next.sessions.map(s=>s.topic).filter(Boolean);
     setForm((f) => ({
@@ -80,8 +87,11 @@ export function WeeklyGridLessonPlanBuilder(props: Props) {
       lessonDate: next.weekStart || f.lessonDate,
       periodLabel: next.termWeek || f.periodLabel,
       classroomName: next.className || f.classroomName,
-      objectives: topics.length ? topics : (f.objectives?.length ? f.objectives : ["Weekly plan"]),
-      activities: next.sessions.map((s,i)=>({ title: s.topic || `Session ${i+1}`, minutes: null, description: [s.objectives && `Objectives: ${s.objectives}`, s.teacherDoes && `Teacher: ${s.teacherDoes}`, s.guidedActivity && `Guided: ${s.guidedActivity}`].filter(Boolean).join("\n") })).filter(a=>a.title || a.description),
+      objectives: topics.length ? topics : ((f.objectives || []).map((o:any)=>String(o||"").trim()).filter(Boolean).length ? (f.objectives || []).map((o:any)=>String(o||"").trim()).filter(Boolean) : ["Weekly plan"]),
+      activities: (() => {
+        const acts = next.sessions.map((s,i)=>({ title: s.topic || `Session ${i+1}`, minutes: null as number | null, description: [s.objectives && `Objectives: ${s.objectives}`, s.teacherDoes && `Teacher: ${s.teacherDoes}`, s.guidedActivity && `Guided: ${s.guidedActivity}`].filter(Boolean).join("\n") })).filter(a=>String(a.title||"").trim() || String(a.description||"").trim());
+        return acts.length ? acts : [{ title: "Weekly session plan", minutes: null as number | null, description: "Complete the weekly session grid." }];
+      })(),
       materials: next.sessions.flatMap(s=>String(s.materials||"").split(/\n|,/).map(x=>x.trim()).filter(Boolean)).slice(0,50),
       assessment: next.sessions.map(s=>s.evaluation).filter(Boolean).join("\n") || f.assessment,
       homework: next.sessions.map(s=>s.assignments).filter(Boolean).join("\n") || f.homework,
@@ -90,8 +100,8 @@ export function WeeklyGridLessonPlanBuilder(props: Props) {
       warmUp: next.briefNotes || f.warmUp,
     }));
   }
-  function setMeta<K extends keyof WeeklyPayload>(key:K, value: WeeklyPayload[K]) { sync({ ...payload, [key]: value }); }
-  function setSession(i:number, key:keyof Session, value:string) { const sessions = payload.sessions.map((s,idx)=> idx===i?{...s,[key]:value}:s); sync({ ...payload, sessions }); }
+  function setMeta<K extends keyof WeeklyPayload>(key:K, value: WeeklyPayload[K]) { sync({ ...payloadRef.current, [key]: value }); }
+  function setSession(i:number, key:keyof Session, value:string) { const sessions = payloadRef.current.sessions.map((s,idx)=> idx===i?{...s,[key]:value}:s); sync({ ...payloadRef.current, sessions }); }
 
   const title = editingId ? "Edit weekly lesson plan" : "Create weekly lesson plan";
   return (
@@ -107,8 +117,8 @@ export function WeeklyGridLessonPlanBuilder(props: Props) {
         <section className={sectionCard + " space-y-4"}>
           <div><p className={sectionTitle}>Week details</p><p className={sectionHint}>These details apply to the whole week.</p></div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="md:col-span-2"><label className={label}>Plan title <span className="text-rose-500">*</span></label><input className={field + (formErrors.title?" border-rose-300 bg-rose-50/30":"")} value={form.title} onChange={(e)=>setForm(f=>({...f,title:e.target.value}))} placeholder="Weekly lesson plan - Grade 5A - Week 4" /></div>
-            <div><label className={label}>Week start date <span className="text-rose-500">*</span></label><input type="date" className={field} value={payload.weekStart} onChange={(e)=>setMeta("weekStart", e.target.value)} /></div>
+            <div className="md:col-span-2"><label className={label}>Plan title <span className="text-rose-500">*</span></label><input className={field + (formErrors.title?" border-rose-300 bg-rose-50/30":"")} value={form.title} onChange={(e)=>setForm(f=>({...f,title:e.target.value}))} placeholder="Weekly lesson plan - Grade 5A - Week 4" />{formErrors.title ? <p className="mt-1 text-xs font-medium text-rose-600">{formErrors.title}</p> : null}</div>
+            <div><label className={label}>Week start date <span className="text-rose-500">*</span></label><input type="date" className={field + (formErrors.lessonDate?" border-rose-300 bg-rose-50/30":"")} value={payload.weekStart} onChange={(e)=>setMeta("weekStart", e.target.value)} />{formErrors.lessonDate ? <p className="mt-1 text-xs font-medium text-rose-600">{formErrors.lessonDate}</p> : null}</div>
             <div><label className={label}>Educator name</label><input className={field} value={payload.educatorName} onChange={(e)=>setMeta("educatorName", e.target.value)} /></div>
             <div><label className={label}>Class / Grade</label><select className={field} value={form.classroomId} onChange={(e)=>{const c=classrooms.find(x=>x.id===e.target.value); setForm(f=>({...f,classroomId:e.target.value,classroomName:c?.name||""})); setMeta("className", c?.name || ""); }}><option value="">Select class...</option>{classrooms.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div><label className={label}>Grade level</label><select className={field} value={form.gradeLevelId} onChange={(e)=>{const g=gradeOptions.find(x=>x.value===e.target.value); setForm(f=>({...f,gradeLevelId:e.target.value,gradeLevelName:g?.label||""}));}}><option value="">Select grade...</option>{gradeOptions.map(g=><option key={g.value} value={g.value}>{g.label}</option>)}</select></div>
