@@ -4972,6 +4972,8 @@ export const enPages = {
     certificateDefaultsTitle: "Certificate signatories",
     certificateDefaultsHint:
       "Saved with your school settings and pre-filled when issuing certificates.",
+    certificateSignatoriesFallbackHint:
+      "Leave a slot blank to use the Principal or Secondary signatory from Document signatures in Appearance.",
     certificateSettingsTab: "Certificate settings",
     certificateSettingsTitle: "Certificate settings",
     certificateSettingsHint: "Configure default wording and roster behavior for certificates.",

@@ -115,7 +115,7 @@ export type AppearanceSettingsTabProps = {
   /** Staff signature editing is limited to roles allowed to PATCH staff users. */
   canEditStaffSignatures?: boolean;
   onSaveStaffSignature?: (userId: string, signatureUrl: string | null) => Promise<void>;
-  setPreviewType: (t: "GRADE" | "REPORT" | "TRANSCRIPT" | "CERT" | "RECEIPT") => void;
+  setPreviewType: (t: "GRADE" | "REPORT" | "TRANSCRIPT" | "RECEIPT") => void;
   setPreviewTemplate: (id: string | null) => void;
   setPreviewReceiptType: (type: ReceiptTypeKey) => void;
   receiptTemplates: ReceiptTemplatesByType;

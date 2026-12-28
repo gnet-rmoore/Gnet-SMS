@@ -26,7 +26,7 @@ type Props = {
   staff: StaffSignatureRef[];
   saving: boolean;
   setCertificateTemplate: (id: string) => void;
-  setCertificateDefaults: (next: CertificateDefaults) => void;
+  setCertificateDefaults: React.Dispatch<React.SetStateAction<CertificateDefaults>>;
   setPreviewType: (t: "GRADE" | "REPORT" | "TRANSCRIPT" | "CERT" | "RECEIPT") => void;
   setPreviewTemplate: (id: string | null) => void;
   onSave: () => void;
@@ -51,10 +51,15 @@ function CertificatePick({
           <div
             key={template.id}
             role="button"
+            aria-pressed={active}
             tabIndex={0}
             onClick={() => onSelect(key)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") onSelect(key);
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelect(key);
+              }
             }}
             className={`p-4 rounded-2xl border-2 text-start cursor-pointer transition-colors ${
               active
@@ -152,7 +157,7 @@ export function CertificateSettingsTab({
   });
 
   const patchDefaults = (patch: Partial<CertificateDefaults>) =>
-    setCertificateDefaults({ ...certificateDefaults, ...patch });
+    setCertificateDefaults((prev) => ({ ...prev, ...patch }));
 
   const toggleStudent = (id: string) => {
     const next = new Set(selectedIds);
@@ -168,11 +173,18 @@ export function CertificateSettingsTab({
 
   const setSlot = (slot: "sig1" | "sig2", userId: string) => {
     const prefix = slot === "sig1" ? "sig1" : "sig2";
-    const user = staff.find((s) => s.id === userId);
-    patchDefaults({
-      [`${prefix}UserId`]: userId,
-      [`${prefix}Name`]: userId ? user?.name || "" : "",
-    } as Partial<CertificateDefaults>);
+    setCertificateDefaults((prev) => {
+      const currentName = (prev as any)[`${prefix}Name`] || "";
+      const user = userId ? staff.find((s) => s.id === userId) : undefined;
+      // Keep a custom name if one is already entered; only fill a blank name
+      // from the selected staff member (mirrors the old Appearance behavior).
+      const nextName = userId ? currentName || user?.name || "" : "";
+      return {
+        ...prev,
+        [`${prefix}UserId`]: userId,
+        [`${prefix}Name`]: nextName,
+      } as CertificateDefaults;
+    });
   };
 
   const handleWatermarkChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -213,7 +225,7 @@ export function CertificateSettingsTab({
         </p>
       </div>
 
-      <section className="space-y-4">
+      <section className="space-y-4 rounded-2xl border border-slate-100 bg-white p-6">
         <h3 className="text-sm font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
           <GraduationCap className="w-4 h-4 text-indigo-600" />
           {t("pages:settings.certificateTemplate")}
@@ -343,10 +355,7 @@ export function CertificateSettingsTab({
           {t("pages:settings.certificateDefaultsHint")}
         </p>
         <p className="text-xs text-slate-500">
-          {t("pages:settings.certificateSignatoriesFallbackHint", {
-            defaultValue:
-              "Leave a slot blank to use the Principal or Secondary signatory from Document signatures in Appearance.",
-          })}
+          {t("pages:settings.certificateSignatoriesFallbackHint")}
         </p>
         <div className="grid gap-4 md:grid-cols-2">
           {(["sig1", "sig2"] as const).map((slot) => {
