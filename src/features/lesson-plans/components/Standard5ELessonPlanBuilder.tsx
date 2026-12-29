@@ -95,14 +95,14 @@ export function Standard5ELessonPlanBuilder(props: Props) {
 
   const title = editingId ? "Edit lesson plan (Standard 5E)" : "Create lesson plan (Standard 5E)";
   return (
-    <FeatureModalShell onClose={onClose} title={title} subtitle="Standard 5E format. Same lesson record, different layout." maxWidthClass="max-w-5xl" footer={(
+    <FeatureModalShell onClose={onClose} title={title} subtitle="Standard 5E format. Same lesson record, different layout." fullscreen dismissOnBackdropClick={false} lockBodyScroll footer={(
       <div className="flex items-center justify-end gap-2">
         <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-semibold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50">Cancel</button>
         <button type="button" onClick={onSave} disabled={submitting} className="px-4 py-2.5 rounded-xl text-sm font-semibold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-60">Save draft</button>
         <button type="button" onClick={onSaveAndSubmit} disabled={submitting} className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60">Save & submit</button>
       </div>
     )}>
-      <div className="space-y-5">
+      <div className="bg-[linear-gradient(180deg,#eef2ff_0%,#f8fafc_32%,#f8fafc_100%)] min-h-full p-4 sm:p-6 lg:p-8 space-y-5">
         {lookupsError ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 flex items-center justify-between gap-3"><span>{lookupsError}</span>{onRetryLookups && <button type="button" onClick={onRetryLookups} className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-800 text-xs font-semibold">Retry</button>}</div> : null}
         <section className={sectionCard + " space-y-4"}>
           <div><p className={sectionTitle}>Start from syllabus or template</p><p className={sectionHint}>Optional: prefill this plan from a syllabus unit or a saved lesson plan template.</p>{form.syllabusPlanId ? (<Link to={`../curriculum?syllabusId=${encodeURIComponent(form.syllabusPlanId)}`} className="inline-flex mt-2 text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline underline-offset-2">Open linked syllabus{form.syllabusUnitLabel ? ` (${form.syllabusUnitLabel})` : form.syllabusTitle ? ` (${form.syllabusTitle})` : ""}</Link>) : null}</div>

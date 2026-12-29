@@ -237,9 +237,9 @@ export function LessonPlanBuilder({
       title={form.title.trim() || b("untitled")}
       subtitle={b("subtitle")}
       onClose={onClose}
-      wide
       fullscreen
-      maxWidthClass="max-w-7xl"
+      dismissOnBackdropClick={false}
+      lockBodyScroll
       footer={
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-slate-500">

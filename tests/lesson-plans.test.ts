@@ -2,6 +2,8 @@
  * Lesson plan helpers (status labels, JSON parse, week math, syllabus units, share body).
  * Run: npm run test:lesson-plans
  */
+import fs from "node:fs";
+import path from "node:path";
 import {
   addDays,
   formToPayload,
@@ -97,6 +99,30 @@ const body = buildLessonMaterialBody({
 assert(body.includes("Objectives:"), "material body has objectives");
 assert(body.includes("Do"), "material body has activity");
 assert(body.includes("Exit ticket"), "material body has assessment");
+
+const root = path.resolve(import.meta.dirname, "..");
+const read = (file: string) => fs.readFileSync(path.join(root, file), "utf8");
+const shell = read("src/features/academics-shared/FeatureModalShell.tsx");
+const builders = [
+  "src/features/lesson-plans/components/LessonPlanBuilder.tsx",
+  "src/features/lesson-plans/components/Standard5ELessonPlanBuilder.tsx",
+  "src/features/lesson-plans/components/WeeklyGridLessonPlanBuilder.tsx",
+].map(read);
+assert(
+  shell.includes('"fixed inset-0 z-[100] flex items-stretch justify-stretch"') &&
+    shell.includes("max-w-none h-screen-safe max-h-screen-safe rounded-none border-0"),
+  "FeatureModalShell fullscreen fills the viewport with safe-height dialog"
+);
+for (const [i, source] of builders.entries()) {
+  const shellTag = source.slice(source.indexOf("<FeatureModalShell"), source.indexOf("footer="));
+  assert(
+    shellTag.includes("fullscreen") &&
+      shellTag.includes("dismissOnBackdropClick={false}") &&
+      shellTag.includes("lockBodyScroll") &&
+      !shellTag.includes("maxWidthClass"),
+    `lesson plan builder ${i + 1} opens fullscreen with scroll lock`
+  );
+}
 
 console.log("\n=========================================");
 if (failed > 0) {
