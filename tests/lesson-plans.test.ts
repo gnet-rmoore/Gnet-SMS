@@ -122,6 +122,16 @@ for (const [i, source] of builders.entries()) {
       !shellTag.includes("maxWidthClass"),
     `lesson plan builder ${i + 1} opens fullscreen with scroll lock`
   );
+  const gradient = "bg-gradient-to-br from-emerald-100 via-sky-50 to-sky-100";
+  const sectionLines = source
+    .split("\n")
+    .filter((line) => line.includes("<section className=") && (line.includes("sectionCard") || line.includes("rounded-[24px]")));
+  assert(
+    source.includes(gradient) &&
+      sectionLines.length >= 3 &&
+      sectionLines.every((line) => line.includes("sectionCard") || line.includes("bg-gradient-to-br from-emerald-100")),
+    `lesson plan builder ${i + 1} uses visible green-blue gradients on every form section`
+  );
 }
 
 console.log("\n=========================================");
