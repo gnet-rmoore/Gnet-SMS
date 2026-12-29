@@ -1,4 +1,6 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useAuthStore } from "../../../store/authStore";
+import { curriculumApi } from "../api";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import {
@@ -58,6 +60,28 @@ export function SyllabusViewModal({
     () => parseSyllabusJsonField<any[]>(selectedSyllabus?.gradingCriteria, []),
     [selectedSyllabus?.gradingCriteria]
   );
+  const { school } = useAuthStore();
+  const [coverage, setCoverage] = useState<any>(null);
+  const [coverageLoading, setCoverageLoading] = useState(false);
+  const [coverageScope, setCoverageScope] = useState<"all" | "mine">("all");
+  useEffect(() => {
+    const schoolId = (school as any)?.id || (selectedSyllabus as any)?.schoolId;
+    const syllabusId = (selectedSyllabus as any)?.id;
+    if (!open || !schoolId || !syllabusId) { setCoverage(null); return; }
+    let cancelled = false;
+    (async () => {
+      setCoverageLoading(true);
+      try {
+        const res = await curriculumApi.fetchSyllabusCoverage(String(schoolId), String(syllabusId), coverageScope === "mine" && (user as any)?.id ? { teacherId: String((user as any).id) } : undefined);
+        if (!cancelled) setCoverage(res || null);
+      } catch {
+        if (!cancelled) setCoverage(null);
+      } finally {
+        if (!cancelled) setCoverageLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [open, (school as any)?.id, (selectedSyllabus as any)?.id, coverageScope, (user as any)?.id]);
   const syncedFromCalendar = gradingCriteria.some((c) => c.fromCalendar);
   const canEdit =
     (selectedSyllabus?.status === "REJECTED" || selectedSyllabus?.status === "DRAFT") &&
@@ -315,6 +339,82 @@ export function SyllabusViewModal({
                             </tbody>
                           </table>
                         </div>
+                      </div>
+
+                      {/* Lesson coverage / integration */}
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <h4 className="text-sm font-extrabold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+                            <span className="w-1.5 h-3 bg-emerald-500 rounded-full" />
+                            Lesson plan coverage
+                          </h4>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <select value={coverageScope} onChange={(e)=>setCoverageScope(e.target.value as any)} className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700">
+                              <option value="all">All teachers/classes</option>
+                              <option value="mine">My lesson plans</option>
+                            </select>
+                            {coverage ? (
+                              <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
+                                {coverage.plannedCount}/{coverage.totalUnits} units planned
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                          {coverageLoading ? (
+                            <div className="p-4 text-sm text-slate-500">Loading lesson coverage...</div>
+                          ) : coverage?.units?.length ? (
+                            <div className="divide-y divide-slate-100">
+                              {coverage.units.map((u: any) => {
+                                const status = String(u.statusSummary || "NOT_PLANNED");
+                                const tone = status === "APPROVED" ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : status === "SUBMITTED" ? "bg-amber-50 text-amber-700 border-amber-200"
+                                  : status === "RETURNED" ? "bg-rose-50 text-rose-700 border-rose-200"
+                                  : status === "DRAFT" ? "bg-slate-100 text-slate-700 border-slate-200"
+                                  : "bg-white text-slate-500 border-slate-200";
+                                const label = status === "NOT_PLANNED" ? "Not planned" : status.charAt(0) + status.slice(1).toLowerCase();
+                                return (
+                                  <div key={u.unitIndex} className="p-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">{u.week || `Unit ${u.unitIndex + 1}`}</p>
+                                      <p className="text-sm font-semibold text-slate-900 mt-0.5">{u.topic || u.label}</p>
+                                      <p className="text-xs text-slate-500 mt-1">{u.lessonCount || 0} lesson plan{(u.lessonCount || 0) === 1 ? "" : "s"} linked</p>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold ${tone}`}>{label}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setShowSyllabusViewModal(false);
+                                          navigate(`../lesson-plans?syllabusPlanId=${encodeURIComponent(selectedSyllabus.id)}&unitIndex=${u.unitIndex}`);
+                                        }}
+                                        className="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 underline underline-offset-2"
+                                      >
+                                        {u.lessonCount > 0 ? "Plan another" : "Plan lesson"}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="p-4 text-sm text-slate-500">No syllabus units found yet.</div>
+                          )}
+                        </div>
+                        {coverage?.nextUnplannedUnitIndex !== null && coverage?.nextUnplannedUnitIndex !== undefined ? (
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSyllabusViewModal(false);
+                                navigate(`../lesson-plans?syllabusPlanId=${encodeURIComponent(selectedSyllabus.id)}&unitIndex=${coverage.nextUnplannedUnitIndex}`);
+                              }}
+                              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+                            >
+                              Plan next unplanned unit
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
 
                       {/* Grading Assessment weights visual block */}

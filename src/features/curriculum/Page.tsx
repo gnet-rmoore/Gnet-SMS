@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { AnimatePresence } from "motion/react";
-import { useParams } from "react-router-dom";
+import { useParams, useLocation } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
 import { useCurriculumQuery } from "./hooks/useCurriculumQuery";
 import { buildSubjectStreamBadges } from "./lib/classStreamScopes";
@@ -173,6 +173,14 @@ export const Curriculum = () => {
   const [showSyllabusModal, setShowSyllabusModal] = useState(false);
   const [editingSyllabusId, setEditingSyllabusId] = useState<string | null>(null);
   const [selectedSyllabus, setSelectedSyllabus] = useState<SyllabusPlan | null>(null);
+  const location = useLocation();
+  useEffect(() => {
+    const params = new URLSearchParams(location.search || "");
+    const syllabusId = params.get('syllabusId');
+    if (!syllabusId || !Array.isArray(syllabi) || syllabi.length === 0) return;
+    const found = (syllabi as any[]).find((s) => String(s.id) === String(syllabusId));
+    if (found) { setSelectedSyllabus(found as any); setShowSyllabusViewModal(true); }
+  }, [location.search, syllabi]);
   const [showSyllabusViewModal, setShowSyllabusViewModal] = useState(false);
   const [showSetupWizard, setShowSetupWizard] = useState(false);
   const [syllabusFeedback, setSyllabusFeedback] = useState("");

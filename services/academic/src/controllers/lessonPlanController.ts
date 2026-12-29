@@ -278,6 +278,19 @@ export const lessonPlanController = {
     }
   },
 
+  async syllabusCoverage(req: any, res: Response) {
+    const { schoolId, syllabusPlanId } = req.params;
+    try {
+      const rows = await lessonPlanService.syllabusCoverage(schoolId, syllabusPlanId, {
+        classroomId: (req.query.classroomId as string) || undefined,
+        teacherId: (req.query.teacherId as string) || undefined,
+      });
+      res.json(rows);
+    } catch (err: any) {
+      sendErr(res, err, "Failed to fetch syllabus coverage");
+    }
+  },
+
   async listSyllabusUnits(req: any, res: Response) {
     try {
       const actor = actorFrom(req);

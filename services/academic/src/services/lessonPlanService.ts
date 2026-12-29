@@ -136,6 +136,68 @@ function templateContent(tpl: {
   };
 }
 
+function syllabusUnitLabel(unit: any, index: number) {
+  const week = String(unit?.week || "").trim();
+  const topic = String(unit?.topic || "").trim();
+  if (week && topic) return `${week}: ${topic}`;
+  return topic || week || `Unit ${index + 1}`;
+}
+
+function mapSyllabusUnitToLessonPlanSeed(syllabus: any, unit: any, unitIndex: number) {
+  const objectivesFromSyllabus = parseObjectives(syllabus?.objectives);
+  const objectives = objectivesFromSyllabus.length > 0
+    ? objectivesFromSyllabus.slice(0, 3)
+    : [String(unit?.topic || "Complete unit learning goals").trim()].filter(Boolean);
+  const activityText = String(unit?.activities || "");
+  const activities = activityText
+    ? activityText
+        .split(/[;\n]+/)
+        .map((s: string) => s.trim())
+        .filter(Boolean)
+        .map((title: string) => ({ title, minutes: null as number | null, description: "" }))
+    : [{ title: String(unit?.topic || "Unit activities"), minutes: 20 as number | null, description: "" }];
+  return {
+    syllabusPlanId: String(syllabus?.id || ""),
+    syllabusTitle: String(syllabus?.title || ""),
+    syllabusUnitIndex: unitIndex,
+    syllabusUnitLabel: syllabusUnitLabel(unit, unitIndex),
+    title: String(unit?.topic || `${syllabus?.title || "Syllabus"} - ${unit?.week || "Unit"}`),
+    subjectId: syllabus?.subjectId,
+    subjectName: syllabus?.subjectName,
+    gradeLevelId: syllabus?.gradeLevelId,
+    gradeLevelName: syllabus?.gradeLevelName,
+    objectives,
+    standards: syllabus?.standardsFramework || null,
+    activities,
+    assessment: unit?.assessment || null,
+    differentiation: syllabus?.differentiation || null,
+    materials: [] as string[],
+    warmUp: null as string | null,
+  };
+}
+
+async function enrichLessonPlansWithSyllabusContext<T extends any>(schoolId: string, rows: T[]): Promise<T[]> {
+  const ids = Array.from(new Set(rows.map((r: any) => String(r?.syllabusPlanId || "")).filter((id) => id && !rows.find((x:any)=>x?.syllabusPlanId===id && x?.syllabusTitle))));
+  // resolve titles for any row missing syllabusTitle but having syllabusPlanId
+  const missing = Array.from(new Set(rows.filter((r:any)=> r?.syllabusPlanId && !r?.syllabusTitle).map((r:any)=>String(r.syllabusPlanId))));
+  if (missing.length === 0) return rows;
+  const plans = await prisma.syllabusPlan.findMany({ where: { schoolId, id: { in: missing } }, select: { id: true, title: true, units: true } });
+  const byId = new Map(plans.map((p:any) => [p.id, p]));
+  return rows.map((r:any) => {
+    if (!r?.syllabusPlanId) return r;
+    const plan = byId.get(r.syllabusPlanId);
+    const title = r.syllabusTitle || plan?.title || null;
+    let unitLabel = r.syllabusUnitLabel || null;
+    if (!unitLabel && plan && (r.syllabusUnitIndex === 0 || Number(r.syllabusUnitIndex) > 0)) {
+      const units = parseSyllabusUnits(plan.units);
+      const unit = units[Number(r.syllabusUnitIndex)];
+      if (unit) unitLabel = syllabusUnitLabel(unit, Number(r.syllabusUnitIndex));
+    }
+    if (title === r.syllabusTitle && unitLabel === r.syllabusUnitLabel) return r;
+    return { ...r, syllabusTitle: title, syllabusUnitLabel: unitLabel };
+  });
+}
+
 function parseStringList(raw: string): string[] {
   try {
     const value = JSON.parse(raw);
@@ -305,7 +367,8 @@ export const lessonPlanService = {
         take: pageSize,
       }),
     ]);
-    return { items, total, page, pageSize };
+    const enriched = await enrichLessonPlansWithSyllabusContext(schoolId, items as any[]);
+    return { items: enriched, total, page, pageSize };
   },
 
   async summary(
@@ -344,10 +407,11 @@ export const lessonPlanService = {
   },
 
   async listPending(schoolId: string) {
-    return prisma.lessonPlan.findMany({
+    const rows = await prisma.lessonPlan.findMany({
       where: { schoolId, status: "SUBMITTED" },
       orderBy: [{ submittedAt: "asc" }, { updatedAt: "asc" }],
     });
+    return enrichLessonPlansWithSyllabusContext(schoolId, rows as any[]);
   },
 
   async getById(id: string) {
@@ -355,7 +419,8 @@ export const lessonPlanService = {
     if (!row) {
       throw Object.assign(new Error("Lesson plan not found"), { status: 404 });
     }
-    return row;
+    const [enriched] = await enrichLessonPlansWithSyllabusContext((row as any).schoolId, [row as any]);
+    return enriched as any;
   },
 
   async create(
@@ -424,6 +489,9 @@ export const lessonPlanService = {
           classroomId: data.classroomId || null,
           classroomName: data.classroomName || null,
           syllabusPlanId: data.syllabusPlanId || null,
+          syllabusTitle: data.syllabusTitle ? String(data.syllabusTitle).trim() : null,
+          syllabusUnitIndex: data.syllabusUnitIndex === 0 || Number(data.syllabusUnitIndex) > 0 ? Number(data.syllabusUnitIndex) : null,
+          syllabusUnitLabel: data.syllabusUnitLabel ? String(data.syllabusUnitLabel).trim() : null,
           title: String(data.title || "").trim() || "Untitled lesson",
           lessonDate,
           durationMinutes:
@@ -485,6 +553,9 @@ export const lessonPlanService = {
       "classroomId",
       "classroomName",
       "syllabusPlanId",
+      "syllabusTitle",
+      "syllabusUnitIndex",
+      "syllabusUnitLabel",
     ] as const;
     for (const key of fields) {
       if (data[key] !== undefined) updateData[key] = data[key];
@@ -508,6 +579,19 @@ export const lessonPlanService = {
     }
     if (updateData.lessonDate != null && !isValidYmd(updateData.lessonDate)) {
       throw planError("lessonDate must be a real calendar date (YYYY-MM-DD)", 400, "INVALID_DATE");
+    }
+
+    if (updateData.syllabusTitle != null) updateData.syllabusTitle = String(updateData.syllabusTitle).trim() || null;
+    if (updateData.syllabusUnitLabel != null) updateData.syllabusUnitLabel = String(updateData.syllabusUnitLabel).trim() || null;
+    if (updateData.syllabusUnitIndex !== undefined) {
+      updateData.syllabusUnitIndex = (updateData.syllabusUnitIndex === 0 || Number(updateData.syllabusUnitIndex) > 0)
+        ? Number(updateData.syllabusUnitIndex)
+        : null;
+    }
+    if (updateData.syllabusPlanId === null) {
+      if (updateData.syllabusUnitIndex === undefined) updateData.syllabusUnitIndex = null;
+      if (updateData.syllabusUnitLabel === undefined) updateData.syllabusUnitLabel = null;
+      if (updateData.syllabusTitle === undefined) updateData.syllabusTitle = null;
     }
 
     if (updateData.subjectId) {
@@ -747,6 +831,9 @@ export const lessonPlanService = {
           classroomId: existing.classroomId,
           classroomName: existing.classroomName,
           syllabusPlanId: existing.syllabusPlanId,
+          syllabusTitle: (existing as any).syllabusTitle || null,
+          syllabusUnitIndex: (existing as any).syllabusUnitIndex ?? null,
+          syllabusUnitLabel: (existing as any).syllabusUnitLabel || null,
           title: existing.title,
           lessonDate,
           durationMinutes: existing.durationMinutes,
@@ -1032,28 +1119,24 @@ export const lessonPlanService = {
       const units = parseSyllabusUnits(syllabus.units);
       const unit = units[body.unitIndex];
       if (!unit) throw planError("Unit index out of range", 400, "PREFILL_SOURCE_INVALID");
-      const activityText = unit.activities || "";
+      const seed = mapSyllabusUnitToLessonPlanSeed(syllabus, unit, body.unitIndex);
       content = {
         source: "syllabus",
         sourceId: syllabus.id,
-        sourceLabel: unit.topic || unit.week || null,
-        title: unit.topic || `${syllabus.title} - ${unit.week || "Unit"}`,
-        objectives:
-          parseObjectives(syllabus.objectives).slice(0, 3).length > 0
-            ? parseObjectives(syllabus.objectives).slice(0, 3)
-            : [unit.topic || "Complete unit learning goals"].filter(Boolean),
-        standards: syllabus.standardsFramework,
-        activities: activityText
-          ? activityText
-              .split(/[;\n]+/)
-              .map((s) => s.trim())
-              .filter(Boolean)
-              .map((title) => ({ title, minutes: null, description: "" }))
-          : [{ title: unit.topic || "Unit activities", minutes: 20, description: activityText }],
-        assessment: unit.assessment || null,
-        differentiation: syllabus.differentiation || null,
-        syllabusPlanId: syllabus.id,
-      };
+        sourceLabel: seed.syllabusUnitLabel || null,
+        title: seed.title,
+        objectives: seed.objectives,
+        standards: seed.standards,
+        warmUp: seed.warmUp,
+        activities: seed.activities,
+        materials: seed.materials,
+        assessment: seed.assessment,
+        differentiation: seed.differentiation,
+        syllabusPlanId: seed.syllabusPlanId,
+        syllabusTitle: seed.syllabusTitle,
+        syllabusUnitIndex: seed.syllabusUnitIndex,
+        syllabusUnitLabel: seed.syllabusUnitLabel,
+      } as any;
     } else if (source !== "none") {
       throw planError("Unknown content source", 400, "PREFILL_SOURCE_INVALID");
     }
@@ -1081,6 +1164,84 @@ export const lessonPlanService = {
       where,
       orderBy: { updatedAt: "desc" },
     });
+  },
+
+  async syllabusCoverage(
+    schoolId: string,
+    syllabusPlanId: string,
+    opts: { classroomId?: string; teacherId?: string } = {}
+  ) {
+    const syllabus = await prisma.syllabusPlan.findFirst({ where: { id: syllabusPlanId, schoolId } });
+    if (!syllabus) throw Object.assign(new Error("Syllabus plan not found"), { status: 404 });
+    const units = parseSyllabusUnits((syllabus as any).units);
+    const where: any = { schoolId, syllabusPlanId };
+    if (opts.classroomId) where.classroomId = opts.classroomId;
+    if (opts.teacherId) where.teacherId = opts.teacherId;
+    const plans = await prisma.lessonPlan.findMany({
+      where,
+      orderBy: [{ lessonDate: "asc" }, { updatedAt: "desc" }],
+      select: {
+        id: true,
+        title: true,
+        lessonDate: true,
+        status: true,
+        classroomId: true,
+        classroomName: true,
+        teacherId: true,
+        teacherName: true,
+        syllabusUnitIndex: true,
+        syllabusUnitLabel: true,
+      } as any,
+    });
+
+    const byIndex = new Map<number, any[]>();
+    const unlinked: any[] = [];
+    for (const p of plans as any[]) {
+      const idx = p.syllabusUnitIndex;
+      if (idx === 0 || Number(idx) > 0) {
+        const n = Number(idx);
+        byIndex.set(n, [...(byIndex.get(n) || []), p]);
+      } else {
+        unlinked.push(p);
+      }
+    }
+
+    const rank: Record<string, number> = { DRAFT: 1, SUBMITTED: 2, RETURNED: 2, APPROVED: 3 };
+    const unitRows = units.map((unit: any, index: number) => {
+      const linked = byIndex.get(index) || [];
+      let statusSummary = "NOT_PLANNED";
+      if (linked.length > 0) {
+        statusSummary = linked
+          .slice()
+          .sort((a: any, b: any) => (rank[String(b.status)] || 0) - (rank[String(a.status)] || 0))[0].status || "PLANNED";
+      }
+      return {
+        unitIndex: index,
+        week: unit?.week || "",
+        topic: unit?.topic || "",
+        label: syllabusUnitLabel(unit, index),
+        lessonPlans: linked,
+        lessonCount: linked.length,
+        statusSummary,
+      };
+    });
+
+    const plannedCount = unitRows.filter((u) => u.lessonCount > 0).length;
+    const nextUnplanned = unitRows.find((u) => u.lessonCount === 0) || null;
+    return {
+      syllabus: {
+        id: (syllabus as any).id,
+        title: (syllabus as any).title,
+        subjectName: (syllabus as any).subjectName,
+        gradeLevelName: (syllabus as any).gradeLevelName,
+      },
+      totalUnits: unitRows.length,
+      plannedCount,
+      unplannedCount: Math.max(0, unitRows.length - plannedCount),
+      nextUnplannedUnitIndex: nextUnplanned ? nextUnplanned.unitIndex : null,
+      units: unitRows,
+      unlinkedLessonPlans: unlinked,
+    };
   },
 
   async saveAsTemplate(id: string, actor: { id: string; name: string; role: string }) {
@@ -1222,39 +1383,31 @@ export const lessonPlanService = {
       throw Object.assign(new Error("Unit index out of range"), { status: 400 });
     }
 
-    const activityText = unit.activities || "";
-    const activities: ActivityStep[] = activityText
-      ? activityText
-          .split(/[;\n]+/)
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .map((title) => ({ title, minutes: null, description: "" }))
-      : [{ title: unit.topic || "Unit activities", minutes: 20, description: activityText }];
-
-    const syllabusObjectives = parseObjectives(syllabus.objectives);
-    const objectives =
-      syllabusObjectives.length > 0
-        ? syllabusObjectives.slice(0, 3)
-        : [unit.topic || "Complete unit learning goals"].filter(Boolean);
+    const seed = mapSyllabusUnitToLessonPlanSeed(syllabus, unit, body.unitIndex);
 
     return this.create(
       schoolId,
       {
-        subjectId: syllabus.subjectId,
-        subjectName: syllabus.subjectName,
-        gradeLevelId: syllabus.gradeLevelId,
-        gradeLevelName: syllabus.gradeLevelName,
+        subjectId: seed.subjectId,
+        subjectName: seed.subjectName,
+        gradeLevelId: seed.gradeLevelId,
+        gradeLevelName: seed.gradeLevelName,
         classroomId: body.classroomId,
         classroomName: body.classroomName,
-        syllabusPlanId: syllabus.id,
-        title: unit.topic || `${syllabus.title} - ${unit.week || "Unit"}`,
+        syllabusPlanId: seed.syllabusPlanId,
+        syllabusTitle: seed.syllabusTitle,
+        syllabusUnitIndex: seed.syllabusUnitIndex,
+        syllabusUnitLabel: seed.syllabusUnitLabel,
+        title: seed.title,
         lessonDate: body.lessonDate,
         durationMinutes: 45,
-        objectives,
-        standards: syllabus.standardsFramework,
-        activities,
-        assessment: unit.assessment || null,
-        differentiation: syllabus.differentiation || null,
+        objectives: seed.objectives,
+        standards: seed.standards,
+        warmUp: seed.warmUp || undefined,
+        activities: seed.activities,
+        materials: seed.materials,
+        assessment: seed.assessment || null,
+        differentiation: seed.differentiation || null,
         teacherId: actor.id,
         teacherName: actor.name,
       },

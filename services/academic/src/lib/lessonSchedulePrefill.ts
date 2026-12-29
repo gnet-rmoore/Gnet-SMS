@@ -89,6 +89,9 @@ export type LessonContentSeed = {
   differentiation?: string | null;
   homework?: string | null;
   syllabusPlanId?: string | null;
+  syllabusTitle?: string | null;
+  syllabusUnitIndex?: number | null;
+  syllabusUnitLabel?: string | null;
 };
 
 export type LessonOccurrenceValidation = {
@@ -331,6 +334,15 @@ export function buildLessonPrefillFields(input: {
         source,
         certainty: "derived",
       };
+    }
+    if (content.syllabusTitle) {
+      fields.syllabusTitle = { value: content.syllabusTitle, source, certainty: "derived" };
+    }
+    if (content.syllabusUnitIndex === 0 || Number(content.syllabusUnitIndex) > 0) {
+      fields.syllabusUnitIndex = { value: Number(content.syllabusUnitIndex), source, certainty: "derived" };
+    }
+    if (content.syllabusUnitLabel) {
+      fields.syllabusUnitLabel = { value: content.syllabusUnitLabel, source, certainty: "derived" };
     }
   }
 

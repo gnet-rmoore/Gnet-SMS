@@ -18,6 +18,9 @@ export type LessonPlan = {
   classroomId?: string | null;
   classroomName?: string | null;
   syllabusPlanId?: string | null;
+  syllabusTitle?: string | null;
+  syllabusUnitIndex?: number | null;
+  syllabusUnitLabel?: string | null;
   classroomPostId?: string | null;
   title: string;
   lessonDate: string;
@@ -96,6 +99,9 @@ export type LessonPlanForm = {
   classroomId: string;
   classroomName: string;
   syllabusPlanId: string;
+  syllabusTitle: string;
+  syllabusUnitIndex: number | null;
+  syllabusUnitLabel: string;
   objectives: string[];
   standards: string;
   warmUp: string;

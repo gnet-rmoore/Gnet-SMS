@@ -97,9 +97,20 @@ export function LessonPlanDetail({
               {plan.periodLabel ? ` • ${plan.periodLabel}` : ""}
             </span>
             {plan.syllabusPlanId ? (
-              <span className="text-xs font-bold px-2.5 py-1 rounded-lg border bg-emerald-50 text-emerald-700 border-emerald-100">
-                {t("lessonPlans.components.detail.fromSyllabus", { defaultValue: "From syllabus" })}
-              </span>
+              <div className="flex flex-col gap-1">
+                <a
+                  href={`../curriculum?syllabusId=${encodeURIComponent(plan.syllabusPlanId)}${plan.syllabusUnitIndex != null ? `&unitIndex=${plan.syllabusUnitIndex}` : ""}`}
+                  className="inline-flex w-fit text-xs font-bold px-2.5 py-1 rounded-lg border bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100 transition-colors"
+                  title={plan.syllabusTitle || "Open syllabus"}
+                >
+                  {plan.syllabusTitle
+                    ? `Syllabus: ${plan.syllabusTitle}${plan.syllabusUnitLabel ? ` • ${plan.syllabusUnitLabel}` : ""}`
+                    : t("lessonPlans.components.detail.fromSyllabus", { defaultValue: "From syllabus" })}
+                </a>
+                {plan.syllabusUnitIndex != null ? (
+                  <span className="text-[11px] text-slate-500">Linked to syllabus unit #{plan.syllabusUnitIndex + 1}{plan.syllabusUnitLabel ? ` (${plan.syllabusUnitLabel})` : ""}. If the syllabus was reordered, open it to confirm.</span>
+                ) : null}
+              </div>
             ) : null}
             {!plan.timetableEntryId && plan.schedulePeriodId ? (
               <span className="text-xs font-bold px-2.5 py-1 rounded-lg border bg-amber-50 text-amber-700 border-amber-100">

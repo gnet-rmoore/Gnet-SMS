@@ -1220,6 +1220,10 @@ model LessonPlan {
   classroomId      String?
   classroomName    String?
   syllabusPlanId   String?
+  /// Denormalized syllabus context snapshot (additive; keeps lesson plan readable if syllabus changes)
+  syllabusTitle    String?
+  syllabusUnitIndex Int?
+  syllabusUnitLabel String?
   /// Classroom MATERIAL post created via Share to Classroom
   classroomPostId  String?
   title            String
@@ -1260,6 +1264,7 @@ model LessonPlan {
   @@index([schoolId, lessonDate])
   @@index([schoolId, timetableEntryId, lessonDate])
   @@unique([schoolId, timetableEntryId, lessonDate])
+  @@index([schoolId, syllabusPlanId, syllabusUnitIndex])
   @@schema("academic")
 }
 

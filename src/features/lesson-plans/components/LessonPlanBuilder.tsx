@@ -304,6 +304,34 @@ export function LessonPlanBuilder({
                 <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">Recommended</span>
               </div>
               <p className="text-sm text-slate-600 mt-1">Pick a syllabus unit or lesson plan template to prefill your plan. You can edit everything before saving.</p>
+              {form.syllabusPlanId ? (
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <a href={`../curriculum?syllabusId=${encodeURIComponent(form.syllabusPlanId)}`} className="inline-flex text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline underline-offset-2">
+                    Open linked syllabus{form.syllabusUnitLabel ? ` (${form.syllabusUnitLabel})` : form.syllabusTitle ? ` (${form.syllabusTitle})` : ""}
+                  </a>
+                  {(() => {
+                    const s = syllabi.find(x => x.id === form.syllabusPlanId);
+                    const nextIdx = (Number.isFinite(form.syllabusUnitIndex as any) ? Number(form.syllabusUnitIndex) : -1) + 1;
+                    const next = s?.units?.[nextIdx];
+                    if (!s || !next) return null;
+                    return (
+                      <button type="button" className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 underline underline-offset-2" onClick={() => {
+                        setForm((f) => ({
+                          ...f,
+                          syllabusPlanId: s.id,
+                          syllabusTitle: s.title || '',
+                          syllabusUnitIndex: nextIdx,
+                          syllabusUnitLabel: [next?.week, next?.topic].filter(Boolean).join(': ') || next?.topic || next?.week || '',
+                          title: next?.topic || f.title,
+                          objectives: (s.objectives && s.objectives.length ? s.objectives : (next?.topic ? [next.topic] : f.objectives)).slice(0, 8),
+                          assessment: next?.assessment || f.assessment,
+                          materials: next?.activities ? String(next.activities).split(/[;,\n]+/).map((x:string)=>x.trim()).filter(Boolean) : f.materials,
+                        }));
+                      }}>Plan next unit: {next?.topic || next?.week || `Unit ${nextIdx + 1}`}</button>
+                    );
+                  })()}
+                </div>
+              ) : null}
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
@@ -324,6 +352,9 @@ export function LessonPlanBuilder({
                       gradeLevelId: s.gradeLevelId || f.gradeLevelId,
                       gradeLevelName: s.gradeLevelName || f.gradeLevelName,
                       syllabusPlanId: s.id,
+                      syllabusTitle: s.title || '',
+                      syllabusUnitIndex: Number.isFinite(idx) ? idx : null,
+                      syllabusUnitLabel: [unit?.week, unit?.topic].filter(Boolean).join(': ') || unit?.topic || unit?.week || '',
                       title: unit.topic || f.title || `${s.title} - ${unit.week || `Unit ${idx + 1}`}`,
                       objectives: (Array.isArray(s.objectives) && s.objectives.length ? s.objectives : (unit.topic ? [unit.topic] : f.objectives)).slice(0, 8),
                       standards: s.standardsFramework || f.standards,

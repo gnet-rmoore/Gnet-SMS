@@ -100,4 +100,11 @@ export const curriculumApi = {
     api.post(`/api/schools/${schoolId}/divisions/seed`, {}),
   createDivision: (schoolId: string, data: unknown) =>
     api.post(`/api/schools/${schoolId}/divisions`, data),
+  fetchSyllabusCoverage: (schoolId: string, syllabusPlanId: string, params?: { classroomId?: string; teacherId?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.classroomId) qs.set("classroomId", params.classroomId);
+    if (params?.teacherId) qs.set("teacherId", params.teacherId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return api.get(`/api/schools/${schoolId}/syllabus-plans/${syllabusPlanId}/lesson-coverage${suffix}`);
+  },
 };

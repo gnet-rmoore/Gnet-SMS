@@ -399,6 +399,14 @@ router.get(
   lessonPlanController.listSyllabusUnits
 );
 
+router.get(
+  "/api/schools/:schoolId/syllabus-plans/:syllabusPlanId/lesson-coverage",
+  authenticate,
+  requireTenant,
+  requireRoles(ACADEMIC_STAFF),
+  lessonPlanController.syllabusCoverage
+);
+
 router.post(
   "/api/schools/:schoolId/lesson-plans/from-syllabus-unit",
   authenticate,

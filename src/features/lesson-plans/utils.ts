@@ -71,6 +71,9 @@ export function emptyForm(today: string): LessonPlanForm {
     classroomId: "",
     classroomName: "",
     syllabusPlanId: "",
+    syllabusTitle: "",
+    syllabusUnitIndex: null,
+    syllabusUnitLabel: "",
     objectives: [""],
     standards: "",
     warmUp: "",
@@ -131,6 +134,9 @@ export function formFromPlan(plan: LessonPlan): LessonPlanForm {
     classroomId: plan.classroomId || "",
     classroomName: plan.classroomName || "",
     syllabusPlanId: plan.syllabusPlanId || "",
+    syllabusTitle: plan.syllabusTitle || "",
+    syllabusUnitIndex: plan.syllabusUnitIndex ?? null,
+    syllabusUnitLabel: plan.syllabusUnitLabel || "",
     objectives: objectives.length ? objectives : [""],
     standards: plan.standards || "",
     warmUp: plan.warmUp || "",
@@ -160,6 +166,9 @@ export function formToPayload(form: LessonPlanForm) {
     classroomId: form.classroomId || null,
     classroomName: form.classroomName || null,
     syllabusPlanId: form.syllabusPlanId || null,
+    syllabusTitle: form.syllabusTitle?.trim() || null,
+    syllabusUnitIndex: form.syllabusUnitIndex ?? null,
+    syllabusUnitLabel: form.syllabusUnitLabel?.trim() || null,
     objectives: form.objectives.map((o) => o.trim()).filter(Boolean),
     standards: form.standards.trim() || null,
     warmUp: form.warmUp.trim() || null,
@@ -262,6 +271,10 @@ export function applyPrefillFields(
       case "objectives": { const v = asTextList(field.value); if (canSet("objectives", v)) patch.objectives = v; break; }
       case "materials": { const v = asTextList(field.value); if (canSet("materials", v)) patch.materials = v; break; }
       case "activities": { const v = asActivities(field.value); if (canSet("activities", v)) patch.activities = v; break; }
+      case "syllabusPlanId": { const v = asText(field.value); if (canSet("syllabusPlanId", v)) patch.syllabusPlanId = v; break; }
+      case "syllabusTitle": { const v = asText(field.value); if (canSet("syllabusTitle", v)) patch.syllabusTitle = v; break; }
+      case "syllabusUnitLabel": { const v = asText(field.value); if (canSet("syllabusUnitLabel", v)) patch.syllabusUnitLabel = v; break; }
+      case "syllabusUnitIndex": { const n = Number(field.value); if (Number.isFinite(n) && n >= 0) { if (form.syllabusUnitIndex == null || mode === "overwrite") patch.syllabusUnitIndex = n; } break; }
       default:
         break;
     }
