@@ -1286,38 +1286,34 @@ export function AppearanceSettingsTab({
           {LESSON_PLAN_FORMAT_OPTIONS.map((opt) => {
             const selected = (lessonPlanTemplate || "GNET_DEFAULT") === opt.id;
             return (
-              <button
+              <div
                 key={opt.id}
-                type="button"
-                onClick={() => setLessonPlanTemplate(opt.id)}
                 className={`text-left rounded-xl border p-4 transition-colors ${
                   selected
                     ? "border-indigo-500 bg-indigo-50/60 ring-1 ring-indigo-200"
                     : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
                 }`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">{opt.label}</p>
-                    <p className="mt-1 text-xs text-slate-500 leading-relaxed">{opt.description}</p>
+                <button type="button" onClick={() => setLessonPlanTemplate(opt.id as any)} className="w-full text-left">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">{opt.label}</p>
+                      <p className="mt-1 text-xs text-slate-500 leading-relaxed">{opt.description}</p>
+                    </div>
+                    <span className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${selected ? "border-indigo-500 bg-indigo-500 text-white" : "border-slate-300 bg-white text-transparent"}`}>
+                      <Check className="w-3 h-3" />
+                    </span>
                   </div>
-                  <span className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${
-                    selected ? "border-indigo-500 bg-indigo-600 text-white" : "border-slate-300 text-transparent"
-                  }`}>
-                    ✓
-                  </span>
+                </button>
+                <div className="mt-3">
+                  <button type="button" onClick={() => setPreviewFormat(opt.id)} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 underline underline-offset-2">Preview template</button>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
       
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-slate-600">Preview a template:</span>
-          {LESSON_PLAN_FORMAT_OPTIONS.map((opt) => (
-            <button key={"pv-" + opt.id} type="button" onClick={() => setPreviewFormat(opt.id)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50">{opt.label.replace(' (Recommended)','')}</button>
-          ))}
-        </div>
+        
 
         {previewFormat && typeof document !== "undefined" && createPortal(
           <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
