@@ -132,12 +132,15 @@ for (const [i, source] of builders.entries()) {
     .split("\n")
     .filter((line) => line.includes("<section className=") && (line.includes("sectionCard") || line.includes("rounded-[24px]")));
   assert(
-    source.includes("bg-gradient-to-br from-indigo-100 via-indigo-50") &&
+    source.includes("bg-gradient-to-br from-emerald-50/70 via-white to-sky-50/70") &&
       source.includes("bg-gradient-to-b from-indigo-50 via-slate-50 to-slate-50") &&
       sectionLines.length >= 3 &&
-      sectionLines.every((line) => line.includes("sectionCard") || line.includes("from-indigo-100")) &&
-      !source.includes("from-emerald-50/70"),
-    `lesson plan builder ${i + 1} uses school-brand background gradients on every section`
+      sectionLines.every(
+        (line) =>
+          line.includes("sectionCard") ||
+          line.includes("from-emerald-50")
+      ),
+    `lesson plan builder ${i + 1} keeps green-blue section gradients over a school-brand canvas`
   );
 }
 
