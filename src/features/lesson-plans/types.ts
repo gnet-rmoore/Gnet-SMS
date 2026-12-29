@@ -81,6 +81,7 @@ export type SyllabusWithUnits = {
   teacherName: string;
   academicYear: string;
   standardsFramework: string;
+  differentiation?: string | null;
   objectives: string[];
   units: { week?: string; topic?: string; activities?: string; assessment?: string }[];
 };

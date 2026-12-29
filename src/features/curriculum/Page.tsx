@@ -177,6 +177,7 @@ export const Curriculum = () => {
   const location = useLocation();
   const [deepLinkUnitIndex, setDeepLinkUnitIndex] = useState<number | null>(null);
   const [syllabusCoverageById, setSyllabusCoverageById] = useState<Record<string, { plannedCount: number; totalUnits: number }>>({});
+  const handledSyllabusDeepLinkRef = React.useRef<string>("");
 
   useEffect(() => {
     if (!school?.id || !Array.isArray(syllabi) || syllabi.length === 0) return;
@@ -209,8 +210,11 @@ export const Curriculum = () => {
       : null;
     setDeepLinkUnitIndex(parsedUnitIndex);
     if (!syllabusId || !Array.isArray(syllabi) || syllabi.length === 0) return;
+    const key = `${location.search || ""}`;
+    if (handledSyllabusDeepLinkRef.current === key) return;
     const found = (syllabi as any[]).find((s) => String(s.id) === String(syllabusId));
     if (found) {
+      handledSyllabusDeepLinkRef.current = key;
       setSelectedSyllabus((prev: any) => (prev?.id === found.id ? prev : (found as any)));
       setShowSyllabusViewModal(true);
     }

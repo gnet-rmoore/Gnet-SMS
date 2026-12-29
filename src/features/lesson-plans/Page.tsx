@@ -545,10 +545,14 @@ export function LessonPlansPage() {
       gradeLevelId: s.gradeLevelId || "",
       gradeLevelName: s.gradeLevelName || "",
       syllabusPlanId: s.id,
+      syllabusTitle: s.title || "",
+      syllabusUnitIndex: idx,
+      syllabusUnitLabel: [unit?.week, unit?.topic].filter(Boolean).join(": ") || unit?.topic || unit?.week || `Unit ${idx + 1}`,
       objectives: (Array.isArray(s.objectives) && s.objectives.length ? s.objectives : (unit?.topic ? [unit.topic] : [""])).map(String).filter(Boolean).slice(0, 8),
       standards: s.standardsFramework || "",
-      activities: acts.length ? acts : [{ title: "", minutes: null, description: "" }],
+      activities: acts.length ? acts : [{ title: unit?.topic || "Unit activity", minutes: 20, description: "" }],
       assessment: unit?.assessment || "",
+      differentiation: s.differentiation || "",
     });
     setEditingId(null);
     setPrefill(null);
@@ -865,10 +869,14 @@ export function LessonPlansPage() {
         gradeLevelId: s.gradeLevelId || "",
         gradeLevelName: s.gradeLevelName || "",
         syllabusPlanId: s.id,
+        syllabusTitle: s.title || "",
+        syllabusUnitIndex: unitIndex,
+        syllabusUnitLabel: [unit?.week, unit?.topic].filter(Boolean).join(": ") || unit?.topic || unit?.week || `Unit ${unitIndex + 1}`,
         objectives: (Array.isArray(s.objectives) && s.objectives.length ? s.objectives : [unit.topic || ""]).map(String).filter(Boolean).slice(0, 8),
         standards: s.standardsFramework || "",
-        activities: acts.length ? acts : [{ title: "", minutes: null, description: "" }],
+        activities: acts.length ? acts : [{ title: unit.topic || "Unit activity", minutes: 20, description: "" }],
         assessment: unit.assessment || "",
+        differentiation: s.differentiation || "",
       });
       setEditingId(null);
       setPrefill(null);

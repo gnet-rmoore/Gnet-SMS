@@ -337,17 +337,27 @@ export function LessonPlanBuilder({
                     const label = next?.topic || next?.week || `Unit ${suggestedIdx + 1}`;
                     return (
                       <button type="button" className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 underline underline-offset-2" onClick={() => {
-                        setForm((f) => ({
-                          ...f,
-                          syllabusPlanId: s.id,
-                          syllabusTitle: s.title || '',
-                          syllabusUnitIndex: suggestedIdx,
-                          syllabusUnitLabel: [next?.week, next?.topic].filter(Boolean).join(': ') || next?.topic || next?.week || '',
-                          title: next?.topic || f.title,
-                          objectives: (s.objectives && s.objectives.length ? s.objectives : (next?.topic ? [next.topic] : f.objectives)).slice(0, 8),
-                          assessment: next?.assessment || f.assessment,
-                          materials: next?.activities ? String(next.activities).split(/[;,\n]+/).map((x:string)=>x.trim()).filter(Boolean) : f.materials,
-                        }));
+                        setForm((f) => {
+                          const nextActivities = String(next?.activities || '')
+                            .split(/[;\n]+/)
+                            .map((x) => x.trim())
+                            .filter(Boolean)
+                            .map((title) => ({ title, minutes: null, description: '' }));
+                          return {
+                            ...f,
+                            syllabusPlanId: s.id,
+                            syllabusTitle: s.title || '',
+                            syllabusUnitIndex: suggestedIdx,
+                            syllabusUnitLabel: [next?.week, next?.topic].filter(Boolean).join(': ') || next?.topic || next?.week || '',
+                            title: next?.topic || f.title,
+                            objectives: (Array.isArray(s.objectives) && s.objectives.length > 0 ? s.objectives : (next?.topic ? [next.topic] : f.objectives)).slice(0, 8),
+                            standards: s.standardsFramework || f.standards,
+                            activities: nextActivities.length > 0 ? nextActivities : (next?.topic ? [{ title: next.topic, minutes: 20, description: '' }] : f.activities),
+                            materials: [],
+                            assessment: next?.assessment || f.assessment || '',
+                            differentiation: s.differentiation || f.differentiation,
+                          };
+                        });
                       }}>Plan next unplanned unit: {label}</button>
                     );
                   })()}
