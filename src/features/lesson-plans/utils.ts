@@ -56,6 +56,38 @@ export function parseMaterials(raw?: string | null): string[] {
     .filter(Boolean);
 }
 
+export const WEEKLY_PLAN_MARKER = "__WEEKLY_PLAN_V1__";
+export const AMERICAN_PLAN_MARKER = "__AMERICAN_PLAN_V1__";
+export const BRITISH_PLAN_MARKER = "__BRITISH_PLAN_V1__";
+export const NIGERIAN_PLAN_MARKER = "__NIGERIAN_PLAN_V1__";
+export const LIBERIAN_PLAN_MARKER = "__LIBERIAN_PLAN_V1__";
+
+function hasTemplateMarker(value: unknown, marker: string) {
+  if (typeof value !== "string" || !value.trim()) return false;
+  const trimmed = value.trim();
+  if (trimmed.startsWith(marker)) return true;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Boolean(parsed && (parsed as any).__template === marker);
+  } catch {
+    return false;
+  }
+}
+
+export function isWeeklyPlanReflection(value: unknown) { return hasTemplateMarker(value, WEEKLY_PLAN_MARKER); }
+export function isAmericanPlanReflection(value: unknown) { return hasTemplateMarker(value, AMERICAN_PLAN_MARKER); }
+export function isBritishPlanReflection(value: unknown) { return hasTemplateMarker(value, BRITISH_PLAN_MARKER); }
+export function isNigerianPlanReflection(value: unknown) { return hasTemplateMarker(value, NIGERIAN_PLAN_MARKER); }
+export function isLiberianPlanReflection(value: unknown) { return hasTemplateMarker(value, LIBERIAN_PLAN_MARKER); }
+
+export function detectLessonPlanFormat(reflection: unknown): "WEEKLY" | "AMERICAN" | "BRITISH" | "NIGERIAN" | "LIBERIAN" | "DEFAULT" {
+  if (isWeeklyPlanReflection(reflection)) return "WEEKLY";
+  if (isAmericanPlanReflection(reflection)) return "AMERICAN";
+  if (isBritishPlanReflection(reflection)) return "BRITISH";
+  if (isNigerianPlanReflection(reflection)) return "NIGERIAN";
+  if (isLiberianPlanReflection(reflection)) return "LIBERIAN";
+  return "DEFAULT";
+}
 export function emptyForm(today: string): LessonPlanForm {
   return {
     title: "",

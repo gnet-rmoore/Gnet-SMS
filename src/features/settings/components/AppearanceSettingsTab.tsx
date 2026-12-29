@@ -79,6 +79,10 @@ const BRAND_COLORS = [
 
 export const LESSON_PLAN_FORMAT_OPTIONS = [
   { id: "GNET_DEFAULT", label: "Current (GNET default)", description: "The existing GNET lesson plan form and layout." },
+  { id: "LIBERIAN_DAILY", label: "Liberian daily lesson plan (Recommended)", description: "Liberian competency-based daily plan with initiating, developmental, evaluation, assignment, and reflection." },
+  { id: "AMERICAN_HUNTER", label: "American (Hunter/Backward design)", description: "Standards-aligned lesson with anticipatory set, modeling, guided/independent practice, and exit ticket." },
+  { id: "BRITISH_DAILY", label: "British (England) lesson plan", description: "Objective/success criteria, starter-main-plenary, misconceptions, adaptive teaching, and assessment for learning." },
+  { id: "NIGERIAN_LESSON_NOTE", label: "Nigerian lesson note", description: "Behavioural objectives, entry behaviour, teacher/student activities, evaluation, board summary, and assignment." },
   { id: "STANDARD_5E", label: "Standard lesson plan (5E)", description: "Single-lesson format with objectives, checks, and a 5E lesson sequence." },
   { id: "WEEKLY_GRID", label: "Weekly lesson plan", description: "Weekly grid format for planning multiple sessions across the week." },
 ] as const;

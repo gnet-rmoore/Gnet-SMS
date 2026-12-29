@@ -256,7 +256,7 @@ export const schoolUpdateSchema = z
         message: "Invalid grade sheet template id",
       }),
     lessonPlanTemplate: z
-      .enum(["GNET_DEFAULT", "STANDARD_5E", "WEEKLY_GRID"])
+      .enum(["GNET_DEFAULT", "STANDARD_5E", "WEEKLY_GRID", "AMERICAN_HUNTER", "BRITISH_DAILY", "NIGERIAN_LESSON_NOTE", "LIBERIAN_DAILY"])
       .optional(),
     gradeSheetPeriodSettings: z
       .string()

@@ -259,7 +259,7 @@ export const Settings = () => {
   const [guideRequired, setGuideRequired] = React.useState(false);
   const [logoPreview, setLogoPreview] = React.useState<string | null>(null);
   const [gradeSheetTemplate, setGradeSheetTemplate] = React.useState("TEMPLATE_1");
-  const [lessonPlanTemplate, setLessonPlanTemplate] = React.useState<"GNET_DEFAULT" | "STANDARD_5E" | "WEEKLY_GRID">("GNET_DEFAULT");
+  const [lessonPlanTemplate, setLessonPlanTemplate] = React.useState<string>("GNET_DEFAULT");
   const [gradeSheetPeriodSettings, setGradeSheetPeriodSettings] =
     React.useState<GradeSheetPeriodSettings>(DEFAULT_GRADE_SHEET_PERIOD_SETTINGS);
   // "Auto" = no explicit choice stored: columns follow the Academic Calendar.
@@ -361,7 +361,8 @@ export const Settings = () => {
     setLogoPreview(s.logoUrl || null);
     setGradeSheetTemplate(resolveGradeSheetTemplateKey(s.gradeSheetTemplate || "TEMPLATE_1"));
     const lpTpl = String(s.lessonPlanTemplate || "GNET_DEFAULT").toUpperCase();
-    setLessonPlanTemplate(lpTpl === "STANDARD_5E" || lpTpl === "WEEKLY_GRID" ? lpTpl : "GNET_DEFAULT");
+    const allowed = new Set(["GNET_DEFAULT","STANDARD_5E","WEEKLY_GRID","AMERICAN_HUNTER","BRITISH_DAILY","NIGERIAN_LESSON_NOTE","LIBERIAN_DAILY"]);
+    setLessonPlanTemplate(allowed.has(lpTpl) ? lpTpl : "GNET_DEFAULT");
     setGradeSheetPeriodSettings(parseGradeSheetPeriodSettings(s.gradeSheetPeriodSettings));
     setPeriodSettingsAuto(!s.gradeSheetPeriodSettings);
     setPeriodSettingsDirty(false);

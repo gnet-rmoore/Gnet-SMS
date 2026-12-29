@@ -22,6 +22,8 @@ import { LessonPlanList } from "./components/LessonPlanList";
 import { LessonPlanBuilder } from "./components/LessonPlanBuilder";
 import { Standard5ELessonPlanBuilder } from "./components/Standard5ELessonPlanBuilder";
 import { WeeklyGridLessonPlanBuilder } from "./components/WeeklyGridLessonPlanBuilder";
+import { StructuredLessonPlanBuilder } from "./components/StructuredLessonPlanBuilder";
+import { FORMAT_CONFIGS } from "./lessonPlanFormatConfigs";
 import { LessonPlanImportModal } from "./components/LessonPlanImportModal";
 import { LessonPlanDetail } from "./components/LessonPlanDetail";
 import { TemplatesPanel } from "./components/TemplatesPanel";
@@ -39,6 +41,7 @@ import {
   addDays,
   applyPrefillFields,
   canReviewLessonPlans,
+  detectLessonPlanFormat,
   emptyForm,
   formFromPlan,
   formToPayload,
@@ -62,10 +65,9 @@ export function LessonPlansPage() {
   const location = useLocation();
   const isReviewer = canReviewLessonPlans(user?.role, capabilities);
   const isTeacher = user?.role === "TEACHER";
-  const [lessonPlanFormat, setLessonPlanFormat] = useState<"GNET_DEFAULT" | "STANDARD_5E" | "WEEKLY_GRID">(() => {
-    const v = String((school as any)?.lessonPlanTemplate || "GNET_DEFAULT").toUpperCase();
-    return v === "STANDARD_5E" || v === "WEEKLY_GRID" ? v : "GNET_DEFAULT";
-  });
+  const allowedFormats = new Set(["GNET_DEFAULT","STANDARD_5E","WEEKLY_GRID","AMERICAN_HUNTER","BRITISH_DAILY","NIGERIAN_LESSON_NOTE","LIBERIAN_DAILY"]);
+  const normalizeFormat = (v: any) => { const s = String(v || "GNET_DEFAULT").toUpperCase(); return allowedFormats.has(s) ? s : "GNET_DEFAULT"; };
+  const [lessonPlanFormat, setLessonPlanFormat] = useState<string>(() => normalizeFormat((school as any)?.lessonPlanTemplate));
   useEffect(() => {
     const schoolId = (school as any)?.id;
     if (!schoolId) return;
@@ -75,7 +77,7 @@ export function LessonPlansPage() {
         const res = await api.get(`/api/schools/${schoolId}`);
         const s = (res as any)?.data?.data || (res as any)?.data || res || {};
         const v = String((s as any)?.lessonPlanTemplate || "GNET_DEFAULT").toUpperCase();
-        if (!cancelled) setLessonPlanFormat(v === "STANDARD_5E" || v === "WEEKLY_GRID" ? (v as any) : "GNET_DEFAULT");
+        if (!cancelled) setLessonPlanFormat(allowedFormats.has(v) ? v : "GNET_DEFAULT");
       } catch {
         // keep default/current value
       }
@@ -1117,11 +1119,17 @@ export function LessonPlansPage() {
 
       <AnimatePresence>
         {builderOpen && (() => {
-          const isWeekly = String(form.reflection || "").startsWith("__WEEKLY_PLAN_V1__");
-          // New plan: use school-selected format. Existing plan: preserve weekly marker; otherwise use a compatible format.
+          const detected = detectLessonPlanFormat(form.reflection || "");
+          // New plan: use school-selected format. Existing plan: preserve marker format; otherwise keep compatible default.
+          const markerFormat = detected === "WEEKLY" ? "WEEKLY_GRID"
+            : detected === "AMERICAN" ? "AMERICAN_HUNTER"
+            : detected === "BRITISH" ? "BRITISH_DAILY"
+            : detected === "NIGERIAN" ? "NIGERIAN_LESSON_NOTE"
+            : detected === "LIBERIAN" ? "LIBERIAN_DAILY"
+            : null;
           const activeFormat = !editingId
             ? lessonPlanFormat
-            : (isWeekly ? "WEEKLY_GRID" : (lessonPlanFormat === "STANDARD_5E" ? "STANDARD_5E" : "GNET_DEFAULT"));
+            : (markerFormat || (lessonPlanFormat === "STANDARD_5E" ? "STANDARD_5E" : "GNET_DEFAULT"));
           const commonProps = {
             open: builderOpen,
             form,
@@ -1164,6 +1172,10 @@ export function LessonPlansPage() {
           } as const;
           if (activeFormat === "WEEKLY_GRID") return <WeeklyGridLessonPlanBuilder {...commonProps} />;
           if (activeFormat === "STANDARD_5E") return <Standard5ELessonPlanBuilder {...commonProps} />;
+          if (activeFormat === "AMERICAN_HUNTER") return <StructuredLessonPlanBuilder {...commonProps} config={FORMAT_CONFIGS.AMERICAN_HUNTER} />;
+          if (activeFormat === "BRITISH_DAILY") return <StructuredLessonPlanBuilder {...commonProps} config={FORMAT_CONFIGS.BRITISH_DAILY} />;
+          if (activeFormat === "NIGERIAN_LESSON_NOTE") return <StructuredLessonPlanBuilder {...commonProps} config={FORMAT_CONFIGS.NIGERIAN_LESSON_NOTE} />;
+          if (activeFormat === "LIBERIAN_DAILY") return <StructuredLessonPlanBuilder {...commonProps} config={FORMAT_CONFIGS.LIBERIAN_DAILY} />;
           return <LessonPlanBuilder {...commonProps} />;
         })()}
       </AnimatePresence>
