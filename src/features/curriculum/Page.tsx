@@ -16,6 +16,7 @@ import { DivisionsPanel } from "./components/DivisionsPanel";
 import { ViewTabs } from "./components/ViewTabs";
 import { PageHeader } from "./components/PageHeader";
 import { usePageActions } from "./hooks/usePageActions";
+import { curriculumApi } from "./api";
 import { useAcademicCalendarQuery } from "../academic-calendar/hooks/useAcademicCalendarQuery";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { resolveSubjectTeacherId } from "../academics-shared/subjectTeacherAssignment";
@@ -174,12 +175,45 @@ export const Curriculum = () => {
   const [editingSyllabusId, setEditingSyllabusId] = useState<string | null>(null);
   const [selectedSyllabus, setSelectedSyllabus] = useState<SyllabusPlan | null>(null);
   const location = useLocation();
+  const [deepLinkUnitIndex, setDeepLinkUnitIndex] = useState<number | null>(null);
+  const [syllabusCoverageById, setSyllabusCoverageById] = useState<Record<string, { plannedCount: number; totalUnits: number }>>({});
+
+  useEffect(() => {
+    if (!school?.id || !Array.isArray(syllabi) || syllabi.length === 0) return;
+    const ids = (syllabi as any[]).map((s: any) => String(s.id)).filter(Boolean).slice(0, 24);
+    const missing = ids.filter((id) => !syllabusCoverageById[id]);
+    if (missing.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      const results = await Promise.allSettled(missing.map(async (id) => {
+        const res = await (curriculumApi as any).fetchSyllabusCoverage(String((school as any).id), id);
+        return { id, plannedCount: Number((res as any)?.plannedCount || 0), totalUnits: Number((res as any)?.totalUnits || 0) };
+      }));
+      if (cancelled) return;
+      setSyllabusCoverageById((prev) => {
+        const next = { ...prev };
+        for (const r of results) {
+          if (r.status === "fulfilled") next[(r as any).value.id] = { plannedCount: (r as any).value.plannedCount, totalUnits: (r as any).value.totalUnits };
+        }
+        return next;
+      });
+    })();
+    return () => { cancelled = true; };
+  }, [school?.id, syllabi, syllabusCoverageById]);
   useEffect(() => {
     const params = new URLSearchParams(location.search || "");
-    const syllabusId = params.get('syllabusId');
+    const syllabusId = params.get("syllabusId");
+    const unitIndexRaw = params.get("unitIndex");
+    const parsedUnitIndex = unitIndexRaw != null && unitIndexRaw !== "" && Number.isFinite(Number(unitIndexRaw))
+      ? Number(unitIndexRaw)
+      : null;
+    setDeepLinkUnitIndex(parsedUnitIndex);
     if (!syllabusId || !Array.isArray(syllabi) || syllabi.length === 0) return;
     const found = (syllabi as any[]).find((s) => String(s.id) === String(syllabusId));
-    if (found) { setSelectedSyllabus(found as any); setShowSyllabusViewModal(true); }
+    if (found) {
+      setSelectedSyllabus((prev: any) => (prev?.id === found.id ? prev : (found as any)));
+      setShowSyllabusViewModal(true);
+    }
   }, [location.search, syllabi]);
   const [showSyllabusViewModal, setShowSyllabusViewModal] = useState(false);
   const [showSetupWizard, setShowSetupWizard] = useState(false);
@@ -494,6 +528,7 @@ submitting={submitting}
             syllabusFilterStatus={syllabusFilterStatus}
             syllabusSearchTerm={syllabusSearchTerm}
             user={user}
+            syllabusCoverageById={syllabusCoverageById}
           />
 
           {!loading &&
@@ -634,6 +669,8 @@ submitting={submitting}
         submitting={submitting}
         syllabusFeedback={syllabusFeedback}
         user={user}
+        classrooms={classrooms}
+        highlightUnitIndex={deepLinkUnitIndex}
       />
 
       <CurriculumSetupWizard

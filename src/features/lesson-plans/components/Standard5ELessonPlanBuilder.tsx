@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { FeatureModalShell } from "../../academics-shared/FeatureModalShell";
 import { normalizeCalendarPeriods, periodContainingDate, type ActiveCalendar } from "../../academics-shared/syllabusCalendar";
@@ -104,7 +105,7 @@ export function Standard5ELessonPlanBuilder(props: Props) {
       <div className="space-y-5">
         {lookupsError ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 flex items-center justify-between gap-3"><span>{lookupsError}</span>{onRetryLookups && <button type="button" onClick={onRetryLookups} className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-800 text-xs font-semibold">Retry</button>}</div> : null}
         <section className={sectionCard + " space-y-4"}>
-          <div><p className={sectionTitle}>Start from syllabus or template</p><p className={sectionHint}>Optional: prefill this plan from a syllabus unit or a saved lesson plan template.</p>{form.syllabusPlanId ? (<a href={`../curriculum?syllabusId=${encodeURIComponent(form.syllabusPlanId)}`} className="inline-flex mt-2 text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline underline-offset-2">Open linked syllabus{form.syllabusUnitLabel ? ` (${form.syllabusUnitLabel})` : form.syllabusTitle ? ` (${form.syllabusTitle})` : ""}</a>) : null}</div>
+          <div><p className={sectionTitle}>Start from syllabus or template</p><p className={sectionHint}>Optional: prefill this plan from a syllabus unit or a saved lesson plan template.</p>{form.syllabusPlanId ? (<Link to={`../curriculum?syllabusId=${encodeURIComponent(form.syllabusPlanId)}`} className="inline-flex mt-2 text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline underline-offset-2">Open linked syllabus{form.syllabusUnitLabel ? ` (${form.syllabusUnitLabel})` : form.syllabusTitle ? ` (${form.syllabusTitle})` : ""}</Link>) : null}</div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className={label}>Syllabus</label>

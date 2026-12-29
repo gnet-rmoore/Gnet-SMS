@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Check, Download, Library, RotateCcw, Share2, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import type { LessonPlan } from "../types";
 import {
   formatDayLabel,
@@ -98,15 +99,15 @@ export function LessonPlanDetail({
             </span>
             {plan.syllabusPlanId ? (
               <div className="flex flex-col gap-1">
-                <a
-                  href={`../curriculum?syllabusId=${encodeURIComponent(plan.syllabusPlanId)}${plan.syllabusUnitIndex != null ? `&unitIndex=${plan.syllabusUnitIndex}` : ""}`}
+                <Link
+                  to={`../curriculum?syllabusId=${encodeURIComponent(plan.syllabusPlanId)}${plan.syllabusUnitIndex != null ? `&unitIndex=${plan.syllabusUnitIndex}` : ""}`}
                   className="inline-flex w-fit text-xs font-bold px-2.5 py-1 rounded-lg border bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100 transition-colors"
                   title={plan.syllabusTitle || "Open syllabus"}
                 >
                   {plan.syllabusTitle
                     ? `Syllabus: ${plan.syllabusTitle}${plan.syllabusUnitLabel ? ` • ${plan.syllabusUnitLabel}` : ""}`
                     : t("lessonPlans.components.detail.fromSyllabus", { defaultValue: "From syllabus" })}
-                </a>
+                </Link>
                 {plan.syllabusUnitIndex != null ? (
                   <span className="text-[11px] text-slate-500">Linked to syllabus unit #{plan.syllabusUnitIndex + 1}{plan.syllabusUnitLabel ? ` (${plan.syllabusUnitLabel})` : ""}. If the syllabus was reordered, open it to confirm.</span>
                 ) : null}

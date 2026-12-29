@@ -62,6 +62,7 @@ export type CurriculumViewsProps = {
   syllabusFilterStatus?: any;
   syllabusSearchTerm?: any;
   user?: any;
+  syllabusCoverageById?: Record<string, { plannedCount: number; totalUnits: number }>;
   [key: string]: any;
 };
 
@@ -106,6 +107,7 @@ export function CurriculumViews({
   syllabusFilterStatus,
   syllabusSearchTerm,
   user,
+  syllabusCoverageById = {},
 }: CurriculumViewsProps) {
   const { t } = useTranslation(["pages", "common"]);
 
@@ -292,6 +294,18 @@ export function CurriculumViews({
                             <div className="space-y-1">
                               <span className="text-xs font-extrabold text-slate-400 uppercase tracking-widest block">{t("curriculum.syllabi.lessonOutline")}</span>
                               <span className="text-slate-800 font-bold">{t("curriculum.syllabi.teachingBlocks", { count: totalUnits })}</span>
+                              {(() => {
+                                const cov = (syllabusCoverageById as any)?.[String(syllabus.id)];
+                                if (!cov || !cov.totalUnits) return null;
+                                const done = Number(cov.plannedCount || 0);
+                                const total = Number(cov.totalUnits || 0);
+                                const allDone = total > 0 && done >= total;
+                                return (
+                                  <span className={`inline-flex mt-1 w-fit items-center rounded-full px-2 py-0.5 text-[11px] font-bold border ${allDone ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
+                                    Lesson coverage: {done}/{total}
+                                  </span>
+                                );
+                              })()}
                             </div>
                             <div className="space-y-1">
                               <span className="text-xs font-extrabold text-slate-400 uppercase tracking-widest block">{t("curriculum.syllabi.textbooks")}</span>

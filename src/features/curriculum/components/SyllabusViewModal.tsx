@@ -32,6 +32,8 @@ export type SyllabusViewModalProps = {
   submitting?: any;
   syllabusFeedback?: any;
   user?: { id?: string; role?: string } | null;
+  classrooms?: any[];
+  highlightUnitIndex?: number | null;
   [key: string]: any;
 };
 
@@ -48,6 +50,8 @@ export function SyllabusViewModal({
   submitting,
   syllabusFeedback,
   user,
+  classrooms = [],
+  highlightUnitIndex = null,
 }: SyllabusViewModalProps) {
   const { t } = useTranslation(["pages", "common"]);
   const navigate = useNavigate();
@@ -64,6 +68,7 @@ export function SyllabusViewModal({
   const [coverage, setCoverage] = useState<any>(null);
   const [coverageLoading, setCoverageLoading] = useState(false);
   const [coverageScope, setCoverageScope] = useState<"all" | "mine">("all");
+  const [coverageClassroomId, setCoverageClassroomId] = useState<string>("");
   useEffect(() => {
     const schoolId = (school as any)?.id || (selectedSyllabus as any)?.schoolId;
     const syllabusId = (selectedSyllabus as any)?.id;
@@ -72,7 +77,10 @@ export function SyllabusViewModal({
     (async () => {
       setCoverageLoading(true);
       try {
-        const res = await curriculumApi.fetchSyllabusCoverage(String(schoolId), String(syllabusId), coverageScope === "mine" && (user as any)?.id ? { teacherId: String((user as any).id) } : undefined);
+        const params: any = {};
+        if (coverageScope === "mine" && (user as any)?.id) params.teacherId = String((user as any).id);
+        if (coverageClassroomId) params.classroomId = String(coverageClassroomId);
+        const res = await curriculumApi.fetchSyllabusCoverage(String(schoolId), String(syllabusId), Object.keys(params).length ? params : undefined);
         if (!cancelled) setCoverage(res || null);
       } catch {
         if (!cancelled) setCoverage(null);
@@ -81,7 +89,15 @@ export function SyllabusViewModal({
       }
     })();
     return () => { cancelled = true; };
-  }, [open, (school as any)?.id, (selectedSyllabus as any)?.id, coverageScope, (user as any)?.id]);
+  }, [open, (school as any)?.id, (selectedSyllabus as any)?.id, coverageScope, coverageClassroomId, (user as any)?.id]);
+
+  useEffect(() => {
+    if (!open || highlightUnitIndex == null || !coverage?.units?.length) return;
+    const el = document.getElementById(`syllabus-unit-${highlightUnitIndex}`);
+    if (el && typeof (el as any).scrollIntoView === "function") {
+      (el as any).scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [open, highlightUnitIndex, coverage?.units?.length]);
   const syncedFromCalendar = gradingCriteria.some((c) => c.fromCalendar);
   const canEdit =
     (selectedSyllabus?.status === "REJECTED" || selectedSyllabus?.status === "DRAFT") &&
@@ -350,8 +366,12 @@ export function SyllabusViewModal({
                           </h4>
                           <div className="flex items-center gap-2 flex-wrap">
                             <select value={coverageScope} onChange={(e)=>setCoverageScope(e.target.value as any)} className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700">
-                              <option value="all">All teachers/classes</option>
+                              <option value="all">All teachers</option>
                               <option value="mine">My lesson plans</option>
+                            </select>
+                            <select value={coverageClassroomId} onChange={(e)=>setCoverageClassroomId(e.target.value)} className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-700 max-w-[220px]">
+                              <option value="">All classes</option>
+                              {(classrooms || []).map((c:any) => <option key={c.id} value={c.id}>{c.name || c.className || c.id}</option>)}
                             </select>
                             {coverage ? (
                               <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
@@ -361,6 +381,11 @@ export function SyllabusViewModal({
                           </div>
                         </div>
                         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                          {highlightUnitIndex != null ? (
+                            <div className="px-4 py-2 text-xs text-amber-800 bg-amber-50 border-b border-amber-100">
+                              Opened from a lesson plan link (unit #{highlightUnitIndex + 1}). If syllabus units were reordered, confirm the highlighted unit matches the intended lesson.
+                            </div>
+                          ) : null}
                           {coverageLoading ? (
                             <div className="p-4 text-sm text-slate-500">Loading lesson coverage...</div>
                           ) : coverage?.units?.length ? (
@@ -373,8 +398,9 @@ export function SyllabusViewModal({
                                   : status === "DRAFT" ? "bg-slate-100 text-slate-700 border-slate-200"
                                   : "bg-white text-slate-500 border-slate-200";
                                 const label = status === "NOT_PLANNED" ? "Not planned" : status.charAt(0) + status.slice(1).toLowerCase();
+                                const highlighted = highlightUnitIndex === u.unitIndex;
                                 return (
-                                  <div key={u.unitIndex} className="p-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                  <div key={u.unitIndex} className={`p-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${highlighted ? "bg-indigo-50/70 ring-1 ring-inset ring-indigo-200" : ""}`} id={`syllabus-unit-${u.unitIndex}`}>
                                     <div className="min-w-0">
                                       <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">{u.week || `Unit ${u.unitIndex + 1}`}</p>
                                       <p className="text-sm font-semibold text-slate-900 mt-0.5">{u.topic || u.label}</p>

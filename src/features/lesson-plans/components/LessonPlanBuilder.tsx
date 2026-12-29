@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { FeatureModalShell } from "../../academics-shared/FeatureModalShell";
@@ -13,6 +14,8 @@ import {
   canonicalGradeName,
   canonicalSubjectName,
 } from "../../academics-shared/gradeSubjectLabels";
+import { curriculumApi } from "../../curriculum/api";
+import { useAuthStore } from "../../../store/authStore";
 import type {
   LessonPlanForm,
   LessonPlanTemplate,
@@ -130,6 +133,21 @@ export function LessonPlanBuilder({
   const [templateId, setTemplateId] = useState("");
   const [syllabusPlanId, setSyllabusPlanId] = useState("");
   const [unitIndex, setUnitIndex] = useState(0);
+  const { school } = useAuthStore();
+  const [linkedCoverage, setLinkedCoverage] = useState<any>(null);
+  useEffect(() => {
+    const sid = (school as any)?.id;
+    const pid = form.syllabusPlanId;
+    if (!open || !sid || !pid) { setLinkedCoverage(null); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await (curriculumApi as any).fetchSyllabusCoverage(String(sid), String(pid));
+        if (!cancelled) setLinkedCoverage(res || null);
+      } catch { if (!cancelled) setLinkedCoverage(null); }
+    })();
+    return () => { cancelled = true; };
+  }, [open, (school as any)?.id, form.syllabusPlanId]);
 
   const p = (key: string, opts?: Record<string, unknown>) =>
     t(`lessonPlans.prefill.${key}`, {
@@ -306,28 +324,31 @@ export function LessonPlanBuilder({
               <p className="text-sm text-slate-600 mt-1">Pick a syllabus unit or lesson plan template to prefill your plan. You can edit everything before saving.</p>
               {form.syllabusPlanId ? (
                 <div className="mt-2 flex flex-wrap items-center gap-3">
-                  <a href={`../curriculum?syllabusId=${encodeURIComponent(form.syllabusPlanId)}`} className="inline-flex text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline underline-offset-2">
+                  <Link to={`../curriculum?syllabusId=${encodeURIComponent(form.syllabusPlanId)}`} className="inline-flex text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline underline-offset-2">
                     Open linked syllabus{form.syllabusUnitLabel ? ` (${form.syllabusUnitLabel})` : form.syllabusTitle ? ` (${form.syllabusTitle})` : ""}
-                  </a>
+                  </Link>
                   {(() => {
                     const s = syllabi.find(x => x.id === form.syllabusPlanId);
-                    const nextIdx = (Number.isFinite(form.syllabusUnitIndex as any) ? Number(form.syllabusUnitIndex) : -1) + 1;
-                    const next = s?.units?.[nextIdx];
+                    const suggestedIdx = (linkedCoverage && (linkedCoverage.nextUnplannedUnitIndex === 0 || Number(linkedCoverage.nextUnplannedUnitIndex) > 0))
+                      ? Number(linkedCoverage.nextUnplannedUnitIndex)
+                      : ((Number.isFinite(form.syllabusUnitIndex as any) ? Number(form.syllabusUnitIndex) : -1) + 1);
+                    const next = s?.units?.[suggestedIdx];
                     if (!s || !next) return null;
+                    const label = next?.topic || next?.week || `Unit ${suggestedIdx + 1}`;
                     return (
                       <button type="button" className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 underline underline-offset-2" onClick={() => {
                         setForm((f) => ({
                           ...f,
                           syllabusPlanId: s.id,
                           syllabusTitle: s.title || '',
-                          syllabusUnitIndex: nextIdx,
+                          syllabusUnitIndex: suggestedIdx,
                           syllabusUnitLabel: [next?.week, next?.topic].filter(Boolean).join(': ') || next?.topic || next?.week || '',
                           title: next?.topic || f.title,
                           objectives: (s.objectives && s.objectives.length ? s.objectives : (next?.topic ? [next.topic] : f.objectives)).slice(0, 8),
                           assessment: next?.assessment || f.assessment,
                           materials: next?.activities ? String(next.activities).split(/[;,\n]+/).map((x:string)=>x.trim()).filter(Boolean) : f.materials,
                         }));
-                      }}>Plan next unit: {next?.topic || next?.week || `Unit ${nextIdx + 1}`}</button>
+                      }}>Plan next unplanned unit: {label}</button>
                     );
                   })()}
                 </div>
