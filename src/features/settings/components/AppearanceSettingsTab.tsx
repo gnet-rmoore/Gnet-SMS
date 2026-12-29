@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import {
@@ -88,6 +89,43 @@ export const LESSON_PLAN_FORMAT_OPTIONS = [
 ] as const;
 
 export type LessonPlanFormatId = (typeof LESSON_PLAN_FORMAT_OPTIONS)[number]["id"];
+
+const LESSON_PLAN_PREVIEWS: Record<string, { title: string; sections: { title: string; items: string[] }[] }> = {
+  GNET_DEFAULT: { title: "Current (GNET default)", sections: [
+    { title: "Lesson details", items: ["Title, date, class, subject, grade, duration, schedule slot"] },
+    { title: "Objectives & content", items: ["Objectives", "Materials", "Warm-up", "Activities/steps", "Assessment", "Differentiation/homework/reflection"] },
+  ]},
+  LIBERIAN_DAILY: { title: "Liberian daily lesson plan", sections: [
+    { title: "Lesson details", items: ["Marking period/week, competency, instructional objectives"] },
+    { title: "Preparation", items: ["Teaching aids/materials, teaching methods"] },
+    { title: "Lesson steps", items: ["Initiating activities", "Developmental activities", "Summary/conclusion"] },
+    { title: "Assessment & follow-up", items: ["Evaluation", "Assignment/homework", "Learner support", "Teacher remarks"] },
+  ]},
+  AMERICAN_HUNTER: { title: "American (Hunter / backward design)", sections: [
+    { title: "Standards & goals", items: ["Standard", "Objective", "Evidence of learning", "Materials/technology"] },
+    { title: "Lesson sequence", items: ["Anticipatory set/hook", "Input & modeling", "Check for understanding", "Guided practice", "Closure/exit ticket", "Independent practice/homework"] },
+    { title: "Support & reflection", items: ["Differentiation/access", "Teacher reflection"] },
+  ]},
+  BRITISH_DAILY: { title: "British (England) lesson plan", sections: [
+    { title: "Lesson intent", items: ["Place in sequence", "Learning objective", "Success criteria", "Prior knowledge/misconceptions", "Adaptive teaching/SEN support"] },
+    { title: "Lesson structure", items: ["Starter/retrieval", "Main teaching and practice", "Plenary"] },
+    { title: "Assessment & follow-up", items: ["Assessment for learning", "Resources/other adults", "Homework", "Evaluation"] },
+  ]},
+  NIGERIAN_LESSON_NOTE: { title: "Nigerian lesson note", sections: [
+    { title: "Lesson details", items: ["Term/week, topic, sub-topic, behavioural objectives, previous knowledge"] },
+    { title: "Materials and references", items: ["Instructional materials", "Reference materials"] },
+    { title: "Presentation", items: ["Introduction", "Step I", "Step II", "Step III", "Summary/board note"] },
+    { title: "Evaluation & assignment", items: ["Evaluation", "Assignment"] },
+  ]},
+  STANDARD_5E: { title: "Standard lesson plan (5E)", sections: [
+    { title: "Lesson details", items: ["Title, date, class, subject, grade, duration"] },
+    { title: "5E sequence", items: ["Engage", "Explore", "Explain", "Elaborate", "Evaluate", "Materials/differentiation"] },
+  ]},
+  WEEKLY_GRID: { title: "Weekly lesson plan", sections: [
+    { title: "Week details", items: ["Week of, class, subject, educator"] },
+    { title: "Weekly grid", items: ["Monday–Friday columns", "Objectives, activities, materials, assessment, homework/notes per day"] },
+  ]},
+};
 
 export type AppearanceSettingsTabProps = {
   logoPreview: string | null;
@@ -1018,6 +1056,7 @@ export function AppearanceSettingsTab({
   address: _address,
   receiptTemplateOnly = false,
 }: AppearanceSettingsTabProps) {
+  const [previewFormat, setPreviewFormat] = React.useState<string | null>(null);
   const { t } = useTranslation(["pages", "common"]);
   const reportGroups = reportCardPickerGroups();
   const calendarShape = React.useMemo(
@@ -1272,7 +1311,39 @@ export function AppearanceSettingsTab({
             );
           })}
         </div>
-      </section>
+      
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-slate-600">Preview a template:</span>
+          {LESSON_PLAN_FORMAT_OPTIONS.map((opt) => (
+            <button key={"pv-" + opt.id} type="button" onClick={() => setPreviewFormat(opt.id)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50">{opt.label.replace(' (Recommended)','')}</button>
+          ))}
+        </div>
+
+        {previewFormat && typeof document !== "undefined" && createPortal(
+          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-slate-900/40" onClick={() => setPreviewFormat(null)} />
+            <div className="relative w-full max-w-2xl max-h-[85vh] overflow-auto rounded-2xl bg-white border border-slate-200 shadow-xl p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-lg font-semibold text-slate-900">{(LESSON_PLAN_PREVIEWS[previewFormat] || {title: previewFormat}).title}</p>
+                  <p className="text-sm text-slate-500 mt-1">Template preview (sections and fields)</p>
+                </div>
+                <button type="button" onClick={() => setPreviewFormat(null)} className="px-3 py-1.5 rounded-lg border border-slate-200 text-sm">Close</button>
+              </div>
+              <div className="mt-4 space-y-3">
+                {(LESSON_PLAN_PREVIEWS[previewFormat]?.sections || []).map((sec, i) => (
+                  <div key={i} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <p className="text-sm font-semibold text-slate-900">{sec.title}</p>
+                    <ul className="mt-2 text-sm text-slate-600 list-disc pl-5 space-y-1">
+                      {sec.items.map((it, j) => <li key={j}>{it}</li>)}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}</section>
 
       <section className="space-y-4">
         <h3 className="text-sm font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
