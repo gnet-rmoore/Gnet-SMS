@@ -113,6 +113,12 @@ assert(
     shell.includes("max-w-none h-screen-safe max-h-screen-safe rounded-none border-0"),
   "FeatureModalShell fullscreen fills the viewport with safe-height dialog"
 );
+const indexCss = read("src/index.css");
+assert(
+  indexCss.includes("--color-indigo-50: var(--school-brand-50,") &&
+    indexCss.includes("--color-indigo-100: var(--school-brand-100,"),
+  "indigo tints are remapped to the school brand color"
+);
 for (const [i, source] of builders.entries()) {
   const shellTag = source.slice(source.indexOf("<FeatureModalShell"), source.indexOf("footer="));
   assert(
@@ -121,6 +127,17 @@ for (const [i, source] of builders.entries()) {
       shellTag.includes("lockBodyScroll") &&
       !shellTag.includes("maxWidthClass"),
     `lesson plan builder ${i + 1} opens fullscreen with scroll lock`
+  );
+  const sectionLines = source
+    .split("\n")
+    .filter((line) => line.includes("<section className=") && (line.includes("sectionCard") || line.includes("rounded-[24px]")));
+  assert(
+    source.includes("bg-gradient-to-br from-indigo-100 via-indigo-50") &&
+      source.includes("bg-gradient-to-b from-indigo-50 via-slate-50 to-slate-50") &&
+      sectionLines.length >= 3 &&
+      sectionLines.every((line) => line.includes("sectionCard") || line.includes("from-indigo-100")) &&
+      !source.includes("from-emerald-50/70"),
+    `lesson plan builder ${i + 1} uses school-brand background gradients on every section`
   );
 }
 

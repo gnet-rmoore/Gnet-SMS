@@ -86,7 +86,7 @@ type Props = {
 const field =
   "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.04)] shadow-slate-900/[0.02] transition focus:outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-400 hover:border-slate-300";
 const label = "block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-2";
-const sectionCard = "rounded-[24px] border border-slate-200/80 bg-gradient-to-br from-emerald-50/70 via-white to-sky-50/70 p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]";
+const sectionCard = "rounded-[24px] border border-indigo-100 bg-gradient-to-br from-indigo-100 via-indigo-50 to-indigo-100/70 p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]";
 const sectionTitle = "text-base font-semibold tracking-tight text-slate-900";
 const sectionHint = "text-sm text-slate-500 mt-1";
 
@@ -274,7 +274,7 @@ export function LessonPlanBuilder({
         </div>
       }
     >
-      <div className="bg-[linear-gradient(180deg,#eef2ff_0%,#f8fafc_32%,#f8fafc_100%)] p-4 sm:p-6 lg:p-8 space-y-5 overflow-y-auto">
+      <div className="bg-gradient-to-b from-indigo-50 via-slate-50 to-slate-50 p-4 sm:p-6 lg:p-8 space-y-5 overflow-y-auto">
         {draftRestored ? (
           <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-semibold text-amber-900">
@@ -315,7 +315,7 @@ export function LessonPlanBuilder({
         ) : null}
 
         {!editingId ? (
-          <section className="rounded-[24px] border border-emerald-200/70 bg-gradient-to-br from-emerald-50 to-white p-5 sm:p-6 space-y-4">
+          <section className="rounded-[24px] border border-indigo-200 bg-gradient-to-br from-indigo-100 via-indigo-50 to-white p-5 sm:p-6 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-base font-semibold tracking-tight text-slate-900">Start from syllabus or template</p>
@@ -787,7 +787,7 @@ export function LessonPlanBuilder({
           </div>
         </section>
 
-        <section className="rounded-[24px] border border-slate-200/80 bg-white p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+        <section className={sectionCard + " space-y-4"}>
           <div className="flex items-center justify-between gap-4">
             <div>
               <h3 className="text-base font-semibold tracking-tight text-slate-900">
