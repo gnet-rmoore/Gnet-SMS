@@ -129,6 +129,8 @@ export function defaultSyllabusFormShell() {
       { label: "Class Participation", weight: 10 },
     ],
     weightsFromCalendar: false,
+    templateType: "GNET_DEFAULT" as string,
+    templateData: {} as Record<string, any>,
     status: "PENDING",
   };
 }

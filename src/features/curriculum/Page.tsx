@@ -4,7 +4,7 @@ import { useParams, useLocation } from "react-router-dom";
 import { useAuthStore } from "../../store/authStore";
 import { useCurriculumQuery } from "./hooks/useCurriculumQuery";
 import { buildSubjectStreamBadges } from "./lib/classStreamScopes";
-import { SyllabusBuilderModal } from "./components/SyllabusBuilderModal";
+import { TemplateDrivenSyllabusBuilderModal } from "./components/TemplateDrivenSyllabusBuilderModal";
 import { SubjectModal } from "./components/SubjectModal";
 import { EditSubjectModal } from "./components/EditSubjectModal";
 import { SyllabusViewModal } from "./components/SyllabusViewModal";
@@ -626,7 +626,7 @@ submitting={submitting}
 
       <AnimatePresence>
         {showSyllabusModal && (
-          <SyllabusBuilderModal
+          <TemplateDrivenSyllabusBuilderModal open={showSyllabusModal} onClose={() => setShowSyllabusModal(false)}
             aiCustomPrompt={aiCustomPrompt}
             generatingAi={generatingAi}
             gradeLevels={gradeLevels}

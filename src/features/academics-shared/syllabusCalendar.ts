@@ -286,6 +286,8 @@ export type SyllabusPlanRecord = {
   objectives?: string | unknown;
   units?: string | unknown;
   gradingCriteria?: string | unknown;
+  templateType?: string | null;
+  templateData?: string | unknown;
   status?: string;
 };
 
@@ -320,6 +322,8 @@ export function syllabusFormFromPlan(
     ]),
     gradingCriteria,
     weightsFromCalendar: gradingCriteria.some((c) => c.fromCalendar),
+    templateType: String((plan as any).templateType || "GNET_DEFAULT"),
+    templateData: parseSyllabusJsonField<Record<string, any>>(plan.templateData, {}),
     status: plan.status || "PENDING",
   };
 

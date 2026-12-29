@@ -1030,7 +1030,7 @@ export const academicService = {
     const {
       subjectId, gradeLevelId, teacherId, teacherName, subjectName, gradeLevelName,
       title, academicYear, calendarPatternId, standardsFramework, objectives, units, textbooks,
-      differentiation, accommodations, gradingCriteria, status,
+      differentiation, accommodations, gradingCriteria, status, templateType, templateData,
     } = data;
 
     if (!subjectId || !gradeLevelId) {
@@ -1067,6 +1067,7 @@ export const academicService = {
         gradeLevelName: gradeLevelName || grade.name,
         title,
         academicYear,
+        templateType: templateType ? String(templateType) : "GNET_DEFAULT",
         calendarPatternId: calendarPatternId.trim(),
         standardsFramework: standardsFramework || "Cambridge International",
         objectives: typeof objectives === "string" ? objectives : JSON.stringify(objectives),
@@ -1075,6 +1076,7 @@ export const academicService = {
         differentiation,
         accommodations,
         gradingCriteria: typeof gradingCriteria === "string" ? gradingCriteria : JSON.stringify(gradingCriteria),
+        templateData: templateData == null ? null : (typeof templateData === "string" ? templateData : JSON.stringify(templateData)),
         status: status === "DRAFT" ? "DRAFT" : "PENDING",
       },
     });
@@ -1083,7 +1085,7 @@ export const academicService = {
   async updateSyllabus(id: string, data: any) {
     const {
       title, academicYear, calendarPatternId, standardsFramework, objectives, units, textbooks,
-      differentiation, accommodations, gradingCriteria, status, feedback,
+      differentiation, accommodations, gradingCriteria, status, feedback, templateType, templateData,
     } = data;
 
     const existing = await prisma.syllabusPlan.findUnique({ where: { id } });
@@ -1105,6 +1107,8 @@ export const academicService = {
     const updateData: any = {};
     if (title !== undefined) updateData.title = title;
     if (academicYear !== undefined) updateData.academicYear = academicYear;
+    if (templateType !== undefined) updateData.templateType = String(templateType || "GNET_DEFAULT");
+    if (templateData !== undefined) updateData.templateData = templateData == null ? null : (typeof templateData === "string" ? templateData : JSON.stringify(templateData));
     if (calendarPatternId !== undefined) updateData.calendarPatternId = calendarPatternId || null;
     if (standardsFramework !== undefined) updateData.standardsFramework = standardsFramework;
     if (objectives !== undefined) {
