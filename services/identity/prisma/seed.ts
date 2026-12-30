@@ -3,7 +3,7 @@
  *
  * Always ensures ONE platform superadmin exists (idempotent, run-once semantics).
  *
- * Optionally seeds a demo school + demo persona users when `SEED_DEMO=true`
+ * Optionally seeds a demo school + realistic persona users when `SEED_DEMO=true`
  * (idempotent upserts). This is used by the nightly Playwright/HTTP smoke jobs,
  * which log in as schooladmin@ / teacher@ / student@ / parent@ / librarian@.
  * It is OFF by default so production stays a clean platform.
@@ -13,15 +13,7 @@
  */
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
-import {
-  generateParentAccessCode,
-  getParentPacSecretVersion,
-  hashParentAccessCode,
-  makeParentAccessGlobalLookupHash,
-  makeParentAccessLookupHash,
-  maskParentAccessCode,
-} from "../src/domain/parentAccess";
-import { encryptCredentialSecret } from "../src/lib/credentialCrypto";
+import { seedDemoPersonas } from "../src/lib/demoPersonas";
 import { backfillIdentityNumbers } from "../src/services/idNumberService";
 
 const prisma = new PrismaClient();
@@ -31,29 +23,6 @@ const DEFAULT_SUPER_ADMIN_PASSWORD = "admin123";
 
 const DEMO_PASSWORD = "admin123";
 const DEMO_SCHOOL_SLUG = "demo-school";
-
-const DEMO_USERS = [
-  { role: "SCHOOL_ADMIN", email: "schooladmin@yoursms.com", name: "School Admin" },
-  { role: "PRINCIPAL", email: "principal@yoursms.com", name: "School Principal" },
-  { role: "TEACHER", email: "teacher@yoursms.com", name: "Classroom Teacher" },
-  { role: "STUDENT", email: "student@yoursms.com", name: "Demo Student" },
-  { role: "PARENT", email: "parent@yoursms.com", name: "Demo Parent" },
-  { role: "ACCOUNTANT", email: "accountant@yoursms.com", name: "School Accountant" },
-  { role: "REGISTRAR", email: "registrar@yoursms.com", name: "School Registrar" },
-  { role: "VPI", email: "vpi@yoursms.com", name: "VP Instruction" },
-  { role: "VPA", email: "vpa@yoursms.com", name: "VP Administration" },
-  { role: "TRANSPORTATION", email: "transport@yoursms.com", name: "Transport Manager" },
-  { role: "MAINTENANCE", email: "maintenance@yoursms.com", name: "Maintenance Manager" },
-  { role: "LIBRARIAN", email: "librarian@yoursms.com", name: "School Librarian" },
-  { role: "NURSE", email: "nurse@yoursms.com", name: "School Nurse" },
-  { role: "COUNSELOR", email: "counselor@yoursms.com", name: "School Counselor" },
-  { role: "SECURITY", email: "security@yoursms.com", name: "Security Chief" },
-  { role: "IT_ADMIN", email: "itadmin@yoursms.com", name: "IT Administrator" },
-  { role: "PROCUREMENT", email: "procurement@yoursms.com", name: "Procurement Officer" },
-  { role: "ATHLETICS_DIRECTOR", email: "athletics@yoursms.com", name: "Athletics Director" },
-  { role: "HOSTEL_WARDEN", email: "hostel@yoursms.com", name: "Hostel Warden" },
-  { role: "CAFETERIA_MANAGER", email: "cafeteria@yoursms.com", name: "Cafeteria Manager" },
-];
 
 async function seedSuperAdmin() {
   const existing = await prisma.user.findFirst({
@@ -121,6 +90,8 @@ async function seedDemo() {
     update: {
       planCode: "ENTERPRISE",
       billingStatus: "COMP",
+      contactPhone: "+44 20 8940 2200",
+      address: "100 Kew Road, Richmond, London TW9 2PN",
     },
     create: {
       name: "Demo International School",
@@ -129,6 +100,8 @@ async function seedDemo() {
       country: "United Kingdom",
       timezone: "Europe/London",
       contactEmail: "info@demoschool.com",
+      contactPhone: "+44 20 8940 2200",
+      address: "100 Kew Road, Richmond, London TW9 2PN",
       status: "ACTIVE",
       planCode: "ENTERPRISE",
       billingStatus: "COMP",
@@ -136,72 +109,12 @@ async function seedDemo() {
     },
   });
 
-  for (const u of DEMO_USERS) {
-    await prisma.user.upsert({
-      where: { email: u.email },
-      update: {
-        name: u.name,
-        role: u.role,
-        passwordHash,
-        schoolId: school.id,
-        isActive: true,
-        mustChangePassword: false,
-      },
-      create: {
-        email: u.email,
-        name: u.name,
-        role: u.role,
-        passwordHash,
-        schoolId: school.id,
-        isActive: true,
-        mustChangePassword: false,
-        photoUrl:
-          u.role === "TEACHER" ? `https://i.pravatar.cc/150?u=${u.email}` : null,
-      },
-    });
-  }
+  const { count } = await seedDemoPersonas(prisma, school.id, passwordHash);
 
   await backfillIdentityNumbers(school.id);
 
-  const parent = await prisma.user.findUnique({
-    where: { email: "parent@yoursms.com" },
-    select: { id: true },
-  });
-  if (parent) {
-    const student = await prisma.user.findUnique({
-      where: { email: "student@yoursms.com" },
-      select: { id: true },
-    });
-    if (student) {
-      await prisma.parentStudent.upsert({
-        where: { parentId_studentId: { parentId: parent.id, studentId: student.id } },
-        create: { parentId: parent.id, studentId: student.id },
-        update: {},
-      });
-    }
-    const existing = await prisma.parentAccessCode.findUnique({
-      where: { userId_schoolId: { userId: parent.id, schoolId: school.id } },
-    });
-    if (!existing) {
-      const code = generateParentAccessCode();
-      const secretVersion = getParentPacSecretVersion();
-      await prisma.parentAccessCode.create({
-        data: {
-          userId: parent.id,
-          schoolId: school.id,
-          codeHash: hashParentAccessCode(code),
-          codeLookupHash: makeParentAccessLookupHash(school.id, code, secretVersion),
-          globalLookupHash: makeParentAccessGlobalLookupHash(code, secretVersion),
-          codeEncrypted: encryptCredentialSecret(code),
-          codeHint: maskParentAccessCode(code),
-          secretVersion,
-        },
-      });
-    }
-  }
-
   console.log(
-    `[identity-seed] demo school "${DEMO_SCHOOL_SLUG}" + ${DEMO_USERS.length} users ready (password: ${DEMO_PASSWORD}).`
+    `[identity-seed] demo school "${DEMO_SCHOOL_SLUG}" + ${count} realistic persona accounts ready (password: ${DEMO_PASSWORD}).`
   );
 }
 
