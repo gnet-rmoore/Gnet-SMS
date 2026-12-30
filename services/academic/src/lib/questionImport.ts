@@ -17,7 +17,7 @@ export const QUESTION_TYPES = [
 export type QuestionType = (typeof QUESTION_TYPES)[number];
 
 /** Server-enforced ceiling on questions per exam (mirrors the manual editor). */
-export const MAX_QUESTIONS = 100;
+export const MAX_QUESTIONS = 200;
 /** Upper bound on raw spreadsheet rows accepted before per-row validation. */
 export const MAX_IMPORT_ROWS = 500;
 /**

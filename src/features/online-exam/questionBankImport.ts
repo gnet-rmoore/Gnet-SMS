@@ -1,7 +1,7 @@
 import { validateImportRows } from "../../../services/academic/src/lib/questionImport";
 import type { OnlineQuestionInput } from "./api";
 
-export const QUESTION_BANK_IMPORT_LIMIT = 100;
+export const QUESTION_BANK_IMPORT_LIMIT = 200;
 
 export function prepareQuestionBankImport(rows: Record<string, unknown>[]) {
   const validation = validateImportRows(rows);

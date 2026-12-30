@@ -289,7 +289,7 @@ function workbook(rows: Record<string, unknown>[]) {
 }
 
 // MAX_QUESTIONS constant is exported and sane
-assert(MAX_QUESTIONS === 100, "MAX_QUESTIONS is 100");
+assert(MAX_QUESTIONS === 200, "MAX_QUESTIONS is 200");
 assert(QUESTION_IMPORT_HEADERS.type === "Type", "canonical template header exposed");
 
 // ---------------------------------------------------------------------------

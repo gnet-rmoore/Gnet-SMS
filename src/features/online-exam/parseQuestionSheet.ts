@@ -59,7 +59,7 @@ const TEMPLATE_GUIDE: (string | number)[][] = [
   ["Math formulas: wrap LaTeX in dollar signs, e.g. $\\frac{1}{2}$ or $x^{2}$."],
   ["Images / diagrams: paste an image URL in the Image column, or use =IMAGE(\"url\") in a cell."],
   ["You can also embed images directly in the Question or Option cells with =IMAGE(\"url\")."],
-  [`Import of the "${QUESTION_SHEET_NAME}" sheet is limited to 100 questions per exam or Question Bank upload.`],
+  [`Import of the "${QUESTION_SHEET_NAME}" sheet is limited to 200 questions per exam or Question Bank upload.`],
 ];
 
 function cellToString(v: unknown): string {

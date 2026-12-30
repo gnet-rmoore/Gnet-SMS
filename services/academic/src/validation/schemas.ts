@@ -442,7 +442,7 @@ export const sittingCorrectionRequestSchema = z.object({
 });
 
 export const onlineExamQuestionsSchema = z.object({
-  questions: z.array(onlineQuestionSchema).max(100),
+  questions: z.array(onlineQuestionSchema).max(200),
   /// Paper optimistic-lock token (EP-07); stale -> 409 PAPER_CONTENT_CHANGED.
   baseContentVersion: z.coerce.number().int().positive().optional(),
   /// Admin override after attempts exist: archives the old questions (EP-04).
@@ -628,7 +628,7 @@ const questionBankTaxonomySchema = z.object({
 });
 
 export const questionBankCreateSchema = questionBankTaxonomySchema.extend({
-  questions: z.array(onlineQuestionSchema).min(1).max(100),
+  questions: z.array(onlineQuestionSchema).min(1).max(200),
 });
 
 export const questionBankUpdateSchema = questionBankTaxonomySchema.extend({
