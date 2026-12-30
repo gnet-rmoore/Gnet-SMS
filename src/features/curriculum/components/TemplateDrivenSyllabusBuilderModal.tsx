@@ -112,9 +112,9 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
   useEffect(() => {
     if (!open || !hasActiveCalendar(calendar as any)) return;
     const cal: any = calendar;
-    if (!form.calendarPatternId || form.calendarPatternId !== cal.id) {
-      setForm((f:any) => ({ ...f, calendarPatternId: cal.id, academicYear: cal.academicYear || cal.year || f.academicYear }));
-    }
+    // Auto-fill calendar pattern and academic year from the active calendar
+    // (these fields are read-only in the form).
+    setForm((f:any) => ({ ...f, calendarPatternId: cal.id, academicYear: cal.academicYear || cal.year || f.academicYear }));
   }, [open, calendar]);
 
   function setLocalField(key:string, value:any) {
@@ -161,11 +161,11 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
           <div><p className="text-base font-semibold text-slate-900">Curriculum details</p></div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div><label className={label}>Title *</label><input className={input} value={form.title||''} onChange={e=>setForm((f:any)=>({...f,title:e.target.value}))} placeholder="e.g. Grade 11 Algebra Curriculum" /></div>
-            <div><label className={label}>Academic year</label><input className={input} value={form.academicYear||''} onChange={e=>setForm((f:any)=>({...f,academicYear:e.target.value}))} placeholder="e.g. 2026-2027" /></div>
+            <div><label className={label}>Academic year</label><input className={input} value={form.academicYear||''} readOnly disabled placeholder="From active school calendar" /></div>
             <div><label className={label}>Subject *</label><select className={input} value={form.subjectId||''} onChange={e=>setForm((f:any)=>({...f,subjectId:e.target.value}))}><option value="">Select subject</option>{(subjectOptions||[]).map((o:any)=><option key={o.value||o.id} value={o.value||o.id}>{o.label||o.name}</option>)}</select></div>
             <div><label className={label}>Grade level *</label><select className={input} value={form.gradeLevelId||''} onChange={e=>setForm((f:any)=>({...f,gradeLevelId:e.target.value}))}><option value="">Select grade level</option>{(gradeOptions||[]).map((o:any)=><option key={o.value||o.id} value={o.value||o.id}>{o.label||o.name}</option>)}</select></div>
             <div><label className={label}>Standards framework</label><input className={input} value={form.standardsFramework||''} onChange={e=>setForm((f:any)=>({...f,standardsFramework:e.target.value}))} placeholder="e.g. Cambridge / National curriculum / WAEC / MoE" /></div>
-            <div><label className={label}>Calendar pattern</label><input className={input} value={calendarPatternLabel} readOnly placeholder={hasActiveCalendar(calendar as any) ? "Using active school calendar" : "No active calendar"} /></div>
+            <div><label className={label}>Calendar pattern</label><input className={input} value={calendarPatternLabel} readOnly disabled placeholder={hasActiveCalendar(calendar as any) ? "Using active school calendar" : "No active calendar"} /></div>
           </div>
         </section>
 
@@ -184,7 +184,7 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
         <section className={card}>
           <div className="flex items-center justify-between gap-3"><div><p className="text-base font-semibold text-slate-900">Units / pacing</p><p className="text-sm text-slate-600 mt-1">Break the curriculum into units/weeks. This is used for lesson-plan prefill.</p></div><button type="button" className="text-sm font-semibold text-indigo-600" onClick={addUnit}>+ Add unit</button></div>
           <div className="space-y-3">{(form.units||[]).map((u:any,i:number)=>(<div key={i} className="rounded-xl border border-slate-200 bg-white p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div><label className={label}>Week / period</label><input className={input} value={u.week||''} onChange={e=>updateUnit(i,{week:e.target.value})} placeholder="e.g. Week 1-2" /></div>
+            <div><label className={label}>Week / period</label><input className={input} value={u.week||''} onChange={e=>updateUnit(i,{week:e.target.value})} placeholder="e.g. Weeks 1-4" /></div>
             <div><label className={label}>Topic</label><input className={input} value={u.topic||''} onChange={e=>updateUnit(i,{topic:e.target.value})} placeholder="Topic" /></div>
             <div className="md:col-span-2"><label className={label}>Activities</label><textarea className={ta} rows={2} value={u.activities||''} onChange={e=>updateUnit(i,{activities:e.target.value})} placeholder="Activities / teaching steps" /></div>
             <div><label className={label}>Assessment</label><input className={input} value={u.assessment||''} onChange={e=>updateUnit(i,{assessment:e.target.value})} placeholder="Assessment / evidence" /></div>
