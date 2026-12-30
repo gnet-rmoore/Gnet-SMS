@@ -105,9 +105,6 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
     }
   }, [open, calendar]);
 
-  function setTemplate(id: string) {
-    setForm((f:any)=>({ ...f, templateType: id, templateData: f.templateData || {} }));
-  }
   function setLocalField(key:string, value:any) {
     const next = { ...local, [key]: value };
     setLocal(next);
@@ -117,6 +114,15 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
   const subjectOptions = useMemo(()=> (buildSubjectOptions as any)(subjects || [], [form.subjectId]) || [], [subjects, form.subjectId]);
   const gradeOptions = useMemo(()=> (buildGradeOptions as any)(gradeLevels || [], [form.gradeLevelId]) || [], [gradeLevels, form.gradeLevelId]);
   const periods = useMemo(()=> normalizeCalendarPeriods((calendar as any)?.periods || []), [calendar]);
+  // Resolve calendarPatternId to a readable label (calendar name or period label)
+  const calendarPatternLabel = useMemo(() => {
+    const cal = calendar as any;
+    if (!form.calendarPatternId) return "";
+    if (!cal || cal.id !== form.calendarPatternId) return form.calendarPatternId;
+    if (cal.name) return cal.name;
+    const firstPeriod = (cal.periods || [])[0];
+    return firstPeriod?.label || firstPeriod?.name || cal.id || "";
+  }, [calendar, form.calendarPatternId]);
 
   function updateUnit(i:number, patch:any){ const units=[...(form.units||[])]; units[i]={...(units[i]||{}),...patch}; setForm((f:any)=>({...f,units})); }
   function addUnit(){ setForm((f:any)=>({...f, units:[...(f.units||[]), {week:`Week ${(f.units||[]).length+1}`, topic:"", activities:"", assessment:"", academicPeriodId:""}]})); }
@@ -140,20 +146,8 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
 
   if(!open) return null;
   return (
-    <FeatureModalShell onClose={onClose} title={editingSyllabusId ? "Edit Curriculum / Syllabus" : "Create Curriculum / Syllabus"} subtitle="Choose a curriculum template that matches your lesson plan format, then fill the plan." wide maxWidthClass="max-w-6xl" fullscreen={!!fullscreen}>
+    <FeatureModalShell onClose={onClose} title={editingSyllabusId ? "Edit Curriculum / Syllabus" : "Create Curriculum / Syllabus"} subtitle="Curriculum template is set from your school's lesson plan format." wide maxWidthClass="max-w-6xl" fullscreen={!!fullscreen}>
       <div className="space-y-5">
-        <section className={card}>
-          <div><p className="text-base font-semibold text-slate-900">Curriculum template</p><p className="text-sm text-slate-600 mt-1">Pick the curriculum design that matches your lesson plan format. This replaces the old single curriculum form.</p></div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {TEMPLATES.map(t => (
-              <button key={t.id} type="button" onClick={()=>setTemplate(t.id)} className={`text-left rounded-xl border p-4 transition-colors ${templateId===t.id ? 'border-indigo-500 bg-indigo-50/60 ring-1 ring-indigo-200' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
-                <div className="font-semibold text-sm text-slate-900">{t.label}</div>
-                <div className="text-xs text-slate-600 mt-1">{t.description}</div>
-              </button>
-            ))}
-          </div>
-        </section>
-
         <section className={card}>
           <div><p className="text-base font-semibold text-slate-900">Curriculum details</p></div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -162,7 +156,7 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
             <div><label className={label}>Subject *</label><select className={input} value={form.subjectId||''} onChange={e=>setForm((f:any)=>({...f,subjectId:e.target.value}))}><option value="">Select subject</option>{(subjectOptions||[]).map((o:any)=><option key={o.value||o.id} value={o.value||o.id}>{o.label||o.name}</option>)}</select></div>
             <div><label className={label}>Grade level *</label><select className={input} value={form.gradeLevelId||''} onChange={e=>setForm((f:any)=>({...f,gradeLevelId:e.target.value}))}><option value="">Select grade level</option>{(gradeOptions||[]).map((o:any)=><option key={o.value||o.id} value={o.value||o.id}>{o.label||o.name}</option>)}</select></div>
             <div><label className={label}>Standards framework</label><input className={input} value={form.standardsFramework||''} onChange={e=>setForm((f:any)=>({...f,standardsFramework:e.target.value}))} placeholder="e.g. Cambridge / National curriculum / WAEC / MoE" /></div>
-            <div><label className={label}>Calendar pattern</label><input className={input} value={form.calendarPatternId||''} readOnly placeholder={hasActiveCalendar(calendar as any) ? "Using active school calendar" : "No active calendar"} /></div>
+            <div><label className={label}>Calendar pattern</label><input className={input} value={calendarPatternLabel} readOnly placeholder={hasActiveCalendar(calendar as any) ? "Using active school calendar" : "No active calendar"} /></div>
           </div>
         </section>
 
