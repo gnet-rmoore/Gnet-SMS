@@ -12,7 +12,7 @@
  */
 
 /** Who may edit/delete another person's item (curation). */
-export const QUESTION_BANK_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"] as const;
+export const QUESTION_BANK_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"] as const;
 
 export const QUESTION_BANK_VISIBILITIES = ["PRIVATE", "SHARED"] as const;
 export type QuestionBankVisibility = (typeof QUESTION_BANK_VISIBILITIES)[number];

@@ -69,8 +69,8 @@ export function useStudentDocumentData(input: {
       try {
         const [gradesResult, examResult, legendsResult] = await Promise.all([
           api.get(
-            `/api/students/${studentId}/grades${
-              input.streamEligible ? "?streamEligible=1" : ""
+            `/api/students/${studentId}/grades?streamEligible=${
+              input.streamEligible === false ? "0" : "1"
             }`
           ),
           input.examId

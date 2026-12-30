@@ -47,8 +47,9 @@ export const resultsService = {
         schoolId,
         schoolYearId: { in: yearIds },
         isIncomplete: false,
-        // Unreviewed drafts and returned grades must never drive promotion.
-        status: { notIn: ["DRAFT", "REJECTED"] },
+        // A-27: only accepted/released grades drive promotion; SUBMITTED is
+        // still unreviewed (same statuses as FAMILY_VISIBLE_STATUSES).
+        status: { in: ["ACCEPTED", "RELEASED"] },
       },
     });
 

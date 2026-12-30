@@ -61,6 +61,10 @@ export type ExamResultRow = {
   subjectCount: number;
   /** Subjects that had nothing gradable, or entries still missing a score. */
   incompleteCount: number;
+  /** A-26: whether the family may see this rollup under active releases. */
+  familyVisible?: boolean;
+  /** A-26: watermark of the release state used to compute this row. */
+  releaseWatermark?: string | null;
 };
 
 /** Fallback banding only used when the school has no GradeLegend scales. */
@@ -83,6 +87,9 @@ export function computeExamResults(input: {
   columnsFor: (componentId: string | null) => AssessmentStructureColumn[];
   students: Map<string, ExamResultStudent>;
   scales?: ScoreScale[];
+  /** Students allowed to see the rollup (defaults to all when omitted). */
+  familyVisibleStudents?: Set<string>;
+  releaseWatermark?: string | null;
 }): ExamResultRow[] {
   const scales = input.scales || [];
 
@@ -190,6 +197,12 @@ export function computeExamResults(input: {
       subjects: subjectRows.sort((a, b) => a.subjectName.localeCompare(b.subjectName)),
       subjectCount: subjectRows.length,
       incompleteCount,
+      ...(input.familyVisibleStudents
+        ? { familyVisible: input.familyVisibleStudents.has(studentId) }
+        : {}),
+      ...(input.releaseWatermark !== undefined
+        ? { releaseWatermark: input.releaseWatermark }
+        : {}),
     });
   }
 

@@ -9,6 +9,7 @@ import {
 import { getIdentityUsersByIds, getIdentityUsersByRoles } from "../lib/identityClient";
 import { getClassroomById } from "../lib/classroomClient";
 import { notifyInApp, notifyInAppMany } from "../lib/notifyInApp";
+import { notifyTracked } from "../lib/notificationDelivery";
 import { evaluatePaperStart } from "../lib/paperApproval";
 import {
   assertCanConfigureExamSettings,
@@ -30,10 +31,11 @@ import {
 } from "../lib/questionArchive";
 import { selectExpiredRevisions } from "../lib/revisionRetention";
 import { selectPaperNotice } from "../lib/paperNotices";
+import { EXAM_ROLES } from "../lib/examRoles";
 
 export type { PaperActor } from "../lib/paperAuthority";
 
-const REVIEWER_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
+const REVIEWER_ROLES = [...EXAM_ROLES.paperReview];
 const DELIVERY_MODES = new Set(["ONLINE", "OFFLINE", "HYBRID"]);
 const LEGS = new Set(["ONLINE", "OFFLINE"]);
 
@@ -42,8 +44,18 @@ function httpError(message: string, status: number, code?: string) {
 }
 
 function normalizeMode(raw: unknown, fallback = "ONLINE"): string {
-  const mode = String(raw || fallback).toUpperCase();
-  return DELIVERY_MODES.has(mode) ? mode : fallback;
+  if (raw === undefined || raw === null || raw === "") {
+    const mode = String(fallback).toUpperCase();
+    if (!DELIVERY_MODES.has(mode)) {
+      throw httpError("Invalid delivery mode", 400, "INVALID_DELIVERY_MODE");
+    }
+    return mode;
+  }
+  const mode = String(raw).toUpperCase();
+  if (!DELIVERY_MODES.has(mode)) {
+    throw httpError("Invalid delivery mode", 400, "INVALID_DELIVERY_MODE");
+  }
+  return mode;
 }
 
 async function syncExamDenorm(examId: string, schoolId: string, patch: {
@@ -163,9 +175,11 @@ async function validateContentForMode(
   examId: string,
   schoolId: string,
   mode: string,
-  pkg: { pdfObjectKey: string | null }
+  pkg: { pdfObjectKey: string | null },
+  tx?: any
 ) {
-  const questionCount = await prisma.examQuestion.count({
+  const client = tx || prisma;
+  const questionCount = await client.examQuestion.count({
     where: { examId, schoolId, archivedAt: null },
   });
   const hasPdf = Boolean(pkg.pdfObjectKey);
@@ -184,7 +198,7 @@ async function validateContentForMode(
   if (mode === "HYBRID") {
     // A hybrid student with no roster leg is blocked at attempt start, so an
     // empty roster would approve a paper nobody can sit.
-    const rosterCount = await prisma.examPaperRosterFlag.count({
+    const rosterCount = await client.examPaperRosterFlag.count({
       where: { examId, schoolId },
     });
     if (rosterCount === 0) {
@@ -1367,21 +1381,48 @@ export const examPaperService = {
       );
     }
 
-    const deliveryMode = body.deliveryMode
+    let effectiveMode = body.deliveryMode
       ? normalizeMode(body.deliveryMode, pkg.deliveryMode)
       : pkg.deliveryMode;
-    await validateContentForMode(pkg.examId, schoolId, deliveryMode, pkg);
     const duration =
       body.duration === undefined
         ? undefined
         : Math.max(1, Math.min(600, Math.round(Number(body.duration))));
 
     const updated = await prisma.$transaction(async (tx) => {
+      // A-29: validate the claimed row + the live Exam delivery mode inside
+      // the transaction, not a stale pre-read package snapshot.
+      const live = await tx.examPaperPackage.findFirst({
+        where: { id: packageId, schoolId },
+        select: { status: true, revision: true, pdfObjectKey: true },
+      });
+      const exam = await tx.exam.findFirst({
+        where: { id: pkg.examId, schoolId },
+        select: { deliveryMode: true },
+      });
+      if (!live || live.status !== "SUBMITTED" || live.revision !== pkg.revision) {
+        throw httpError(
+          "This paper changed while you were reviewing it. Refresh and review the latest version.",
+          409,
+          "PAPER_NOT_CURRENT"
+        );
+      }
+      effectiveMode = body.deliveryMode
+        ? normalizeMode(body.deliveryMode, pkg.deliveryMode)
+        : pkg.deliveryMode;
+      if (exam && exam.deliveryMode !== effectiveMode) {
+        throw httpError(
+          `The review delivery mode (${effectiveMode}) does not match the exam's delivery mode (${exam.deliveryMode}). Update the exam before approval.`,
+          409,
+          "DELIVERY_MODE_MISMATCH"
+        );
+      }
+      await validateContentForMode(pkg.examId, schoolId, effectiveMode, live, tx);
       const claimed = await tx.examPaperPackage.updateMany({
         where: { id: packageId, status: "SUBMITTED", revision: pkg.revision },
         data: {
           status: "APPROVED",
-          deliveryMode,
+          deliveryMode: effectiveMode,
           feedback: null,
           reviewedBy: reviewerId,
           reviewedAt: new Date(),
@@ -1408,8 +1449,8 @@ export const examPaperService = {
         where: { id: pkg.examId },
         data: {
           paperStatus: "APPROVED",
-          deliveryMode,
-          isOnline: deliveryMode === "ONLINE" || deliveryMode === "HYBRID",
+          deliveryMode: effectiveMode,
+          isOnline: effectiveMode === "ONLINE" || effectiveMode === "HYBRID",
           ...(duration !== undefined ? { duration } : {}),
         },
       });
@@ -1423,9 +1464,9 @@ export const examPaperService = {
         userId: pkg.authorId,
         eventKey: "EXAM_PAPER_APPROVED",
         title: "Exam paper approved",
-        body: `${pkg.exam.title} is approved for ${deliveryMode.toLowerCase()} delivery`,
+        body: `${pkg.exam.title} is approved for ${effectiveMode.toLowerCase()} delivery`,
         href: `/exams/${pkg.examId}/paper`,
-        meta: { examId: pkg.examId, packageId, deliveryMode },
+        meta: { examId: pkg.examId, packageId, deliveryMode: effectiveMode },
       });
     }
     return serializePackage(updated);
@@ -1724,8 +1765,10 @@ export const examPaperService = {
         });
         if (claimed.count !== 1) continue;
         const reviewers = await getIdentityUsersByRoles(pkg.schoolId, REVIEWER_ROLES);
-        await notifyInAppMany(
-          reviewers.map((u) => ({
+        // A-30 / F-06: bounded batching + delivery status; CAS claim above
+        // still prevents duplicate escalation across replicas.
+        await notifyTracked(
+          reviewers.slice(0, 100).map((u) => ({
             schoolId: pkg.schoolId,
             userId: u.id,
             eventKey: "EXAM_PAPER_REVIEW_OVERDUE",
@@ -1733,6 +1776,8 @@ export const examPaperService = {
             body: `${pkg.exam?.title || "Exam"} has been waiting for review for more than ${slaHours}h`,
             href: `/exam-paper-review`,
             meta: { examId: pkg.examId, packageId: pkg.id },
+            entityType: "EXAM_PAPER_PACKAGE",
+            entityId: pkg.id,
           }))
         );
         sent += 1;
@@ -1750,20 +1795,24 @@ export const examPaperService = {
       });
       if (claimed.count !== 1) continue;
       if (pkg.authorId && pkg.authorId !== "system-migration") {
-        await notifyInApp({
-          schoolId: pkg.schoolId,
-          userId: pkg.authorId,
-          eventKey: "EXAM_PAPER_DEADLINE",
-          title:
-            kind === "DUE_2H" ? "Exam paper due in 2 hours" : "Exam paper due in 24 hours",
-          body: `${pkg.exam?.title || "Exam"} is due ${
-            pkg.exam?.paperDueAt
-              ? new Date(pkg.exam.paperDueAt).toLocaleString()
-              : "soon"
-          }`,
-          href: `/exams/${pkg.examId}/paper`,
-          meta: { examId: pkg.examId, packageId: pkg.id, kind },
-        });
+        await notifyTracked([
+          {
+            schoolId: pkg.schoolId,
+            userId: pkg.authorId,
+            eventKey: "EXAM_PAPER_DEADLINE",
+            title:
+              kind === "DUE_2H" ? "Exam paper due in 2 hours" : "Exam paper due in 24 hours",
+            body: `${pkg.exam?.title || "Exam"} is due ${
+              pkg.exam?.paperDueAt
+                ? new Date(pkg.exam.paperDueAt).toLocaleString()
+                : "soon"
+            }`,
+            href: `/exams/${pkg.examId}/paper`,
+            meta: { examId: pkg.examId, packageId: pkg.id, kind },
+            entityType: "EXAM_PAPER_PACKAGE",
+            entityId: `${pkg.id}:${kind}`,
+          },
+        ]);
       }
       sent += 1;
     }

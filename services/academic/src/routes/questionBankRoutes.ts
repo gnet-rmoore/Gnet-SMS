@@ -11,7 +11,7 @@ import {
 
 const router = express.Router();
 
-const BANK_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
+const BANK_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "TEACHER"];
 
 // Copy exam questions into the school bank. Declared before the `/api/exams/:id`
 // question routes below; the distinct suffix means no collision.

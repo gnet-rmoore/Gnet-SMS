@@ -4,6 +4,7 @@ import { gradeReleaseService } from "../services/gradeReleaseService";
 import { gradesImportService } from "../services/gradesImportService";
 import { gradeChangeRequestService } from "../services/gradeChangeRequestService";
 import { isGradeImportRole } from "../domain/gradeImport";
+import { EXAM_ROLES } from "../lib/examRoles";
 import { actorHasCapability } from "../lib/capabilities";
 import { assertParentLinked } from "../lib/identityClient";
 import {
@@ -168,12 +169,12 @@ export const examController = {
     const { id } = req.params;
     const user = (req as any).user;
 
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
+    if (!EXAM_ROLES.examAdmin.includes(user.role as any)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
     try {
-      const exam = await examService.updateExam(id, req.body, user.id);
+      const exam = await examService.updateExam(id, req.body, { id: user.id, role: user.role });
       res.json(exam);
     } catch (err: any) {
       const status = err?.status || 500;
@@ -188,12 +189,15 @@ export const examController = {
     const { id } = req.params;
     const user = (req as any).user;
 
-    if (!["SCHOOL_ADMIN", "PRINCIPAL", "VPI"].includes(user.role)) {
+    if (!EXAM_ROLES.examAdmin.includes(user.role as any)) {
       return res.status(403).json({ error: "Unauthorized" });
     }
 
     try {
-      const result = await examService.deleteExam(id);
+      const result = await examService.deleteExam(id, {
+        hard: req.query.hard === "true",
+        actorId: user.id,
+      });
       res.json(result);
     } catch (err: any) {
       const status = err?.status || 500;
@@ -530,11 +534,10 @@ export const examController = {
       const grades = await examService.getStudentGrades(studentId, scopeSchoolId, {
         // Staff previews may see approved-but-unreleased marks; families may not.
         includeUnreleased: !["STUDENT", "PARENT"].includes(user.role),
-        // Document pages opt in: stream-scoped subjects for another stream are
-        // omitted from the learner's grade sheet / report card.
+        // F-07: stream eligibility is default-on for grade documents; callers
+        // may explicitly opt out with `?streamEligible=0` or `=false`.
         streamEligible:
-          req.query.streamEligible === "1" ||
-          req.query.streamEligible === "true",
+          req.query.streamEligible !== "0" && req.query.streamEligible !== "false",
       });
       res.json(grades);
     } catch (err: any) {
@@ -914,7 +917,8 @@ export const examController = {
           req.params.id,
           user.schoolId,
           user.id,
-          req.body.proposals || []
+          req.body.proposals || [],
+          { actorId: user.id, actorRole: user.role, overrides: req.body.overrides }
         )
       );
     } catch (err: any) {
@@ -979,7 +983,8 @@ export const examController = {
       const rows = await examScheduleService.setProctors(
         req.params.scheduleId,
         user.schoolId,
-        req.body?.proctors || []
+        req.body?.proctors || [],
+        { actorId: user.id, actorRole: user.role, overrides: req.body?.overrides }
       );
       res.json(rows);
     } catch (err: any) {
@@ -1106,6 +1111,21 @@ export const examController = {
     } catch (err: any) {
       res.status(err.status || 500).json({
         error: err.message || "Failed to revoke admit cards",
+        code: err.code,
+      });
+    }
+  },
+
+  async sendExamAdmitCards(req: Request, res: Response) {
+    try {
+      const user = (req as any).user;
+      const { examScheduleService } = await import("../services/examScheduleService");
+      res.json(
+        await examScheduleService.sendCardNotifications(req.params.scheduleId, user.schoolId)
+      );
+    } catch (err: any) {
+      res.status(err.status || 500).json({
+        error: err.message || "Failed to send admit cards",
         code: err.code,
       });
     }

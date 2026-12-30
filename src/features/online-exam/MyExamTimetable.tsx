@@ -18,6 +18,8 @@ type AdmitCard = {
   status: string;
   checkedInAt: string | null;
   code: string | null;
+  issuedAt: string | null;
+  supersededByCode: string | null;
   codeUsable: boolean;
 };
 
@@ -116,6 +118,7 @@ export default function MyExamTimetable() {
             seatNumber: card.seatNumber,
             venueName: card.venueName || "Venue",
             code: card.code,
+            issuedAt: card.issuedAt,
           },
         ],
         {
@@ -219,6 +222,16 @@ export default function MyExamTimetable() {
                     {card.code && card.codeUsable && (
                       <p className="mt-2 font-mono text-xs text-slate-500">
                         Check-in code: <span className="font-bold text-slate-800">{card.code}</span>
+                      </p>
+                    )}
+                    {card.supersededByCode && (
+                      <p className="mt-1 text-xs text-amber-700">
+                        Replaced by a newer issue; print the current card for check-in.
+                      </p>
+                    )}
+                    {card.issuedAt && (
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Issued {new Date(card.issuedAt).toLocaleString()}
                       </p>
                     )}
                   </div>

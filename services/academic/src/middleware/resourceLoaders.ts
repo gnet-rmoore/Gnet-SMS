@@ -79,6 +79,21 @@ export const resourceLoaders = {
     });
     return row?.schoolId;
   },
+  /** A-31: tenant guard for admit-card verify/check-in by bearer code. */
+  examAdmitCard: async (req: any) => {
+    const row = await prisma.examSeatAllocation.findFirst({
+      where: { admitCardCode: req.params.code },
+      select: { schoolId: true },
+    });
+    return row?.schoolId;
+  },
+  gradeSheetVerification: async (req: any) => {
+    const row = await prisma.gradeSheetVerification.findUnique({
+      where: { code: req.params.code },
+      select: { schoolId: true },
+    });
+    return row?.schoolId;
+  },
   gradeEntry: async (req: any) => {
     const row = await prisma.gradeEntry.findUnique({
       where: { id: req.params.id },

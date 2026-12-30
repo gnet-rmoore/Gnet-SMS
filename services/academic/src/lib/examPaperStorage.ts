@@ -174,6 +174,40 @@ export async function verifyExamPaperObject(
   }
 }
 
+/** A-28: store a versioned rendered document PDF in the same object bucket. */
+export async function putExamObject(
+  storageKey: string,
+  data: Buffer,
+  contentType = "application/pdf"
+): Promise<boolean> {
+  const s3 = getClient();
+  if (!s3 || !storageKey) return false;
+  await ensureBucket(s3);
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: BUCKET,
+      Key: storageKey,
+      Body: data,
+      ContentType: contentType,
+    })
+  );
+  return true;
+}
+
+/** A-28: read a stored document PDF for a release-gated download. */
+export async function getExamObject(storageKey: string): Promise<Buffer | null> {
+  const s3 = getClient();
+  if (!s3 || !storageKey) return null;
+  await ensureBucket(s3);
+  try {
+    const result = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: storageKey }));
+    return await streamToBuffer(result.Body);
+  } catch (err: any) {
+    if (err?.$metadata?.httpStatusCode === 404 || err?.name === "NoSuchKey") return null;
+    throw err;
+  }
+}
+
 /** Best-effort object deletion (clear/replace). Never blocks the DB update. */
 export async function deleteExamPaperObject(storageKey: string | null | undefined) {
   const s3 = getClient();

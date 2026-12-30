@@ -3,8 +3,11 @@ import { getClassroomsByMember, getClassroomById, getClassroomMembers, listClass
 import {
   getIdentityUsersByIds,
   getSchoolGradebookConfig,
+  getSchoolLocality,
   getSchoolStreamSettings,
 } from "../lib/identityClient";
+import { nextZonedMidnight, safeTimeZone, zonedParts, zonedTimeToUtc } from "../lib/zonedTime";
+import { examScheduleService } from "./examScheduleService";
 import {
   assertStudentInClass,
   assertTeacherClassAccess,
@@ -49,6 +52,71 @@ import { submissionLockKey } from "../lib/submissionLock";
 import { invalidateGradeReviewReports } from "./gradeReviewReportService";
 
 const REVIEW_STATUSES = new Set(["ACCEPTED", "REJECTED"]);
+const DELIVERY_MODES = new Set(["ONLINE", "OFFLINE", "HYBRID"]);
+
+function examError(message: string, status: number, code?: string) {
+  return Object.assign(new Error(message), { status, code });
+}
+
+function parseDeliveryMode(raw: unknown, fallback?: string | null): string {
+  if (raw === undefined || raw === null || raw === "") {
+    const mode = String(fallback || "ONLINE").toUpperCase();
+    if (!DELIVERY_MODES.has(mode)) {
+      throw examError("Invalid delivery mode", 400, "INVALID_DELIVERY_MODE");
+    }
+    return mode;
+  }
+  const mode = String(raw).toUpperCase();
+  if (!DELIVERY_MODES.has(mode)) {
+    throw examError("Invalid delivery mode", 400, "INVALID_DELIVERY_MODE");
+  }
+  return mode;
+}
+
+/**
+ * End of the calendar day containing `value` in the school's timezone (A-12).
+ * Accepts YYYY-MM-DD dates or full ISO instants; never uses server-local hours.
+ */
+async function endOfSchoolLocalDay(schoolId: string, value: Date | string): Promise<Date> {
+  const locality = await getSchoolLocality(schoolId).catch(() => null);
+  const timeZone = safeTimeZone(locality?.timezone);
+  let parts: { year: number; month: number; day: number };
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    const [year, month, day] = value.trim().split("-").map(Number);
+    parts = { year, month, day };
+  } else {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return date;
+    parts = zonedParts(date, timeZone);
+  }
+  const midnight = zonedTimeToUtc({ ...parts, hour: 0, minute: 0 }, timeZone);
+  return new Date(nextZonedMidnight(midnight, timeZone).getTime() - 1);
+}
+
+function parseAvailabilityWindow(data: any, existing: any) {
+  const start =
+    data.schedulingWindowStartAt === undefined
+      ? (existing as any)?.schedulingWindowStartAt ?? null
+      : data.schedulingWindowStartAt
+        ? new Date(data.schedulingWindowStartAt)
+        : null;
+  const end =
+    data.schedulingWindowEndAt === undefined
+      ? (existing as any)?.schedulingWindowEndAt ?? null
+      : data.schedulingWindowEndAt
+        ? new Date(data.schedulingWindowEndAt)
+        : null;
+  if (
+    (start && Number.isNaN(start.getTime())) ||
+    (end && Number.isNaN(end.getTime()))
+  ) {
+    throw examError("Invalid scheduling availability window", 400);
+  }
+  if (start && end && end.getTime() < start.getTime()) {
+    throw examError("Availability window end must be on or after start", 400);
+  }
+  return { schedulingWindowStartAt: start, schedulingWindowEndAt: end };
+}
 
 /** Short TTL cache for the untouched-assessment scan (per school + teacher). */
 const UNTOUCHED_TTL_MS = 60_000;
@@ -1310,7 +1378,7 @@ export const examService = {
     const pageSize = Math.min(100, Math.max(1, Number(query?.pageSize) || 50));
     const now = new Date();
 
-    const where: any = { schoolId };
+    const where: any = { schoolId, archivedAt: null };
     const q = query?.q?.trim();
     if (q) {
       where.title = { contains: q, mode: "insensitive" };
@@ -1474,8 +1542,7 @@ export const examService = {
 
     if (component) {
       const periodStart = new Date(component.period.startDate);
-      const periodEnd = new Date(component.period.endDate);
-      periodEnd.setHours(23, 59, 59, 999);
+      const periodEnd = await endOfSchoolLocalDay(schoolId, component.period.endDate);
       if (startDate < periodStart || endDate > periodEnd) {
         throw Object.assign(
           new Error(
@@ -1494,16 +1561,18 @@ export const examService = {
       throw Object.assign(new Error("Duration must be at least 1 minute"), { status: 400 });
     }
 
-    const deliveryModeRaw = String(data.deliveryMode || "ONLINE").toUpperCase();
-    const deliveryMode = ["ONLINE", "OFFLINE", "HYBRID"].includes(deliveryModeRaw)
-      ? deliveryModeRaw
-      : "ONLINE";
+    const deliveryMode = parseDeliveryMode(data.deliveryMode, "ONLINE");
 
     let paperDueAt: Date | null = null;
     if (data.paperDueAt) {
-      paperDueAt = new Date(data.paperDueAt);
+      // The UI sends a date-only deadline; resolve end-of-day in the school's
+      // timezone, never in the browser's or server's local zone (A-12).
+      paperDueAt = await endOfSchoolLocalDay(schoolId, data.paperDueAt);
       if (Number.isNaN(paperDueAt.getTime())) {
         throw Object.assign(new Error("Invalid paper deadline"), { status: 400 });
+      }
+      if (paperDueAt.getTime() < Date.now()) {
+        throw examError("Paper deadline cannot be in the past", 400, "PAST_PAPER_DEADLINE");
       }
       if (paperDueAt > startDate) {
         throw Object.assign(
@@ -1543,25 +1612,7 @@ export const examService = {
       );
     }
 
-    const schedulingWindowStartAt = data.schedulingWindowStartAt
-      ? new Date(data.schedulingWindowStartAt)
-      : null;
-    const schedulingWindowEndAt = data.schedulingWindowEndAt
-      ? new Date(data.schedulingWindowEndAt)
-      : null;
-    if (
-      (data.schedulingWindowStartAt && Number.isNaN((schedulingWindowStartAt as Date).getTime())) ||
-      (data.schedulingWindowEndAt && Number.isNaN((schedulingWindowEndAt as Date).getTime()))
-    ) {
-      throw Object.assign(new Error("Invalid scheduling availability window"), { status: 400 });
-    }
-    if (
-      schedulingWindowStartAt &&
-      schedulingWindowEndAt &&
-      schedulingWindowEndAt < schedulingWindowStartAt
-    ) {
-      throw Object.assign(new Error("Availability window end must be on or after start"), { status: 400 });
-    }
+    const { schedulingWindowStartAt, schedulingWindowEndAt } = parseAvailabilityWindow(data, null);
 
     const exam = await prisma.exam.create({
       data: {
@@ -1596,7 +1647,13 @@ export const examService = {
     return exam;
   },
 
-  async updateExam(id: string, data: any, actorId?: string) {
+  async updateExam(
+    id: string,
+    data: any,
+    actor?: { id?: string; role?: string } | string
+  ) {
+    const actorId = typeof actor === "string" ? actor : actor?.id;
+    const actorRole = typeof actor === "string" ? undefined : actor?.role;
     const existing = await prisma.exam.findUnique({ where: { id } });
     if (!existing) {
       throw Object.assign(new Error("Exam not found"), { status: 404 });
@@ -1609,7 +1666,7 @@ export const examService = {
 
     const startDate = new Date(data.startDate ?? existing.startDate.toISOString());
     const endDate = new Date(data.endDate ?? existing.endDate.toISOString());
-    const gradeSubmissionDeadline = new Date(
+    let gradeSubmissionDeadline = new Date(
       data.gradeSubmissionDeadline ?? existing.gradeSubmissionDeadline.toISOString()
     );
     if (
@@ -1645,8 +1702,7 @@ export const examService = {
         );
       }
       const periodStart = new Date(component.period.startDate);
-      const periodEnd = new Date(component.period.endDate);
-      periodEnd.setHours(23, 59, 59, 999);
+      const periodEnd = await endOfSchoolLocalDay(existing.schoolId, component.period.endDate);
       if (startDate < periodStart || endDate > periodEnd) {
         throw Object.assign(
           new Error(
@@ -1667,9 +1723,12 @@ export const examService = {
       if (data.paperDueAt === null || data.paperDueAt === "") {
         paperDueAt = null;
       } else {
-        paperDueAt = new Date(data.paperDueAt);
+        paperDueAt = await endOfSchoolLocalDay(existing.schoolId, data.paperDueAt);
         if (Number.isNaN(paperDueAt.getTime())) {
           throw Object.assign(new Error("Invalid paper deadline"), { status: 400 });
+        }
+        if (paperDueAt.getTime() < Date.now()) {
+          throw examError("Paper deadline cannot be in the past", 400, "PAST_PAPER_DEADLINE");
         }
       }
     }
@@ -1680,10 +1739,7 @@ export const examService = {
       );
     }
 
-    const deliveryModeRaw = String(data.deliveryMode || existing.deliveryMode || "ONLINE").toUpperCase();
-    const deliveryMode = ["ONLINE", "OFFLINE", "HYBRID"].includes(deliveryModeRaw)
-      ? deliveryModeRaw
-      : existing.deliveryMode || "ONLINE";
+    const deliveryMode = parseDeliveryMode(data.deliveryMode, existing.deliveryMode);
 
     const isOnline = ["ONLINE", "HYBRID"].includes(deliveryMode);
 
@@ -1727,10 +1783,14 @@ export const examService = {
         { status: 409, code: "GRADES_RELEASED" }
       );
     }
-    if (deliveryMode !== existing.deliveryMode && existing.paperStatus === "APPROVED") {
-      throw Object.assign(
-        new Error("The paper is approved for the current delivery mode; return it for review before changing it"),
-        { status: 409, code: "PAPER_REVIEW_REQUIRED" }
+    if (
+      deliveryMode !== existing.deliveryMode &&
+      ["SUBMITTED", "APPROVED"].includes(existing.paperStatus)
+    ) {
+      throw examError(
+        "The paper is submitted or approved for the current delivery mode; return it for review before changing it",
+        409,
+        "PAPER_REVIEW_REQUIRED"
       );
     }
     if (windowChanged) {
@@ -1745,31 +1805,7 @@ export const examService = {
       }
     }
 
-    const schedulingWindowStartAt =
-      data.schedulingWindowStartAt === undefined
-        ? (existing as any).schedulingWindowStartAt
-        : data.schedulingWindowStartAt
-          ? new Date(data.schedulingWindowStartAt)
-          : null;
-    const schedulingWindowEndAt =
-      data.schedulingWindowEndAt === undefined
-        ? (existing as any).schedulingWindowEndAt
-        : data.schedulingWindowEndAt
-          ? new Date(data.schedulingWindowEndAt)
-          : null;
-    if (
-      (data.schedulingWindowStartAt && Number.isNaN((schedulingWindowStartAt as Date).getTime())) ||
-      (data.schedulingWindowEndAt && Number.isNaN((schedulingWindowEndAt as Date).getTime()))
-    ) {
-      throw Object.assign(new Error("Invalid scheduling availability window"), { status: 400 });
-    }
-    if (
-      schedulingWindowStartAt &&
-      schedulingWindowEndAt &&
-      new Date(schedulingWindowEndAt).getTime() < new Date(schedulingWindowStartAt).getTime()
-    ) {
-      throw Object.assign(new Error("Availability window end must be on or after start"), { status: 400 });
-    }
+    const { schedulingWindowStartAt, schedulingWindowEndAt } = parseAvailabilityWindow(data, existing);
 
     // A completed exam may still have its deadline extended (late submissions
     // must stay reviewable), but nothing structural may change. Check this
@@ -1804,7 +1840,80 @@ export const examService = {
     const deadlineChanged =
       gradeSubmissionDeadline.getTime() !== existing.gradeSubmissionDeadline.getTime();
 
-    const exam = await prisma.$transaction(async (tx) => {
+    // A-01: never mutate sittings blindly. Validate (and reconcile) the single
+    // sitting through the schedule service before persisting the exam-level edit,
+    // so conflicts, availability windows, proctor/roster rules and card state
+    // are all enforced. Multi-sitting exams require explicit per-sitting edits.
+    const seatingChanged =
+      startDate.getTime() !== existing.startDate.getTime() ||
+      endDate.getTime() !== existing.endDate.getTime() ||
+      (classId ?? null) !== (existing.classId ?? null) ||
+      deliveryMode !== existing.deliveryMode ||
+      Math.round(duration) !== existing.duration ||
+      time(schedulingWindowStartAt) !== time((existing as any).schedulingWindowStartAt) ||
+      time(schedulingWindowEndAt) !== time((existing as any).schedulingWindowEndAt);
+    const sittings = seatingChanged
+      ? await prisma.examSchedule.findMany({
+          where: { examId: id, schoolId: existing.schoolId },
+          select: { id: true, startAt: true, endAt: true, classId: true },
+        })
+      : [];
+    let reconciledScheduleId: string | null = null;
+    let previousSchedule: { startAt: Date; endAt: Date; classId: string | null } | null = null;
+    if (seatingChanged && sittings.length > 1) {
+      throw examError(
+        "This exam has multiple sittings; edit each sitting through the schedule API instead of changing exam dates",
+        409,
+        "MULTI_SITTING_DATE_EDIT"
+      );
+    }
+    if (seatingChanged && sittings.length === 1) {
+      const sitting = sittings[0];
+      previousSchedule = {
+        startAt: sitting.startAt,
+        endAt: sitting.endAt,
+        classId: sitting.classId,
+      };
+      await examScheduleService.updateFor(sitting.id, existing.schoolId, {
+        startAt: startDate,
+        endAt: endDate,
+        classId,
+        actorId,
+        actorRole,
+        examWindow: {
+          schedulingWindowStartAt,
+          schedulingWindowEndAt,
+          duration: Math.round(duration),
+          deliveryMode,
+        },
+      });
+      // `updateFor` -> `syncExamWindow` may widen the grade deadline so it
+      // stays after a later exam end. Never revert that automatic widening.
+      if (data.gradeSubmissionDeadline === undefined) {
+        const synced = await prisma.exam.findUnique({
+          where: { id },
+          select: { gradeSubmissionDeadline: true },
+        });
+        if (synced && synced.gradeSubmissionDeadline > gradeSubmissionDeadline) {
+          gradeSubmissionDeadline = synced.gradeSubmissionDeadline;
+        }
+      }
+      reconciledScheduleId = sitting.id;
+      // Cards bound to the old window must be invalidated and reissued.
+      const issuedCards = await prisma.examSeatAllocation.count({
+        where: { examScheduleId: sitting.id, schoolId: existing.schoolId, status: "ISSUED" },
+      });
+      if (issuedCards > 0) {
+        await examScheduleService.revokeCards(sitting.id, existing.schoolId, actorId || "system", {
+          all: true,
+          reason: "Exam sitting window changed; cards must be reissued",
+        });
+      }
+    }
+
+    let exam: any;
+    try {
+      exam = await prisma.$transaction(async (tx) => {
       const updated = await tx.exam.update({
         where: { id },
         data: {
@@ -1850,48 +1959,102 @@ export const examService = {
       }
       return updated;
     });
-
-    // Keep the single default schedule in step with a direct date edit.
-    // Multi-sitting schedules are managed explicitly via the schedule API.
-    const scheduleCount = await prisma.examSchedule.count({ where: { examId: id, schoolId: existing.schoolId } });
-    if (scheduleCount === 1) {
-      await prisma.examSchedule.updateMany({
-        where: { examId: id, schoolId: existing.schoolId },
-        data: { startAt: startDate, endAt: endDate, classId },
-      });
+    } catch (error) {
+      // Roll back the reconciled sitting if the exam update failed, then
+      // re-derive the exam envelope from the restored sitting.
+      if (reconciledScheduleId && previousSchedule) {
+        await prisma.examSchedule.updateMany({
+          where: { id: reconciledScheduleId, schoolId: existing.schoolId },
+          data: previousSchedule,
+        }).catch(() => {});
+        await examScheduleService.syncExamWindow(id, existing.schoolId).catch(() => {});
+      }
+      throw error;
     }
 
     return exam;
   },
 
-  async deleteExam(id: string) {
+  /**
+   * A-10 / F-01: deleting an exam is a soft archive by default so printed QR
+   * gradesheet codes, admission audits and papers keep their references. An
+   * explicit hard delete is only permitted when no dependent artifacts exist.
+   */
+  async deleteExam(
+    id: string,
+    opts?: { hard?: boolean; actorId?: string }
+  ) {
     try {
       return await prisma.$transaction(async (tx) => {
         const exam = await tx.exam.findUnique({
           where: { id },
           select: {
             id: true,
-            _count: { select: { gradeEntries: true, attempts: true } },
+            schoolId: true,
+            archivedAt: true,
+            _count: { select: { gradeEntries: true, attempts: true, admissionAudits: true } },
           },
         });
         if (!exam) {
           throw Object.assign(new Error("Exam not found"), { status: 404 });
         }
-        if (exam._count.gradeEntries > 0) {
-          throw Object.assign(
-            new Error("This exam has grade entries and cannot be deleted. Remove its grades first."),
-            { status: 409 }
-          );
+        if (!opts?.hard) {
+          await tx.exam.update({
+            where: { id },
+            data: { archivedAt: new Date(), archivedById: opts?.actorId || null },
+          });
+          return { id, archived: true, hardDeleted: false };
         }
-        if (exam._count.attempts > 0) {
+
+        // Every artifact that references examId without a cascade (or whose
+        // cascading removal would destroy audit history) blocks a hard delete.
+        const db = tx as any;
+        const [
+          qrCodes,
+          qrArtifacts,
+          appeals,
+          correctionRequests,
+          attemptActions,
+          answerMarks,
+          proctorAudits,
+          liveEvents,
+        ] = await Promise.all([
+          db.gradeSheetVerification.count({ where: { examId: id } }),
+          db.gradeSheetArtifact.count({ where: { examId: id } }),
+          db.examScoreAppeal.count({ where: { examId: id } }),
+          db.examSittingCorrectionRequest.count({ where: { examId: id } }),
+          db.examAttemptActionAudit.count({ where: { examId: id } }),
+          db.examAnswerMarkAudit.count({ where: { examId: id } }),
+          db.examProctorAudit.count({
+            where: { schedule: { examId: id } },
+          }),
+          db.examLiveEventOutbox.count({ where: { examId: id } }),
+        ]);
+        const blockers: Record<string, number> = {
+          gradeEntries: exam._count.gradeEntries,
+          attempts: exam._count.attempts,
+          gradeSheetVerifications: qrCodes,
+          gradeSheetArtifacts: qrArtifacts,
+          scoreAppeals: appeals,
+          sittingCorrectionRequests: correctionRequests,
+          attemptActionAudits: attemptActions,
+          answerMarkAudits: answerMarks,
+          proctorAudits,
+          liveEvents,
+          admissionAudits: exam._count.admissionAudits,
+        };
+        const nonZero = Object.entries(blockers).filter(([, count]) => count > 0);
+        if (nonZero.length) {
           throw Object.assign(
-            new Error("This exam has student attempts and cannot be deleted."),
-            { status: 409 }
+            new Error(
+              `This exam has dependent records (${nonZero.map(([k, v]) => `${k}: ${v}`).join(", ")}) and cannot be permanently deleted. Archive it instead.`
+            ),
+            { status: 409, code: "EXAM_HAS_DEPENDENTS", details: Object.fromEntries(nonZero) }
           );
         }
         // Schedules, questions, paper packages and seat allocations cascade.
         await tx.exam.delete({ where: { id } });
-        return { id };
+        return { id, archived: false, hardDeleted: true };
       });
     } catch (err: any) {
       // Concurrent delete between the guard and the delete itself.
@@ -3826,10 +3989,12 @@ export const examService = {
       throw Object.assign(new Error("Exam not found"), { status: 404 });
     }
 
+    // A-26: explicit tenant predicate and both accepted/released statuses.
     const grades = await prisma.gradeEntry.findMany({
       where: {
         examId,
-        status: "ACCEPTED",
+        schoolId: exam.schoolId,
+        status: { in: ["ACCEPTED", "RELEASED"] },
         ...(options.examComponentId
           ? { examComponentId: options.examComponentId }
           : {}),
@@ -3892,6 +4057,47 @@ export const examService = {
       return columns;
     };
 
+    // A-26: release-aware family visibility + deterministic release watermark
+    // so two calls with identical releases produce an identical result.
+    const studentIds = [...new Set(grades.map((grade) => grade.studentId))];
+    const releases = await gradeReleaseService.releasesForStudents(
+      studentIds,
+      exam.schoolId
+    );
+    const periodByComponent = new Map(
+      (await prisma.examComponent.findMany({
+        where: { id: { in: componentIds }, schoolId: exam.schoolId },
+        select: { id: true, periodId: true },
+      })).map((component) => [component.id, component.periodId])
+    );
+    const familyVisibleStudents = new Set<string>();
+    for (const grade of grades) {
+      if (
+        isGradeVisibleToFamily(
+          {
+            studentId: grade.studentId,
+            schoolId: exam.schoolId,
+            classId: grade.classId ?? exam.classId,
+            subjectId: grade.subjectId ?? exam.subjectId,
+            examId: exam.id,
+            examComponentId: grade.examComponentId,
+            periodId: grade.examComponentId
+              ? periodByComponent.get(grade.examComponentId) ?? null
+              : null,
+            status: grade.status,
+          },
+          releases
+        )
+      ) {
+        familyVisibleStudents.add(grade.studentId);
+      }
+    }
+    const releaseWatermark =
+      releases
+        .map((release: any) => `${release.id}:${new Date(release.updatedAt).getTime()}`)
+        .sort()
+        .join("|") || "none";
+
     return computeExamResults({
       entries: grades.map((grade) => ({
         ...grade,
@@ -3910,6 +4116,8 @@ export const examService = {
         ])
       ),
       scales,
+      familyVisibleStudents,
+      releaseWatermark,
     });
   },
 };

@@ -17,8 +17,10 @@ import {
 
 const router = express.Router();
 
-const WRITE = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
-const REVIEW = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
+import { EXAM_ROLES } from "../lib/examRoles";
+
+const WRITE = [...EXAM_ROLES.examWrite];
+const REVIEW = [...EXAM_ROLES.paperReview];
 
 router.get(
   "/api/schools/:schoolId/exam-papers/pending",

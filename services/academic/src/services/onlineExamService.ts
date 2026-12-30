@@ -108,6 +108,9 @@ import {
 } from "../lib/examShuffle";
 import { buildAttemptExportCsv } from "../lib/attemptExport";
 import { attemptForViewer, canSeeAttemptScore, redactQuestionKeys } from "../lib/resultsVisibility";
+import { isGradeVisibleToFamily } from "../lib/gradeVisibility";
+import { EXAM_ROLES } from "../lib/examRoles";
+import { gradeReleaseService } from "./gradeReleaseService";
 
 export type ExamAuthorActor = { id: string; role: string };
 
@@ -406,7 +409,9 @@ async function assertAttemptSession(
   const decision = evaluateAttemptSession({
     attemptSessionId: attempt.sessionId,
     providedSessionId: client?.sessionId,
-    enforce: process.env.EXAM_ATTEMPT_SESSION_ENABLED === "true",
+    // A-19: enforce attempt-session binding by default; opt out only with an
+    // explicit EXAM_ATTEMPT_SESSION_ENABLED=false for legacy pilots.
+    enforce: process.env.EXAM_ATTEMPT_SESSION_ENABLED !== "false",
   });
   // Explicit comparison: truthiness narrowing is disabled without strictNullChecks.
   if (decision.ok === true) return;
@@ -653,11 +658,42 @@ async function finalizeAttempt(
         : status === "EXPIRED"
           ? "Exam time expired"
           : "Exam submitted";
-    // Summary only: never put a score in a parent notification before the
-    // school releases results. Per-school opt-out is the existing
-    // ONLINE_EXAM_SUBMITTED notification preference (F-04).
-    const resultsReleased = Boolean(attempt.exam.isGradesReleased);
-    const body = resultsReleased
+    // A-08: a parent notification may include a score only when BOTH the
+    // attempt-score rule and the grade-scope release resolver allow it.
+    // `isGradesReleased` alone leaks scores to excluded students or scopes.
+    const scoreAllowed = canSeeAttemptScore({
+      status: attempt.status,
+      showResultsImmediately: attempt.exam.showResultsImmediately,
+      isGradesReleased: attempt.exam.isGradesReleased,
+      viewerRole: "PARENT",
+    });
+    let familyCanSeeScore = false;
+    if (scoreAllowed) {
+      const [releases, gradeRow] = await Promise.all([
+        gradeReleaseService.releasesForStudent(attempt.studentId, attempt.schoolId),
+        prisma.gradeEntry.findFirst({
+          where: {
+            schoolId: attempt.schoolId,
+            studentId: attempt.studentId,
+            examId: attempt.examId,
+          },
+          select: { status: true, classId: true, subjectId: true, examComponentId: true },
+        }),
+      ]);
+      familyCanSeeScore = isGradeVisibleToFamily(
+        {
+          studentId: attempt.studentId,
+          schoolId: attempt.schoolId,
+          classId: gradeRow?.classId ?? attempt.exam.classId,
+          subjectId: gradeRow?.subjectId ?? attempt.exam.subjectId,
+          examId: attempt.examId,
+          examComponentId: gradeRow?.examComponentId ?? attempt.exam.examComponentId,
+          status: gradeRow?.status ?? "ACCEPTED",
+        },
+        releases
+      );
+    }
+    const body = familyCanSeeScore
       ? `${attempt.exam.title}: ${summary.score}/${summary.maxScore} (passed ${summary.passedCount}, missed ${summary.missedCount})`
       : `${attempt.exam.title}: the attempt was submitted. The score appears after the school releases results.`;
     await notifyInAppMany(
@@ -1125,6 +1161,49 @@ async function recomputeAttemptTotals(attemptId: string) {
   const totals = await computeAttemptTotals(attemptId);
   await prisma.examAttempt.update({ where: { id: attemptId }, data: totals });
   return totals;
+}
+
+/**
+ * A-09: only the sitting's assigned invigilator/proctor, or a school exam
+ * administrator, may force-submit or extend a student's attempt. Any staff
+ * member with the generic exam-write role is not enough.
+ */
+async function assertProctorMayManageAttempt(
+  attempt: { id: string; examId: string; schoolId: string; studentId: string; examScheduleId?: string | null },
+  schoolId: string,
+  actor?: { id: string; role?: string }
+) {
+  if (!actor) {
+    throw httpError("Proctor assignment is required for this action", 403, "PROCTOR_ASSIGNMENT_REQUIRED");
+  }
+  const isAdmin =
+    EXAM_ROLES.examAdmin.includes(actor.role as any) || actor.role === "SUPER_ADMIN";
+  if (isAdmin) return;
+  const scheduleId =
+    attempt.examScheduleId ||
+    (
+      await prisma.examSeatAllocation.findFirst({
+        where: { examId: attempt.examId, studentId: attempt.studentId, examScheduleId: { not: null } },
+        select: { examScheduleId: true },
+        orderBy: { updatedAt: "desc" },
+      })
+    )?.examScheduleId;
+  if (!scheduleId) {
+    throw httpError("No proctor assignment found for this attempt", 403, "PROCTOR_ASSIGNMENT_REQUIRED");
+  }
+  const [schedule, assignment] = await Promise.all([
+    prisma.examSchedule.findFirst({
+      where: { id: scheduleId, schoolId },
+      select: { invigilatorId: true },
+    }),
+    prisma.examProctorAssignment.findFirst({
+      where: { examScheduleId: scheduleId, schoolId, userId: actor.id },
+      select: { id: true },
+    }),
+  ]);
+  if (!schedule || (schedule.invigilatorId !== actor.id && !assignment)) {
+    throw httpError("You are not assigned to this student's sitting", 403, "PROCTOR_ASSIGNMENT_REQUIRED");
+  }
 }
 
 export const onlineExamService = {
@@ -2287,26 +2366,51 @@ export const onlineExamService = {
   },
 
   /** Proctor force-submit (audited in submitReason). */
-  async forceSubmitAttempt(attemptId: string, schoolId: string, proctorId: string) {
+  async forceSubmitAttempt(
+    attemptId: string,
+    schoolId: string,
+    proctorId: string,
+    actor?: { id: string; role?: string }
+  ) {
     const attempt = await prisma.examAttempt.findUnique({ where: { id: attemptId } });
     if (!attempt || attempt.schoolId !== schoolId) throw httpError("Attempt not found", 404);
+    await assertProctorMayManageAttempt(attempt, schoolId, actor || { id: proctorId });
     if (attempt.status !== "IN_PROGRESS") {
       return { ok: true, status: attempt.status };
     }
     await finalizeAttempt(attemptId, `FORCE_SUBMITTED_BY:${proctorId}`, "AUTO_SUBMITTED");
+    await (prisma as any).examAttemptActionAudit.create({
+      data: {
+        schoolId,
+        examId: attempt.examId,
+        attemptId,
+        actorId: proctorId,
+        action: "FORCE_SUBMIT",
+        metadata: JSON.stringify({ previousStatus: attempt.status }),
+      },
+    }).catch(() => undefined);
     emitLiveExamEvent({
       type: "attempt.force_submitted",
-      payload: { examId: attempt.examId, attemptId, at: new Date() },
+      payload: { examId: attempt.examId, attemptId, at: new Date(), actorId: proctorId },
     });
     return { ok: true, status: "AUTO_SUBMITTED" };
   },
 
   /** Proctor time extension (audited). Caps a single extension to 180 minutes. */
-  async extendAttemptTime(attemptId: string, schoolId: string, extraMinutes: number) {
+  async extendAttemptTime(
+    attemptId: string,
+    schoolId: string,
+    extraMinutes: number,
+    actor?: { id: string; role?: string },
+    reason?: string
+  ) {
     const attempt = await prisma.examAttempt.findUnique({ where: { id: attemptId } });
     if (!attempt || attempt.schoolId !== schoolId) throw httpError("Attempt not found", 404);
+    await assertProctorMayManageAttempt(attempt, schoolId, actor);
     if (attempt.status !== "IN_PROGRESS") throw httpError("Attempt is not in progress", 409);
     const minutes = Math.max(1, Math.min(180, Math.trunc(Number(extraMinutes) || 0)));
+    const actorId = actor?.id || "system";
+    const cleanReason = String(reason || "").trim().slice(0, 1000) || null;
 
     // Never extend past the student's sitting or the exam window: the extra
     // time must not let answers continue after the exam is over. The attempt
@@ -2319,30 +2423,68 @@ export const onlineExamService = {
       attempt.examScheduleId
         ? prisma.examSchedule.findUnique({
             where: { id: attempt.examScheduleId },
-            select: { endAt: true },
+            select: { id: true, endAt: true },
           })
         : prisma.examSeatAllocation.findFirst({
             where: { examId: attempt.examId, studentId: attempt.studentId, examScheduleId: { not: null } },
-            select: { schedule: { select: { endAt: true } } },
+            select: { examScheduleId: true, schedule: { select: { endAt: true } } },
             orderBy: { updatedAt: "desc" },
           }),
     ]) as any[];
+    const sittingId = attempt.examScheduleId || sitting?.examScheduleId || null;
     const sittingEndAt = attempt.examScheduleId
       ? sitting?.endAt
       : sitting?.schedule?.endAt;
+    const now = new Date();
     const { endsAt, closed } = resolveExtensionEnd({
       currentEndsAt: attempt.endsAt,
-      now: new Date(),
+      now,
       extraMinutes: minutes,
       caps: [exam?.endDate, sittingEndAt],
     });
     if (closed) {
       throw httpError("The sitting window has no time left to extend", 409, "WINDOW_CLOSED");
     }
-    await prisma.examAttempt.update({ where: { id: attemptId }, data: { endsAt } });
+    // A-09: an extension must not collide with the student's next sitting.
+    const nextSitting = await prisma.examSeatAllocation.findFirst({
+      where: {
+        schoolId,
+        studentId: attempt.studentId,
+        examScheduleId: { not: sittingId },
+        schedule: {
+          startAt: { lt: endsAt },
+          endAt: { gt: now },
+        },
+      },
+      select: { schedule: { select: { startAt: true, endAt: true, examId: true } } },
+    });
+    if (nextSitting) {
+      throw httpError(
+        "This extension overlaps another scheduled sitting for the student",
+        409,
+        "NEXT_SITTING_OVERLAP"
+      );
+    }
+    // A-22: persist who extended, by how much, and why in the same transaction.
+    await prisma.$transaction(async (tx) => {
+      await tx.examAttempt.update({ where: { id: attemptId }, data: { endsAt } });
+      await (tx as any).examAttemptActionAudit.create({
+        data: {
+          schoolId,
+          examId: attempt.examId,
+          attemptId,
+          actorId,
+          action: "EXTEND_TIME",
+          beforeEndsAt: attempt.endsAt,
+          afterEndsAt: endsAt,
+          extraMinutes: minutes,
+          reason: cleanReason,
+        },
+      });
+    });
     emitLiveExamEvent({
       type: "attempt.extended",
-      payload: { examId: attempt.examId, attemptId, endsAt, extraMinutes: minutes },
+      payload: { examId: attempt.examId, attemptId, endsAt, extraMinutes: minutes, actorId },
     });
     return { ok: true, endsAt, extraMinutes: minutes };
   },
@@ -2704,7 +2846,9 @@ export const onlineExamService = {
     attemptId: string,
     questionId: string,
     schoolId: string,
-    pointsAwarded: number | null
+    pointsAwarded: number | null,
+    actor?: { id: string; role?: string },
+    reason?: string
   ) {
     const attempt = await prisma.examAttempt.findUnique({ where: { id: attemptId } });
     if (!attempt || attempt.schoolId !== schoolId) throw httpError("Attempt not found", 404);
@@ -2771,10 +2915,42 @@ export const onlineExamService = {
       : Math.max(0, Math.min(max, Number(pointsAwarded) || 0));
     const isCorrect = pendingReset ? null : max > 0 && points === max;
 
-    await prisma.examAnswer.upsert({
+    const previous = await prisma.examAnswer.findUnique({
       where: { attemptId_questionId: { attemptId, questionId } },
-      update: { pointsAwarded: points, isCorrect },
-      create: { attemptId, questionId, schoolId, pointsAwarded: points, isCorrect },
+      select: { pointsAwarded: true },
+    });
+    const cleanReason = String(reason || "").trim().slice(0, 1000) || null;
+    const isRemark =
+      previous !== null &&
+      previous.pointsAwarded !== null &&
+      previous.pointsAwarded !== points;
+    // A-23: changing an existing manual mark requires an auditable reason.
+    if (isRemark && (cleanReason || "").length < 10) {
+      throw httpError(
+        "A reason of at least 10 characters is required to change an existing essay mark",
+        400,
+        "REMARK_REASON_REQUIRED"
+      );
+    }
+    const actorId = actor?.id || "system";
+    await prisma.$transaction(async (tx) => {
+      await tx.examAnswer.upsert({
+        where: { attemptId_questionId: { attemptId, questionId } },
+        update: { pointsAwarded: points, isCorrect },
+        create: { attemptId, questionId, schoolId, pointsAwarded: points, isCorrect },
+      });
+      await (tx as any).examAnswerMarkAudit.create({
+        data: {
+          schoolId,
+          examId: attempt.examId,
+          attemptId,
+          questionId,
+          actorId,
+          beforePointsAwarded: previous?.pointsAwarded ?? null,
+          afterPointsAwarded: points,
+          reason: cleanReason,
+        },
+      });
     });
 
     const totals = await recomputeAttemptTotals(attemptId);
@@ -2825,6 +3001,59 @@ export const onlineExamService = {
     }
 
     return { ok: true, ...totals };
+  },
+
+  /**
+   * A-21: self-service "Request sitting correction" for a locked-out student.
+   * Creates a reviewable ticket for the exam office and notifies leadership.
+   */
+  async requestSittingCorrection(
+    examId: string,
+    studentId: string,
+    schoolId: string,
+    input: { reason?: string; errorCode?: string; details?: Record<string, unknown> }
+  ) {
+    const exam = await prisma.exam.findFirst({
+      where: { id: examId, schoolId },
+      select: { id: true, title: true },
+    });
+    if (!exam) throw httpError("Exam not found", 404);
+    const reason = String(input?.reason || "").trim().slice(0, 1000);
+    if (reason.length < 10) {
+      throw httpError("Describe the problem in at least 10 characters", 400, "REASON_REQUIRED");
+    }
+    const ticket = await (prisma as any).examSittingCorrectionRequest.create({
+      data: {
+        schoolId,
+        examId,
+        studentId,
+        errorCode: String(input?.errorCode || "").slice(0, 80) || null,
+        details: input?.details ? JSON.stringify(input.details).slice(0, 4000) : null,
+        reason,
+      },
+    });
+    const admins = await getIdentityUsersByRoles(schoolId, [
+      "SCHOOL_ADMIN",
+      "PRINCIPAL",
+      "VPI",
+      "VPA",
+    ]);
+    if (admins.length) {
+      await notifyInAppMany(
+        admins.map((admin) => ({
+          schoolId,
+          userId: admin.id,
+          eventKey: "EXAM_SITTING_CORRECTION_REQUESTED",
+          title: "Exam sitting correction requested",
+          body: `${exam.title}: a student requested a sitting correction.`,
+          href: "/exams/schedule",
+          meta: { examId, studentId, requestId: ticket.id, errorCode: ticket.errorCode },
+        }))
+      ).catch((err: any) => {
+        console.warn("[online-exam] sitting correction notify failed:", err?.message || err);
+      });
+    }
+    return { id: ticket.id, status: ticket.status, createdAt: ticket.createdAt };
   },
 
   /** Screen-capture config for the student agent (SCREEN_VIEW + consent). */
@@ -3176,25 +3405,60 @@ export const onlineExamService = {
         requireExplicitScheduleWhenScheduled: true,
       }
     );
+    // A-21: give actionable diagnostic context on sitting-window failures so
+    // the student can see which sitting applies and request a correction.
+    const [hybridFlag] = await Promise.all([
+      exam.deliveryMode === "HYBRID"
+        ? prisma.examPaperRosterFlag.findUnique({
+            where: { examId_studentId: { examId, studentId } },
+            select: { leg: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    const details = {
+      serverNow: now.toISOString(),
+      deliveryMode: exam.deliveryMode,
+      hybridLeg: hybridFlag?.leg ?? null,
+      windowStartAt: win.startAt.toISOString(),
+      windowEndAt: win.endAt.toISOString(),
+      scheduledSittings: scheduleClasses.map((row: any) => ({
+        examScheduleId: row.id ?? row.examScheduleId ?? null,
+        classId: row.classId ?? null,
+        startAt: row.startAt ?? null,
+        endAt: row.endAt ?? null,
+      })),
+    };
     if (win.noSitting) {
-      throw httpError(
-        "You have no scheduled sitting for this exam. Contact the exam office.",
-        403,
-        "NO_SITTING"
+      throw Object.assign(
+        httpError(
+          "You have no scheduled sitting for this exam. Request a sitting correction from the exam office.",
+          403,
+          "NO_SITTING"
+        ),
+        { details }
       );
     }
     if (win.ambiguous) {
-      throw httpError(
-        "Your exam has more than one sitting and we could not match you to one. Contact the exam office.",
-        409,
-        "SITTING_AMBIGUOUS"
+      throw Object.assign(
+        httpError(
+          "Your exam has more than one sitting and we could not match you to one. Request a sitting correction from the exam office.",
+          409,
+          "SITTING_AMBIGUOUS"
+        ),
+        { details }
       );
     }
     if (now < win.startAt) {
-      throw httpError("Your exam sitting has not started yet", 403, "SITTING_NOT_OPENED");
+      throw Object.assign(
+        httpError("Your exam sitting has not started yet", 403, "SITTING_NOT_OPENED"),
+        { details }
+      );
     }
     if (now > win.endAt) {
-      throw httpError("Your exam sitting window has ended", 403, "SITTING_ENDED");
+      throw Object.assign(
+        httpError("Your exam sitting window has ended", 403, "SITTING_ENDED"),
+        { details }
+      );
     }
 
     // Check for existing in-progress attempt
@@ -3483,10 +3747,22 @@ export const onlineExamService = {
     if (answersInput.length > 100) throw httpError("Too many answers", 400);
 
     const questions = await prisma.examQuestion.findMany({
-      where: { examId: attempt.examId, schoolId: attempt.schoolId },
+      where: { examId: attempt.examId, schoolId: attempt.schoolId, archivedAt: null },
       include: { choices: true },
     });
     const qById = new Map(questions.map((q) => [q.id, q]));
+    // A-20: an active attempt with a stale client must not write to questions
+    // archived by a forced paper override. Reject explicitly instead of silently
+    // dropping the answer.
+    const archivedIds = new Set(answersInput.map((row) => row.questionId).filter((id) => !qById.has(id)));
+    if (archivedIds.size) {
+      const archived = await prisma.examQuestion.count({
+        where: { id: { in: [...archivedIds] }, examId: attempt.examId, schoolId: attempt.schoolId, archivedAt: { not: null } },
+      });
+      if (archived > 0) {
+        throw httpError("The paper changed and some questions were archived; refresh the exam", 409, "QUESTION_ARCHIVED");
+      }
+    }
     const rapidConfig = resolveRapidGuessConfig(attempt.exam.kioskConfig);
     const previousByQuestion = new Map(attempt.answers.map((a) => [a.questionId, a]));
     const lastWriteAt =
@@ -3752,12 +4028,17 @@ export const onlineExamService = {
    * Server-side sweep that finalizes attempts whose deadline has passed.
    * Idempotent and safe to run on a schedule (see server.ts).
    */
-  async sweepExpiredAttempts(limit?: number) {
+  async sweepExpiredAttempts(limit?: number, schoolId?: string | null) {
     const batchSize = limit ?? (Number(process.env.EXAM_SWEEP_BATCH_SIZE) || 500);
     const conc = Number(process.env.EXAM_SWEEP_CONCURRENCY) || 5;
     const now = new Date();
+    // A-31: school admins may only sweep attempts in their own tenant.
     const expired = await prisma.examAttempt.findMany({
-      where: { status: "IN_PROGRESS", endsAt: { lt: now } },
+      where: {
+        status: "IN_PROGRESS",
+        endsAt: { lt: now },
+        ...(schoolId ? { schoolId } : {}),
+      },
       select: { id: true },
       take: batchSize,
       orderBy: { endsAt: "asc" },

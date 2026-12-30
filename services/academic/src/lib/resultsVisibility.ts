@@ -6,7 +6,7 @@
  * grades, so they are not gated by the release state.
  */
 
-const FAMILY_ROLES = new Set(["STUDENT", "PARENT"]);
+import { FAMILY_ROLES } from "./familyRoles";
 
 export function canSeeAttemptScore(input: {
   status?: string | null;

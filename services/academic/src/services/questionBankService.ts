@@ -375,13 +375,23 @@ export const questionBankService = {
     schoolId: string,
     actor: QuestionBankActor,
     examId: string,
-    options: BankTaxonomyInput & { questionIds?: string[] } = {}
+    options: BankTaxonomyInput & { questionIds?: string[]; confirmSharedAnswerKeys?: boolean } = {}
   ) {
     const exam = await prisma.exam.findFirst({
       where: { id: examId, schoolId },
-      select: { id: true, subjectId: true },
+      select: { id: true, classId: true, subjectId: true },
     });
     if (!exam) throw httpError("Exam not found", 404, "EXAM_NOT_FOUND");
+
+    // A-07: a TEACHER must be within their teaching scope for this exam,
+    // just like when authoring questions or submitting the paper.
+    const { assertTeacherCanAuthorExam } = await import("../lib/examAuthorScope");
+    await assertTeacherCanAuthorExam({
+      userId: actor.id,
+      schoolId,
+      role: actor.role,
+      exam: { classId: exam.classId, subjectId: exam.subjectId },
+    });
 
     // Copying questions also copies answer keys: only the paper author and
     // exam staff may do that (legacy exams without a package stay allowed).
@@ -426,13 +436,25 @@ export const questionBankService = {
       throw httpError("No questions to save", 400, "BANK_EMPTY");
     }
 
+    // A-07: key-bearing copies default to PRIVATE. Sharing keys with
+    // colleagues requires an explicit confirmation, recorded on every item.
+    const hasAnswerKeys = questions.some(
+      (q) => q.correctAnswer != null || q.choices.some((c) => c.isCorrect)
+    );
+    const explicitShare =
+      options.visibility === "SHARED" && options.confirmSharedAnswerKeys === true;
+    const effectiveVisibility =
+      hasAnswerKeys && !explicitShare ? "PRIVATE" : options.visibility;
     const tax = taxonomyData({
       subjectId: options.subjectId ?? exam.subjectId,
       gradeLevelId: options.gradeLevelId,
       topic: options.topic,
       tags: options.tags,
-      visibility: options.visibility,
+      visibility: effectiveVisibility,
     });
+    const shareAudit = hasAnswerKeys && explicitShare
+      ? { keySharingConfirmedBy: actor.id, keySharingConfirmedAt: new Date() }
+      : {};
 
     const created = await prisma.$transaction(
       questions.map((q) =>
@@ -448,6 +470,7 @@ export const questionBankService = {
             sourceExamId: examId,
             sourceQuestionId: q.id,
             ...tax,
+            ...shareAudit,
             choices: q.choices.length
               ? {
                   create: q.choices.map((c, ci) => ({

@@ -203,7 +203,30 @@ export const onlineExamController = {
     } catch (err: any) {
       res
         .status(err.status || 500)
-        .json({ error: err.message || "Failed to start attempt", code: err.code });
+        .json({
+          error: err.message || "Failed to start attempt",
+          code: err.code,
+          ...(err.details ? { details: err.details } : {}),
+        });
+    }
+  },
+
+  /** Student self-service ticket when a sitting window blocks access (A-21). */
+  async requestSittingCorrection(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (user.role !== "STUDENT") {
+      return res.status(403).json({ error: "Only students can request a sitting correction" });
+    }
+    try {
+      const data = await onlineExamService.requestSittingCorrection(
+        req.params.id,
+        user.id,
+        user.schoolId,
+        req.body || {}
+      );
+      res.status(201).json(data);
+    } catch (err: any) {
+      res.status(err.status || 500).json({ error: err.message || "Failed to submit request", code: err.code });
     }
   },
 
@@ -254,9 +277,10 @@ export const onlineExamController = {
   },
 
   /** Finalize attempts whose deadline has passed (idempotent server sweep). */
-  async sweepExpiredAttempts(_req: Request, res: Response) {
+  async sweepExpiredAttempts(req: Request, res: Response) {
+    const user = (req as any).user;
     try {
-      const data = await onlineExamService.sweepExpiredAttempts();
+      const data = await onlineExamService.sweepExpiredAttempts(undefined, user.schoolId);
       res.json(data);
     } catch (err: any) {
       res.status(err.status || 500).json({ error: err.message || "Failed to sweep attempts" });
@@ -691,7 +715,8 @@ export const onlineExamController = {
       const data = await onlineExamService.forceSubmitAttempt(
         req.params.attemptId,
         user.schoolId,
-        user.id
+        user.id,
+        { id: user.id, role: user.role }
       );
       res.json(data);
     } catch (err: any) {
@@ -709,7 +734,9 @@ export const onlineExamController = {
       const data = await onlineExamService.extendAttemptTime(
         req.params.attemptId,
         user.schoolId,
-        req.body?.extraMinutes
+        req.body?.extraMinutes,
+        { id: user.id, role: user.role },
+        req.body?.reason
       );
       res.json(data);
     } catch (err: any) {
@@ -875,7 +902,9 @@ export const onlineExamController = {
         req.params.attemptId,
         req.params.questionId,
         user.schoolId,
-        req.body?.pointsAwarded ?? null
+        req.body?.pointsAwarded ?? null,
+        { id: user.id, role: user.role },
+        req.body?.reason
       );
       res.json(data);
     } catch (err: any) {

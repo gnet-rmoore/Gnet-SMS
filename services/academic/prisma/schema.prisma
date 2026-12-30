@@ -135,6 +135,9 @@ model Exam {
   shuffleChoices          Boolean      @default(false)
   createdAt               DateTime     @default(now())
   updatedAt               DateTime     @updatedAt
+  /// A-10 / F-01: soft archive preserves QR verification metadata and audits.
+  archivedAt              DateTime?
+  archivedById            String?
   gradeEntries            GradeEntry[]
   questions               ExamQuestion[]
   attempts                ExamAttempt[]
@@ -180,6 +183,7 @@ model ExamSchedule {
   seatAllocations ExamSeatAllocation[]
   admissionAudits ExamAdmissionAudit[]
   overrides     ExamScheduleOverride[]
+  proctorAudits ExamProctorAudit[]
 
   @@index([examId])
   @@index([schoolId, startAt])
@@ -476,6 +480,9 @@ model QuestionBankItem {
   mediaUrl         String?
   /// PRIVATE | SHARED
   visibility       String               @default("SHARED")
+  /// A-07: who explicitly confirmed sharing copied answer keys
+  keySharingConfirmedBy String?
+  keySharingConfirmedAt DateTime?
   createdBy        String // Identity.User.id (no FK)
   updatedBy        String?
   /// Provenance when saved from an exam (copy-on-insert source)
@@ -576,6 +583,8 @@ model ExamAttempt {
   answers               ExamAnswer[]
   violations            ExamViolation[]
   proctorFrames         ExamProctorFrame[]
+  actionAudits          ExamAttemptActionAudit[]
+  markAudits            ExamAnswerMarkAudit[]
 
   @@unique([examId, studentId, attemptNumber])
   @@index([schoolId])
@@ -608,6 +617,28 @@ model ExamScoreAppeal {
   @@index([schoolId, status, createdAt])
   @@index([attemptId])
   @@index([studentId])
+  @@schema("academic")
+}
+
+/// Student self-service request to fix a missing/ambiguous/closed sitting window.
+model ExamSittingCorrectionRequest {
+  id           String    @id @default(uuid())
+  schoolId     String
+  examId       String
+  studentId    String
+  errorCode    String?
+  details      String?
+  reason       String
+  /// PENDING | ACCEPTED | REJECTED
+  status       String    @default("PENDING")
+  decisionNote String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([schoolId, status, createdAt])
+  @@index([schoolId, studentId, examId])
   @@schema("academic")
 }
 
@@ -1189,6 +1220,8 @@ model SyllabusPlan {
   gradeLevelName     String
   title              String
   academicYear       String
+  /// Curriculum/syllabus template format (aligned with lesson plan formats)
+  templateType       String   @default("GNET_DEFAULT")
   /// Active AcademicCalendarPattern.id when authored (alignment with tenant calendar)
   calendarPatternId  String?
   standardsFramework String   @default("Cambridge International")
@@ -1198,6 +1231,8 @@ model SyllabusPlan {
   differentiation    String?
   accommodations     String?
   gradingCriteria    String?
+  /// Template-specific curriculum form data (JSON marker payload)
+  templateData       String?
   status             String   @default("PENDING")
   feedback           String?
   createdAt          DateTime @default(now())
@@ -1600,9 +1635,130 @@ model GradeSheetVerification {
   issuedBy      String?
   issuedAt      DateTime  @default(now())
   revokedAt     DateTime?
+  /// F-05: optional expiry for a printed code (null = legacy/unbounded).
+  expiresAt     DateTime?
+  artifacts     GradeSheetArtifact[]
 
   @@index([schoolId])
   @@index([studentId])
   @@index([examId])
+  @@schema("academic")
+}
+
+/// Append-only audit of proctor roster changes for one sitting (A-05).
+model ExamProctorAudit {
+  id             String       @id @default(uuid())
+  schoolId       String
+  examScheduleId String
+  actorId        String
+  action         String       // ASSIGNED | REMOVED
+  userId         String
+  role           String?
+  beforeRole     String?
+  reason         String?
+  metadata       String?
+  createdAt      DateTime     @default(now())
+  schedule       ExamSchedule @relation(fields: [examScheduleId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, examScheduleId, createdAt])
+  @@index([userId])
+  @@schema("academic")
+}
+
+/// Persistent audit for proctor force-submit and time-extension actions (A-22).
+model ExamAttemptActionAudit {
+  id           String      @id @default(uuid())
+  schoolId     String
+  examId       String
+  attemptId    String
+  actorId      String
+  action       String      // FORCE_SUBMIT | EXTEND_TIME
+  beforeEndsAt DateTime?
+  afterEndsAt  DateTime?
+  extraMinutes Int?
+  reason       String?
+  metadata     String?
+  createdAt    DateTime    @default(now())
+  attempt      ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, attemptId, createdAt])
+  @@index([actorId])
+  @@schema("academic")
+}
+
+/// Persistent audit for manual essay marking and re-marking (A-23).
+model ExamAnswerMarkAudit {
+  id                 String      @id @default(uuid())
+  schoolId           String
+  examId             String
+  attemptId          String
+  questionId         String
+  actorId            String
+  beforePointsAwarded Float?
+  afterPointsAwarded  Float?
+  reason             String?
+  createdAt          DateTime    @default(now())
+  attempt            ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, attemptId, createdAt])
+  @@index([actorId])
+  @@schema("academic")
+}
+
+/// Durable transactional outbox for live proctor/student Socket.IO events (A-24).
+model ExamLiveEventOutbox {
+  id          String   @id @default(uuid())
+  schoolId    String
+  examId      String
+  eventType   String
+  eventId     String   @unique
+  payload     String
+  createdAt   DateTime @default(now())
+  dispatchedAt DateTime?
+
+  @@index([dispatchedAt, createdAt])
+  @@index([schoolId, examId])
+  @@schema("academic")
+}
+
+/// Delivery status for academic family notifications (A-25, A-30).
+model NotificationDeliveryLog {
+  id          String   @id @default(uuid())
+  schoolId    String
+  userId      String
+  eventKey    String
+  entityType  String
+  entityId    String
+  status      String   // PENDING | SENT | FAILED
+  attempts    Int      @default(0)
+  lastError   String?
+  /// JSON payload for bounded retries (A-30 / F-06)
+  payload     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([schoolId, userId, eventKey, entityType, entityId])
+  @@index([status, createdAt])
+  @@schema("academic")
+}
+
+/// Versioned rendered gradesheet/report-card artifact bound to QR payload hash (A-28).
+model GradeSheetArtifact {
+  id            String               @id @default(uuid())
+  schoolId      String
+  studentId     String
+  examId        String?
+  assessmentIds String
+  documentType  String               @default("GRADESHEET")
+  payloadHash   String
+  pdfObjectKey  String
+  sha256        String
+  renderedAt    DateTime             @default(now())
+  renderedById  String?
+  verification  GradeSheetVerification @relation(fields: [verificationCode], references: [code], onDelete: Cascade)
+  verificationCode String
+
+  @@unique([verificationCode, documentType])
+  @@index([schoolId, studentId, examId])
   @@schema("academic")
 }

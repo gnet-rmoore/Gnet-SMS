@@ -1,5 +1,12 @@
 import express from "express";
-import { authenticate, requireTenant, requireRoles, requireResourceTenant } from "../middleware/auth";
+import {
+  authenticate,
+  requireTenant,
+  requireSchoolMembership,
+  requireRoles,
+  requireResourceTenant,
+} from "../middleware/auth";
+import { EXAM_ROLES } from "../lib/examRoles";
 import { requirePaperAuthor } from "../middleware/examAccess";
 import { validateBody } from "../middleware/validate";
 import { resourceLoaders } from "../middleware/resourceLoaders";
@@ -21,13 +28,14 @@ import {
   attemptResetDecisionSchema,
   essayGradeSchema,
   screenFrameSchema,
+  sittingCorrectionRequestSchema,
 } from "../validation/schemas";
 
 const router = express.Router();
 
-const EXAM_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT"];
-const EXAM_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
-const EXAM_AUTHOR_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
+const EXAM_READ_ROLES = [...EXAM_ROLES.examRead];
+const EXAM_WRITE_ROLES = [...EXAM_ROLES.examWrite];
+const EXAM_AUTHOR_ROLES = [...EXAM_ROLES.examWrite];
 
 // Enabled by default; set EXAM_RATE_LIMIT_ENABLED=false only for local dev.
 const RL_ENABLED = process.env.EXAM_RATE_LIMIT_ENABLED !== "false";
@@ -134,7 +142,8 @@ router.get(
 router.get(
   "/api/students/:studentId/exam-attempts",
   authenticate,
-  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT"]),
+  requireSchoolMembership,
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "TEACHER", "STUDENT", "PARENT"]),
   onlineExamController.listStudentAttempts
 );
 
@@ -241,6 +250,15 @@ router.get(
     next();
   },
   onlineExamController.startAttempt
+);
+
+router.post(
+  "/api/exams/:id/sitting-correction-requests",
+  authenticate,
+  requireRoles(["STUDENT"]),
+  requireResourceTenant(resourceLoaders.exam),
+  validateBody(sittingCorrectionRequestSchema),
+  onlineExamController.requestSittingCorrection
 );
 
 // Student-safe exam intro: never exposes questions, keys or staff settings.
@@ -449,6 +467,7 @@ router.post(
 router.post(
   "/api/exam-attempt-resets/:requestId/decision",
   authenticate,
+  requireSchoolMembership,
   requireRoles(EXAM_WRITE_ROLES),
   validateBody(attemptResetDecisionSchema),
   onlineExamController.decideAttemptReset
@@ -457,6 +476,7 @@ router.post(
 router.post(
   "/api/exam-attempt-resets/:requestId/cancel",
   authenticate,
+  requireSchoolMembership,
   requireRoles(EXAM_WRITE_ROLES),
   onlineExamController.cancelAttemptReset
 );
@@ -518,6 +538,7 @@ router.patch(
 router.post(
   "/api/exams/sweep-expired",
   authenticate,
+  requireSchoolMembership,
   requireRoles(["SCHOOL_ADMIN"]),
   onlineExamController.sweepExpiredAttempts
 );

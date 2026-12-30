@@ -164,7 +164,8 @@ async function main() {
     });
   });
 
-  const { setExamIo } = await import("./lib/liveExamEvents");
+  const { setExamIo, drainLiveExamEventOutbox, purgeExpiredLiveExamEvents } =
+    await import("./lib/liveExamEvents");
   setExamIo(io);
   // Cross-instance Grade Review report cache invalidation (R-01).
   const { startGradeReportInvalidationSubscriber } = await import(
@@ -190,6 +191,17 @@ async function main() {
       if (frames.purged > 0) {
         console.log(`[academic] purged ${frames.purged} expired proctor frame(s)`);
       }
+      // A-17: un-checked-in admit cards expire once their sitting ends.
+      const { examScheduleService } = await import("./services/examScheduleService");
+      const cards = await examScheduleService.expireIssuedCards().catch(() => ({ expired: 0 }));
+      if (cards.expired > 0) {
+        console.log(`[academic] expired ${cards.expired} unused admit card(s)`);
+      }
+      // A-24: replay any live proctor/student events left undelivered by a crash.
+      const outbox = await drainLiveExamEventOutbox().catch(() => ({ dispatched: 0 }));
+      if (outbox.dispatched > 0) {
+        console.log(`[academic] replayed ${outbox.dispatched} live exam event(s)`);
+      }
       // Grade change requests expire after 7 days; a lazy mark on read plus
       // this hourly sweep keeps the pending list honest (C15).
       if (Date.now() - lastRequestSweep > 60 * 60 * 1000) {
@@ -211,6 +223,24 @@ async function main() {
         const notices = await examPaperService.sendPaperDeadlineNotices();
         if (notices.sent > 0) {
           console.log(`[academic] sent ${notices.sent} paper notice(s)`);
+        }
+        // A-30 / F-06: retry failed tracked notifications and prune old logs.
+        const { retryFailedNotifications } = await import("./lib/notificationDelivery");
+        const delivery = await retryFailedNotifications().catch(() => ({ retried: 0, pruned: 0 }));
+        if (delivery.retried > 0 || delivery.pruned > 0) {
+          console.log(
+            `[academic] retried ${delivery.retried} failed notification(s), pruned ${delivery.pruned} log(s)`
+          );
+        }
+        // F-06: retain dispatched live events for 7 days and exam audits for 1 year.
+        const pruned = await purgeExpiredLiveExamEvents().catch(() => ({ purged: 0 }));
+        if (pruned.purged > 0) {
+          console.log(`[academic] pruned ${pruned.purged} expired live events`);
+        }
+        const { purgeExpiredExamAudits } = await import("./lib/examAuditRetention");
+        const auditPruned = await purgeExpiredExamAudits().catch(() => ({ purged: 0 }));
+        if (auditPruned.purged > 0) {
+          console.log(`[academic] pruned ${auditPruned.purged} expired exam audit rows`);
         }
       }
     } catch (err: any) {

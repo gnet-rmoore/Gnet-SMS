@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { io, type Socket } from "socket.io-client";
 import { useAuthStore } from "../../store/authStore";
 
-export type ExamSocketEvent = { type: string; payload: Record<string, any> };
+export type ExamSocketEvent = { type: string; payload: Record<string, any>; eventId?: string };
 
 type ExamSocketOptions = {
   /** Subscribe as a proctor to the exam's live feed (staff). */
@@ -51,7 +51,20 @@ export function useExamSocket(
     // Re-subscribe after a reconnection.
     socket.io.on("reconnect", subscribe);
 
-    socket.on("exam-event", (payload) => onEventRef.current(payload));
+    // A-24: dedup replayed outbox events by stable eventId across reconnects.
+    const seenIds = new Set<string>();
+    socket.on("exam-event", (payload) => {
+      const id = payload?.eventId;
+      if (id) {
+        if (seenIds.has(id)) return;
+        if (seenIds.size >= 2000) {
+          const oldest = seenIds.values().next().value;
+          if (oldest) seenIds.delete(oldest);
+        }
+        seenIds.add(id);
+      }
+      onEventRef.current(payload);
+    });
 
     return () => {
       if (examId) socket.emit("exam:unsubscribe", examId);

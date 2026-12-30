@@ -12,6 +12,8 @@ import {
   getStudentParentIds,
 } from "../lib/identityClient";
 import { notifyInAppMany } from "../lib/notifyInApp";
+import { notifyTracked } from "../lib/notificationDelivery";
+import { isGradeVisibleToFamily } from "../lib/gradeVisibility";
 import { resolveEffectiveAssessmentStructure } from "../lib/assessmentStructure";
 import { resolveReleaseScopes } from "../lib/gradeReleaseScopes";
 import { normalizeStream } from "../lib/streamStructure";
@@ -413,11 +415,17 @@ async function computeReadiness(
   };
 }
 
+/**
+ * A-25: family notifications use the exact same persisted release rows and
+ * `isGradeVisibleToFamily` resolver as the grades API, then record delivery
+ * status in bounded batches (A-30 / F-06).
+ */
 async function notifyFamilies(
   exam: any,
   componentIds: string[],
   excludedStudentIds: string[],
-  filters: { classId?: string | null; subjectId?: string | null } = {}
+  filters: { classId?: string | null; subjectId?: string | null } = {},
+  releaseId?: string
 ) {
   const or: any[] = [{ examId: exam.id }];
   if (componentIds.length) {
@@ -431,15 +439,52 @@ async function notifyFamilies(
       ...(filters.subjectId ? { subjectId: filters.subjectId } : {}),
       OR: or,
     },
-    select: { studentId: true },
-    distinct: ["studentId"],
+    select: {
+      studentId: true,
+      classId: true,
+      subjectId: true,
+      examComponentId: true,
+      status: true,
+    },
   });
   const excluded = new Set(excludedStudentIds);
   const studentIds = [
     ...new Set(entries.map((entry) => entry.studentId).filter(Boolean)),
   ].filter((id) => !excluded.has(id));
+  if (!studentIds.length) return;
+
+  const [releases, components] = await Promise.all([
+    gradeReleaseService.releasesForStudents(studentIds, exam.schoolId),
+    prisma.examComponent.findMany({
+      where: { id: { in: entries.map((row) => row.examComponentId).filter(Boolean) as string[] } },
+      select: { id: true, periodId: true },
+    }),
+  ]);
+  const periodByComponent = new Map(components.map((row) => [row.id, row.periodId]));
+  const visibleStudents = new Set(
+    entries
+      .filter((entry) => !excluded.has(entry.studentId))
+      .filter((entry) =>
+        isGradeVisibleToFamily(
+          {
+            studentId: entry.studentId,
+            schoolId: exam.schoolId,
+            classId: entry.classId ?? exam.classId,
+            subjectId: entry.subjectId ?? exam.subjectId,
+            examId: exam.id,
+            examComponentId: entry.examComponentId,
+            periodId: entry.examComponentId
+              ? periodByComponent.get(entry.examComponentId) ?? null
+              : null,
+            status: entry.status,
+          },
+          releases
+        )
+      )
+      .map((entry) => entry.studentId)
+  );
   const payloads: any[] = [];
-  for (const studentId of studentIds) {
+  for (const studentId of visibleStudents) {
     const recipients = new Set<string>([studentId]);
     const parentIds = await getStudentParentIds(studentId).catch(() => [] as string[]);
     for (const parentId of parentIds) recipients.add(parentId);
@@ -452,13 +497,16 @@ async function notifyFamilies(
         body: `Results for ${exam.title || "an exam"} are now available.`,
         href: `/grades/${studentId}`,
         meta: { examId: exam.id, studentId },
+        entityType: "GRADE_SCOPE_RELEASE",
+        entityId: releaseId || exam.id,
       });
     }
   }
   if (payloads.length) {
-    await notifyInAppMany(payloads).catch((err: any) => {
-      console.warn("[academic] GRADE_RELEASED notify failed:", err?.message || err);
-    });
+    const delivery = await notifyTracked(payloads);
+    if (delivery.failed > 0) {
+      console.warn(`[academic] GRADE_RELEASED delivery failed for ${delivery.failed} recipient(s)`);
+    }
   }
 }
 
@@ -683,11 +731,17 @@ export const gradeReleaseService = {
       const companionCreated =
         scopeType === "EXAM" &&
         result.created.some((release: any) => release.scopeType === "COMPONENT");
-      await notifyFamilies(result.exam, releasedComponentIds, excludedStudentIds, {
-        // Only the companion component release is narrowed to the exam class.
-        classId: companionCreated ? input.classId ?? result.exam.classId : input.classId,
-        subjectId: companionCreated ? input.subjectId ?? result.exam.subjectId : input.subjectId,
-      });
+      await notifyFamilies(
+        result.exam,
+        releasedComponentIds,
+        excludedStudentIds,
+        {
+          // Only the companion component release is narrowed to the exam class.
+          classId: companionCreated ? input.classId ?? result.exam.classId : input.classId,
+          subjectId: companionCreated ? input.subjectId ?? result.exam.subjectId : input.subjectId,
+        },
+        result.created[0]?.id
+      );
     } catch (err: any) {
       console.warn("[academic] GRADE_RELEASED notify failed:", err?.message || err);
     }

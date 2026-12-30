@@ -2,17 +2,25 @@ import express from "express";
 import { authenticate, requireRoles, requireResourceTenant } from "../middleware/auth";
 import { resourceLoaders } from "../middleware/resourceLoaders";
 import { gradesheetVerificationController } from "../controllers/gradesheetVerificationController";
+import { gradesheetArtifactController } from "../controllers/gradesheetArtifactController";
 import { examRateLimit } from "../middleware/examRateLimit";
+import { validateBody } from "../middleware/validate";
+import { z } from "zod";
 
 const router = express.Router();
 
-const PDF_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT", "REGISTRAR"];
-const PDF_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
+import { EXAM_ROLES } from "../lib/examRoles";
 
-/** Throttle the public QR lookup per IP (fails open without Redis). */
+const PDF_READ_ROLES = [...EXAM_ROLES.pdfRead];
+const PDF_WRITE_ROLES = [...EXAM_ROLES.pdfWrite];
+
+/**
+ * F-04: throttle the public QR lookup per IP. This is an unauthenticated
+ * bearer-code endpoint, so fail closed when Redis is configured but down.
+ */
 const publicVerifyLimiter = async (req: any, res: any, next: any) => {
   const ip = String(req.ip || req.headers["x-forwarded-for"] || "unknown");
-  const r = await examRateLimit(`gradesheet-verify:${ip}`, 60, 60);
+  const r = await examRateLimit(`gradesheet-verify:${ip}`, 60, 60, { failClosed: true });
   if (!r.allowed) {
     res.setHeader("Retry-After", String(r.retryAfter));
     return res.status(429).json({ error: "Too many verification requests" });
@@ -79,6 +87,25 @@ router.get(
   requireRoles(PDF_WRITE_ROLES),
   requireResourceTenant(resourceLoaders.exam),
   movedToStudentDocuments
+);
+
+// A-28: versioned, hash-bound PDF artifacts tied to a QR verification code.
+// Base64 body stays within the app's 2mb express.json limit.
+router.post(
+  "/api/gradesheets/:code/artifact/:documentType",
+  authenticate,
+  requireRoles([...PDF_WRITE_ROLES, "REGISTRAR"]),
+  requireResourceTenant(resourceLoaders.gradeSheetVerification),
+  validateBody(z.object({ pdfBase64: z.string().min(100).max(2_800_000) })),
+  gradesheetArtifactController.store
+);
+
+router.get(
+  "/api/gradesheets/:code/artifact/:documentType",
+  authenticate,
+  requireRoles(PDF_READ_ROLES),
+  requireResourceTenant(resourceLoaders.gradeSheetVerification),
+  gradesheetArtifactController.download
 );
 
 export default router;

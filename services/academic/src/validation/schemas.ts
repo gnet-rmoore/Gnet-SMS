@@ -388,6 +388,15 @@ export const examScheduleProctorsSchema = z.object({
       })
     )
     .max(50),
+  overrides: z
+    .array(
+      z.object({
+        code: z.string().min(1).max(80),
+        reason: z.string().trim().min(10).max(500),
+      })
+    )
+    .max(20)
+    .optional(),
 });
 
 const autoScheduleResourcesSchema = z.object({
@@ -420,6 +429,16 @@ export const examAutoScheduleApplySchema = z.object({
     )
     .min(1)
     .max(50),
+  overrides: z
+    .array(z.object({ code: z.string().min(1), reason: z.string().max(1000) }))
+    .max(50)
+    .optional(),
+});
+
+export const sittingCorrectionRequestSchema = z.object({
+  reason: z.string().trim().min(10).max(1000),
+  errorCode: z.string().max(80).optional(),
+  details: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const onlineExamQuestionsSchema = z.object({
@@ -483,6 +502,8 @@ export const proctorFlagSchema = z.object({
 
 export const proctorExtendSchema = z.object({
   extraMinutes: z.coerce.number().int().min(1).max(180),
+  /** A-22: reason persisted on ExamAttemptActionAudit for time extensions. */
+  reason: z.string().trim().max(1000).optional(),
 });
 
 export const onlineExamPushGradebookSchema = z.object({
@@ -500,6 +521,8 @@ export const onlineExamPushGradebookSchema = z.object({
 /** Manual essay marking. `pointsAwarded: null` resets the answer to pending. */
 export const essayGradeSchema = z.object({
   pointsAwarded: z.coerce.number().min(0).nullable(),
+  /** A-23: required for changing an existing mark. */
+  reason: z.string().trim().max(1000).optional(),
 });
 
 /** Proctor asks for a second-proctor-approved reopen with a point penalty. */
@@ -615,6 +638,7 @@ export const questionBankUpdateSchema = questionBankTaxonomySchema.extend({
 /** Copy questions from an exam into the bank (copy-on-insert source). */
 export const questionBankSaveFromExamSchema = questionBankTaxonomySchema.extend({
   questionIds: z.array(z.string().min(1)).max(200).optional(),
+  confirmSharedAnswerKeys: z.boolean().optional(),
 });
 
 // ---------------------------------------------------------------------------

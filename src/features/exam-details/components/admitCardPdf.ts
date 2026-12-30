@@ -10,6 +10,8 @@ export type IssuedAdmitCard = {
   seatNumber: string;
   venueName: string;
   code: string;
+  issuedAt?: string | Date | null;
+  issueVersion?: number | null;
 };
 
 export async function generateAdmitCardPdf(
@@ -65,7 +67,16 @@ export async function generateAdmitCardPdf(
     doc.text(`Seat ${card.seatNumber}`, 12, 122);
     doc.setFontSize(8);
     doc.setTextColor(71, 85, 105);
-    doc.text("Present this card at check-in. Clearance is revalidated at entry.", 12, 137);
+    const issuedLabel = card.issuedAt
+      ? new Date(card.issuedAt).toLocaleString()
+      : "—";
+    doc.text(
+      `Issue ${card.issueVersion || 1} · Issued ${issuedLabel}${Number.isNaN(start.getTime()) ? "" : ` · Sitting ${start.toLocaleDateString()}`}`,
+      12,
+      130,
+      { maxWidth: 135 }
+    );
+    doc.text("Present this card at check-in. Clearance is revalidated at entry.", 12, 139);
 
     const qr = await QRCode.toDataURL(card.code, {
       errorCorrectionLevel: "H",

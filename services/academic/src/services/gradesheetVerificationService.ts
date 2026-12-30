@@ -14,6 +14,13 @@ function newCode(): string {
   return `GS-${crypto.randomBytes(16).toString("hex").toUpperCase()}`;
 }
 
+/** F-05: printed QR codes expire by default (5 years); set 0 to keep legacy/unbounded. */
+function qrExpiry(): Date | null {
+  const days = Number(process.env.GRADESHEET_QR_TTL_DAYS ?? 1825);
+  if (!Number.isFinite(days) || days <= 0) return null;
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+}
+
 function canonicalAssessmentIds(ids: unknown): string[] {
   return Array.isArray(ids)
     ? [...new Set(ids.filter((x): x is string => typeof x === "string" && Boolean(x.trim())).map((x) => x.trim()))]
@@ -68,6 +75,7 @@ export const gradesheetVerificationService = {
           assessmentIds: assessmentKey,
           payloadHash,
           issuedBy: opts.issuedBy || null,
+          expiresAt: qrExpiry(),
         },
       });
     });
@@ -153,6 +161,7 @@ export const gradesheetVerificationService = {
                 assessmentIds,
               }),
               issuedBy: opts.issuedBy || null,
+              expiresAt: qrExpiry(),
             },
           });
           createdCount++;
@@ -213,9 +222,12 @@ export const gradesheetVerificationService = {
     ]);
 
     const byId = new Map(components.map((c) => [c.id, c]));
+    const expired = Boolean((row as any).expiresAt && new Date((row as any).expiresAt) < new Date());
     return {
-      valid: !row.revokedAt,
+      valid: !row.revokedAt && !expired,
       revoked: Boolean(row.revokedAt),
+      expired,
+      expiresAt: (row as any).expiresAt ?? null,
       found: true,
       code: row.code,
       school: school ? { name: school.name, logoUrl: school.logoUrl } : null,

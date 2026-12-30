@@ -38,6 +38,19 @@ export async function notifyInApp(input: NotifyInAppInput): Promise<void> {
   }
 }
 
+/** Strict variant that throws on HTTP/network failure for delivery tracking (A-30). */
+export async function notifyInAppManyStrict(inputs: NotifyInAppInput[]): Promise<void> {
+  if (!inputs.length) return;
+  const res = await fetch(`${COMMS_URL}/api/internal/notifications`, {
+    method: "POST",
+    headers: internalHeaders(),
+    body: JSON.stringify({ notifications: inputs }),
+  });
+  if (!res.ok) {
+    throw new Error(`notifyInAppMany HTTP ${res.status}: ${await res.text().catch(() => "")}`);
+  }
+}
+
 export async function notifyInAppMany(inputs: NotifyInAppInput[]): Promise<void> {
   if (!inputs.length) return;
   try {

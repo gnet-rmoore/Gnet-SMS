@@ -10,6 +10,7 @@ import { gradebookScopeController } from "../controllers/gradebookScopeControlle
 import { requireExamCapability } from "../middleware/examAccess";
 import { examRateLimit } from "../middleware/examRateLimit";
 import { SCHOOL_EXAM_CREATE_ROLES } from "../lib/examAuthorScope";
+import { EXAM_ROLES } from "../lib/examRoles";
 import { GRADE_IMPORT_ROLES as DOMAIN_GRADE_IMPORT_ROLES } from "../domain/gradeImport";
 import {
   gradeEntryUpsertSchema,
@@ -35,16 +36,16 @@ import {
 /** Same paths as monolith src/server/routes/examRoutes.ts. */
 const router = express.Router();
 
-const EXAM_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT"];
-const EXAM_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
+const EXAM_READ_ROLES = EXAM_ROLES.examRead;
+const EXAM_WRITE_ROLES = EXAM_ROLES.examWrite;
 /** VPA is a full reviewer alongside VPI (D2). */
-const EXAM_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
+const EXAM_ADMIN_ROLES = EXAM_ROLES.examAdmin;
 /** Exam sitting schedules are managed by school leadership only — not teachers. */
-const SCHEDULE_WRITE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
-const SCHEDULE_READ_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "TEACHER"];
-const ADMISSION_MANAGE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
+const SCHEDULE_WRITE_ROLES = EXAM_ROLES.scheduleWrite;
+const SCHEDULE_READ_ROLES = EXAM_ROLES.scheduleRead;
+const ADMISSION_MANAGE_ROLES = EXAM_ROLES.admissionManage;
 const ADMISSION_MANAGE_CAPABILITY = "action.exam_admission.manage";
-const EXAM_VENUE_MANAGE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
+const EXAM_VENUE_MANAGE_ROLES = EXAM_ROLES.venueManage;
 const EXAM_VENUE_MANAGE_CAPABILITY = "action.exam_venues.manage";
 const GRADE_IMPORT_ROLES = [...DOMAIN_GRADE_IMPORT_ROLES];
 
@@ -52,7 +53,7 @@ router.get(
   "/api/students/:studentId/grades",
   authenticate,
   requireSchoolMembership,
-  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER", "STUDENT", "PARENT", "REGISTRAR"]),
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "TEACHER", "STUDENT", "PARENT", "REGISTRAR"]),
   examController.getStudentGrades
 );
 
@@ -68,7 +69,7 @@ router.get(
   "/api/schools/:schoolId/grades/my-submissions",
   authenticate,
   requireTenant,
-  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"]),
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "TEACHER"]),
   examController.getTeacherGradeSubmissions
 );
 
@@ -126,7 +127,7 @@ router.get(
 router.get(
   "/api/exams/:examId/classes/:classId/document-roster",
   authenticate,
-  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "REGISTRAR", "TEACHER"]),
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "REGISTRAR", "TEACHER"]),
   requireResourceTenant(resourceLoaders.exam),
   documentRosterController.getRoster
 );
@@ -136,7 +137,7 @@ router.post(
   "/api/schools/:schoolId/gradebook/column-scope/preview",
   authenticate,
   requireTenant,
-  requireRoles(["SCHOOL_ADMIN", "IT_ADMIN", "PRINCIPAL", "VPI"]),
+  requireRoles(["SCHOOL_ADMIN", "IT_ADMIN", "PRINCIPAL", "VPI", "VPA"]),
   gradebookScopeController.preview
 );
 
@@ -164,7 +165,7 @@ router.post(
   "/api/schools/:schoolId/document-bundles",
   authenticate,
   requireTenant,
-  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "REGISTRAR", "TEACHER"]),
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "REGISTRAR", "TEACHER"]),
   documentBundleAuditController.log
 );
 
@@ -172,7 +173,7 @@ router.get(
   "/api/schools/:schoolId/document-bundles",
   authenticate,
   requireTenant,
-  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "REGISTRAR"]),
+  requireRoles(["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "REGISTRAR"]),
   documentBundleAuditController.list
 );
 
@@ -375,15 +376,27 @@ router.post(
   examController.revokeExamAdmitCards
 );
 
+router.post(
+  "/api/exam-schedules/:scheduleId/admit-cards/send",
+  authenticate,
+  requireRoles(ADMISSION_MANAGE_ROLES),
+  requireResourceTenant(resourceLoaders.examSchedule),
+  requireExamCapability(ADMISSION_MANAGE_CAPABILITY, ADMISSION_MANAGE_ROLES),
+  examController.sendExamAdmitCards
+);
+
 router.get(
   "/api/exam-admit-cards/:code/verify",
   authenticate,
   requireRoles(SCHEDULE_READ_ROLES),
+  requireResourceTenant(resourceLoaders.examAdmitCard),
   async (req, res, next) => {
     const enabled = process.env.EXAM_RATE_LIMIT_ENABLED !== "false";
     if (!enabled) return next();
     const key = `admit-verify:${(req as any).user?.id || req.ip}`;
-    const limit = await examRateLimit(key, 60, 60);
+    // F-04: verification is a bearer-code lookup, so fail closed when Redis
+    // is configured but unavailable (same posture as check-in).
+    const limit = await examRateLimit(key, 60, 60, { failClosed: true });
     if (!limit.allowed) {
       res.setHeader("Retry-After", String(limit.retryAfter));
       return res.status(429).json({
@@ -401,6 +414,7 @@ router.post(
   "/api/exam-admit-cards/:code/check-in",
   authenticate,
   requireRoles(ADMISSION_MANAGE_ROLES),
+  requireResourceTenant(resourceLoaders.examAdmitCard),
   requireExamCapability(ADMISSION_MANAGE_CAPABILITY, ADMISSION_MANAGE_ROLES),
   async (req, res, next) => {
     const enabled = process.env.EXAM_RATE_LIMIT_ENABLED !== "false";
@@ -424,6 +438,8 @@ router.post(
 router.get(
   "/api/students/:studentId/exam-admit-cards",
   authenticate,
+  // Cross-school parent links are allowed, with assertParentLinked in service.
+  requireSchoolMembership,
   requireRoles([
     "STUDENT",
     "PARENT",
