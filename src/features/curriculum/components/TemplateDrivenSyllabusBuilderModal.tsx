@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Trash2, Sparkles } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { FeatureModalShell } from "../../academics-shared/FeatureModalShell";
 import { hasActiveCalendar, normalizeCalendarPeriods, type ActiveCalendar } from "../../academics-shared/syllabusCalendar";
 import { buildGradeOptions, buildSubjectOptions } from "../../academics-shared/gradeSubjectLabels";
@@ -77,8 +77,7 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
   const {
     open = false, onClose, subjects = [], gradeLevels = [], classrooms = [], calendar = null,
     syllabusForm, setSyllabusForm, handleCreateSyllabus, submitting, editingSyllabusId,
-    canManage, aiCustomPrompt, setAiCustomPrompt, generatingAi, handleGenerateAiSyllabus,
-    templateType: propsTemplateType, setTemplateType, fullscreen,
+    canManage, templateType: propsTemplateType, setTemplateType, fullscreen,
   } = props;
   const form = syllabusForm || {};
   const setForm = setSyllabusForm || (()=>{});
@@ -194,12 +193,6 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
         <section className={card}>
           <div className="flex items-center justify-between gap-3"><div><p className="text-base font-semibold text-slate-900">Assessment / grading criteria</p><p className="text-sm text-slate-600 mt-1">How learner performance will be evaluated.</p></div><button type="button" className="text-sm font-semibold text-indigo-600" onClick={addCriterion}>+ Add</button></div>
           <div className="space-y-2">{(form.gradingCriteria||[]).map((c:any,i:number)=>(<div key={i} className="grid grid-cols-12 gap-2 items-center"><input className={"col-span-8 " + input} value={c.label||''} onChange={e=>updateCriterion(i,{label:e.target.value})} placeholder="Criterion" /><input className={"col-span-3 " + input} type="number" value={c.weight??0} onChange={e=>updateCriterion(i,{weight:Number(e.target.value||0)})} /><button type="button" className="col-span-1 px-3 py-2 rounded-xl border border-slate-200 text-slate-500" onClick={()=>removeCriterion(i)}><Trash2 className="w-4 h-4"/></button></div>))}</div>
-        </section>
-
-        <section className={card}>
-          <div><p className="text-base font-semibold text-slate-900">AI assist (optional)</p><p className="text-sm text-slate-600 mt-1">Generate or refine using the selected template as context.</p></div>
-          <textarea className={ta} rows={3} value={aiCustomPrompt||''} onChange={e=>setAiCustomPrompt?.(e.target.value)} placeholder="Tell AI what to include (optional)..." />
-          <div className="flex justify-end"><button type="button" disabled={generatingAi} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-sm font-semibold disabled:opacity-60" onClick={()=>handleGenerateAiSyllabus?.()}><Sparkles className="w-4 h-4" />{generatingAi? 'Generating...' : 'Generate with AI'}</button></div>
         </section>
 
         <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">

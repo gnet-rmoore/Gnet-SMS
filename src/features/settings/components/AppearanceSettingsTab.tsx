@@ -1057,7 +1057,6 @@ export function AppearanceSettingsTab({
   receiptTemplateOnly = false,
 }: AppearanceSettingsTabProps) {
   const [previewFormat, setPreviewFormat] = React.useState<string | null>(null);
-  const [previewLessonPlanFormat, setPreviewLessonPlanFormat] = React.useState<string | null>(null);
   const { t } = useTranslation(["pages", "common"]);
   // Map lesson plan format → default curriculum templateType
   const lessonPlanToCurriculumTemplate: Record<string, string> = {

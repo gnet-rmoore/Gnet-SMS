@@ -179,10 +179,18 @@ export const Curriculum = () => {
   const [deepLinkUnitIndex, setDeepLinkUnitIndex] = useState<number | null>(null);
   const [syllabusCoverageById, setSyllabusCoverageById] = useState<Record<string, { plannedCount: number; totalUnits: number }>>({});
   const handledSyllabusDeepLinkRef = React.useRef<string>("");
+  // Filter syllabi to show only the one linked from the lesson plan (via ?syllabusId= query param)
+  const syllabusFilterId = location.search.includes("syllabusId") 
+    ? new URLSearchParams(location.search).get("syllabusId") 
+    : null;
+  const filteredSyllabi = syllabusFilterId 
+    ? (syllabi as any[]).filter((s: any) => String(s.id) === String(syllabusFilterId))
+    : (syllabi as any[]);
 
   useEffect(() => {
-    if (!school?.id || !Array.isArray(syllabi) || syllabi.length === 0) return;
-    const ids = (syllabi as any[]).map((s: any) => String(s.id)).filter(Boolean).slice(0, 24);
+    const syllabusList = filteredSyllabi;
+    if (!school?.id || !Array.isArray(syllabusList) || syllabusList.length === 0) return;
+    const ids = (syllabusList as any[]).map((s: any) => String(s.id)).filter(Boolean).slice(0, 24);
     const missing = ids.filter((id) => !syllabusCoverageById[id]);
     if (missing.length === 0) return;
     let cancelled = false;
@@ -201,7 +209,7 @@ export const Curriculum = () => {
       });
     })();
     return () => { cancelled = true; };
-  }, [school?.id, syllabi, syllabusCoverageById]);
+  }, [school?.id, filteredSyllabi, syllabusCoverageById]);
   useEffect(() => {
     const params = new URLSearchParams(location.search || "");
     const syllabusId = params.get("syllabusId");
@@ -210,7 +218,7 @@ export const Curriculum = () => {
       ? Number(unitIndexRaw)
       : null;
     setDeepLinkUnitIndex(parsedUnitIndex);
-    if (!syllabusId || !Array.isArray(syllabi) || syllabi.length === 0) return;
+    if (!syllabusId || !Array.isArray(filteredSyllabi) || filteredSyllabi.length === 0) return;
     const key = `${location.search || ""}`;
     if (handledSyllabusDeepLinkRef.current === key) return;
     const found = (syllabi as any[]).find((s) => String(s.id) === String(syllabusId));
@@ -249,8 +257,6 @@ export const Curriculum = () => {
     streamScope: "ALL",
   });
   const [gradeForm, setGradeForm] = useState({ name: "" });
-  const [aiCustomPrompt, setAiCustomPrompt] = useState("");
-  const [generatingAi, setGeneratingAi] = useState(false);
 
   const canManage = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(user?.role || "");
   const isTeacherSyllabusScope = user?.role === "TEACHER";
@@ -399,9 +405,6 @@ export const Curriculum = () => {
     refetchCurriculum,
     syllabusForm,
     setSyllabusForm,
-    aiCustomPrompt,
-    setAiCustomPrompt,
-    setGeneratingAi,
     setSubmitting,
     setShowSyllabusModal,
     setShowSyllabusViewModal,
@@ -463,7 +466,7 @@ export const Curriculum = () => {
     [subjects, subjectClassScopes]
   );
 
-  const totalSyllabi = syllabi.length;
+  const totalSyllabi = filteredSyllabi.length;
   const totalSubjects = filteredSubjects.length;
   const totalGradeLevels = visibleCurriculumGradeLevels.length;
   const totalClassrooms = classrooms.length;
@@ -541,7 +544,7 @@ export const Curriculum = () => {
             onOpenNewSyllabusModal={openNewSyllabusModal}
             onOpenSetupWizard={() => setShowSetupWizard(true)}
 submitting={submitting}
-            syllabi={syllabi}
+            syllabi={filteredSyllabi}
             syllabusFilterStatus={syllabusFilterStatus}
             syllabusSearchTerm={syllabusSearchTerm}
             user={user}
@@ -640,15 +643,12 @@ submitting={submitting}
       <AnimatePresence>
         {showSyllabusModal && (
           <TemplateDrivenSyllabusBuilderModal open={showSyllabusModal} onClose={() => setShowSyllabusModal(false)}
-            aiCustomPrompt={aiCustomPrompt}
-            generatingAi={generatingAi}
             gradeLevels={gradeLevels}
             handleAddCriteria={handleAddCriteria}
             handleAddObjective={handleAddObjective}
             handleAddUnit={handleAddUnit}
             handleCreateSyllabus={handleCreateSyllabus}
             handleCriteriaChange={handleCriteriaChange}
-            handleGenerateAiSyllabus={handleGenerateAiSyllabus}
             handleLoadSyllabusTemplate={handleLoadSyllabusTemplate}
             handleObjectiveChange={handleObjectiveChange}
             handleRemoveCriteria={handleRemoveCriteria}
@@ -663,7 +663,6 @@ submitting={submitting}
             isTeacherScoped={isTeacherSyllabusScope}
             teachingScope={teachingScope}
             classroomsPath={slug ? `/${slug}/classrooms` : ""}
-            setAiCustomPrompt={setAiCustomPrompt}
             setShowSyllabusModal={closeSyllabusModal}
             editingSyllabusId={editingSyllabusId}
             setSyllabusForm={setSyllabusForm}
