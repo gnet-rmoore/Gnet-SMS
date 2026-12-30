@@ -122,12 +122,7 @@ export function defaultSyllabusFormShell() {
         academicPeriodId: "",
       },
     ] as SyllabusUnitBlock[],
-    gradingCriteria: [
-      { label: "Final Exams", weight: 40 },
-      { label: "Mid-Term Exams", weight: 30 },
-      { label: "Homework & Quizzes", weight: 20 },
-      { label: "Class Participation", weight: 10 },
-    ],
+    gradingCriteria: [] as { label: string; weight: number }[],
     weightsFromCalendar: false,
     templateType: "GNET_DEFAULT" as string,
     templateData: {} as Record<string, any>,

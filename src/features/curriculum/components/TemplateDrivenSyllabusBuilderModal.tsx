@@ -9,6 +9,18 @@ type FieldDef = { key: string; label: string; placeholder?: string; type?: "text
 type SectionDef = { id: string; title: string; hint?: string; fields: FieldDef[]; };
 type CurriculumTemplate = { id: string; label: string; description: string; sections: SectionDef[] };
 type TemplateDrivenSyllabusBuilderModalProps = {
+  open?: boolean;
+  onClose?: () => void;
+  subjects?: any[];
+  gradeLevels?: any[];
+  classrooms?: any[];
+  calendar?: any;
+  syllabusForm?: any;
+  setSyllabusForm?: (updater: (prev: any) => any) => void;
+  handleCreateSyllabus?: (e: React.FormEvent) => void;
+  submitting?: boolean;
+  editingSyllabusId?: string | null;
+  canManage?: boolean;
   templateType?: string;
   setTemplateType?: (type: string) => void;
   fullscreen?: boolean;
@@ -130,9 +142,6 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
   function updateObjective(i:number, v:string){ const objectives=[...(form.objectives||[""])]; objectives[i]=v; setForm((f:any)=>({...f,objectives})); }
   function addObjective(){ setForm((f:any)=>({...f, objectives:[...(f.objectives||[]), ""]})); }
   function removeObjective(i:number){ setForm((f:any)=>{ const objectives=(f.objectives||[]).filter((_:any,idx:number)=>idx!==i); return {...f, objectives: objectives.length?objectives:[""]}; }); }
-  function updateCriterion(i:number, patch:any){ const gradingCriteria=[...(form.gradingCriteria||[])]; gradingCriteria[i]={...(gradingCriteria[i]||{}),...patch}; setForm((f:any)=>({...f,gradingCriteria})); }
-  function addCriterion(){ setForm((f:any)=>({...f, gradingCriteria:[...(f.gradingCriteria||[]), {label:"New criterion", weight:0}]})); }
-  function removeCriterion(i:number){ setForm((f:any)=>({...f, gradingCriteria:(f.gradingCriteria||[]).filter((_:any,idx:number)=>idx!==i)})); }
 
   function renderField(f: FieldDef) {
     const v = local[f.key];
@@ -182,11 +191,6 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
             <div><label className={label}>Calendar period (optional)</label><select className={input} value={u.academicPeriodId||''} onChange={e=>updateUnit(i,{academicPeriodId:e.target.value})}><option value="">None</option>{periods.map((p:any)=><option key={p.id} value={p.id}>{p.label || p.name || p.id}</option>)}</select></div>
             <div className="md:col-span-2 flex justify-end"><button type="button" className="text-xs font-semibold text-rose-600" onClick={()=>removeUnit(i)}>Remove unit</button></div>
           </div>))}</div>
-        </section>
-
-        <section className={card}>
-          <div className="flex items-center justify-between gap-3"><div><p className="text-base font-semibold text-slate-900">Assessment / grading criteria</p><p className="text-sm text-slate-600 mt-1">How learner performance will be evaluated.</p></div><button type="button" className="text-sm font-semibold text-indigo-600" onClick={addCriterion}>+ Add</button></div>
-          <div className="space-y-2">{(form.gradingCriteria||[]).map((c:any,i:number)=>(<div key={i} className="grid grid-cols-12 gap-2 items-center"><input className={"col-span-8 " + input} value={c.label||''} onChange={e=>updateCriterion(i,{label:e.target.value})} placeholder="Criterion" /><input className={"col-span-3 " + input} type="number" value={c.weight??0} onChange={e=>updateCriterion(i,{weight:Number(e.target.value||0)})} /><button type="button" className="col-span-1 px-3 py-2 rounded-xl border border-slate-200 text-slate-500" onClick={()=>removeCriterion(i)}><Trash2 className="w-4 h-4"/></button></div>))}</div>
         </section>
 
         <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">

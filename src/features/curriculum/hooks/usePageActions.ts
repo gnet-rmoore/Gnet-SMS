@@ -190,25 +190,14 @@ export function usePageActions(deps: PageActionsDeps) {
           !unit.week?.trim() ||
           !unit.topic?.trim() ||
           (Boolean(calendar?.periods?.length) && !unit.academicPeriodId)
-      ) ||
-      syllabusForm.gradingCriteria.length === 0 ||
-      syllabusForm.gradingCriteria.some(
-        (item: { label?: string; weight?: number }) =>
-          !item.label?.trim() || !Number.isFinite(Number(item.weight))
       );
     if (hasMissingRequiredFields) {
       showToast(
         t("curriculum.syllabusBuilder.requiredFields", {
-          defaultValue: "Complete the required title, objectives, unit topics, periods, and grading fields.",
+          defaultValue: "Complete the required title, objectives, unit topics, and periods.",
         }),
         "error"
       );
-      return;
-    }
-
-    const totalWeights = syllabusForm.gradingCriteria.reduce((sum, item) => sum + item.weight, 0);
-    if (Math.abs(totalWeights - 100) >= 0.01) {
-      showToast(t("curriculum.toast.weightsMustTotal100", { total: totalWeights }), "error");
       return;
     }
 
@@ -228,6 +217,11 @@ export function usePageActions(deps: PageActionsDeps) {
           ? "PENDING"
           : syllabusForm.status || "PENDING",
     };
+    // Only include gradingCriteria when it has values, so editing an existing
+    // syllabus does not overwrite its stored grading criteria with an empty array.
+    if (Array.isArray(payload.gradingCriteria) && payload.gradingCriteria.length === 0) {
+      delete payload.gradingCriteria;
+    }
 
     try {
       const url = editingSyllabusId

@@ -644,20 +644,7 @@ submitting={submitting}
         {showSyllabusModal && (
           <TemplateDrivenSyllabusBuilderModal open={showSyllabusModal} onClose={() => setShowSyllabusModal(false)}
             gradeLevels={gradeLevels}
-            handleAddCriteria={handleAddCriteria}
-            handleAddObjective={handleAddObjective}
-            handleAddUnit={handleAddUnit}
             handleCreateSyllabus={handleCreateSyllabus}
-            handleCriteriaChange={handleCriteriaChange}
-            handleLoadSyllabusTemplate={handleLoadSyllabusTemplate}
-            handleObjectiveChange={handleObjectiveChange}
-            handleRemoveCriteria={handleRemoveCriteria}
-            handleRemoveObjective={handleRemoveObjective}
-            handleRemoveUnit={handleRemoveUnit}
-            handleUnitChange={handleUnitChange}
-            handleUnitPeriodChange={handleUnitPeriodChange}
-            handleReimportCalendarWeights={handleReimportCalendarWeights}
-            handleCustomizeWeights={handleCustomizeWeights}
             calendar={calendar}
             calendarSettingsPath={slug ? `/${slug}/settings/academic-calendar` : ""}
             isTeacherScoped={isTeacherSyllabusScope}
