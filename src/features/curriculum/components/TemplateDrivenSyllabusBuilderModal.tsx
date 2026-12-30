@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { FeatureModalShell } from "../../academics-shared/FeatureModalShell";
-import { hasActiveCalendar, normalizeCalendarPeriods, type ActiveCalendar } from "../../academics-shared/syllabusCalendar";
+import { hasActiveCalendar, normalizeCalendarPeriods, periodWeekLabel, type ActiveCalendar } from "../../academics-shared/syllabusCalendar";
 import { buildGradeOptions, buildSubjectOptions } from "../../academics-shared/gradeSubjectLabels";
 
 type FieldDef = { key: string; label: string; placeholder?: string; type?: "text" | "textarea" | "list"; required?: boolean; span?: 2; hint?: string; };
@@ -137,8 +137,24 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
   }, [calendar, form.calendarPatternId]);
 
   function updateUnit(i:number, patch:any){ const units=[...(form.units||[])]; units[i]={...(units[i]||{}),...patch}; setForm((f:any)=>({...f,units})); }
-  function addUnit(){ setForm((f:any)=>({...f, units:[...(f.units||[]), {week:`Week ${(f.units||[]).length+1}`, topic:"", activities:"", assessment:"", academicPeriodId:""}]})); }
+  function addUnit(){
+    const n = (form.units||[]).length;
+    const nextPeriod = periods[n] ?? periods[0] ?? null;
+    setForm((f:any)=>({...f, units:[...(f.units||[]), nextPeriod ? {week: periodWeekLabel(nextPeriod), topic:"", activities:"", assessment:"", academicPeriodId: nextPeriod.id ?? ""} : {week:`Week ${n+1}`, topic:"", activities:"", assessment:"", academicPeriodId:""}]}));
+  }
   function removeUnit(i:number){ setForm((f:any)=>({...f, units:(f.units||[]).filter((_:any,idx:number)=>idx!==i)})); }
+  function unitPeriodFor(u:any): any {
+    if (!u?.academicPeriodId) return null;
+    return periods.find((p:any)=>String(p.id)===String(u.academicPeriodId)) ?? null;
+  }
+  // When the unit is linked to a calendar period, the "Week / period" value is
+  // derived from the period's actual date range (e.g. "Term 1 (2026-01-05 – 2026-01-11)")
+  // and is not manually edited.
+  function renderWeekPeriodField(u:any, i:number) {
+    const p = unitPeriodFor(u);
+    if (p) return <input className={input} value={periodWeekLabel(p)} readOnly disabled placeholder={p.label || p.name || p.id} />;
+    return <input className={input} value={u.week||''} onChange={e=>updateUnit(i,{week:e.target.value})} placeholder="e.g. Weeks 1-4" />;
+  }
   function updateObjective(i:number, v:string){ const objectives=[...(form.objectives||[""])]; objectives[i]=v; setForm((f:any)=>({...f,objectives})); }
   function addObjective(){ setForm((f:any)=>({...f, objectives:[...(f.objectives||[]), ""]})); }
   function removeObjective(i:number){ setForm((f:any)=>{ const objectives=(f.objectives||[]).filter((_:any,idx:number)=>idx!==i); return {...f, objectives: objectives.length?objectives:[""]}; }); }
@@ -184,11 +200,11 @@ export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabus
         <section className={card}>
           <div className="flex items-center justify-between gap-3"><div><p className="text-base font-semibold text-slate-900">Units / pacing</p><p className="text-sm text-slate-600 mt-1">Break the curriculum into units/weeks. This is used for lesson-plan prefill.</p></div><button type="button" className="text-sm font-semibold text-indigo-600" onClick={addUnit}>+ Add unit</button></div>
           <div className="space-y-3">{(form.units||[]).map((u:any,i:number)=>(<div key={i} className="rounded-xl border border-slate-200 bg-white p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div><label className={label}>Week / period</label><input className={input} value={u.week||''} onChange={e=>updateUnit(i,{week:e.target.value})} placeholder="e.g. Weeks 1-4" /></div>
+            <div><label className={label}>Week / period</label>{renderWeekPeriodField(u,i)}</div>
             <div><label className={label}>Topic</label><input className={input} value={u.topic||''} onChange={e=>updateUnit(i,{topic:e.target.value})} placeholder="Topic" /></div>
             <div className="md:col-span-2"><label className={label}>Activities</label><textarea className={ta} rows={2} value={u.activities||''} onChange={e=>updateUnit(i,{activities:e.target.value})} placeholder="Activities / teaching steps" /></div>
             <div><label className={label}>Assessment</label><input className={input} value={u.assessment||''} onChange={e=>updateUnit(i,{assessment:e.target.value})} placeholder="Assessment / evidence" /></div>
-            <div><label className={label}>Calendar period (optional)</label><select className={input} value={u.academicPeriodId||''} onChange={e=>updateUnit(i,{academicPeriodId:e.target.value})}><option value="">None</option>{periods.map((p:any)=><option key={p.id} value={p.id}>{p.label || p.name || p.id}</option>)}</select></div>
+            <div><label className={label}>Calendar period (optional)</label><select className={input} value={u.academicPeriodId||''} onChange={e=>{const pid=e.target.value; const p=periods.find((x:any)=>x.id===pid); const patch:any={academicPeriodId:pid}; if (p) patch.week=periodWeekLabel(p); updateUnit(i,patch);}}><option value="">None</option>{periods.map((p:any)=><option key={p.id} value={p.id}>{p.label || p.name || p.id}</option>)}</select></div>
             <div className="md:col-span-2 flex justify-end"><button type="button" className="text-xs font-semibold text-rose-600" onClick={()=>removeUnit(i)}>Remove unit</button></div>
           </div>))}</div>
         </section>
