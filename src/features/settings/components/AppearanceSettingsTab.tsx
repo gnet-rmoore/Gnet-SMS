@@ -1057,7 +1057,18 @@ export function AppearanceSettingsTab({
   receiptTemplateOnly = false,
 }: AppearanceSettingsTabProps) {
   const [previewFormat, setPreviewFormat] = React.useState<string | null>(null);
+  const [previewLessonPlanFormat, setPreviewLessonPlanFormat] = React.useState<string | null>(null);
   const { t } = useTranslation(["pages", "common"]);
+  // Map lesson plan format → default curriculum templateType
+  const lessonPlanToCurriculumTemplate: Record<string, string> = {
+    GNET_DEFAULT: "GNET_DEFAULT",
+    LIBERIAN_DAILY: "LIBERIAN_DAILY",
+    AMERICAN_HUNTER: "AMERICAN_HUNTER",
+    BRITISH_DAILY: "BRITISH_DAILY",
+    NIGERIAN_LESSON_NOTE: "NIGERIAN_LESSON_NOTE",
+    STANDARD_5E: "STANDARD_5E",
+    WEEKLY_GRID: "WEEKLY_GRID",
+  };
   const reportGroups = reportCardPickerGroups();
   const calendarShape = React.useMemo(
     () => academicShapeFromCalendar(calendar as any),

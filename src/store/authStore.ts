@@ -74,6 +74,7 @@ export interface School {
   guideRequired?: boolean;
   receiptTemplate?: string;
   receiptTemplates?: Record<string, string> | string | null;
+  lessonPlanTemplate?: string;
 }
 
 export type ImpersonationMeta = {

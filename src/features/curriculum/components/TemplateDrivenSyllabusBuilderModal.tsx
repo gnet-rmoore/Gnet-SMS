@@ -7,7 +7,12 @@ import { buildGradeOptions, buildSubjectOptions } from "../../academics-shared/g
 
 type FieldDef = { key: string; label: string; placeholder?: string; type?: "text" | "textarea" | "list"; required?: boolean; span?: 2; hint?: string; };
 type SectionDef = { id: string; title: string; hint?: string; fields: FieldDef[]; };
-type CurriculumTemplate = { id: string; label: string; description: string; sections: SectionDef[]; };
+type CurriculumTemplate = { id: string; label: string; description: string; sections: SectionDef[] };
+type TemplateDrivenSyllabusBuilderModalProps = {
+  templateType?: string;
+  setTemplateType?: (type: string) => void;
+  fullscreen?: boolean;
+};
 
 const TEMPLATES: CurriculumTemplate[] = [
   { id: "GNET_DEFAULT", label: "GNET Curriculum (Default)", description: "Current GNET curriculum/syllabus structure.", sections: [
@@ -68,11 +73,12 @@ const card = "rounded-[24px] border border-blue-200/70 bg-gradient-to-br from-em
 
 function asList(v:any): string[] { if(Array.isArray(v)) return v.map(x=>String(x||"").trim()); const s=String(v||"").trim(); return s? s.split(/\n+/).map(x=>x.trim()).filter(Boolean):[]; }
 
-export function TemplateDrivenSyllabusBuilderModal(props: any) {
+export function TemplateDrivenSyllabusBuilderModal(props: TemplateDrivenSyllabusBuilderModalProps) {
   const {
     open = false, onClose, subjects = [], gradeLevels = [], classrooms = [], calendar = null,
     syllabusForm, setSyllabusForm, handleCreateSyllabus, submitting, editingSyllabusId,
     canManage, aiCustomPrompt, setAiCustomPrompt, generatingAi, handleGenerateAiSyllabus,
+    templateType: propsTemplateType, setTemplateType, fullscreen,
   } = props;
   const form = syllabusForm || {};
   const setForm = setSyllabusForm || (()=>{});
@@ -81,6 +87,16 @@ export function TemplateDrivenSyllabusBuilderModal(props: any) {
   const [local, setLocal] = useState<Record<string, any>>({});
 
   useEffect(()=>{ if(!open) return; const td = (form.templateData && typeof form.templateData === 'object') ? form.templateData : {}; setLocal(td); }, [open, editingSyllabusId, templateId]);
+
+  // Sync templateType from props (school lesson plan format) when modal opens
+  useEffect(() => {
+    if (!open) return;
+    // Use props templateType if provided, otherwise keep form's templateType
+    const effectiveType = propsTemplateType || String(form.templateType || "GNET_DEFAULT");
+    if (effectiveType !== String(form.templateType || "GNET_DEFAULT")) {
+      setForm((f: any) => ({ ...f, templateType: effectiveType }));
+    }
+  }, [open, propsTemplateType, form.templateType]);
 
   useEffect(() => {
     if (!open || !hasActiveCalendar(calendar as any)) return;
@@ -125,7 +141,7 @@ export function TemplateDrivenSyllabusBuilderModal(props: any) {
 
   if(!open) return null;
   return (
-    <FeatureModalShell onClose={onClose} title={editingSyllabusId ? "Edit Curriculum / Syllabus" : "Create Curriculum / Syllabus"} subtitle="Choose a curriculum template that matches your lesson plan format, then fill the plan." wide maxWidthClass="max-w-6xl">
+    <FeatureModalShell onClose={onClose} title={editingSyllabusId ? "Edit Curriculum / Syllabus" : "Create Curriculum / Syllabus"} subtitle="Choose a curriculum template that matches your lesson plan format, then fill the plan." wide maxWidthClass="max-w-6xl" fullscreen={!!fullscreen}>
       <div className="space-y-5">
         <section className={card}>
           <div><p className="text-base font-semibold text-slate-900">Curriculum template</p><p className="text-sm text-slate-600 mt-1">Pick the curriculum design that matches your lesson plan format. This replaces the old single curriculum form.</p></div>

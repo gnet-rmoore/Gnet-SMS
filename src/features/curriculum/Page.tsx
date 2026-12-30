@@ -84,6 +84,7 @@ export const Curriculum = () => {
   const { t } = useTranslation("pages");
   const { slug } = useParams();
   const { school, accessToken, user } = useAuthStore();
+  const schoolLessonPlanTemplate = school?.lessonPlanTemplate || "GNET_DEFAULT";
   const {
     subjects,
     gradeLevels: rawGradeLevels,
@@ -228,6 +229,18 @@ export const Curriculum = () => {
   const { calendar } = useAcademicCalendarQuery();
 
   const [syllabusForm, setSyllabusForm] = useState(defaultSyllabusFormShell);
+  const [templateType, setTemplateType] = useState<string>("GNET_DEFAULT");
+
+  // Sync templateType with school's lesson plan format when modal opens
+  useEffect(() => {
+    const syncTemplateType = () => {
+      setTemplateType(schoolLessonPlanTemplate as any || "GNET_DEFAULT");
+    };
+    syncTemplateType();
+    // Re-sync whenever schoolLessonPlanTemplate changes
+    const id = setInterval(syncTemplateType, 2000);
+    return () => clearInterval(id);
+  }, [schoolLessonPlanTemplate]);
 
   const [subjectForm, setSubjectForm] = useState({
     name: "",
@@ -654,6 +667,9 @@ submitting={submitting}
             setShowSyllabusModal={closeSyllabusModal}
             editingSyllabusId={editingSyllabusId}
             setSyllabusForm={setSyllabusForm}
+            templateType={templateType}
+            setTemplateType={setTemplateType}
+            fullscreen
             subjects={subjects}
             submitting={submitting}
             syllabusForm={syllabusForm}
