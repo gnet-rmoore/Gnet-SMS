@@ -66,7 +66,6 @@ export function QuestionBankImportModal({
   const canSave = Boolean(
     prepared &&
       prepared.validation.validCount > 0 &&
-      prepared.validation.errorCount === 0 &&
       !overLimit &&
       !saving
   );
