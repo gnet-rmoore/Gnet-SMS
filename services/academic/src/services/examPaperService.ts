@@ -943,6 +943,22 @@ export const examPaperService = {
       }))
     );
 
+    // Auto-save every submitted question into the school question bank as
+    // PRIVATE so teachers can reuse it later. Best-effort: a banking failure
+    // must never fail or roll back a successful paper submission. Dedupe is
+    // per source question so repeated submits do not create duplicates.
+    try {
+      const { questionBankService } = await import("./questionBankService");
+      await questionBankService.saveFromExam(
+        schoolId,
+        { id: actor?.id || authorId, role: actor?.role || "TEACHER" },
+        examId,
+        { visibility: "PRIVATE", skipExisting: true }
+      );
+    } catch (bankError) {
+      console.error("[exam-paper] auto-save submitted questions to bank failed:", bankError);
+    }
+
     return this.getOrCreateDraft(examId, schoolId, authorId);
   },
 

@@ -21,6 +21,7 @@ import {
   Download,
   Upload,
   FileText,
+  Library,
   CalendarDays,
   Clock,
   Maximize2,
@@ -42,6 +43,7 @@ import {
 import { questionBankApi, type OnlineQuestionInput } from "../online-exam/api";
 import { ImportQuestionsModal } from "../online-exam/ImportQuestionsModal";
 import { QuestionBankEditorModal } from "../online-exam/QuestionBankEditorModal";
+import { QuestionBankPickerModal } from "../online-exam/QuestionBankPickerModal";
 import { QuestionPreviewModal } from "./QuestionPreviewModal";
 import { FeatureModalShell } from "../academics-shared/FeatureModalShell";
 import { MathEditor } from "../online-exam/MathEditor";
@@ -167,6 +169,7 @@ export default function ExamPaperPage() {
   const [questions, setQuestions] = React.useState<DraftQuestion[]>([emptyQuestion()]);
   const [rosterText, setRosterText] = React.useState("");
   const [showImport, setShowImport] = React.useState(false);
+  const [showBankPicker, setShowBankPicker] = React.useState(false);
   const [editingQuestion, setEditingQuestion] = React.useState<DraftQuestion | null>(null);
   const [previewQuestion, setPreviewQuestion] = React.useState<{ question: DraftQuestion; index: number } | null>(null);
   const [versionsOpen, setVersionsOpen] = React.useState(false);
@@ -881,6 +884,18 @@ export default function ExamPaperPage() {
           onImported={load}
         />
       ) : null}
+      <QuestionBankPickerModal
+        schoolId={school?.id || ""}
+        open={showBankPicker}
+        onClose={() => setShowBankPicker(false)}
+        defaultSubjectId={subjectId || null}
+        onInsert={(drafts) => {
+          setQuestions((prev) => [...prev, ...drafts]);
+          showToast(
+            `Added ${drafts.length} question${drafts.length === 1 ? "" : "s"} from the question bank`
+          );
+        }}
+      />
       <QuestionBankEditorModal
         schoolId={school?.id || ""}
         open={Boolean(editingQuestion)}
@@ -1274,18 +1289,33 @@ export default function ExamPaperPage() {
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       {[
-                        { label: "Class", value: revClassName },
-                        { label: "Grade", value: revGrade },
-                        { label: "Subject", value: revSubject },
-                      ].map((chip) => (
-                        <span
-                          key={chip.label}
-                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-indigo-100 bg-indigo-50/70 px-2 py-0.5 text-[11px] font-bold text-indigo-700"
-                        >
-                          <span className="uppercase tracking-wider text-indigo-400">{chip.label}</span>
-                          <span className="max-w-[10rem] truncate">{chip.value}</span>
-                        </span>
-                      ))}
+                        { label: "Class", value: revClassName, show: true },
+                        {
+                          label: "Grade",
+                          value: revGrade,
+                          show:
+                            revGrade !== "Not set" &&
+                            !revClassName.toLowerCase().includes(revGrade.toLowerCase()),
+                        },
+                        {
+                          label: "Subject",
+                          value: revSubject,
+                          show:
+                            revSubject !== "Not set" &&
+                            !revClassName.toLowerCase().includes(revSubject.toLowerCase()),
+                        },
+                      ]
+                        .filter((chip) => chip.show)
+                        .map((chip) => (
+                          <span
+                            key={chip.label}
+                            title={`${chip.label}: ${chip.value}`}
+                            className="inline-flex max-w-full items-center gap-1 rounded-full border border-indigo-100 bg-indigo-50/70 px-2 py-0.5 text-[11px] font-bold text-indigo-700"
+                          >
+                            <span className="uppercase tracking-wider text-indigo-400">{chip.label}</span>
+                            <span className="max-w-[12rem] truncate">{chip.value}</span>
+                          </span>
+                        ))}
                     </div>
                     {rev.reason && (
                       <p className="text-xs text-slate-400 mt-0.5 truncate max-w-xl">
@@ -1456,6 +1486,16 @@ export default function ExamPaperPage() {
           </div>
           {canEdit && (
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowBankPicker(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 sm:px-4 py-2.5 text-sm font-bold text-indigo-700 transition-colors hover:border-indigo-300 hover:bg-indigo-100"
+                title="Reuse questions saved in the school question bank"
+              >
+                <Library className="w-4 h-4" />
+                <span className="hidden sm:inline">Question bank</span>
+                <span className="sm:hidden">Bank</span>
+              </button>
               <button
                 type="button"
                 onClick={() => void openImport()}

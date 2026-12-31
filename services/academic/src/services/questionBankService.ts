@@ -377,7 +377,7 @@ export const questionBankService = {
     schoolId: string,
     actor: QuestionBankActor,
     examId: string,
-    options: BankTaxonomyInput & { questionIds?: string[]; confirmSharedAnswerKeys?: boolean } = {}
+    options: BankTaxonomyInput & { questionIds?: string[]; confirmSharedAnswerKeys?: boolean; skipExisting?: boolean } = {}
   ) {
     const exam = await prisma.exam.findFirst({
       where: { id: examId, schoolId },
@@ -437,6 +437,26 @@ export const questionBankService = {
       throw httpError("No questions to save", 400, "BANK_EMPTY");
     }
 
+    // Auto-save on submit is idempotent per source question: never create a
+    // second bank item for the same live ExamQuestion row. Manual saves keep
+    // the existing behaviour (skipExisting unset -> save all selected).
+    let toSave = questions;
+    let skippedExisting = 0;
+    if (options.skipExisting) {
+      const already = await prisma.questionBankItem.findMany({
+        where: { schoolId, sourceQuestionId: { in: questions.map((q) => q.id) } },
+        select: { sourceQuestionId: true },
+      });
+      const existingIds = new Set(
+        already.map((row) => row.sourceQuestionId).filter((id): id is string => Boolean(id))
+      );
+      toSave = questions.filter((q) => !existingIds.has(q.id));
+      skippedExisting = questions.length - toSave.length;
+      if (toSave.length === 0) {
+        return { items: [], created: 0, skipped: skippedExisting };
+      }
+    }
+
     // A-07: key-bearing copies default to PRIVATE. Sharing keys with
     // colleagues requires an explicit confirmation, recorded on every item.
     const hasAnswerKeys = questions.some(
@@ -459,7 +479,7 @@ export const questionBankService = {
       : {};
 
     const created = await prisma.$transaction(
-      questions.map((q) =>
+      toSave.map((q) =>
         prisma.questionBankItem.create({
           data: {
             schoolId,
@@ -490,6 +510,10 @@ export const questionBankService = {
       )
     );
 
-    return { items: created.map(serializeItem), created: created.length };
+    return {
+      items: created.map(serializeItem),
+      created: created.length,
+      ...(options.skipExisting ? { skipped: skippedExisting } : {}),
+    };
   },
 };

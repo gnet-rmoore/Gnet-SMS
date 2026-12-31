@@ -160,13 +160,22 @@ export function MathEditor({
   const dragDepth = React.useRef(0);
 
   // Auto-expand the source textarea as text/formulas are inserted so long
-  // LaTeX snippets wrap into view instead of hiding inside a fixed-height box.
+  // LaTeX snippets are revealed instead of hidden behind a small scroll area.
+  // Re-run when the formula/equation panels open too (content may already be
+  // long from a previous insertion).
   React.useEffect(() => {
     const ta = taRef.current;
     if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 420)}px`;
-  }, [value]);
+    const grow = () => {
+      ta.style.height = "auto";
+      // scrollHeight is the full content height, so the box grows to reveal
+      // every formula/line rather than capping and scrolling internally.
+      ta.style.height = `${ta.scrollHeight}px`;
+    };
+    grow();
+    const raf = requestAnimationFrame(grow);
+    return () => cancelAnimationFrame(raf);
+  }, [value, paletteOpen, equationOpen]);
 
   const m = (k: string) => t(`onlineExams.author.math.${k}`);
 
