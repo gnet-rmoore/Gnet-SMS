@@ -156,6 +156,17 @@ export function MathEditor({
   const [preview, setPreview] = React.useState(false);
   const [equationOpen, setEquationOpen] = React.useState(false);
   const [equationEdit, setEquationEdit] = React.useState<EquationEdit | null>(null);
+  const [dragOver, setDragOver] = React.useState(false);
+  const dragDepth = React.useRef(0);
+
+  // Auto-expand the source textarea as text/formulas are inserted so long
+  // LaTeX snippets wrap into view instead of hiding inside a fixed-height box.
+  React.useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, 420)}px`;
+  }, [value]);
 
   const m = (k: string) => t(`onlineExams.author.math.${k}`);
 
@@ -276,7 +287,36 @@ export function MathEditor({
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500 focus-within:border-transparent">
+    <div
+      className="relative rounded-2xl border border-slate-200 bg-white overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500 focus-within:border-transparent"
+      onDragEnter={(e) => {
+        if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return;
+        e.preventDefault();
+        dragDepth.current += 1;
+        setDragOver(true);
+      }}
+      onDragOver={(e) => {
+        if (Array.from(e.dataTransfer?.types || []).includes("Files")) e.preventDefault();
+      }}
+      onDragLeave={(e) => {
+        if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return;
+        e.preventDefault();
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragOver(false);
+      }}
+      onDrop={(e) => {
+        if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return;
+        e.preventDefault();
+        dragDepth.current = 0;
+        setDragOver(false);
+        handleFile(e.dataTransfer.files?.[0]);
+      }}
+    >
+      {dragOver && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-indigo-400 bg-indigo-600/10 px-6 text-center text-sm font-black text-indigo-700">
+          Drop image to insert it into the question
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1 p-2 bg-slate-50 border-b border-slate-200">
         <div className="relative">
           <button
@@ -406,6 +446,9 @@ export function MathEditor({
           >
             <X className="w-4 h-4" />
           </button>
+          <p className="w-full text-[11px] font-semibold text-slate-400">
+            Tip: you can also paste an image or drag &amp; drop it anywhere in the editor.
+          </p>
           {imageError ? <p className="w-full text-xs text-rose-600">{imageError}</p> : null}
         </div>
       )}

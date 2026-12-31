@@ -21,6 +21,7 @@ import {
   Download,
   Upload,
   Maximize2,
+  Eye,
   CheckCircle2,
   ListChecks,
   Settings2,
@@ -38,6 +39,8 @@ import {
 import { questionBankApi, type OnlineQuestionInput } from "../online-exam/api";
 import { ImportQuestionsModal } from "../online-exam/ImportQuestionsModal";
 import { QuestionBankEditorModal } from "../online-exam/QuestionBankEditorModal";
+import { QuestionPreviewModal } from "./QuestionPreviewModal";
+import { FeatureModalShell } from "../academics-shared/FeatureModalShell";
 import { MathEditor } from "../online-exam/MathEditor";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { alertError, confirmAction } from "../../lib/swal";
@@ -160,6 +163,8 @@ export default function ExamPaperPage() {
   const [rosterText, setRosterText] = React.useState("");
   const [showImport, setShowImport] = React.useState(false);
   const [editingQuestion, setEditingQuestion] = React.useState<DraftQuestion | null>(null);
+  const [previewQuestion, setPreviewQuestion] = React.useState<{ question: DraftQuestion; index: number } | null>(null);
+  const [versionsOpen, setVersionsOpen] = React.useState(false);
   const [revisions, setRevisions] = React.useState<any[]>([]);
   const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
   // Briefly highlight + scroll a question added inline so the action feels
@@ -467,6 +472,7 @@ export default function ExamPaperPage() {
       showToast(
         `Version reopened (${result.questionCount} questions${fields ? `; restored: ${fields}` : ""})`
       );
+      setVersionsOpen(false);
       await load();
     } catch (err: any) {
       await handleMutationError("Could not reopen version", err);
@@ -843,6 +849,12 @@ export default function ExamPaperPage() {
         }
         subtitleOverride="Author this question in a focused fullscreen editor. Save to return to the exam paper."
       />
+      <QuestionPreviewModal
+        open={Boolean(previewQuestion)}
+        question={previewQuestion?.question ?? null}
+        index={previewQuestion?.index}
+        onClose={() => setPreviewQuestion(null)}
+      />
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
@@ -1088,23 +1100,20 @@ export default function ExamPaperPage() {
         </div>
       )}
 
-      <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-7 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_10px_30px_rgb(15,23,42,0.06)] space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-            <History className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="font-extrabold tracking-tight text-slate-900">Paper versions</h2>
-            <p className="text-sm text-slate-500">
-              Every save is kept. Reopen an earlier version or test the paper as a student would see it.
-            </p>
-          </div>
-        </div>
+      {versionsOpen && (
+        <FeatureModalShell
+          title="Paper versions"
+          subtitle="Latest 2 versions (current included). Reopen an earlier version or test the paper as a student."
+          onClose={() => setVersionsOpen(false)}
+          wide
+          maxWidthClass="max-w-xl"
+        >
+        <div className="space-y-4">
         {revisions.length === 0 ? (
           <p className="text-sm text-slate-500">No saved versions yet.</p>
         ) : (
           <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-2xl border border-slate-100">
-            {revisions.map((rev, index) => {
+            {revisions.slice(0, 2).map((rev, index) => {
               const hasContent = Boolean(rev.restorable);
               const isCurrent = index === 0;
               return (
@@ -1163,7 +1172,15 @@ export default function ExamPaperPage() {
             })}
           </div>
         )}
-      </div>
+        {revisions.length > 2 && (
+          <p className="text-[11px] font-semibold text-slate-400">
+            Showing the latest 2 versions (current included). {revisions.length - 2} older
+            version{revisions.length - 2 === 1 ? "" : "s"} remain stored in the audit history.
+          </p>
+        )}
+        </div>
+        </FeatureModalShell>
+      )}
 
       <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-7 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_10px_30px_rgb(15,23,42,0.06)] space-y-4">
         <div className="flex items-center gap-3">
@@ -1251,18 +1268,21 @@ export default function ExamPaperPage() {
             <div>
               <h2 className="font-extrabold tracking-tight text-slate-900">PDF paper</h2>
               <p className="text-sm text-slate-500">
-                Required for Offline and Hybrid. Optional for Online.
+                Required for Offline and Hybrid. Upload or replace it from the action bar at the
+                bottom.
               </p>
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             {pdfName && (
               <button
                 type="button"
                 onClick={downloadPdf}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold"
+                className="inline-flex max-w-[16rem] items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50"
+                title={pdfName}
               >
-                <Download className="w-4 h-4" /> {pdfName}
+                <Download className="h-4 w-4 shrink-0" />
+                <span className="truncate">{pdfName}</span>
               </button>
             )}
             {canEdit && (
@@ -1278,22 +1298,15 @@ export default function ExamPaperPage() {
                     e.target.value = "";
                   }}
                 />
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-3 rounded-xl text-sm"
-                >
-                  Upload PDF
-                </button>
                 {pdfName && (
                   <button
                     type="button"
                     onClick={() => void handleClearPdf()}
                     aria-label="Remove uploaded PDF"
                     title="Remove uploaded PDF"
-                    className="text-rose-600 px-3 py-2"
+                    className="rounded-xl p-2.5 text-rose-600 transition-colors hover:bg-rose-50"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 )}
               </>
@@ -1450,6 +1463,16 @@ export default function ExamPaperPage() {
                         aria-label="Duplicate question"
                       >
                         <Copy className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewQuestion({ question: q, index })}
+                        className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-100"
+                        title="Preview this question as students will see it"
+                        aria-label={`Preview question ${index + 1}`}
+                      >
+                        <Eye className="w-4 h-4" />
+                        <span className="hidden md:inline">Preview</span>
                       </button>
                       <button
                         type="button"
@@ -1638,7 +1661,33 @@ export default function ExamPaperPage() {
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={addQuestionInline}
+                className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-sm font-bold text-indigo-700 transition-colors hover:bg-indigo-100"
+                title={t("examPaper.addQuestion", { defaultValue: "Add a new question" })}
+              >
+                <Plus className="h-4 w-4" />
+                <span className="hidden sm:inline">
+                  {t("examPaper.addQuestion", { defaultValue: "Add question" })}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50"
+                title={t("examPaper.uploadPdfHint", {
+                  defaultValue: "Upload or replace the PDF paper (required for Offline/Hybrid)",
+                })}
+              >
+                <FileUp className="h-4 w-4" />
+                <span className="hidden sm:inline">
+                  {pdfName
+                    ? t("examPaper.replacePdf", { defaultValue: "Replace PDF" })
+                    : t("examPaper.uploadPdf", { defaultValue: "Upload PDF" })}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={handleSaveDraft}
@@ -1661,6 +1710,21 @@ export default function ExamPaperPage() {
           </div>
         </div>
       )}
+
+      <button
+        type="button"
+        onClick={() => setVersionsOpen(true)}
+        aria-label="Open paper versions"
+        title="Paper versions"
+        className="fixed right-4 top-1/2 z-40 flex h-14 w-14 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white text-indigo-600 shadow-[0_14px_36px_rgb(15,23,42,0.24)] transition-all duration-200 hover:scale-105 hover:bg-indigo-600 hover:text-white focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-200"
+      >
+        <History className="h-5 w-5" />
+        {revisions.length > 0 && (
+          <span className="absolute -right-1 -top-1 flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-indigo-600 px-1 text-[11px] font-black leading-none text-white ring-2 ring-white">
+            {revisions.length}
+          </span>
+        )}
+      </button>
     </div>
   );
 }

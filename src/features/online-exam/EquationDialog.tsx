@@ -176,27 +176,8 @@ export function EquationDialog({
           />
         </div>
 
-        <div className="space-y-2">
-          <label htmlFor={sourceId} className="block text-xs font-bold uppercase tracking-wider text-slate-500">
-            {L.latex}
-          </label>
-          <textarea
-            id={sourceId}
-            value={latex}
-            onChange={(e) => setLatex(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                e.preventDefault();
-                apply();
-              }
-            }}
-            rows={3}
-            spellCheck={false}
-            placeholder={L.placeholder}
-            className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-sm text-slate-800 resize-y"
-          />
-          <p className="text-xs text-slate-500">{L.latexHint}</p>
-        </div>
+        {/* LaTeX source intentionally hidden for teachers: the visual math
+            field and formula palette are the authoring surface. */}
 
         <div className="space-y-2">
           <p className="text-xs font-bold uppercase tracking-wider text-slate-500">{L.preview}</p>
