@@ -900,6 +900,7 @@ export default function ExamPaperPage() {
         index={previewQuestion?.index}
         onClose={() => setPreviewQuestion(null)}
       />
+      {testChooserOpen && (
       <FeatureModalShell
         title="Preview this paper"
         subtitle="Choose how to review the current paper. Your latest edits are saved first."
@@ -955,6 +956,7 @@ export default function ExamPaperPage() {
           </button>
         </div>
       </FeatureModalShell>
+      )}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
