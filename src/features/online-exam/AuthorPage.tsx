@@ -27,6 +27,8 @@ import { emptyQuestion, type DraftQuestion, type QuestionType } from "./types";
 import { fromApiQuestions, toApiQuestions } from "./mappers";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { alertError } from "../../lib/swal";
+import { RichTextEditor } from "../../components/RichTextEditor";
+import { richTextIsEmpty } from "../../components/RichTextContent";
 import { ImportQuestionsModal } from "./ImportQuestionsModal";
 import { QuestionBankPickerModal } from "./QuestionBankPickerModal";
 import { SaveToBankModal } from "./SaveToBankModal";
@@ -261,7 +263,7 @@ export default function OnlineExamAuthorPage() {
       const config: OnlineExamConfig = {
         isOnline,
         showResultsImmediately,
-        instructions: instructions.trim() || null,
+        instructions: richTextIsEmpty(instructions) ? null : instructions,
         classId,
         subjectId,
         proctorLevel,
@@ -678,13 +680,14 @@ export default function OnlineExamAuthorPage() {
             <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               {t("onlineExams.author.studentInstructions")}
             </label>
-            <textarea
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              rows={3}
-              className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3"
-              placeholder={t("onlineExams.author.instructionsPlaceholder")}
-            />
+            <div className="mt-2">
+              <RichTextEditor
+                value={instructions}
+                onChange={setInstructions}
+                placeholder={t("onlineExams.author.instructionsPlaceholder")}
+                minHeight="140px"
+              />
+            </div>
           </div>
         </div>
       </div>

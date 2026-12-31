@@ -511,7 +511,10 @@ export const examPaperService = {
           subjectId: source.subjectId,
           deliveryMode: source.deliveryMode,
           paperStatus: "DRAFT",
-          paperDueAt: source.paperDueAt,
+          // A copied paper starts a fresh authoring cycle: never inherit the
+          // source's paper deadline (a past due date would block submission
+          // of the new draft). Staff set a new deadline when scheduling.
+          paperDueAt: null,
           retakePolicy: source.retakePolicy,
           proctorLevel: source.proctorLevel,
           kioskConfig: source.kioskConfig,

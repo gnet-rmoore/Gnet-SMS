@@ -23,6 +23,7 @@ import {
 } from "./KioskUI";
 import { SketchPad } from "./SketchPad";
 import { RichContent } from "./RichContent";
+import { RichTextContent } from "../../components/RichTextContent";
 import { SchoolLogo } from "../report-cards/components/pages/BifoldChrome";
 import { alertError, confirmAction } from "../../lib/swal";
 import { useAuthStore } from "../../store/authStore";
@@ -942,9 +943,9 @@ export default function TakeOnlineExamPage() {
             maxViolations={maxViolations}
           />
           {instructions && (
-            <p className="text-xs sm:text-sm text-slate-400 border border-slate-800 rounded-2xl p-3 sm:p-4">
-              {instructions}
-            </p>
+            <div className="text-xs sm:text-sm text-slate-400 border border-slate-800 rounded-2xl p-3 sm:p-4">
+              <RichTextContent value={instructions} className="rich-instructions-dark" />
+            </div>
           )}
           {!attemptId && (
             <label className="flex items-start gap-3 text-sm text-slate-300 cursor-pointer">

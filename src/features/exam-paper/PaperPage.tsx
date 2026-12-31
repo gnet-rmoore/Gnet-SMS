@@ -20,6 +20,9 @@ import {
   Users,
   Download,
   Upload,
+  FileText,
+  CalendarDays,
+  Clock,
   Maximize2,
   Eye,
   CheckCircle2,
@@ -43,6 +46,8 @@ import { QuestionPreviewModal } from "./QuestionPreviewModal";
 import { FeatureModalShell } from "../academics-shared/FeatureModalShell";
 import { MathEditor } from "../online-exam/MathEditor";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
+import { RichTextEditor } from "../../components/RichTextEditor";
+import { RichTextContent, richTextIsEmpty } from "../../components/RichTextContent";
 import { alertError, confirmAction } from "../../lib/swal";
 import { downloadPdf as savePdfDownload } from "../../lib/pdf-download";
 
@@ -165,6 +170,8 @@ export default function ExamPaperPage() {
   const [editingQuestion, setEditingQuestion] = React.useState<DraftQuestion | null>(null);
   const [previewQuestion, setPreviewQuestion] = React.useState<{ question: DraftQuestion; index: number } | null>(null);
   const [versionsOpen, setVersionsOpen] = React.useState(false);
+  const [testChooserOpen, setTestChooserOpen] = React.useState(false);
+  const [launchingPreview, setLaunchingPreview] = React.useState<"student" | "staff" | null>(null);
   const [revisions, setRevisions] = React.useState<any[]>([]);
   const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
   // Briefly highlight + scroll a question added inline so the action feels
@@ -198,6 +205,12 @@ export default function ExamPaperPage() {
   // never see or edit it here.
   const isTeacher = user?.role === "TEACHER";
   const canEditDeliveryMode = !isTeacher;
+  // The duplicate route allows the paper author or privileged staff; an
+  // unclaimed paper has no author yet, so any teacher who can open it may copy.
+  const canDuplicate =
+    isAuthor ||
+    canClaim ||
+    ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"].includes(user?.role || "");
 
   const load = React.useCallback(async () => {
     if (!examId) {
@@ -382,10 +395,19 @@ export default function ExamPaperPage() {
     if (allForSubject.length === 1) setClassId(allForSubject[0].id);
   };
 
-  const classroomOptionLabel = (c: (typeof classrooms)[number]) =>
-    [c.name, gradeName(c.gradeLevelId) || c.grade || "", subjectName(c.subjectId)]
-      .filter(Boolean)
-      .join(" · ");
+  const classroomOptionLabel = (c: (typeof classrooms)[number]) => {
+    // Classroom names commonly already encode "Grade 7 - Technology"; only
+    // append grade/subject context the name does not already contain so the
+    // option never reads "Grade 7 - Technology · Grade 7 · Technology".
+    const name = String(c.name || "").trim();
+    const grade = String(gradeName(c.gradeLevelId) || c.grade || "").trim();
+    const subject = String(subjectName(c.subjectId) || "").trim();
+    const nameLower = name.toLowerCase();
+    const extras = [grade, subject].filter(
+      (part) => part && !nameLower.includes(part.toLowerCase())
+    );
+    return [name, ...extras].filter(Boolean).join(" · ");
+  };
 
   const openQuestionEditor = (question?: DraftQuestion) => {
     setEditingQuestion(
@@ -479,24 +501,39 @@ export default function ExamPaperPage() {
     }
   };
 
-  const openTestingMode = async () => {
+  // "Test paper" opens a chooser: the interactive student experience or the
+  // formatted staff/printable question paper. The chosen destination persists
+  // current edits first so the preview always reflects what the teacher sees.
+  const openTestingMode = () => setTestChooserOpen(true);
+
+  const launchPreview = async (kind: "student" | "staff") => {
     if (!examId || !school?.slug) return;
-    if (canEdit) {
-      try {
-        // Test the exact paper on screen: persist the current edits first.
-        await persistPaperEdits();
-      } catch (err: any) {
-        await handleMutationError("Could not save before testing", err);
-        return;
+    setLaunchingPreview(kind);
+    try {
+      if (canEdit) {
+        try {
+          await persistPaperEdits();
+        } catch (err: any) {
+          await handleMutationError("Could not save before previewing", err);
+          return;
+        }
       }
+      setTestChooserOpen(false);
+      if (kind === "staff") {
+        navigate(`/${school.slug}/exam-paper-preview?examId=${encodeURIComponent(examId)}`);
+      } else {
+        navigate(`/${school.slug}/online-exams/${examId}/preview`);
+      }
+    } finally {
+      setLaunchingPreview(null);
     }
-    navigate(`/${school.slug}/online-exams/${examId}/preview`);
   };
 
   const paperSettingsPayload = () => ({
     // Delivery mode is owned by the exam component; teachers cannot change it.
     ...(canEditDeliveryMode ? { deliveryMode } : {}),
-    instructions: instructions.trim() || null,
+    // The rich editor can leave an empty "<p></p>"; treat that as no instructions.
+    instructions: richTextIsEmpty(instructions) ? null : instructions,
     ...(canEditSettings ? { maxViolations: Number(maxViolations) || 0 } : {}),
   });
 
@@ -752,22 +789,30 @@ export default function ExamPaperPage() {
   const handleDuplicate = async () => {
     if (!examId || duplicating) return;
     const ok = await confirmAction({
-      title: t("examPaper.confirm.duplicateTitle"),
-      text: t("examPaper.confirm.duplicateText"),
-      confirmText: t("examPaper.confirm.duplicateConfirm"),
+      title: t("examPaper.confirm.duplicateTitle", { defaultValue: "Duplicate this paper?" }),
+      text: t("examPaper.confirm.duplicateText", {
+        defaultValue:
+          "An editable copy of this exam and paper will be created and opened automatically. Questions, settings and the PDF are copied; student attempts, grades, roster and schedule are not, and the paper deadline is reset so the copy can be submitted.",
+      }),
+      confirmText: t("examPaper.confirm.duplicateConfirm", { defaultValue: "Duplicate & open copy" }),
     });
     if (!ok) return;
     setDuplicating(true);
     try {
       const result = await examPaperApi.duplicate(examId);
-      showToast(t("examPaper.toast.duplicated"));
-      if (school?.slug) {
+      showToast(
+        t("examPaper.toast.duplicated", { defaultValue: "Copy created — opening the new paper" })
+      );
+      if (school?.slug && result?.examId) {
         navigate(`/${school.slug}/exams/${result.examId}/paper`);
       } else {
         await load();
       }
     } catch (err: any) {
-      await alertError(t("examPaper.duplicateFailed"), err?.message);
+      await alertError(
+        t("examPaper.duplicateFailed", { defaultValue: "Could not duplicate paper" }),
+        err?.message
+      );
     } finally {
       setDuplicating(false);
     }
@@ -855,6 +900,61 @@ export default function ExamPaperPage() {
         index={previewQuestion?.index}
         onClose={() => setPreviewQuestion(null)}
       />
+      <FeatureModalShell
+        title="Preview this paper"
+        subtitle="Choose how to review the current paper. Your latest edits are saved first."
+        onClose={() => setTestChooserOpen(false)}
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
+          <button
+            type="button"
+            onClick={() => void launchPreview("student")}
+            disabled={launchingPreview !== null}
+            className="group flex flex-col items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-left transition-all hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-[0_16px_40px_rgb(79,70,229,0.14)] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 transition-colors group-hover:bg-indigo-600 group-hover:text-white">
+              {launchingPreview === "student" ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <PlayCircle className="h-6 w-6" />
+              )}
+            </span>
+            <span>
+              <span className="block text-base font-extrabold tracking-tight text-slate-900">
+                Student preview
+              </span>
+              <span className="mt-1 block text-sm leading-relaxed text-slate-500">
+                Take the exam as a student: timed runner, question navigation, answer and submit
+                experience.
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void launchPreview("staff")}
+            disabled={launchingPreview !== null}
+            className="group flex flex-col items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-left transition-all hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-[0_16px_40px_rgb(5,150,105,0.14)] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 transition-colors group-hover:bg-emerald-600 group-hover:text-white">
+              {launchingPreview === "staff" ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <FileText className="h-6 w-6" />
+              )}
+            </span>
+            <span>
+              <span className="block text-base font-extrabold tracking-tight text-slate-900">
+                School staff / paper preview
+              </span>
+              <span className="mt-1 block text-sm leading-relaxed text-slate-500">
+                View the formatted question paper with print and PDF download — the staff and
+                reviewer document layout.
+              </span>
+            </span>
+          </button>
+        </div>
+      </FeatureModalShell>
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
@@ -917,19 +1017,22 @@ export default function ExamPaperPage() {
             <PlayCircle className="w-4 h-4" />
             Test paper
           </button>
-          <button
-            type="button"
-            onClick={handleDuplicate}
-            disabled={duplicating}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-          >
-            {duplicating ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Copy className="w-4 h-4" />
-            )}
-            {t("examPaper.duplicate")}
-          </button>
+          {canDuplicate && (
+            <button
+              type="button"
+              onClick={() => void handleDuplicate()}
+              disabled={duplicating}
+              title="Create an editable copy of this exam and paper"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {duplicating ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Copy className="w-4 h-4" />
+              )}
+              {t("examPaper.duplicate", { defaultValue: "Duplicate" })}
+            </button>
+          )}
           {status === "SUBMITTED" && (isAuthor || !isTeacher) && (
             <button
               type="button"
@@ -1108,18 +1211,34 @@ export default function ExamPaperPage() {
           wide
           maxWidthClass="max-w-xl"
         >
-        <div className="space-y-4">
+        <div className="space-y-4 p-5 sm:p-6">
         {revisions.length === 0 ? (
           <p className="text-sm text-slate-500">No saved versions yet.</p>
         ) : (
-          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-2xl border border-slate-100">
+          <div className="max-h-[55vh] space-y-2 overflow-y-auto overscroll-contain rounded-2xl border border-slate-100 bg-slate-50/70 p-2 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-200 hover:scrollbar-thumb-slate-300">
             {revisions.slice(0, 2).map((rev, index) => {
               const hasContent = Boolean(rev.restorable);
               const isCurrent = index === 0;
+              const created = new Date(rev.createdAt);
+              const revDate = Number.isNaN(created.getTime())
+                ? "—"
+                : created.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+              const revTime = Number.isNaN(created.getTime())
+                ? "—"
+                : created.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+              const snap = ((rev.snapshot as Record<string, unknown> | null) || {}) as Record<string, unknown>;
+              const revClassId = String(snap.classId || classId || "");
+              const revSubjectId = String(snap.subjectId || subjectId || "");
+              const revRoom = classrooms.find((c) => c.id === revClassId);
+              const revClassName = revRoom?.name || (revClassId ? "Selected class" : "Not set");
+              const revGrade = gradeName(revRoom?.gradeLevelId) || "Not set";
+              const revSubject = subjectName(revSubjectId) || "Not set";
               return (
                 <div
                   key={rev.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 shadow-[0_1px_2px_rgb(15,23,42,0.04)] transition-colors ${
+                    isCurrent ? "border-indigo-200 ring-1 ring-indigo-100" : "border-slate-200"
+                  }`}
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-slate-800 flex items-center gap-2">
@@ -1134,13 +1253,38 @@ export default function ExamPaperPage() {
                         </span>
                       )}
                     </p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {new Date(rev.createdAt).toLocaleString()} · {rev.status}
-                      {hasContent ? ` · ${rev.questionCount} questions` : " · history only"}
-                      {rev.snapshotBytes
-                        ? ` · ${Math.max(1, Math.round(rev.snapshotBytes / 1024))} KB`
-                        : ""}
-                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-bold text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <CalendarDays className="h-3.5 w-3.5 text-slate-400" />
+                        {revDate}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5 text-slate-400" />
+                        {revTime}
+                      </span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 uppercase tracking-wide text-slate-600">
+                        {rev.status}
+                      </span>
+                      <span>{hasContent ? `${rev.questionCount} questions` : "history only"}</span>
+                      {rev.snapshotBytes ? (
+                        <span>{Math.max(1, Math.round(rev.snapshotBytes / 1024))} KB</span>
+                      ) : null}
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {[
+                        { label: "Class", value: revClassName },
+                        { label: "Grade", value: revGrade },
+                        { label: "Subject", value: revSubject },
+                      ].map((chip) => (
+                        <span
+                          key={chip.label}
+                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-indigo-100 bg-indigo-50/70 px-2 py-0.5 text-[11px] font-bold text-indigo-700"
+                        >
+                          <span className="uppercase tracking-wider text-indigo-400">{chip.label}</span>
+                          <span className="max-w-[10rem] truncate">{chip.value}</span>
+                        </span>
+                      ))}
+                    </div>
                     {rev.reason && (
                       <p className="text-xs text-slate-400 mt-0.5 truncate max-w-xl">
                         {rev.reason}
@@ -1246,16 +1390,30 @@ export default function ExamPaperPage() {
           </div>
         )}
         <div>
-          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-            Student instructions
-          </label>
-          <textarea
-            disabled={!canEdit}
-            value={instructions}
-            onChange={(e) => setInstructions(e.target.value)}
-            rows={2}
-            className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3"
-          />
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-black uppercase tracking-wider text-slate-500">
+              Student instructions
+            </label>
+            <span className="text-[11px] font-semibold text-slate-400">
+              Shown to students before they start · use the toolbar to format
+            </span>
+          </div>
+          {canEdit ? (
+            <RichTextEditor
+              value={instructions}
+              onChange={setInstructions}
+              placeholder="e.g. Read every question carefully. Calculators are allowed for Section B…"
+              minHeight="150px"
+            />
+          ) : (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3">
+              {richTextIsEmpty(instructions) ? (
+                <p className="text-sm italic text-slate-400">No instructions provided.</p>
+              ) : (
+                <RichTextContent value={instructions} className="rich-instructions" />
+              )}
+            </div>
+          )}
         </div>
       </div>
 

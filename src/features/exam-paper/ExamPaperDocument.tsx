@@ -1,6 +1,7 @@
 ﻿import React from "react";
 import { format } from "date-fns";
 import { RichContent } from "../online-exam/RichContent";
+import { RichTextContent } from "../../components/RichTextContent";
 import { downloadPdf } from "../../lib/pdf-download";
 
 export type PaperQuestion = {
@@ -562,7 +563,9 @@ function InstructionsBlock({ instructions }: { instructions?: string | null }) {
       >
         General Instructions
       </div>
-      <div style={{ fontSize: 13.5, lineHeight: 1.65, color: TEXT, whiteSpace: "pre-wrap" }}>{instructions}</div>
+      <div style={{ fontSize: 13.5, lineHeight: 1.65, color: TEXT }}>
+        <RichTextContent value={instructions} className="rich-instructions" />
+      </div>
     </div>
   );
 }

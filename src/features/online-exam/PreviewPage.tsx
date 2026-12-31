@@ -31,6 +31,7 @@ import {
   type KioskAnswerMap,
 } from "./KioskUI";
 import { RichContent } from "./RichContent";
+import { RichTextContent } from "../../components/RichTextContent";
 import { SketchPad } from "./SketchPad";
 import { SchoolLogo } from "../report-cards/components/pages/BifoldChrome";
 import { confirmAction, alertError } from "../../lib/swal";
@@ -494,7 +495,9 @@ export default function OnlineExamPreviewPage() {
           <SystemCheck screenShareRequired={needsScreenConsent} screenShareReady={screenSharing} screenShareSupported={screenShareSupported} />
           <ExamRulesBlock requireFullscreen={kioskConfig.requireFullscreen} needsScreenConsent={needsScreenConsent} maxViolations={kioskConfig.maxViolations} />
           {exam?.instructions && (
-            <p className="text-xs sm:text-sm text-slate-400 border border-slate-800 rounded-2xl p-3 sm:p-4">{exam.instructions}</p>
+            <div className="text-xs sm:text-sm text-slate-400 border border-slate-800 rounded-2xl p-3 sm:p-4">
+              <RichTextContent value={exam.instructions} className="rich-instructions-dark" />
+            </div>
           )}
           <label className="flex items-start gap-3 text-sm text-slate-300 cursor-pointer">
             <input type="checkbox" checked={consentChecked} onChange={(e) => setConsentChecked(e.target.checked)} className="mt-0.5 h-4 w-4 accent-indigo-500" />
