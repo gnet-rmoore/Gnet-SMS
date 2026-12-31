@@ -57,7 +57,9 @@ export function QuestionBankPickerModal({
     if (!open) {
       setSelected(new Set());
       setSearch("");
-      setSubjectId(defaultSubjectId || "");
+      // Open on ALL subjects so teachers always see their existing bank
+      // questions; the paper subject is offered as a one-tap quick filter.
+      setSubjectId("");
       setGradeLevelId("");
       setVisibility("");
       setMine(false);
@@ -131,6 +133,18 @@ export function QuestionBankPickerModal({
     canonicalSubjectName(subjects.find((s) => s.id === id)?.name);
   const gradeName = (id: string | null) =>
     canonicalGradeName(grades.find((g) => g.id === id)?.name);
+
+  const defaultSubjectLabel = defaultSubjectId ? subjectName(defaultSubjectId) : "";
+  const hasActiveFilters = Boolean(
+    search.trim() || subjectId || gradeLevelId || visibility || mine
+  );
+  const clearFilters = () => {
+    setSearch("");
+    setSubjectId("");
+    setGradeLevelId("");
+    setVisibility("");
+    setMine(false);
+  };
 
   const handleInsert = () => {
     if (!selectedItems.length) return;
@@ -236,13 +250,60 @@ export function QuestionBankPickerModal({
             </label>
           </div>
 
+          {defaultSubjectId ? (
+            <div className="-mt-1 flex flex-wrap items-center gap-2 px-1">
+              {subjectId === defaultSubjectId ? (
+                <button
+                  type="button"
+                  onClick={() => setSubjectId("")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-100"
+                  title="Remove the subject filter to see all bank questions"
+                >
+                  Paper subject{defaultSubjectLabel ? `: ${defaultSubjectLabel}` : ""} · filter on — clear
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSubjectId(defaultSubjectId)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-bold text-slate-600 transition-colors hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                  title="Narrow results to this paper's subject"
+                >
+                  Filter to paper subject{defaultSubjectLabel ? `: ${defaultSubjectLabel}` : ""}
+                </button>
+              )}
+            </div>
+          ) : null}
+
           {loading ? (
             <div className="flex items-center gap-2 text-slate-500 py-10 justify-center">
               <Loader2 className="w-5 h-5 animate-spin" /> {t("onlineExams.questionBank.loading")}
             </div>
           ) : items.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-10 text-center text-slate-500">
-              {t("onlineExams.questionBank.empty")}
+              <p className="font-bold text-slate-600">
+                {hasActiveFilters ? "No questions match these filters" : t("onlineExams.questionBank.empty")}
+              </p>
+              {hasActiveFilters ? (
+                <>
+                  <p className="mx-auto mt-1 max-w-sm text-sm">
+                    Your bank questions may be tagged with another subject or grade. Clear the
+                    filters to see every question available to you.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-indigo-700"
+                  >
+                    Clear filters &amp; show all questions
+                  </button>
+                </>
+              ) : (
+                <p className="mx-auto mt-1 max-w-sm text-sm">
+                  Questions saved to this school&apos;s question bank will appear here. Use
+                  &ldquo;Save to bank&rdquo; after authoring, or submit a paper to save its
+                  questions privately.
+                </p>
+              )}
             </div>
           ) : (
             <div className="space-y-2">
