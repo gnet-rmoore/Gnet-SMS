@@ -12,7 +12,9 @@
     "test": "vitest run",
     "check:bundle-imports": "node scripts/check-bundle-imports.mjs",
     "prisma:generate": "prisma generate",
-    "db:push": "prisma db push --skip-generate --accept-data-loss"
+    "db:push": "prisma db push --skip-generate --accept-data-loss",
+    "seed:demo": "tsx prisma/seed.ts",
+    "build:seed": "esbuild prisma/seed.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/seed.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1012.0",
