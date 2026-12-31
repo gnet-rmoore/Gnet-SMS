@@ -250,7 +250,7 @@ export const onlineExamConfigSchema = z.object({
   duration: z.coerce.number().int().min(1).max(600).optional(),
   maxViolations: z.coerce.number().int().min(0).max(50).optional(),
   showResultsImmediately: z.boolean().optional(),
-  instructions: z.string().max(5000).nullable().optional(),
+  instructions: z.string().max(20000).nullable().optional(),
   classId: z.string().nullable().optional(),
   subjectId: z.string().nullable().optional(),
   paperDueAt: z.coerce.date().nullable().optional(),
@@ -554,7 +554,7 @@ export const examPaperDraftSchema = z.object({
   classId: z.string().trim().min(1).max(100).optional(),
   subjectId: z.string().trim().min(1).max(100).optional(),
   deliveryMode: z.enum(["ONLINE", "OFFLINE", "HYBRID"]).optional(),
-  instructions: z.string().max(5000).nullable().optional(),
+  instructions: z.string().max(20000).nullable().optional(),
   maxViolations: z.coerce.number().int().min(0).max(50).optional(),
   /// Optimistic-lock token returned by GET /paper; stale -> 409 PAPER_CONTENT_CHANGED.
   baseContentVersion: z.coerce.number().int().positive().optional(),

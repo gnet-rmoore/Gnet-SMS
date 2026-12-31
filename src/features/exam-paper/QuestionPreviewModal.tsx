@@ -98,7 +98,7 @@ export function QuestionPreviewModal({
         </div>
       }
     >
-      <div className="space-y-5">
+      <div className="space-y-5 p-5 sm:p-7">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-indigo-700">
             <Eye className="h-3.5 w-3.5" />

@@ -1380,7 +1380,7 @@ export const onlineExamService = {
         data.instructions === undefined
           ? exam.instructions
           : data.instructions
-            ? String(data.instructions).slice(0, 5000)
+            ? String(data.instructions).slice(0, 20000)
             : null,
       classId: nextClassId,
       subjectId: nextSubjectId,

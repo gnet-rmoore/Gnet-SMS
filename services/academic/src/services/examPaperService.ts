@@ -659,7 +659,7 @@ export const examPaperService = {
           classId: scope.classId,
           subjectId: scope.subjectId,
           ...(data.instructions !== undefined
-            ? { instructions: data.instructions ? String(data.instructions).slice(0, 5000) : null }
+            ? { instructions: data.instructions ? String(data.instructions).slice(0, 20000) : null }
             : {}),
           ...(data.maxViolations !== undefined
             ? {
