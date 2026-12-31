@@ -1259,62 +1259,6 @@ export default function ExamPaperPage() {
         </div>
       </div>
 
-      <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-7 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_10px_30px_rgb(15,23,42,0.06)] space-y-4">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <FileUp className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="font-extrabold tracking-tight text-slate-900">PDF paper</h2>
-              <p className="text-sm text-slate-500">
-                Required for Offline and Hybrid. Upload or replace it from the action bar at the
-                bottom.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {pdfName && (
-              <button
-                type="button"
-                onClick={downloadPdf}
-                className="inline-flex max-w-[16rem] items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50"
-                title={pdfName}
-              >
-                <Download className="h-4 w-4 shrink-0" />
-                <span className="truncate">{pdfName}</span>
-              </button>
-            )}
-            {canEdit && (
-              <>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="application/pdf"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleUploadPdf(f);
-                    e.target.value = "";
-                  }}
-                />
-                {pdfName && (
-                  <button
-                    type="button"
-                    onClick={() => void handleClearPdf()}
-                    aria-label="Remove uploaded PDF"
-                    title="Remove uploaded PDF"
-                    className="rounded-xl p-2.5 text-rose-600 transition-colors hover:bg-rose-50"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
       <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-7 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_10px_30px_rgb(15,23,42,0.06)] space-y-6">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="flex items-start gap-3.5 min-w-0">
@@ -1673,6 +1617,17 @@ export default function ExamPaperPage() {
                   {t("examPaper.addQuestion", { defaultValue: "Add question" })}
                 </span>
               </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleUploadPdf(f);
+                  e.target.value = "";
+                }}
+              />
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
@@ -1688,6 +1643,28 @@ export default function ExamPaperPage() {
                     : t("examPaper.uploadPdf", { defaultValue: "Upload PDF" })}
                 </span>
               </button>
+              {pdfName && (
+                <>
+                  <button
+                    type="button"
+                    onClick={downloadPdf}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50"
+                    title={`Download ${pdfName}`}
+                    aria-label="Download PDF paper"
+                  >
+                    <Download className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleClearPdf()}
+                    className="inline-flex items-center rounded-xl border border-rose-200 bg-white px-3 py-2.5 text-rose-600 transition-colors hover:bg-rose-50"
+                    title="Remove PDF paper"
+                    aria-label="Remove PDF paper"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={handleSaveDraft}
