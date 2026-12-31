@@ -155,6 +155,7 @@ export async function seedDemoExamForSchool(
   const itSupportId = itAdmins[0]?.id || null;
   const classroom = classrooms.find((room: any) => !room.subjectId) || classrooms[0] || null;
   const classId = classroom?.id ?? null;
+  const subjectId = classroom?.subjectId || "demo-science";
 
   const submittedStudent = students[1] || students[0];
   const liveStudent = students.find((s) => s.id !== submittedStudent.id) || null;
@@ -354,7 +355,7 @@ export async function seedDemoExamForSchool(
           scoreRetention: "best",
         }),
         classId,
-        subjectId: null,
+        subjectId,
       },
     });
 
@@ -364,6 +365,8 @@ export async function seedDemoExamForSchool(
         examId,
         schoolId: school.id,
         authorId,
+        classId,
+        subjectId,
         status: "APPROVED",
         revision: 1,
         deliveryMode: "ONLINE",
@@ -385,7 +388,7 @@ export async function seedDemoExamForSchool(
         actorId: reviewerId,
         action: "APPROVE",
         contentVersion: 2,
-        snapshot: JSON.stringify({ approvedContentVersion: 1, deliveryMode: "ONLINE" }),
+        snapshot: JSON.stringify({ approvedContentVersion: 1, deliveryMode: "ONLINE", classId, subjectId }),
         snapshotBytes: 64,
       },
     });

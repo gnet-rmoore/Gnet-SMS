@@ -1,8 +1,8 @@
 import type { Request, Response } from "express";
 import { examPaperService } from "../services/examPaperService";
 
-const REVIEWER_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
-const TEACHER_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"];
+const REVIEWER_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
+const TEACHER_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA", "TEACHER"];
 
 function isReviewer(role: string) {
   return role === "SUPER_ADMIN" || REVIEWER_ROLES.includes(role);
@@ -39,7 +39,8 @@ export const examPaperController = {
       const data = await examPaperService.claimPaper(
         req.params.id,
         user.schoolId,
-        { id: user.id, role: user.role }
+        { id: user.id, role: user.role },
+        req.body || {}
       );
       res.status(201).json(data);
     } catch (err: any) {

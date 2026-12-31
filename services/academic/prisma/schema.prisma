@@ -358,6 +358,9 @@ model ExamPaperPackage {
   examId        String
   schoolId      String
   authorId      String // Identity.User.id
+  /// Teacher-selected class and subject for this paper (authoritative scope).
+  classId       String?
+  subjectId     String?
   status        String    @default("DRAFT")
   revision      Int       @default(1)
   deliveryMode  String    @default("ONLINE")
@@ -418,6 +421,9 @@ model ExamQuestion {
   id             String        @id @default(uuid())
   examId         String
   schoolId       String
+  /// Denormalized paper scope at authoring time (for question-plan taxonomy).
+  classId        String?
+  subjectId      String?
   type           String
   prompt         String
   points         Float         @default(1)

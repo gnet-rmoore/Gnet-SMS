@@ -23,9 +23,11 @@ import {
 } from "../lib/questionBank";
 import { answerKeyViewerAllowed } from "../lib/examAuthorScope";
 import {
+  getClassroomById,
   getClassroomsByMember,
   getClassroomsOwnedByTeacher,
 } from "../lib/classroomClient";
+import { assertPaperScopeForActor, resolvePaperScope } from "../lib/examPaperScope";
 
 export type QuestionBankActor = { id: string; role: string };
 
@@ -383,22 +385,21 @@ export const questionBankService = {
     });
     if (!exam) throw httpError("Exam not found", 404, "EXAM_NOT_FOUND");
 
-    // A-07: a TEACHER must be within their teaching scope for this exam,
-    // just like when authoring questions or submitting the paper.
-    const { assertTeacherCanAuthorExam } = await import("../lib/examAuthorScope");
-    await assertTeacherCanAuthorExam({
-      userId: actor.id,
-      schoolId,
-      role: actor.role,
-      exam: { classId: exam.classId, subjectId: exam.subjectId },
-    });
-
     // Copying questions also copies answer keys: only the paper author and
     // exam staff may do that (legacy exams without a package stay allowed).
     const paperHead = await prisma.examPaperPackage.findFirst({
       where: { examId },
       orderBy: { revision: "desc" },
-      select: { authorId: true },
+      select: { authorId: true, classId: true, subjectId: true } as any,
+    });
+    // A-07: a TEACHER must teach the paper's selected class and subject,
+    // never a class/subject preset by school staff on the Exam event.
+    const scope = resolvePaperScope(exam, paperHead);
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope,
     });
     if (
       paperHead &&
@@ -445,9 +446,10 @@ export const questionBankService = {
       options.visibility === "SHARED" && options.confirmSharedAnswerKeys === true;
     const effectiveVisibility =
       hasAnswerKeys && !explicitShare ? "PRIVATE" : options.visibility;
+    const classroom = scope.classId ? await getClassroomById(scope.classId) : null;
     const tax = taxonomyData({
-      subjectId: options.subjectId ?? exam.subjectId,
-      gradeLevelId: options.gradeLevelId,
+      subjectId: options.subjectId ?? scope.subjectId,
+      gradeLevelId: options.gradeLevelId ?? classroom?.gradeLevelId ?? null,
       topic: options.topic,
       tags: options.tags,
       visibility: effectiveVisibility,

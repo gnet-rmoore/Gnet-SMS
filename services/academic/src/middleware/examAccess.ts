@@ -11,7 +11,7 @@ import { actorHasCapability } from "../lib/capabilities";
  * `{ code, message }` errors.
  */
 
-const PRIVILEGED_PAPER_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
+const PRIVILEGED_PAPER_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
 
 function fail(res: Response, status: number, code: string, message: string) {
   return res.status(status).json({ code, message, error: message });

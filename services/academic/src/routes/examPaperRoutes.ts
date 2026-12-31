@@ -5,6 +5,7 @@ import { resourceLoaders } from "../middleware/resourceLoaders";
 import { requireExamCapability, requirePaperAuthor } from "../middleware/examAccess";
 import { examPaperController } from "../controllers/examPaperController";
 import {
+  examPaperClaimSchema,
   examPaperDraftSchema,
   examPaperPresignSchema,
   examPaperConfirmPdfSchema,
@@ -52,6 +53,7 @@ router.post(
   authenticate,
   requireRoles(WRITE),
   requireResourceTenant(resourceLoaders.exam),
+  validateBody(examPaperClaimSchema),
   examPaperController.claimPaper
 );
 

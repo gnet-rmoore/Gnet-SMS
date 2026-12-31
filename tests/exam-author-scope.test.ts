@@ -98,6 +98,22 @@ assert(
   "teacher with no rooms covers no subject-scoped exam"
 );
 
+// Homerooms (classrooms without a subject) cover any subject taught in that class.
+assert(
+  teacherScopeCoversExam([{ id: classA, subjectId: null, gradeLevelId: null }], {
+    classId: classA,
+    subjectId: subjectMath,
+  }),
+  "homeroom class matches any subject (no subject restriction)"
+);
+assert(
+  !teacherScopeCoversExam([{ id: classA, subjectId: null, gradeLevelId: null }], {
+    classId: "class-z",
+    subjectId: subjectMath,
+  }),
+  "homeroom does not cover another class's subject"
+);
+
 // --- assertCanConfigureExamSettings ---
 // Admins may always configure.
 for (const role of ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"]) {

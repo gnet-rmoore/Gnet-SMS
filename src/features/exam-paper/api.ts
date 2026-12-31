@@ -8,7 +8,8 @@ import type { OnlineQuestionInput } from "../online-exam/api";
  */
 export const examPaperApi = {
   get: (examId: string) => api.get(`/api/exams/${examId}/paper`),
-  claim: (examId: string) => api.post(`/api/exams/${examId}/paper/claim`, {}),
+  claim: (examId: string, body: { classId?: string; subjectId?: string } = {}) =>
+    api.post(`/api/exams/${examId}/paper/claim`, body),
   update: (examId: string, data: Record<string, unknown>) =>
     api.put(`/api/exams/${examId}/paper`, data),
   submit: (examId: string, baseContentVersion?: number | null) =>

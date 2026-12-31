@@ -22,7 +22,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
-import { onlineExamApi, type OnlineExamConfig } from "./api";
+import { onlineExamApi, questionBankApi, type OnlineExamConfig } from "./api";
 import { emptyQuestion, type DraftQuestion, type QuestionType } from "./types";
 import { fromApiQuestions, toApiQuestions } from "./mappers";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
@@ -68,6 +68,8 @@ export default function OnlineExamAuthorPage() {
   const [instructions, setInstructions] = React.useState("");
   const [questions, setQuestions] = React.useState<DraftQuestion[]>([emptyQuestion()]);
   const [classId, setClassId] = React.useState("");
+  const [subjectId, setSubjectId] = React.useState("");
+  const [subjects, setSubjects] = React.useState<Array<{ id: string; name: string; code?: string }>>([]);
   const [showImport, setShowImport] = React.useState(false);
   const [showBankPicker, setShowBankPicker] = React.useState(false);
   const [showSaveToBank, setShowSaveToBank] = React.useState(false);
@@ -110,7 +112,8 @@ export default function OnlineExamAuthorPage() {
         setShowResultsImmediately(data.exam?.showResultsImmediately !== false);
         setInstructions(data.exam?.instructions || "");
         setClassId(data.exam?.classId || "");
-        setExamSubjectId(data.exam?.subjectId || null);
+        setSubjectId(data.scope?.subjectId ?? data.exam?.subjectId ?? "");
+        setExamSubjectId(data.scope?.subjectId ?? data.exam?.subjectId ?? null);
         setProctorLevel(data.exam?.proctorLevel ?? "MONITOR");
         setAutoPostGrades(data.exam?.autoPostGrades !== false);
         setShuffleQuestions(Boolean(data.exam?.shuffleQuestions));
@@ -132,12 +135,15 @@ export default function OnlineExamAuthorPage() {
         }
         const drafts = fromApiQuestions(data.questions || []);
         setQuestions(drafts.length ? drafts : [emptyQuestion()]);
-        // Load school classrooms for audience selector
-        try {
-          const cls = await api.get(`/api/schools/${school?.id}/classrooms`);
-          setClassrooms(cls);
-        } catch {
-          // ignore
+        // Load school classrooms and subjects for paper scope selection
+        if (school?.id) {
+          void Promise.allSettled([
+            api.get(`/api/schools/${school.id}/classrooms`),
+            questionBankApi.fetchSubjects(school.id),
+          ]).then(([cls, subs]) => {
+            if (cls.status === "fulfilled") setClassrooms(Array.isArray(cls.value) ? cls.value : []);
+            if (subs.status === "fulfilled") setSubjects(Array.isArray(subs.value) ? subs.value : []);
+          });
         }
         setLoaded(true);
       } catch (err: any) {
@@ -203,6 +209,13 @@ export default function OnlineExamAuthorPage() {
       );
       return;
     }
+    if (!classId || !subjectId) {
+      await alertError(
+        "Paper class and subject required",
+        "Select the class and subject for this paper before saving or adding questions."
+      );
+      return;
+    }
     const duration = Number(durationMinutes);
     if (
       canEditSettings &&
@@ -217,7 +230,8 @@ export default function OnlineExamAuthorPage() {
         isOnline,
         showResultsImmediately,
         instructions: instructions.trim() || null,
-        classId: classId || null,
+        classId,
+        subjectId,
         proctorLevel,
         autoPostGrades,
         shuffleQuestions,
@@ -338,6 +352,7 @@ export default function OnlineExamAuthorPage() {
           open={showBankPicker}
           onClose={() => setShowBankPicker(false)}
           onInsert={(drafts) => setQuestions((prev) => [...prev, ...drafts])}
+          defaultSubjectId={examSubjectId}
         />
       ) : null}
       {school?.id ? (
@@ -574,16 +589,16 @@ export default function OnlineExamAuthorPage() {
             />
             <p className="text-xs text-slate-500 mt-1">{t("onlineExams.author.warnAtHint")}</p>
           </div>
-          <div className="sm:col-span-2">
+          <div>
             <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              {t("onlineExams.author.audience")}
+              {t("onlineExams.author.audience")} *
             </label>
             <select
               value={classId}
               onChange={(e) => setClassId(e.target.value)}
               className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3"
             >
-              <option value="">{t("onlineExams.author.audienceAll")}</option>
+              <option value="">Select class</option>
               {classrooms.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} {c.grade ? `(${c.grade})` : ""} {c.subject ? `— ${c.subject}` : ""}
@@ -591,6 +606,26 @@ export default function OnlineExamAuthorPage() {
               ))}
             </select>
             <p className="text-xs text-slate-500 mt-1">{t("onlineExams.author.audienceHint")}</p>
+          </div>
+          <div>
+            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+              Subject *
+            </label>
+            <select
+              value={subjectId}
+              onChange={(e) => setSubjectId(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3"
+            >
+              <option value="">Select subject</option>
+              {subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} {s.code ? `(${s.code})` : ""}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-slate-500 mt-1">
+              Your paper's class and subject determine which students see it.
+            </p>
           </div>
           <div>
             <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
@@ -713,6 +748,15 @@ export default function OnlineExamAuthorPage() {
               <p className="text-sm text-slate-500 font-mono">
                 {t("onlineExams.author.questionsCount", { count: questions.length })}
               </p>
+              {(classId || subjectId) && (
+                <p className="text-xs text-slate-500 mt-1">
+                  {classrooms.find((c) => c.id === classId)?.name ||
+                    classId ||
+                    "—"}
+                  {" · "}
+                  {subjects.find((s) => s.id === subjectId)?.name || subjectId || "—"}
+                </p>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2">

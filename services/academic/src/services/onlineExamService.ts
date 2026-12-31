@@ -67,11 +67,17 @@ import { emitLiveExamEvent } from "../lib/liveExamEvents";
 import {
   answerKeyViewerAllowed,
   assertCanConfigureExamSettings,
-  assertTeacherCanAuthorExam,
   isQuizComponentType,
   PAPER_AUTHOR_BYPASS_ROLES,
   paperAuthorAllows,
 } from "../lib/examAuthorScope";
+import {
+  assertPaperScopeForActor,
+  assertScopeEditable,
+  requireCompleteScope,
+  resolvePaperScope,
+  scopeDiffers,
+} from "../lib/examPaperScope";
 import { resolveExamComponentType } from "../lib/examComponentType";
 import {
   commitPaperMutation,
@@ -1218,15 +1224,24 @@ export const onlineExamService = {
 
     const componentType = await resolveExamComponentType(exam.examComponentId);
     const isQuiz = isQuizComponentType(componentType);
-
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
+    const head = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+    });
+    // The paper package carries the authoritative teacher-selected scope.
+    // Fall back to the exam mirror only for legacy/pre-paper records.
+    // A request that supplies a scope must carry both class and subject.
+    const hasScopeInput = data.classId !== undefined || data.subjectId !== undefined;
+    const scope = hasScopeInput
+      ? requireCompleteScope(resolvePaperScope(exam, head, data))
+      : resolvePaperScope(exam, head);
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope,
+      requireComplete: hasScopeInput,
+    });
     if (actor) {
       assertCanConfigureExamSettings(actor.role, isQuiz, data);
     }
@@ -1292,18 +1307,8 @@ export const onlineExamService = {
           ? String(data.proctorLevel)
           : "MONITOR";
 
-    const nextClassId =
-      data.classId === undefined
-        ? exam.classId
-        : data.classId
-          ? String(data.classId)
-          : null;
-    const nextSubjectId =
-      data.subjectId === undefined
-        ? exam.subjectId
-        : data.subjectId
-          ? String(data.subjectId)
-          : null;
+    const nextClassId = scope.classId;
+    const nextSubjectId = scope.subjectId;
     const nextIsOnline =
       data.isOnline === undefined ? exam.isOnline : Boolean(data.isOnline);
     const nextShowResults =
@@ -1311,24 +1316,15 @@ export const onlineExamService = {
         ? exam.showResultsImmediately
         : Boolean(data.showResultsImmediately);
 
-    // Scope check against the TARGET class/subject, not the old ones: a teacher
-    // must not move an exam into a class they do not teach.
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam: { ...exam, classId: nextClassId, subjectId: nextSubjectId },
-      });
+    const scopeChanged = head ? scopeDiffers(head, scope) : false;
+    if (scopeChanged) {
+      const attempts = await prisma.examAttempt.count({ where: { examId } });
+      assertScopeEditable(head, attempts);
     }
 
     // EP-11: after approval, integrity-affecting settings are locked. An admin
     // override needs a reason, is recorded as an OVERRIDE revision, and sends
     // the paper back to RETURNED so the change is reviewed again.
-    const head = await prisma.examPaperPackage.findFirst({
-      where: { examId },
-      orderBy: { revision: "desc" },
-    });
     const integrityChanged =
       head?.status === "APPROVED" &&
       (duration !== exam.duration ||
@@ -1390,7 +1386,10 @@ export const onlineExamService = {
       subjectId: nextSubjectId,
     };
 
-    if (!integrityChanged || !head) {
+    if (!integrityChanged && (!head || !scopeChanged)) {
+      return prisma.exam.update({ where: { id: examId }, data: updateData });
+    }
+    if (!head) {
       return prisma.exam.update({ where: { id: examId }, data: updateData });
     }
 
@@ -1399,15 +1398,23 @@ export const onlineExamService = {
       await commitPaperMutation(tx, {
         pkg: head,
         actor: actor ?? { id: "system", role: "" },
-        action: "OVERRIDE",
-        reason: overrideReason,
+        action: integrityChanged ? "OVERRIDE" : "UPDATE",
+        reason: integrityChanged ? overrideReason : null,
         baseContentVersion: parseBaseContentVersion(data.baseContentVersion),
-        data: { status: "RETURNED", overrideReason: overrideReason.slice(0, 2000) },
+        data: {
+          classId: nextClassId,
+          subjectId: nextSubjectId,
+          ...(integrityChanged
+            ? { status: "RETURNED", overrideReason: overrideReason.slice(0, 2000) }
+            : {}),
+        },
       });
-      await tx.exam.update({
-        where: { id: examId },
-        data: { paperStatus: "RETURNED" },
-      });
+      if (integrityChanged) {
+        await tx.exam.update({
+          where: { id: examId },
+          data: { paperStatus: "RETURNED" },
+        });
+      }
       return updated;
     });
   },
@@ -1428,6 +1435,12 @@ export const onlineExamService = {
       });
       keysAllowed = answerKeyViewerAllowed(viewer.role, head?.authorId, viewer.id);
     }
+    const head = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+      select: { classId: true, subjectId: true } as any,
+    });
+    const scope = resolvePaperScope(exam, head);
     const componentType = await resolveExamComponentType(exam.examComponentId);
     const questions = await prisma.examQuestion.findMany({
       where: { examId, schoolId: exam.schoolId, archivedAt: null },
@@ -1435,6 +1448,7 @@ export const onlineExamService = {
       orderBy: { orderIndex: "asc" },
     });
     return {
+      scope,
       exam: {
         id: exam.id,
         title: exam.title,
@@ -1447,8 +1461,8 @@ export const onlineExamService = {
         duration: exam.duration,
         startDate: exam.startDate,
         endDate: exam.endDate,
-        classId: exam.classId,
-        subjectId: exam.subjectId,
+        classId: scope.classId,
+        subjectId: scope.subjectId,
         paperDueAt: exam.paperDueAt,
         retakePolicy: exam.retakePolicy,
         proctorLevel: exam.proctorLevel,
@@ -1620,6 +1634,15 @@ export const onlineExamService = {
       where: { examId },
       orderBy: { revision: "desc" },
     });
+    // Adding or importing questions requires the teacher's paper scope.
+    const scope = requireCompleteScope(resolvePaperScope(exam, head));
+    await assertPaperScopeForActor({
+      actor: opts.actor,
+      schoolId,
+      exam,
+      scope,
+      requireComplete: true,
+    });
     if (head && !["DRAFT", "RETURNED"].includes(head.status)) {
       throw httpError(
         "Questions can only be edited while the paper is Draft or Returned",
@@ -1689,6 +1712,12 @@ export const onlineExamService = {
         where: { examId, schoolId },
         orderBy: { revision: "desc" },
       });
+      // Every persisted question carries the paper's scope for question-plan
+      // taxonomy; the scope is guaranteed complete because question edits
+      // require one (assertQuestionsEditable).
+      const scope = requireCompleteScope(
+        resolvePaperScope(await tx.exam.findUnique({ where: { id: examId } }), head)
+      );
       const oldIds = (
         await tx.examQuestion.findMany({
           where: { examId, schoolId, archivedAt: null },
@@ -1714,6 +1743,8 @@ export const onlineExamService = {
           data: {
             examId,
             schoolId,
+            classId: scope.classId,
+            subjectId: scope.subjectId,
             type: q.type,
             prompt: q.prompt,
             points: q.points,
@@ -1731,7 +1762,7 @@ export const onlineExamService = {
                   })),
                 }
               : undefined,
-          },
+          } as any,
         });
       }
       // Version bump + revision in the same transaction as the replace: a
@@ -1780,14 +1811,6 @@ export const onlineExamService = {
       actor,
     });
 
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
     await assertPaperAuthorForQuestions(examId, actor);
 
     if (!Array.isArray(questionsInput)) {
@@ -1874,14 +1897,6 @@ export const onlineExamService = {
       actor,
     });
 
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
     await assertPaperAuthorForQuestions(examId, actor);
 
     const validation = validateImportRows(rows);
@@ -1963,11 +1978,11 @@ export const onlineExamService = {
       ? await prisma.examPaperPackage.findMany({
           where: { examId: { in: examIds } },
           orderBy: [{ examId: "asc" }, { revision: "desc" }],
-          select: { examId: true, status: true },
+          select: { examId: true, status: true, classId: true, subjectId: true } as any,
         })
       : [];
-    const headByExam = new Map<string, { status: string }>();
-    for (const head of heads) {
+    const headByExam = new Map<string, { status: string; classId?: string | null; subjectId?: string | null }>();
+    for (const head of (heads as any[])) {
       if (!headByExam.has(head.examId)) headByExam.set(head.examId, head);
     }
     const hybridExamIds = exams
@@ -1987,11 +2002,13 @@ export const onlineExamService = {
     const out: any[] = [];
     let studentClassIds: Set<string> | null | undefined;
     for (const e of exams) {
-      // Audience scoping: an exam targets one or more classes via Exam.classId
-      // and/or its per-sitting ExamSchedule rows. Exams with no class target are
-      // treated as school-wide. Targeted exams require membership in at least one.
+      // Audience scoping: the paper's teacher-selected class is authoritative,
+      // mirrored onto Exam.classId, plus any per-sitting ExamSchedule rows.
+      // Exams with no class target are treated as school-wide.
       const audienceClassIds = new Set<string>();
-      if (e.classId) audienceClassIds.add(e.classId);
+      const headBefore = headByExam.get(e.id);
+      if (headBefore?.classId) audienceClassIds.add(headBefore.classId);
+      else if (e.classId) audienceClassIds.add(e.classId);
       for (const s of e.schedules) if (s.classId) audienceClassIds.add(s.classId);
       if (audienceClassIds.size) {
         if (studentClassIds === undefined) {
@@ -3343,14 +3360,24 @@ export const onlineExamService = {
       throw httpError("Exam has no questions yet", 400);
     }
 
+    const paperHead = await prisma.examPaperPackage.findFirst({
+      where: { examId },
+      orderBy: { revision: "desc" },
+      select: { classId: true, subjectId: true } as any,
+    });
+    // The paper's teacher-selected class/subject is authoritative for student
+    // audience checks; Exam.classId/subjectId mirror it for downstream systems.
+    const paperScope = resolvePaperScope(exam, paperHead);
+
     // Audience scoping: enforce membership when the exam targets specific
-    // classes (via Exam.classId and/or its ExamSchedule rows). No target = school-wide.
+    // classes (via the paper's class and/or its ExamSchedule rows).
+    // No target = school-wide.
     const scheduleClasses = await prisma.examSchedule.findMany({
       where: { examId, schoolId },
       select: { id: true, classId: true, startAt: true, endAt: true },
     });
     const audienceClassIds = new Set<string>();
-    if (exam.classId) audienceClassIds.add(exam.classId);
+    if (paperScope.classId) audienceClassIds.add(paperScope.classId);
     for (const s of scheduleClasses) if (s.classId) audienceClassIds.add(s.classId);
     let studentClasses: Set<string> | null = null;
     if (audienceClassIds.size) {
@@ -3370,15 +3397,15 @@ export const onlineExamService = {
     }
 
     // Subject stream eligibility (no-op unless an explicit class assignment exists).
-    if (exam.subjectId && exam.classId) {
+    if (paperScope.subjectId && paperScope.classId) {
       // classStream/streamPolicy let a class that opted out of stream rules
       // stay open, matching the gradebook and grade-write paths.
-      const classroom = await getClassroomById(exam.classId);
+      const classroom = await getClassroomById(paperScope.classId);
       await assertStudentEligibleForSubject({
         schoolId: exam.schoolId,
         studentId,
-        subjectId: exam.subjectId,
-        classroomId: exam.classId,
+        subjectId: paperScope.subjectId,
+        classroomId: paperScope.classId,
         classGroupId: classroom?.parentClassroomId ?? null,
         classroomStream: classroom?.stream ?? null,
         classroomPolicy: classroom?.streamPolicy ?? null,
@@ -3485,7 +3512,7 @@ export const onlineExamService = {
 
     const endsAt = computeEndsAt(now, exam.duration, win.endAt);
     const fingerprint = normalizeFingerprint(client);
-    const paperHead = await prisma.examPaperPackage.findFirst({
+    const attemptPaperHead = await prisma.examPaperPackage.findFirst({
       where: { examId },
       orderBy: { revision: "desc" },
       select: { contentVersion: true },
@@ -3507,7 +3534,7 @@ export const onlineExamService = {
           sessionId: randomUUID(),
           startedIp: fingerprint.ip,
           startedUserAgent: fingerprint.userAgent,
-          paperContentVersion: paperHead?.contentVersion ?? null,
+          paperContentVersion: attemptPaperHead?.contentVersion ?? null,
           // Remember the sitting so extensions are capped by its window (S-18).
           examScheduleId: win.scheduleId ?? null,
           // Deterministic per-attempt question/choice order (F-01).

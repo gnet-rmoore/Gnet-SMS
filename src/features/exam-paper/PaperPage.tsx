@@ -25,13 +25,14 @@ import {
   Undo2,
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
+import { api } from "../../services/api";
 import { examPaperApi } from "./api";
 import {
   emptyQuestion,
   type DraftQuestion,
   type QuestionType,
 } from "../online-exam/types";
-import type { OnlineQuestionInput } from "../online-exam/api";
+import { questionBankApi, type OnlineQuestionInput } from "../online-exam/api";
 import { ImportQuestionsModal } from "../online-exam/ImportQuestionsModal";
 import { QuestionBankEditorModal } from "../online-exam/QuestionBankEditorModal";
 import { MathEditor } from "../online-exam/MathEditor";
@@ -144,6 +145,10 @@ export default function ExamPaperPage() {
   const [paperDueAt, setPaperDueAt] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<string | null>(null);
   const [deliveryMode, setDeliveryMode] = React.useState("ONLINE");
+  const [classId, setClassId] = React.useState("");
+  const [subjectId, setSubjectId] = React.useState("");
+  const [classrooms, setClassrooms] = React.useState<Array<{ id: string; name: string; grade?: string; subject?: string }>>([]);
+  const [subjects, setSubjects] = React.useState<Array<{ id: string; name: string; code?: string }>>([]);
   const [maxViolations, setMaxViolations] = React.useState("3");
   const [instructions, setInstructions] = React.useState("");
   const [pdfName, setPdfName] = React.useState<string | null>(null);
@@ -202,6 +207,13 @@ export default function ExamPaperPage() {
       setPaperDueAt(data.exam?.paperDueAt ? String(data.exam.paperDueAt) : null);
       setFeedback(data.package?.feedback || null);
       setDeliveryMode(data.package?.deliveryMode || data.exam?.deliveryMode || "ONLINE");
+      const scope = data.scope || {};
+      setClassId(
+        data.package?.classId ?? scope.classId ?? data.exam?.classId ?? ""
+      );
+      setSubjectId(
+        data.package?.subjectId ?? scope.subjectId ?? data.exam?.subjectId ?? ""
+      );
       setMaxViolations(String(data.exam?.maxViolations ?? 3));
       setInstructions(data.exam?.instructions || "");
       setPdfName(data.package?.pdfFileName || null);
@@ -220,6 +232,16 @@ export default function ExamPaperPage() {
       setRosterText(
         roster.map((r: any) => `${r.studentId},${r.leg}`).join("\n")
       );
+      // Teacher-selected paper scope: load the school's classes and subjects.
+      if (school?.id) {
+        void Promise.allSettled([
+          api.get(`/api/schools/${school.id}/classrooms`),
+          questionBankApi.fetchSubjects(school.id),
+        ]).then(([rooms, subs]) => {
+          if (rooms.status === "fulfilled") setClassrooms(Array.isArray(rooms.value) ? rooms.value : []);
+          if (subs.status === "fulfilled") setSubjects(Array.isArray(subs.value) ? subs.value : []);
+        });
+      }
     } catch (err: any) {
       // Never render the editor after a failed load: saving from a blank
       // editor would replace the paper's questions with an empty list.
@@ -227,7 +249,7 @@ export default function ExamPaperPage() {
     } finally {
       setLoading(false);
     }
-  }, [examId]);
+  }, [examId, school?.id]);
 
   React.useEffect(() => {
     void load();
@@ -250,8 +272,15 @@ export default function ExamPaperPage() {
 
   const claimPaper = async () => {
     if (!examId) return;
+    if (!classId || !subjectId) {
+      await alertError(
+        t("examPaper.claimFailed", "Could not start paper"),
+        "Select the class and subject for this paper first."
+      );
+      return;
+    }
     try {
-      const claimed = await examPaperApi.claim(examId);
+      const claimed = await examPaperApi.claim(examId, { classId, subjectId });
       applyVersion(claimed);
       showToast(t("examPaper.claimSuccess", "Paper started"));
       await load();
@@ -413,17 +442,24 @@ export default function ExamPaperPage() {
    */
   const persistPaperEdits = async () => {
     if (!examId) return;
+    if (!classId || !subjectId) {
+      throw new Error("Select the class and subject for this paper before saving.");
+    }
+    // Persist the paper's scope before writing questions so the teacher's
+    // class/subject selection is known to the question authoring path.
+    const scoped = await examPaperApi.update(examId, {
+      classId,
+      subjectId,
+      ...paperSettingsPayload(),
+      baseContentVersion: contentVersionRef.current,
+    });
+    applyVersion(scoped);
     const saved = await examPaperApi.saveQuestions(
       examId,
       toApiQuestions(questions),
       contentVersionRef.current
     );
     applyVersion(saved);
-    const updated = await examPaperApi.update(examId, {
-      ...paperSettingsPayload(),
-      baseContentVersion: contentVersionRef.current,
-    });
-    applyVersion(updated);
     await saveHybridRoster();
   };
 
@@ -866,18 +902,62 @@ export default function ExamPaperPage() {
         </div>
       )}
 
+      <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
+        <div>
+          <h2 className="font-extrabold tracking-tight text-slate-900">Paper class &amp; subject</h2>
+          <p className="text-sm text-slate-500 mt-1">
+            Choose the class and subject for this paper. This decides which students see it and what subject your questions belong to.
+          </p>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <div>
+            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Class *</label>
+            <select
+              value={classId}
+              disabled={!canEdit && !canClaim}
+              onChange={(e) => setClassId(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 disabled:opacity-60"
+            >
+              <option value="">Select class</option>
+              {classrooms.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} {c.grade ? `(${c.grade})` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Subject *</label>
+            <select
+              value={subjectId}
+              disabled={!canEdit && !canClaim}
+              onChange={(e) => setSubjectId(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 disabled:opacity-60"
+            >
+              <option value="">Select subject</option>
+              {subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} {s.code ? `(${s.code})` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
       {canClaim && (
         <div className="rounded-2xl border border-amber-100 bg-amber-50 px-4 py-3 text-amber-900 text-sm flex flex-wrap items-center justify-between gap-3">
           <span>
             {t(
               "examPaper.claimHint",
-              "No paper has been started for this exam yet. Starting it makes you the paper author."
+              "Choose the class and subject above, then start the paper to become its author."
             )}
           </span>
           <button
             type="button"
             onClick={() => void claimPaper()}
-            className="rounded-xl bg-amber-600 px-4 py-2 font-bold text-white hover:bg-amber-700"
+            disabled={!classId || !subjectId}
+            className="rounded-xl bg-amber-600 px-4 py-2 font-bold text-white hover:bg-amber-700 disabled:opacity-60"
           >
             {t("examPaper.claimAction", "Start paper")}
           </button>
@@ -1109,6 +1189,16 @@ export default function ExamPaperPage() {
               <span className="rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-1 font-bold text-indigo-700">
                 {totalPoints} points
               </span>
+              {classId && (
+                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-600">
+                  {classrooms.find((c) => c.id === classId)?.name || "Selected class"}
+                </span>
+              )}
+              {subjectId && (
+                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-600">
+                  {subjects.find((s) => s.id === subjectId)?.name || "Selected subject"}
+                </span>
+              )}
             </div>
           </div>
           {canEdit && (

@@ -13,9 +13,16 @@ import { notifyTracked } from "../lib/notificationDelivery";
 import { evaluatePaperStart } from "../lib/paperApproval";
 import {
   assertCanConfigureExamSettings,
-  assertTeacherCanAuthorExam,
   isQuizComponentType,
 } from "../lib/examAuthorScope";
+import {
+  assertPaperScopeForActor,
+  assertScopeEditable,
+  requireCompleteScope,
+  resolvePaperScope,
+  scopeDiffers,
+  type PaperScope,
+} from "../lib/examPaperScope";
 import { resolveExamComponentType } from "../lib/examComponentType";
 import { normalizeQuestion } from "../lib/questionImport";
 import {
@@ -89,6 +96,8 @@ function serializePackage(pkg: any) {
     id: pkg.id,
     examId: pkg.examId,
     authorId: pkg.authorId,
+    classId: pkg.classId ?? null,
+    subjectId: pkg.subjectId ?? null,
     status: pkg.status,
     revision: pkg.revision,
     contentVersion: pkg.contentVersion ?? 1,
@@ -119,9 +128,10 @@ function isPaperPrivileged(role: string | null | undefined): boolean {
  * reads the winner. Never called by a GET.
  */
 async function createDraftPackage(
-  exam: { id: string; deliveryMode: string | null },
+  exam: { id: string; deliveryMode: string | null; classId?: string | null; subjectId?: string | null },
   schoolId: string,
-  authorId: string
+  authorId: string,
+  inputScope?: PaperScope | null
 ) {
   const attempts = await prisma.examAttempt.count({ where: { examId: exam.id } });
   if (attempts > 0) {
@@ -131,6 +141,7 @@ async function createDraftPackage(
       "ATTEMPTS_EXIST"
     );
   }
+  const scope = requireCompleteScope(resolvePaperScope(exam, null, inputScope));
   try {
     return await prisma.$transaction(async (tx) => {
       const pkg = await tx.examPaperPackage.create({
@@ -138,16 +149,23 @@ async function createDraftPackage(
           examId: exam.id,
           schoolId,
           authorId,
+          classId: scope.classId,
+          subjectId: scope.subjectId,
           status: "DRAFT",
           revision: 1,
           deliveryMode: exam.deliveryMode || "ONLINE",
-        },
+        } as any,
       });
+      // Mirror the teacher's paper scope onto Exam so student audience checks,
+      // gradebook push, schedules, and QR verification use the paper's class
+      // and subject as the single effective audience.
       await tx.exam.update({
         where: { id: exam.id },
         data: {
           paperStatus: "DRAFT",
           deliveryMode: pkg.deliveryMode,
+          classId: scope.classId,
+          subjectId: scope.subjectId,
         },
       });
       await recordPaperRevision(tx, pkg, "CREATE", { id: authorId, role: "" });
@@ -233,6 +251,8 @@ export async function ensureLegacyPaperApproved(examId: string, schoolId: string
       examId,
       schoolId,
       authorId: "system-migration",
+      classId: exam.classId ?? null,
+      subjectId: exam.subjectId ?? null,
       status: "APPROVED",
       revision: 1,
       deliveryMode: exam.deliveryMode || "ONLINE",
@@ -240,7 +260,7 @@ export async function ensureLegacyPaperApproved(examId: string, schoolId: string
       reviewedAt: new Date(),
       reviewedBy: "system-migration",
       feedback: "Auto-approved: existing online exam migrated",
-    },
+    } as any,
   });
   await syncExamDenorm(examId, schoolId, {
     paperStatus: "APPROVED",
@@ -257,16 +277,15 @@ export const examPaperService = {
   async getPaperView(examId: string, schoolId: string, actor: PaperActor) {
     const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!exam) throw httpError("Exam not found", 404);
-    if (actor.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
-    const [pkg, questionCount, roster, componentType] = await Promise.all([
-      latestPackage(examId),
+    const pkg = await latestPackage(examId);
+    const scope = resolvePaperScope(exam, pkg);
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope,
+    });
+    const [questionCount, roster, componentType] = await Promise.all([
       prisma.examQuestion.count({ where: { examId, schoolId, archivedAt: null } }),
       prisma.examPaperRosterFlag.findMany({
         where: { examId, schoolId },
@@ -278,20 +297,30 @@ export const examPaperService = {
   },
 
   /** Explicitly create/claim a paper. Idempotent for the current author. */
-  async claimPaper(examId: string, schoolId: string, actor: PaperActor) {
+  async claimPaper(
+    examId: string,
+    schoolId: string,
+    actor: PaperActor,
+    inputScope?: PaperScope | null
+  ) {
     const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!exam) throw httpError("Exam not found", 404);
-    if (actor.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
     let pkg = await latestPackage(examId);
+    // A brand-new paper must be created with a complete teacher-selected
+    // scope; an existing package falls back to its own scope (legacy
+    // records may still be checked against the exam mirror).
+    const scope = pkg
+      ? resolvePaperScope(exam, pkg, inputScope)
+      : requireCompleteScope(resolvePaperScope(exam, null, inputScope));
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope,
+      requireComplete: Boolean(!pkg),
+    });
     if (!pkg) {
-      pkg = await createDraftPackage(exam, schoolId, actor.id);
+      pkg = await createDraftPackage(exam, schoolId, actor.id, scope);
     } else if (!isPaperPrivileged(actor.role) && pkg.authorId !== actor.id) {
       throw httpError(
         "This paper was already claimed by another teacher",
@@ -321,10 +350,14 @@ export const examPaperService = {
     const isPrivileged = isPaperPrivileged(actor.role);
     const isAuthor = Boolean(pkg && pkg.authorId === actor.id);
     const editable = Boolean(pkg) && ["DRAFT", "RETURNED"].includes(String(pkg?.status || ""));
+    const scope = resolvePaperScope(exam, pkg);
     return {
+      scope,
       exam: {
         id: exam.id,
         title: exam.title,
+        classId: scope.classId,
+        subjectId: scope.subjectId,
         deliveryMode: exam.deliveryMode,
         paperStatus: exam.paperStatus,
         isOnline: exam.isOnline,
@@ -352,24 +385,30 @@ export const examPaperService = {
     examId: string,
     schoolId: string,
     authorId: string,
-    actor?: PaperActor
+    actor?: PaperActor,
+    inputScope?: PaperScope | null
   ) {
     const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!exam) throw httpError("Exam not found", 404);
-    // Creating the package assigns authorId, and later writes are author-only:
-    // never let an unrelated teacher open the page and claim the paper.
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
-
     await ensureLegacyPaperApproved(examId, schoolId);
     let pkg = await latestPackage(examId);
-    if (!pkg) pkg = await createDraftPackage(exam, schoolId, authorId);
+    // A brand-new paper must be created with a complete teacher-selected
+    // scope; an existing package falls back to its own scope (legacy
+    // records may still be checked against the exam mirror).
+    const scope = pkg
+      ? resolvePaperScope(exam, pkg, inputScope)
+      : requireCompleteScope(resolvePaperScope(exam, null, inputScope));
+    // Creating the package assigns authorId, and later writes are author-only:
+    // never let an unrelated teacher open the page and claim the paper.
+    // Scope check is against the teacher's selection, not the exam's preset.
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope,
+      requireComplete: Boolean(!pkg),
+    });
+    if (!pkg) pkg = await createDraftPackage(exam, schoolId, authorId, scope);
 
     const questionCount = await prisma.examQuestion.count({
       where: { examId, schoolId },
@@ -382,9 +421,12 @@ export const examPaperService = {
     const componentType = await resolveExamComponentType(exam.examComponentId);
 
     return {
+      scope,
       exam: {
         id: exam.id,
         title: exam.title,
+        classId: scope.classId,
+        subjectId: scope.subjectId,
         deliveryMode: exam.deliveryMode,
         paperStatus: exam.paperStatus,
         isOnline: exam.isOnline,
@@ -438,17 +480,16 @@ export const examPaperService = {
     });
     if (!source) throw httpError("Exam not found", 404);
 
-    if (actor.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam: source,
-      });
-    }
+    const sourcePackage = source.paperPackages[0] || null;
+    const sourceScope = resolvePaperScope(source, sourcePackage);
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam: source,
+      scope: sourceScope,
+    });
 
     const title = (opts.title?.trim() || `${source.title} (Copy)`).slice(0, 200);
-    const sourcePackage = source.paperPackages[0] || null;
 
     const created = await prisma.$transaction(async (tx) => {
       const exam = await tx.exam.create({
@@ -483,13 +524,15 @@ export const examPaperService = {
           examId: exam.id,
           schoolId,
           authorId: actor.id,
+          classId: sourceScope.classId,
+          subjectId: sourceScope.subjectId,
           status: "DRAFT",
           revision: 1,
           deliveryMode: sourcePackage?.deliveryMode || source.deliveryMode || "ONLINE",
           pdfObjectKey: sourcePackage?.pdfObjectKey ?? null,
           pdfFileName: sourcePackage?.pdfFileName ?? null,
           pdfUploadedAt: sourcePackage?.pdfUploadedAt ?? null,
-        },
+        } as any,
       });
 
       for (const question of source.questions) {
@@ -497,6 +540,8 @@ export const examPaperService = {
           data: {
             examId: exam.id,
             schoolId,
+            classId: sourceScope.classId,
+            subjectId: sourceScope.subjectId,
             type: question.type,
             prompt: question.prompt,
             points: question.points,
@@ -512,7 +557,7 @@ export const examPaperService = {
                 orderIndex: choice.orderIndex,
               })),
             },
-          },
+          } as any,
         });
       }
 
@@ -544,6 +589,8 @@ export const examPaperService = {
     schoolId: string,
     authorId: string,
     data: {
+      classId?: string | null;
+      subjectId?: string | null;
       deliveryMode?: string;
       instructions?: string | null;
       maxViolations?: number;
@@ -554,14 +601,20 @@ export const examPaperService = {
     const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!exam) throw httpError("Exam not found", 404);
 
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
+    let pkg = await latestPackage(examId);
+    const hasScopeInput = data.classId !== undefined || data.subjectId !== undefined;
+    // A new paper must be created with a complete scope; an existing paper
+    // falls back to its own scope (legacy records may use the exam mirror).
+    const scope = hasScopeInput
+      ? requireCompleteScope(resolvePaperScope(exam, pkg, data))
+      : resolvePaperScope(exam, pkg, data);
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope,
+      requireComplete: hasScopeInput,
+    });
     if (actor) {
       const componentType = await resolveExamComponentType(exam.examComponentId);
       assertCanConfigureExamSettings(
@@ -571,15 +624,18 @@ export const examPaperService = {
       );
     }
 
-    let pkg = await latestPackage(examId);
     if (!pkg) {
-      const created = await this.getOrCreateDraft(examId, schoolId, authorId);
+      const created = await this.getOrCreateDraft(examId, schoolId, authorId, actor, scope);
       pkg = created.package;
     }
     if (!pkg) throw httpError("Package missing", 500);
     // getOrCreateDraft serializes the package; re-read the row for the CAS.
     pkg = await prisma.examPaperPackage.findUniqueOrThrow({ where: { id: pkg.id } });
     await assertEditable(pkg);
+    if (hasScopeInput && scopeDiffers(pkg, scope)) {
+      const attempts = await prisma.examAttempt.count({ where: { examId } });
+      assertScopeEditable(pkg, attempts);
+    }
 
     const deliveryMode =
       data.deliveryMode !== undefined
@@ -591,11 +647,13 @@ export const examPaperService = {
       // can never deadlock with this update.
       await tx.$queryRaw`SELECT id FROM academic."ExamPaperPackage" WHERE id = ${pkg!.id} FOR UPDATE`;
       // Update the exam first so the revision snapshot captures the new
-      // instructions/limits, then CAS the package. A conflict rolls back both.
+      // scope/instructions/limits, then CAS the package. A conflict rolls back both.
       await tx.exam.update({
         where: { id: examId },
         data: {
           deliveryMode,
+          classId: scope.classId,
+          subjectId: scope.subjectId,
           ...(data.instructions !== undefined
             ? { instructions: data.instructions ? String(data.instructions).slice(0, 5000) : null }
             : {}),
@@ -617,6 +675,8 @@ export const examPaperService = {
         baseContentVersion: parseBaseContentVersion(data.baseContentVersion),
         data: {
           deliveryMode,
+          classId: scope.classId,
+          subjectId: scope.subjectId,
           status: pkg!.status === "RETURNED" ? "DRAFT" : pkg!.status,
           authorId: pkg!.authorId === "system-migration" ? authorId : pkg!.authorId,
         },
@@ -627,7 +687,7 @@ export const examPaperService = {
       });
     });
 
-    return this.getOrCreateDraft(examId, schoolId, authorId);
+    return this.getOrCreateDraft(examId, schoolId, authorId, actor, scope);
   },
 
   async presignPdf(
@@ -640,17 +700,17 @@ export const examPaperService = {
   ) {
     const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!exam) throw httpError("Exam not found", 404);
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
+    const scope = requireCompleteScope(resolvePaperScope(exam, await latestPackage(examId)));
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope,
+      requireComplete: true,
+    });
     let pkg = (await latestPackage(examId)) || null;
     if (!pkg) {
-      const created = await this.getOrCreateDraft(examId, schoolId, authorId);
+      const created = await this.getOrCreateDraft(examId, schoolId, authorId, actor, scope);
       pkg = created.package;
     }
     await assertEditable(pkg!);
@@ -676,17 +736,17 @@ export const examPaperService = {
   ) {
     const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!exam) throw httpError("Exam not found", 404);
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
+    const scope = requireCompleteScope(resolvePaperScope(exam, await latestPackage(examId)));
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope,
+      requireComplete: true,
+    });
     let pkg = await latestPackage(examId);
     if (!pkg) {
-      const created = await this.getOrCreateDraft(examId, schoolId, authorId);
+      const created = await this.getOrCreateDraft(examId, schoolId, authorId, actor, scope);
       pkg = created.package;
     }
     await assertEditable(pkg!);
@@ -741,7 +801,7 @@ export const examPaperService = {
       await deleteExamPaperObject(previousKey);
     }
 
-    return this.getOrCreateDraft(examId, schoolId, authorId, actor);
+    return this.getOrCreateDraft(examId, schoolId, authorId, actor, scope);
   },
 
   async clearPdf(
@@ -784,18 +844,20 @@ export const examPaperService = {
     const examForDeadline = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!examForDeadline) throw httpError("Exam not found", 404);
 
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam: examForDeadline,
-      });
-    }
+    const scope = requireCompleteScope(
+      resolvePaperScope(examForDeadline, await latestPackage(examId))
+    );
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam: examForDeadline,
+      scope,
+      requireComplete: true,
+    });
 
     let pkg = await latestPackage(examId);
     if (!pkg || pkg.schoolId !== schoolId) {
-      const created = await this.getOrCreateDraft(examId, schoolId, authorId);
+      const created = await this.getOrCreateDraft(examId, schoolId, authorId, actor, scope);
       pkg = created.package;
     }
     pkg = await prisma.examPaperPackage.findUniqueOrThrow({ where: { id: pkg!.id } });
@@ -1495,14 +1557,14 @@ export const examPaperService = {
   ) {
     const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!exam) throw httpError("Exam not found", 404);
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
+    const scope = requireCompleteScope(resolvePaperScope(exam, await latestPackage(examId)));
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope,
+      requireComplete: true,
+    });
     const mode = exam.deliveryMode;
     if (mode !== "HYBRID") {
       throw httpError("Roster legs apply only to HYBRID exams", 400);
@@ -1876,16 +1938,15 @@ export const examPaperService = {
     const exam = await prisma.exam.findFirst({ where: { id: examId, schoolId } });
     if (!exam) throw httpError("Exam not found", 404);
 
-    if (actor?.role === "TEACHER") {
-      await assertTeacherCanAuthorExam({
-        userId: actor.id,
-        schoolId,
-        role: actor.role,
-        exam,
-      });
-    }
-
     const pkg = await latestPackage(examId);
+    const scope = requireCompleteScope(resolvePaperScope(exam, pkg));
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope,
+      requireComplete: true,
+    });
     if (!pkg) throw httpError("No paper draft to restore into", 404);
     await assertEditable(pkg);
 
@@ -1962,6 +2023,19 @@ export const examPaperService = {
     const restoredFields: string[] = ["questions"];
     if (snapshot.instructions !== undefined) restoredFields.push("instructions");
     if (snapshot.maxViolations !== undefined) restoredFields.push("maxViolations");
+    const targetScope =
+      attempts === 0 && snapshot.classId && snapshot.subjectId
+        ? { classId: String(snapshot.classId), subjectId: String(snapshot.subjectId) }
+        : scope;
+    await assertPaperScopeForActor({
+      actor,
+      schoolId,
+      exam,
+      scope: targetScope,
+      requireComplete: true,
+    });
+    const restoreScope = scopeDiffers(pkg, targetScope);
+    if (restoreScope) restoredFields.push("classId", "subjectId");
 
     const nextPkg = await prisma.$transaction(async (tx) => {
       const oldIds = (
@@ -1987,6 +2061,8 @@ export const examPaperService = {
           data: {
             examId,
             schoolId,
+            classId: targetScope.classId,
+            subjectId: targetScope.subjectId,
             type: q.type,
             prompt: q.prompt,
             points: q.points,
@@ -2004,22 +2080,22 @@ export const examPaperService = {
                   })),
                 }
               : undefined,
-          },
+          } as any,
         });
       }
-      if (snapshot.instructions !== undefined || snapshot.maxViolations !== undefined) {
-        await tx.exam.update({
-          where: { id: examId },
-          data: {
-            ...(snapshot.instructions !== undefined
-              ? { instructions: snapshot.instructions }
-              : {}),
-            ...(snapshot.maxViolations !== undefined
-              ? { maxViolations: Math.max(0, Math.min(50, Number(snapshot.maxViolations) || 0)) }
-              : {}),
-          },
-        });
-      }
+      await tx.exam.update({
+        where: { id: examId },
+        data: {
+          classId: targetScope.classId,
+          subjectId: targetScope.subjectId,
+          ...(snapshot.instructions !== undefined
+            ? { instructions: snapshot.instructions }
+            : {}),
+          ...(snapshot.maxViolations !== undefined
+            ? { maxViolations: Math.max(0, Math.min(50, Number(snapshot.maxViolations) || 0)) }
+            : {}),
+        },
+      });
       // Version bump + RESTORED revision ride the same transaction as the
       // restore: a conflict or a failed revision insert rolls everything back.
       const { pkg: next } = await commitPaperMutation(tx, {
@@ -2028,7 +2104,10 @@ export const examPaperService = {
         action: override?.force ? "OVERRIDE" : "RESTORED",
         reason: override?.force ? override.reason : null,
         baseContentVersion: parseBaseContentVersion(baseContentVersion),
-        data: {},
+        data: {
+          classId: targetScope.classId,
+          subjectId: targetScope.subjectId,
+        },
       });
       return next;
     });

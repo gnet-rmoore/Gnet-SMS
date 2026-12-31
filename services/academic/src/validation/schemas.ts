@@ -545,7 +545,14 @@ export const screenFrameSchema = z.object({
   byteSize: z.coerce.number().int().min(0).optional(),
 });
 
+export const examPaperClaimSchema = z.object({
+  classId: z.string().trim().min(1).max(100).optional(),
+  subjectId: z.string().trim().min(1).max(100).optional(),
+});
+
 export const examPaperDraftSchema = z.object({
+  classId: z.string().trim().min(1).max(100).optional(),
+  subjectId: z.string().trim().min(1).max(100).optional(),
   deliveryMode: z.enum(["ONLINE", "OFFLINE", "HYBRID"]).optional(),
   instructions: z.string().max(5000).nullable().optional(),
   maxViolations: z.coerce.number().int().min(0).max(50).optional(),

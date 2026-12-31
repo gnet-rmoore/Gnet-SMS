@@ -35,7 +35,7 @@ export const EXAM_SETTINGS_ADMIN_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
 export const SCHOOL_EXAM_CREATE_ROLES = ["SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
 
 /** Roles that may override paper authorship (mirrors middleware/examAccess). */
-export const PAPER_AUTHOR_BYPASS_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "VPI"];
+export const PAPER_AUTHOR_BYPASS_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
 
 /** Staff roles that may see answer keys without being the paper author. */
 export const ANSWER_KEY_STAFF_ROLES = ["SUPER_ADMIN", "SCHOOL_ADMIN", "PRINCIPAL", "VPI", "VPA"];
@@ -86,7 +86,9 @@ export function teacherScopeCoversExam(
 
   return rooms.some((room) => {
     if (classId && room.id !== classId) return false;
-    if (subjectId && room.subjectId !== subjectId) return false;
+    // A subject-specific classroom restricts the teacher to that subject;
+    // a homeroom (no subjectId) covers any subject taught in that class.
+    if (subjectId && room.subjectId && room.subjectId !== subjectId) return false;
     return true;
   });
 }

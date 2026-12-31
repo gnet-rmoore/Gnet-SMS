@@ -89,6 +89,8 @@ async function buildRevisionSnapshot(tx: any, pkg: any): Promise<string> {
     reviewedBy: pkg.reviewedBy,
     reviewedAt: pkg.reviewedAt,
     deliveryMode: pkg.deliveryMode ?? null,
+    classId: pkg.classId ?? null,
+    subjectId: pkg.subjectId ?? null,
     duration: exam?.duration ?? null,
     instructions: exam?.instructions ?? null,
     maxViolations: exam?.maxViolations ?? null,

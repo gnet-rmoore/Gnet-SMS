@@ -21,6 +21,8 @@ type Props = {
   open: boolean;
   onClose: () => void;
   onInsert: (drafts: DraftQuestion[]) => void;
+  /** Paper subject: pre-filters the question bank to the paper's subject. */
+  defaultSubjectId?: string | null;
 };
 
 type Taxonomy = { id: string; name: string };
@@ -32,7 +34,13 @@ const TYPE_LABEL_KEY: Record<string, string> = {
   ESSAY: "onlineExams.author.questionTypes.ESSAY",
 };
 
-export function QuestionBankPickerModal({ schoolId, open, onClose, onInsert }: Props) {
+export function QuestionBankPickerModal({
+  schoolId,
+  open,
+  onClose,
+  onInsert,
+  defaultSubjectId,
+}: Props) {
   const { t } = useTranslation(["pages", "common"]);
   const [items, setItems] = React.useState<BankItem[]>([]);
   const [loading, setLoading] = React.useState(false);
@@ -49,12 +57,12 @@ export function QuestionBankPickerModal({ schoolId, open, onClose, onInsert }: P
     if (!open) {
       setSelected(new Set());
       setSearch("");
-      setSubjectId("");
+      setSubjectId(defaultSubjectId || "");
       setGradeLevelId("");
       setVisibility("");
       setMine(false);
     }
-  }, [open]);
+  }, [open, defaultSubjectId]);
 
   React.useEffect(() => {
     if (!open || !schoolId) return;

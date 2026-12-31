@@ -83,9 +83,9 @@ assert(
   "A-07: confirmSharedAnswerKeys is optional (defaults to private)"
 );
 assert(
-  /assertTeacherCanAuthorExam\(/.test(src("services/academic/src/services/examPaperService.ts")) ||
-    /assertTeacherCanAuthorExam\(/.test(src("services/academic/src/services/questionBankService.ts")),
-  "A-07: saveFromExam enforces teacher author scope"
+  /assertPaperScopeForActor\(/.test(src("services/academic/src/services/examPaperService.ts")) ||
+    /assertPaperScopeForActor\(/.test(src("services/academic/src/services/questionBankService.ts")),
+  "A-07: saveFromExam enforces teacher author scope (paper scope target)"
 );
 const questionBank = src("services/academic/src/services/questionBankService.ts");
 assert(
