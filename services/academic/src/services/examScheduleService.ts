@@ -874,7 +874,7 @@ export const examScheduleService = {
         examComponentId: true,
         schedulingWindowStartAt: true,
         schedulingWindowEndAt: true,
-      } as any,
+      },
     });
     if (!exam) return;
     const schedules = await prisma.examSchedule.findMany({
@@ -1069,7 +1069,7 @@ export const examScheduleService = {
   ) {
     const exam = await prisma.exam.findFirst({
       where: { id: examId, schoolId },
-      select: { id: true, deliveryMode: true, schedulingWindowStartAt: true, schedulingWindowEndAt: true } as any,
+      select: { id: true, deliveryMode: true, schedulingWindowStartAt: true, schedulingWindowEndAt: true },
     });
     if (!exam) throw httpError("Exam not found", 404);
     const win = validateScheduleWindow(input.startAt, input.endAt);
@@ -1123,8 +1123,8 @@ export const examScheduleService = {
       isOutsideAvailabilityWindow(
         win.startAt,
         win.endAt,
-        (exam as any).schedulingWindowStartAt,
-        (exam as any).schedulingWindowEndAt
+        exam.schedulingWindowStartAt,
+        exam.schedulingWindowEndAt
       )
     ) {
       conflicts.push({
@@ -1172,7 +1172,7 @@ export const examScheduleService = {
   ) {
     const exam = await prisma.exam.findFirst({
       where: { id: examId, schoolId },
-      select: { id: true, deliveryMode: true, schedulingWindowStartAt: true, schedulingWindowEndAt: true } as any,
+      select: { id: true, deliveryMode: true, schedulingWindowStartAt: true, schedulingWindowEndAt: true },
     });
     if (!exam) throw httpError("Exam not found", 404);
     const rangeStart = new Date(input.rangeStart);
@@ -1181,8 +1181,8 @@ export const examScheduleService = {
       isOutsideAvailabilityWindow(
         rangeStart,
         rangeEnd,
-        (exam as any).schedulingWindowStartAt,
-        (exam as any).schedulingWindowEndAt
+        exam.schedulingWindowStartAt,
+        exam.schedulingWindowEndAt
       )
     ) {
       throw httpError("Scheduling range falls outside the exam availability window", 409, "OUTSIDE_AVAILABILITY_WINDOW");
@@ -1427,7 +1427,7 @@ export const examScheduleService = {
         deliveryMode: true,
         schedulingWindowStartAt: true,
         schedulingWindowEndAt: true,
-      } as any,
+      },
     });
     if (!exam) throw httpError("Exam not found", 404);
     if (exam.isGradesReleased) {
@@ -1477,8 +1477,8 @@ export const examScheduleService = {
           isOutsideAvailabilityWindow(
             window.startAt,
             window.endAt,
-            (exam as any).schedulingWindowStartAt,
-            (exam as any).schedulingWindowEndAt
+            exam.schedulingWindowStartAt,
+            exam.schedulingWindowEndAt
           )
         ) {
           const err: any = httpError("Schedule falls outside the exam availability window", 409, "SCHEDULE_CONFLICT");
@@ -1682,7 +1682,7 @@ export const examScheduleService = {
         deliveryMode: true,
         schedulingWindowStartAt: true,
         schedulingWindowEndAt: true,
-      } as any,
+      },
     });
     if (!exam) throw httpError("Exam not found", 404);
     if (exam.isGradesReleased) {
@@ -1730,8 +1730,8 @@ export const examScheduleService = {
       isOutsideAvailabilityWindow(
         win.startAt,
         win.endAt,
-        (exam as any).schedulingWindowStartAt,
-        (exam as any).schedulingWindowEndAt
+        exam.schedulingWindowStartAt,
+        exam.schedulingWindowEndAt
       )
     ) {
       const err: any = httpError("Schedule falls outside the exam availability window", 409, "SCHEDULE_CONFLICT");
@@ -1894,7 +1894,7 @@ export const examScheduleService = {
             isGradesReleased: true,
             schedulingWindowStartAt: true,
             schedulingWindowEndAt: true,
-          } as any,
+          },
         },
         venues: true,
         seatAllocations: { select: { id: true } },
@@ -1974,11 +1974,11 @@ export const examScheduleService = {
     const proposedWindowStart =
       input.examWindow && "schedulingWindowStartAt" in input.examWindow
         ? input.examWindow.schedulingWindowStartAt
-        : (existing.exam as any).schedulingWindowStartAt;
+        : existing.exam.schedulingWindowStartAt;
     const proposedWindowEnd =
       input.examWindow && "schedulingWindowEndAt" in input.examWindow
         ? input.examWindow.schedulingWindowEndAt
-        : (existing.exam as any).schedulingWindowEndAt;
+        : existing.exam.schedulingWindowEndAt;
     if (isOutsideAvailabilityWindow(win.startAt, win.endAt, proposedWindowStart, proposedWindowEnd)) {
       const err: any = httpError("Schedule falls outside the exam availability window", 409, "SCHEDULE_CONFLICT");
       err.conflicts = [{
@@ -2730,6 +2730,7 @@ export const examScheduleService = {
           examScheduleId: row.examScheduleId,
           allocationId: row.id,
           studentId: row.studentId,
+          actorId: "system",
           action: "CARD_EXPIRED",
           reason: "SITTING_ENDED",
         })),

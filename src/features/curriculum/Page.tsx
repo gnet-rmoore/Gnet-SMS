@@ -642,15 +642,10 @@ submitting={submitting}
 
       <AnimatePresence>
         {showSyllabusModal && (
-          <TemplateDrivenSyllabusBuilderModal open={showSyllabusModal} onClose={() => setShowSyllabusModal(false)}
+          <TemplateDrivenSyllabusBuilderModal open={showSyllabusModal} onClose={closeSyllabusModal}
             gradeLevels={gradeLevels}
             handleCreateSyllabus={handleCreateSyllabus}
             calendar={calendar}
-            calendarSettingsPath={slug ? `/${slug}/settings/academic-calendar` : ""}
-            isTeacherScoped={isTeacherSyllabusScope}
-            teachingScope={teachingScope}
-            classroomsPath={slug ? `/${slug}/classrooms` : ""}
-            setShowSyllabusModal={closeSyllabusModal}
             editingSyllabusId={editingSyllabusId}
             setSyllabusForm={setSyllabusForm}
             templateType={templateType}

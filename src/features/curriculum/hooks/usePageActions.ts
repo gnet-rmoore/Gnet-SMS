@@ -30,9 +30,9 @@ export type PageActionsDeps = {
   refetchCurriculum: any;
   syllabusForm: any;
   setSyllabusForm: any;
-  aiCustomPrompt: any;
-  setAiCustomPrompt: any;
-  setGeneratingAi: any;
+  aiCustomPrompt?: any;
+  setAiCustomPrompt?: any;
+  setGeneratingAi?: any;
   setSubmitting: any;
   setShowSyllabusModal: any;
   setShowSyllabusViewModal: any;
@@ -81,9 +81,9 @@ export function usePageActions(deps: PageActionsDeps) {
     refetchCurriculum,
     syllabusForm,
     setSyllabusForm,
-    aiCustomPrompt,
-    setAiCustomPrompt,
-    setGeneratingAi,
+    aiCustomPrompt = "",
+    setAiCustomPrompt = () => {},
+    setGeneratingAi = () => {},
     setSubmitting,
     setShowSyllabusModal,
     setShowSyllabusViewModal,

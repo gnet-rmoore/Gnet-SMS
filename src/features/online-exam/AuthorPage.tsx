@@ -352,7 +352,7 @@ export default function OnlineExamAuthorPage() {
           open={showBankPicker}
           onClose={() => setShowBankPicker(false)}
           onInsert={(drafts) => setQuestions((prev) => [...prev, ...drafts])}
-          defaultSubjectId={examSubjectId}
+          defaultSubjectId={subjectId || examSubjectId}
         />
       ) : null}
       {school?.id ? (
@@ -361,7 +361,7 @@ export default function OnlineExamAuthorPage() {
           open={showSaveToBank}
           onClose={() => setShowSaveToBank(false)}
           questions={questions}
-          defaultSubjectId={examSubjectId}
+          defaultSubjectId={subjectId || examSubjectId}
           onSaved={() => showToast(t("onlineExams.questionBank.savedToBank"))}
         />
       ) : null}

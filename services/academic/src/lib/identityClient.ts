@@ -378,6 +378,7 @@ export type IdentitySchoolRef = {
   contactEmail?: string | null;
   contactPhone?: string | null;
   brandColor?: string | null;
+  reportCardTemplate?: string | null;
   documentSignatories?: string | Record<string, unknown> | null;
 };
 
@@ -403,6 +404,7 @@ export async function getIdentitySchool(schoolId: string): Promise<IdentitySchoo
       contactEmail: school.contactEmail ?? null,
       contactPhone: school.contactPhone ?? null,
       brandColor: school.brandColor ?? null,
+      reportCardTemplate: school.reportCardTemplate ?? null,
       documentSignatories: school.documentSignatories ?? null,
     };
   } catch {

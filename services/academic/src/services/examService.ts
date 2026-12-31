@@ -3137,7 +3137,6 @@ export const examService = {
       schoolId,
       examComponentId,
       classId: classroomId,
-      subjectId,
     });
 
     return {
@@ -3734,7 +3733,6 @@ export const examService = {
       },
       include: {
         subject: { select: { id: true, name: true, code: true } },
-        classroom: { select: { id: true, name: true } },
         exam: { select: { id: true, title: true, startDate: true, isGradesReleased: true } },
         examComponent: {
           select: {
@@ -3792,13 +3790,30 @@ export const examService = {
       }
     }
 
+    // Classrooms live in the Classroom service (GradeEntry only stores the
+    // classId scalar), so enrich the family-facing payload in one bounded
+    // batch. Failures degrade to null names rather than breaking grades.
+    const classroomNameById = new Map<string, { id: string; name: string }>();
+    await Promise.all(
+      [
+        ...new Set(
+          visible
+            .map((r) => r.classId)
+            .filter((cid): cid is string => Boolean(cid))
+        ),
+      ].map(async (cid) => {
+        const room = await getClassroomById(cid).catch(() => null);
+        if (room) classroomNameById.set(cid, { id: room.id, name: room.name });
+      })
+    );
+
     return visible.map((r) => ({
       id: r.id,
       studentId: r.studentId,
       subjectId: r.subjectId,
       subject: r.subject,
       classId: r.classId,
-      classroom: r.classroom,
+      classroom: r.classId ? classroomNameById.get(r.classId) ?? null : null,
       score: r.score,
       maxScore: r.maxScore,
       scorePercent: r.scorePercent,
@@ -3983,7 +3998,7 @@ export const examService = {
   ) {
     const exam = await prisma.exam.findUnique({
       where: { id: examId },
-      select: { id: true, schoolId: true, examComponentId: true },
+      select: { id: true, schoolId: true, examComponentId: true, classId: true, subjectId: true },
     });
     if (!exam) {
       throw Object.assign(new Error("Exam not found"), { status: 404 });

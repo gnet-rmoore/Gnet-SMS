@@ -60,6 +60,7 @@ export const schoolController = {
         region: school.region,
         city: school.city,
         timezone: school.timezone,
+        reportCardTemplate: school.reportCardTemplate,
         holidayEnabled: school.holidayEnabled,
         holidayTypes: school.holidayTypes,
         gradebookConfig: school.gradebookConfig,

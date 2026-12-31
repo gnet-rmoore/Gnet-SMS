@@ -261,6 +261,10 @@ export async function seedDemoExamForSchool(
   });
   const pdfHash = crypto.createHash("sha256").update(DEMO_PDF).digest("hex");
 
+  // Computed inside the transaction but summarized in the return value below,
+  // so the list lives in the function scope rather than the callback scope.
+  let seated: string[] = [];
+
   await db.$transaction(async (tx: AnyPrisma) => {
     // --- teardown (idempotent rebuild) -------------------------------------
     await tx.examScoreAppeal.deleteMany({ where: { schoolId: school.id, examId: { in: examIds } } });
@@ -400,6 +404,8 @@ export async function seedDemoExamForSchool(
           id: qId(q.n),
           examId,
           schoolId: school.id,
+          classId,
+          subjectId,
           type: q.type,
           prompt: q.prompt,
           points: q.points,
@@ -468,7 +474,7 @@ export async function seedDemoExamForSchool(
     }
 
     // --- seat allocations + admit cards ------------------------------------
-    const seated = [...new Set([submittedStudent.id, liveStudent?.id, ...students.map((s) => s.id)].filter(Boolean) as string[])].slice(0, 4);
+    seated = [...new Set([submittedStudent.id, liveStudent?.id, ...students.map((s) => s.id)].filter(Boolean) as string[])].slice(0, 4);
     const allocations: Array<{ id: string; studentId: string; status: string }> = [];
     for (const [index, studentId] of seated.entries()) {
       const status = index === 0 ? "CHECKED_IN" : "ISSUED";

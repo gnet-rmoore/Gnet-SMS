@@ -1395,6 +1395,14 @@ export const onlineExamService = {
 
     return prisma.$transaction(async (tx) => {
       const updated = await tx.exam.update({ where: { id: examId }, data: updateData });
+      // Keep live question rows aligned with the new paper scope (scope changes
+      // are only permitted before attempts exist and while the paper is open).
+      if (scopeChanged) {
+        await tx.examQuestion.updateMany({
+          where: { examId, schoolId, archivedAt: null },
+          data: { classId: nextClassId, subjectId: nextSubjectId } as any,
+        });
+      }
       await commitPaperMutation(tx, {
         pkg: head,
         actor: actor ?? { id: "system", role: "" },

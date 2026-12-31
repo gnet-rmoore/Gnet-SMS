@@ -113,6 +113,23 @@ assert(
   }),
   "homeroom does not cover another class's subject"
 );
+assert(
+  !teacherScopeCoversExam([{ id: classA, subjectId: null, gradeLevelId: null }], {
+    classId: null,
+    subjectId: subjectMath,
+  }),
+  "homeroom alone does not cover a class-less subject target"
+);
+assert(
+  teacherScopeCoversExam(
+    [
+      { id: classA, subjectId: null, gradeLevelId: null },
+      { id: classB, subjectId: subjectMath, gradeLevelId: "g10" },
+    ],
+    { classId: null, subjectId: subjectMath }
+  ),
+  "a subject room still covers a class-less subject target"
+);
 
 // --- assertCanConfigureExamSettings ---
 // Admins may always configure.

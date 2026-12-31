@@ -632,7 +632,8 @@ export const examPaperService = {
     // getOrCreateDraft serializes the package; re-read the row for the CAS.
     pkg = await prisma.examPaperPackage.findUniqueOrThrow({ where: { id: pkg.id } });
     await assertEditable(pkg);
-    if (hasScopeInput && scopeDiffers(pkg, scope)) {
+    const scopeChanging = hasScopeInput && scopeDiffers(pkg, scope);
+    if (scopeChanging) {
       const attempts = await prisma.examAttempt.count({ where: { examId } });
       assertScopeEditable(pkg, attempts);
     }
@@ -668,6 +669,16 @@ export const examPaperService = {
           isOnline: deliveryMode === "ONLINE" || deliveryMode === "HYBRID",
         },
       });
+      // Keep question taxonomy aligned with the paper's authoritative scope so
+      // question-plan/analytics queries never see questions tagged to the old
+      // class/subject after a scope correction. Scope changes are only allowed
+      // with zero attempts, so no historical answers reference these rows.
+      if (scopeChanging) {
+        await tx.examQuestion.updateMany({
+          where: { examId, schoolId, archivedAt: null },
+          data: { classId: scope.classId, subjectId: scope.subjectId } as any,
+        });
+      }
       const { pkg: nextPkg } = await commitPaperMutation(tx, {
         pkg,
         actor: actor ?? { id: authorId, role: "" },

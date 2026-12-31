@@ -7,6 +7,7 @@ import {
   getSchoolLocality,
   type IdentityUserRef,
 } from "../../lib/identityClient";
+import { getClassroomById } from "../../lib/classroomClient";
 import {
   IPREP_PROGRESS_CLASSIC,
   isIprepReportCardTemplate,
@@ -201,13 +202,19 @@ function signatureFromUser(user: IdentityUserRef | undefined): ReportCardSignatu
 }
 
 async function resolveSignatories(
-  raw?: string | null
+  raw?: string | Record<string, unknown> | null
 ): Promise<ReportCardPayload["officialSignatures"]> {
   if (!raw) return null;
   let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(raw) as Record<string, unknown>;
-  } catch {
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    parsed = raw;
+  } else {
     return null;
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
@@ -250,8 +257,8 @@ export async function buildReportCardContext(
 ): Promise<ReportCardPayload> {
   const [exam, student, school] = await Promise.all([
     prisma.exam.findUnique({ where: { id: examId } }),
-    prisma.user.findUnique({ where: { id: studentId }, include: { gradeLevel: true } }),
-    prisma.school.findUnique({ where: { id: schoolId } }),
+    getIdentityUser(studentId),
+    getIdentitySchool(schoolId),
   ]);
   if (!exam) throw new Error("Exam not found");
   if (!student) throw new Error("Student not found");
@@ -262,9 +269,8 @@ export async function buildReportCardContext(
   const useIprep = isIprepReportCardTemplate(templateKey);
   const columns = semester ? SEMESTER_COLUMNS : TERM_COLUMNS;
 
-  const [locality, identitySchool, gradeEntries, gradeLegends, officialSignatures] = await Promise.all([
+  const [locality, gradeEntries, gradeLegends, officialSignatures] = await Promise.all([
     getSchoolLocality(schoolId),
-    getIdentitySchool(schoolId),
     prisma.gradeEntry.findMany({
       where: {
         studentId,
@@ -272,7 +278,7 @@ export async function buildReportCardContext(
         status: { in: ["RELEASED", "ACCEPTED"] },
         ...(useIprep ? {} : { examId }),
       },
-      include: { subject: true, examComponent: true, classroom: true },
+      include: { subject: true, examComponent: true },
       orderBy: [{ subject: { name: "asc" } }],
     }),
     prisma.gradeLegend.findMany({
@@ -381,8 +387,20 @@ export async function buildReportCardContext(
   const gpaScale = overallAverage == null ? null : [...scales]
     .sort((a, b) => b.minScore - a.minScore)
     .find((entry) => overallAverage >= entry.minScore && overallAverage <= entry.maxScore);
-  const classLabel = gradeEntries.find((grade) => grade.classroom?.name)?.classroom?.name || "";
-  const gradeLevelLabel = reportGradeLabel(student.gradeLevel?.name, classLabel);
+  // Classrooms and grade levels are owned by their own services/tables; the
+  // grade rows only carry ids, so resolve the display labels here.
+  const labelClassId =
+    visibleGradeEntries.find((grade) => grade.classId)?.classId ||
+    gradeEntries.find((grade) => grade.classId)?.classId ||
+    null;
+  const [labelClassroom, gradeLevel] = await Promise.all([
+    labelClassId ? getClassroomById(labelClassId).catch(() => null) : Promise.resolve(null),
+    student.gradeLevelId
+      ? prisma.gradeLevel.findUnique({ where: { id: student.gradeLevelId } }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const classLabel = labelClassroom?.name || "";
+  const gradeLevelLabel = reportGradeLabel(gradeLevel?.name ?? null, classLabel);
 
   return {
     school: {
@@ -392,8 +410,8 @@ export async function buildReportCardContext(
       brandColor: school.brandColor,
       branding: locality?.country === "Liberia" || school.country === "Liberia" ? "MOE" : "SCHOOL_LOGO",
       country: locality?.country ?? school.country ?? null,
-      county: locality?.region ?? identitySchool?.region ?? null,
-      district: identitySchool?.city ?? null,
+      county: locality?.region ?? school.region ?? null,
+      district: school.city ?? null,
       poBox: null,
       contactPhone: school.contactPhone,
       contactEmail: school.contactEmail,

@@ -86,9 +86,17 @@ export function teacherScopeCoversExam(
 
   return rooms.some((room) => {
     if (classId && room.id !== classId) return false;
-    // A subject-specific classroom restricts the teacher to that subject;
-    // a homeroom (no subjectId) covers any subject taught in that class.
-    if (subjectId && room.subjectId && room.subjectId !== subjectId) return false;
+    if (subjectId) {
+      if (room.subjectId) {
+        // A subject-specific classroom restricts the teacher to that subject.
+        if (room.subjectId !== subjectId) return false;
+      } else if (!classId) {
+        // A homeroom (no subjectId) covers any subject *within its own class*.
+        // For a subject-only target with no class, a homeroom room must not
+        // blanket-match a subject the teacher may not teach.
+        return false;
+      }
+    }
     return true;
   });
 }
