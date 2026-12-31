@@ -20,7 +20,10 @@ import {
   Users,
   Download,
   Upload,
-  Pencil,
+  Maximize2,
+  CheckCircle2,
+  ListChecks,
+  Settings2,
   RotateCcw,
   Undo2,
 } from "lucide-react";
@@ -147,8 +150,9 @@ export default function ExamPaperPage() {
   const [deliveryMode, setDeliveryMode] = React.useState("ONLINE");
   const [classId, setClassId] = React.useState("");
   const [subjectId, setSubjectId] = React.useState("");
-  const [classrooms, setClassrooms] = React.useState<Array<{ id: string; name: string; grade?: string; subject?: string }>>([]);
+  const [classrooms, setClassrooms] = React.useState<Array<{ id: string; name: string; grade?: string; subject?: string; subjectId?: string | null; gradeLevelId?: string | null; parentClassroomId?: string | null }>>([]);
   const [subjects, setSubjects] = React.useState<Array<{ id: string; name: string; code?: string }>>([]);
+  const [gradeLevels, setGradeLevels] = React.useState<Array<{ id: string; name: string }>>([]);
   const [maxViolations, setMaxViolations] = React.useState("3");
   const [instructions, setInstructions] = React.useState("");
   const [pdfName, setPdfName] = React.useState<string | null>(null);
@@ -158,6 +162,10 @@ export default function ExamPaperPage() {
   const [editingQuestion, setEditingQuestion] = React.useState<DraftQuestion | null>(null);
   const [revisions, setRevisions] = React.useState<any[]>([]);
   const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
+  // Briefly highlight + scroll a question added inline so the action feels
+  // immediate even though the editor no longer opens a fullscreen modal.
+  const [highlightQuestionKey, setHighlightQuestionKey] = React.useState<string | null>(null);
+  const questionCardRefs = React.useRef<Record<string, HTMLDivElement | null>>({});
   const fileRef = React.useRef<HTMLInputElement>(null);
   // Optimistic-lock token for paper mutations (EP-07). Kept in a ref so the
   // sequential save flows always send the version returned by the last call.
@@ -237,9 +245,11 @@ export default function ExamPaperPage() {
         void Promise.allSettled([
           api.get(`/api/schools/${school.id}/classrooms`),
           questionBankApi.fetchSubjects(school.id),
-        ]).then(([rooms, subs]) => {
+          questionBankApi.fetchGradeLevels(school.id),
+        ]).then(([rooms, subs, grades]) => {
           if (rooms.status === "fulfilled") setClassrooms(Array.isArray(rooms.value) ? rooms.value : []);
           if (subs.status === "fulfilled") setSubjects(Array.isArray(subs.value) ? subs.value : []);
+          if (grades.status === "fulfilled") setGradeLevels(Array.isArray(grades.value) ? grades.value : []);
         });
       }
     } catch (err: any) {
@@ -317,6 +327,61 @@ export default function ExamPaperPage() {
     );
   };
 
+  // --- Class <-> subject linkage -------------------------------------------
+  // Classrooms encode the offering: a subject-specific room carries its
+  // subjectId; a homeroom (no subject) links to subject rooms through
+  // parentClassroomId / gradeLevelId. Picking one side fills the other when
+  // the mapping is unambiguous so teachers never re-pick the same pair.
+  const selectedClassroom = React.useMemo(
+    () => classrooms.find((c) => c.id === classId) || null,
+    [classrooms, classId]
+  );
+  const subjectName = React.useCallback(
+    (id?: string | null) => subjects.find((s) => s.id === id)?.name || "",
+    [subjects]
+  );
+  const gradeName = React.useCallback(
+    (id?: string | null) => gradeLevels.find((g) => g.id === id)?.name || "",
+    [gradeLevels]
+  );
+
+  const handleClassChange = (nextClassId: string) => {
+    setClassId(nextClassId);
+    const room = classrooms.find((c) => c.id === nextClassId);
+    // A subject classroom determines both the cohort and the subject.
+    if (room?.subjectId) setSubjectId(room.subjectId);
+  };
+
+  const handleSubjectChange = (nextSubjectId: string) => {
+    setSubjectId(nextSubjectId);
+    if (!nextSubjectId) return;
+    const current = classrooms.find((c) => c.id === classId);
+    // The current class already belongs to this subject (e.g. a subject room).
+    if (current?.subjectId === nextSubjectId) return;
+    // Prefer the subject room that belongs to the current homeroom / grade.
+    const linked = classrooms.filter((c) => {
+      if (c.subjectId !== nextSubjectId) return false;
+      if (!current) return false;
+      return (
+        c.parentClassroomId === current.id ||
+        (Boolean(current.parentClassroomId) && c.parentClassroomId === current.parentClassroomId) ||
+        (Boolean(current.gradeLevelId) && c.gradeLevelId === current.gradeLevelId)
+      );
+    });
+    if (linked.length === 1) {
+      setClassId(linked[0].id);
+      return;
+    }
+    // Fall back to the school-wide unique room for this subject.
+    const allForSubject = classrooms.filter((c) => c.subjectId === nextSubjectId);
+    if (allForSubject.length === 1) setClassId(allForSubject[0].id);
+  };
+
+  const classroomOptionLabel = (c: (typeof classrooms)[number]) =>
+    [c.name, gradeName(c.gradeLevelId) || c.grade || "", subjectName(c.subjectId)]
+      .filter(Boolean)
+      .join(" · ");
+
   const openQuestionEditor = (question?: DraftQuestion) => {
     setEditingQuestion(
       question
@@ -332,6 +397,25 @@ export default function ExamPaperPage() {
         : [...prev, next]
     );
     setEditingQuestion(null);
+  };
+
+  // "Add question" creates an inline card immediately (no fullscreen modal);
+  // the per-card expand button opens the focused fullscreen editor on demand.
+  const addQuestionInline = () => {
+    const question = emptyQuestion();
+    setQuestions((prev) => [...prev, question]);
+    setCollapsed((prev) => ({ ...prev, [question.key]: false }));
+    setHighlightQuestionKey(question.key);
+    window.setTimeout(() => {
+      questionCardRefs.current[question.key]?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }, 60);
+    window.setTimeout(
+      () => setHighlightQuestionKey((key) => (key === question.key ? null : key)),
+      2200
+    );
   };
 
   const moveQuestion = (key: string, dir: -1 | 1) => {
@@ -735,7 +819,7 @@ export default function ExamPaperPage() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-8 w-full min-w-0 pb-16">
+    <div className="max-w-7xl mx-auto space-y-8 w-full min-w-0 pb-8">
       <PageToast toast={toast} />
       {examId ? (
         <ImportQuestionsModal
@@ -902,45 +986,76 @@ export default function ExamPaperPage() {
         </div>
       )}
 
-      <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
-        <div>
-          <h2 className="font-extrabold tracking-tight text-slate-900">Paper class &amp; subject</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Choose the class and subject for this paper. This decides which students see it and what subject your questions belong to.
-          </p>
+      <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-7 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_10px_30px_rgb(15,23,42,0.06)] space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3.5">
+            <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-base font-black text-white">
+              1
+            </span>
+            <div>
+              <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900">
+                Paper class &amp; subject
+              </h2>
+              <p className="text-sm text-slate-500 mt-1 max-w-2xl leading-relaxed">
+                Choose the class and subject this paper belongs to. This decides which students see
+                the exam and how its questions are filed in the question bank.
+              </p>
+            </div>
+          </div>
+          {classId && subjectId ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Scope complete
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-amber-700">
+              Required before saving
+            </span>
+          )}
         </div>
-        <div className="grid sm:grid-cols-2 gap-4">
+        <div className="grid md:grid-cols-2 gap-4">
           <div>
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Class *</label>
+            <label className="text-xs font-black uppercase tracking-wider text-slate-500">Class *</label>
             <select
               value={classId}
               disabled={!canEdit && !canClaim}
-              onChange={(e) => setClassId(e.target.value)}
-              className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 disabled:opacity-60"
+              onChange={(e) => handleClassChange(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70"
             >
               <option value="">Select class</option>
+              {classId && !classrooms.some((c) => c.id === classId) && (
+                <option value={classId}>Current class</option>
+              )}
               {classrooms.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} {c.grade ? `(${c.grade})` : ""}
+                  {classroomOptionLabel(c)}
                 </option>
               ))}
             </select>
+            <p className="mt-1.5 text-[11px] font-medium leading-relaxed text-slate-400">
+              Pick the class group or subject classroom taking this paper.
+            </p>
           </div>
           <div>
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Subject *</label>
+            <label className="text-xs font-black uppercase tracking-wider text-slate-500">Subject *</label>
             <select
               value={subjectId}
               disabled={!canEdit && !canClaim}
-              onChange={(e) => setSubjectId(e.target.value)}
-              className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 disabled:opacity-60"
+              onChange={(e) => handleSubjectChange(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70"
             >
               <option value="">Select subject</option>
+              {subjectId && !subjects.some((s) => s.id === subjectId) && (
+                <option value={subjectId}>Current subject</option>
+              )}
               {subjects.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name} {s.code ? `(${s.code})` : ""}
                 </option>
               ))}
             </select>
+            <p className="mt-1.5 text-[11px] font-medium leading-relaxed text-slate-400">
+              Choosing a subject classroom auto-fills its subject; choosing a subject links its class.
+            </p>
           </div>
         </div>
       </div>
@@ -973,7 +1088,7 @@ export default function ExamPaperPage() {
         </div>
       )}
 
-      <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
+      <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-7 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_10px_30px_rgb(15,23,42,0.06)] space-y-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
             <History className="w-5 h-5" />
@@ -1050,10 +1165,22 @@ export default function ExamPaperPage() {
         )}
       </div>
 
-      <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
-        <h2 className="font-extrabold tracking-tight text-slate-900">
-          {canEditDeliveryMode ? "Delivery mode" : "Student instructions"}
-        </h2>
+      <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-7 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_10px_30px_rgb(15,23,42,0.06)] space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+            <Settings2 className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
+              {canEditDeliveryMode ? "Delivery mode & instructions" : "Student instructions"}
+            </h2>
+            <p className="text-sm text-slate-500">
+              {canEditDeliveryMode
+                ? "How students sit this paper and what they see before starting."
+                : "Instructions shown to students before they start the paper."}
+            </p>
+          </div>
+        </div>
         {canEditDeliveryMode && (
           <div className="grid sm:grid-cols-3 gap-3">
             {(["ONLINE", "OFFLINE", "HYBRID"] as const).map((mode) => (
@@ -1115,7 +1242,7 @@ export default function ExamPaperPage() {
         </div>
       </div>
 
-      <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
+      <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-7 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_10px_30px_rgb(15,23,42,0.06)] space-y-4">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
@@ -1175,30 +1302,39 @@ export default function ExamPaperPage() {
         </div>
       </div>
 
-      <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-6">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div>
-            <h2 className="font-extrabold tracking-tight text-slate-900">Structured questions</h2>
-            <p className="text-sm text-slate-500">
-              Required for Online and Hybrid. Optional for Offline.
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-600">
-                {questions.length} questions
-              </span>
-              <span className="rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-1 font-bold text-indigo-700">
-                {totalPoints} points
-              </span>
-              {classId && (
+      <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-7 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_10px_30px_rgb(15,23,42,0.06)] space-y-6">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-base font-black text-white">
+              2
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <ListChecks className="h-5 w-5 text-indigo-600" />
+                <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900">Structured questions</h2>
+              </div>
+              <p className="text-sm text-slate-500 mt-1 leading-relaxed">
+                Required for Online and Hybrid. Optional for Offline. Add questions inline, or use the
+                fullscreen editor on any card for focused authoring.
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-600">
-                  {classrooms.find((c) => c.id === classId)?.name || "Selected class"}
+                  {questions.length} question{questions.length === 1 ? "" : "s"}
                 </span>
-              )}
-              {subjectId && (
-                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-600">
-                  {subjects.find((s) => s.id === subjectId)?.name || "Selected subject"}
+                <span className="rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-1 font-bold text-indigo-700">
+                  {totalPoints} pts
                 </span>
-              )}
+                {classId && (
+                  <span className="inline-flex max-w-[16rem] items-center gap-1 truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-600">
+                    <span className="truncate">{selectedClassroom?.name || "Selected class"}</span>
+                  </span>
+                )}
+                {subjectId && (
+                  <span className="inline-flex max-w-[16rem] items-center gap-1 truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-bold text-slate-600">
+                    <span className="truncate">{subjectName(subjectId) || "Selected subject"}</span>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           {canEdit && (
@@ -1206,14 +1342,14 @@ export default function ExamPaperPage() {
               <button
                 type="button"
                 onClick={() => void openImport()}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-700"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 sm:px-4 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50"
               >
                 <Upload className="w-4 h-4" /> {t("common:import")}
               </button>
               <button
                 type="button"
-                onClick={() => openQuestionEditor()}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 font-bold text-slate-700"
+                onClick={addQuestionInline}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition-all hover:bg-indigo-700 hover:shadow-md active:scale-[0.98]"
               >
                 <Plus className="w-4 h-4" /> Add question
               </button>
@@ -1223,9 +1359,21 @@ export default function ExamPaperPage() {
         <div className="space-y-3">
           {questions.map((q, index) => {
             const isCollapsed = Boolean(collapsed[q.key]);
+            const isHighlighted = highlightQuestionKey === q.key;
             return (
-            <div key={q.key} className="rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(15,23,42,0.03)] transition-shadow hover:shadow-[0_2px_10px_rgb(15,23,42,0.06)]">
-              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+            <div
+              key={q.key}
+              id={`question-card-${q.key}`}
+              ref={(el) => {
+                questionCardRefs.current[q.key] = el;
+              }}
+              className={`rounded-2xl border bg-white shadow-[0_1px_2px_rgb(15,23,42,0.03)] transition-all duration-300 hover:shadow-[0_4px_16px_rgb(15,23,42,0.08)] ${
+                isHighlighted
+                  ? "border-indigo-400 ring-2 ring-indigo-200"
+                  : "border-slate-200"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3">
                 <button
                   type="button"
                   onClick={() => setCollapsed((prev) => ({ ...prev, [q.key]: !isCollapsed }))}
@@ -1306,11 +1454,12 @@ export default function ExamPaperPage() {
                       <button
                         type="button"
                         onClick={() => openQuestionEditor(q)}
-                        className="p-2 rounded-xl text-slate-500 hover:bg-slate-100"
-                        title="Edit question"
-                        aria-label="Edit question"
+                        className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold text-indigo-600 transition-colors hover:bg-indigo-50"
+                        title="Open this question in the fullscreen editor"
+                        aria-label={`Open question ${index + 1} in the fullscreen editor`}
                       >
-                        <Pencil className="w-4 h-4" />
+                        <Maximize2 className="w-4 h-4" />
+                        <span className="hidden md:inline">Fullscreen</span>
                       </button>
                       <button
                         type="button"
@@ -1402,7 +1551,7 @@ export default function ExamPaperPage() {
       </div>
 
       {deliveryMode === "HYBRID" && (
-        <div className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] space-y-4">
+        <div className="rounded-[28px] border border-slate-200 bg-white p-5 sm:p-7 shadow-[0_1px_2px_rgb(15,23,42,0.04),0_10px_30px_rgb(15,23,42,0.06)] space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <Users className="w-5 h-5" />
@@ -1465,6 +1614,51 @@ export default function ExamPaperPage() {
               })}
             </p>
           )}
+        </div>
+      )}
+
+      {canEdit && (
+        <div className="sticky bottom-4 z-30">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 shadow-[0_16px_44px_rgb(15,23,42,0.22)] backdrop-blur">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-bold">
+              {classId && subjectId ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4" />
+                  {t("examPaper.scopeReady", { defaultValue: "Class & subject set" })}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-amber-700">
+                  <AlertTriangle className="h-4 w-4" />
+                  {t("examPaper.scopeNeededShort", { defaultValue: "Select class & subject to save" })}
+                </span>
+              )}
+              {isDirty && (
+                <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-700">
+                  {t("examPaper.unsavedChanges", { defaultValue: "Unsaved changes" })}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSaveDraft}
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                {t("examPaper.saveDraft", { defaultValue: "Save draft" })}
+              </button>
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white transition-all hover:bg-indigo-700 hover:shadow-md active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Send className="h-4 w-4" />
+                {t("examPaper.submitForReview", { defaultValue: "Submit for review" })}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

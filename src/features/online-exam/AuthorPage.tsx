@@ -200,6 +200,38 @@ export default function OnlineExamAuthorPage() {
     setEditingQuestion(null);
   };
 
+  // Class <-> subject linkage (mirrors the exam paper page): a subject
+  // classroom carries its own subjectId, so choosing it fills the subject;
+  // choosing a subject links the matching room for the current class/grade.
+  const handleClassChange = (nextClassId: string) => {
+    setClassId(nextClassId);
+    const room = classrooms.find((c) => c.id === nextClassId) as any;
+    if (room?.subjectId) setSubjectId(String(room.subjectId));
+  };
+
+  const handleSubjectChange = (nextSubjectId: string) => {
+    setSubjectId(nextSubjectId);
+    if (!nextSubjectId) return;
+    const current = classrooms.find((c) => c.id === classId) as any;
+    if (current?.subjectId === nextSubjectId) return;
+    const linked = classrooms.filter((c) => {
+      const room = c as any;
+      if (room.subjectId !== nextSubjectId) return false;
+      if (!current) return false;
+      return (
+        room.parentClassroomId === current.id ||
+        (Boolean(current.parentClassroomId) && room.parentClassroomId === current.parentClassroomId) ||
+        (Boolean(current.gradeLevelId) && room.gradeLevelId === current.gradeLevelId)
+      );
+    });
+    if (linked.length === 1) {
+      setClassId(linked[0].id);
+      return;
+    }
+    const allForSubject = classrooms.filter((c) => (c as any).subjectId === nextSubjectId);
+    if (allForSubject.length === 1) setClassId(allForSubject[0].id);
+  };
+
   const handleSave = async () => {
     if (!examId) return;
     if (!loaded) {
@@ -595,7 +627,7 @@ export default function OnlineExamAuthorPage() {
             </label>
             <select
               value={classId}
-              onChange={(e) => setClassId(e.target.value)}
+              onChange={(e) => handleClassChange(e.target.value)}
               className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3"
             >
               <option value="">Select class</option>
@@ -613,7 +645,7 @@ export default function OnlineExamAuthorPage() {
             </label>
             <select
               value={subjectId}
-              onChange={(e) => setSubjectId(e.target.value)}
+              onChange={(e) => handleSubjectChange(e.target.value)}
               className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3"
             >
               <option value="">Select subject</option>
