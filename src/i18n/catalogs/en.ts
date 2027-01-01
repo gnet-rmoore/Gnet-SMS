@@ -7147,7 +7147,7 @@ export const enPages = {
       secureBullets: {
         fullscreen: "The exam opens in fullscreen and must stay there.",
         screenShare: "You must share this exam tab/window for the whole sitting when required.",
-        forwardOnly: "Questions are shown one at a time and you can move forward only.",
+        forwardOnly: "Questions are shown one at a time; Previous and Next move between them.",
         violations:
           "Leaving fullscreen, switching tabs, stopping required screen sharing, or copying content counts as a violation{{suffix}}.",
         violationsSuffix: " (max {{max}} — then auto-submit)",
@@ -7210,8 +7210,8 @@ export const enPages = {
       screenShareBrowserNote: "Your browser controls the screen-share picker and may show a sharing indicator. This app cannot hide or suppress it. If you stop sharing or share the wrong screen, the exam will be ended according to policy.",
       progressTitle: "Exam progress",
       reachedCount: "{{reached}} of {{total}} reached",
-      forwardOnlyHint: "You can move forward only. Once you continue, you cannot return to previous questions.",
-      forwardOnlySubmitNote: "Review your progress below, then submit. You cannot go back to earlier questions.",
+      forwardOnlyHint: "Move between questions freely — your answers save automatically and you can change them before submitting.",
+      forwardOnlySubmitNote: "Review your progress below, then submit. Use Previous to return to an earlier question.",
       summaryHeading: "Submission summary",
       summaryAnswered: "Answered: {{answered}} of {{total}}",
       summaryUnanswered: "Unanswered: {{count}}",

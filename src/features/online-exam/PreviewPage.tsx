@@ -15,13 +15,11 @@ import {
   XCircle,
 } from "lucide-react";
 import { onlineExamApi, type KioskConfig, type ProctorLevel } from "./api";
+import { orderPreviewQuestions, previewShuffleSeed } from "./previewQuestionOrder";
 import {
-  ExamRulesBlock,
-  IntroFacts,
   QuestionProgress,
   SubmitSummarySheet,
   ForwardNavButton,
-  SystemCheck,
   TimeProgress,
   TimerPill,
   ViolationShield,
@@ -31,7 +29,6 @@ import {
   type KioskAnswerMap,
 } from "./KioskUI";
 import { RichContent } from "./RichContent";
-import { RichTextContent } from "../../components/RichTextContent";
 import { SketchPad } from "./SketchPad";
 import { SchoolLogo } from "../report-cards/components/pages/BifoldChrome";
 import { confirmAction, alertError } from "../../lib/swal";
@@ -78,7 +75,7 @@ export default function OnlineExamPreviewPage() {
   // Demo tokens live in the URL fragment so they are never logged or sent as referrers.
   const demoToken =
     typeof window !== "undefined" ? window.location.hash.replace(/^#/, "") || undefined : undefined;
-  const { school } = useAuthStore();
+  const { school, user } = useAuthStore();
   const isDemo = !!demoToken;
   const isSample = !examId && !isDemo;
   const navigate = useNavigate();
@@ -176,15 +173,20 @@ export default function OnlineExamPreviewPage() {
           ? await onlineExamApi.getDemoPreview(demoToken as string)
           : await onlineExamApi.getExamPreview(examId as string);
       const list = Array.isArray(data?.questions) ? data.questions : [];
+      // Each student gets their own question order (same set, different order).
+      const ordered = orderPreviewQuestions(
+        list,
+        previewShuffleSeed(user?.id, examId, demoToken)
+      );
       setExam(data?.exam || null);
-      setQuestions(list);
+      setQuestions(ordered);
       if (data?.exam?.kioskConfig) {
         setKioskConfig({ ...DEFAULT_KIOSK, ...data.exam.kioskConfig });
       } else {
         setKioskConfig({ ...DEFAULT_KIOSK, maxViolations: data?.exam?.maxViolations ?? 3 });
       }
       if (data?.exam?.proctorLevel) setProctorLevel(data.exam.proctorLevel);
-      const startIdx = firstUnansweredIndex(list, {});
+      const startIdx = firstUnansweredIndex(ordered, {});
       setCurrentIndex(startIdx);
       setMaxReachedIndex(startIdx);
       setPhase(list.length ? "intro" : "unavailable");
@@ -192,7 +194,7 @@ export default function OnlineExamPreviewPage() {
       await alertError(t("onlineExams.preview.loadFailed"), err?.message);
       setPhase("unavailable");
     }
-  }, [examId, isSample, isDemo, demoToken, t, stopScreenShare]);
+  }, [examId, isSample, isDemo, demoToken, t, stopScreenShare, user?.id]);
 
   React.useEffect(() => {
     void loadPreview();
@@ -441,6 +443,13 @@ export default function OnlineExamPreviewPage() {
     });
   };
 
+  // Review an earlier question. Answers are keyed by question id, so moving
+  // back and forth never loses work; the forward gate above still applies to
+  // advancing past an unanswered question.
+  const goPreviousQuestion = () => {
+    setCurrentIndex((i) => Math.max(0, i - 1));
+  };
+
   if (phase === "loading") {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center gap-2">
@@ -474,31 +483,15 @@ export default function OnlineExamPreviewPage() {
             <div className="min-w-0">
               <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-300 truncate">{school?.name}</p>
               <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight font-dashboard truncate">{examTitle}</h1>
-              <p className="text-slate-400 text-xs sm:text-sm">{t("onlineExams.take.secureIntro")}</p>
+              <p className="text-xs text-slate-400">
+                {t(
+                  "onlineExams.preview.summary",
+                  "{{count}} questions · {{points}} total points",
+                  { count: questions.length, points: sumPoints(questions) }
+                )}
+              </p>
             </div>
           </div>
-          <p className="text-xs font-bold uppercase tracking-wider text-amber-300 inline-flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4" /> {t("onlineExams.preview.badge")}
-          </p>
-          <p className="text-xs sm:text-sm text-slate-300">
-            {isSample ? t("onlineExams.preview.introSample") : isDemo ? t("onlineExams.preview.introDemo") : t("onlineExams.preview.introExam")}
-          </p>
-          <IntroFacts
-            duration={Number(exam?.duration) || 0}
-            questionCount={questions.length}
-            totalPoints={sumPoints(questions)}
-            maxViolations={kioskConfig.maxViolations}
-            proctorLevel={proctorLevel}
-            windowStart={exam?.startDate || null}
-            windowEnd={exam?.endDate || null}
-          />
-          <SystemCheck screenShareRequired={needsScreenConsent} screenShareReady={screenSharing} screenShareSupported={screenShareSupported} />
-          <ExamRulesBlock requireFullscreen={kioskConfig.requireFullscreen} needsScreenConsent={needsScreenConsent} maxViolations={kioskConfig.maxViolations} />
-          {exam?.instructions && (
-            <div className="text-xs sm:text-sm text-slate-400 border border-slate-800 rounded-2xl p-3 sm:p-4">
-              <RichTextContent value={exam.instructions} className="rich-instructions-dark" />
-            </div>
-          )}
           <label className="flex items-start gap-3 text-sm text-slate-300 cursor-pointer">
             <input type="checkbox" checked={consentChecked} onChange={(e) => setConsentChecked(e.target.checked)} className="mt-0.5 h-4 w-4 accent-indigo-500" />
             <span>{t("onlineExams.take.consentLabel")}</span>
@@ -714,7 +707,7 @@ export default function OnlineExamPreviewPage() {
         </AnimatePresence>
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <p className="text-sm text-slate-600 font-medium">{currentAnswered ? t("onlineExams.take.answerRecorded") : t("onlineExams.take.answerToContinue")}</p>
-          <ForwardNavButton isLast={isLastQuestion} canAdvance={currentAnswered} onNext={goNextQuestion} onFinish={() => setReviewOpen(true)} submitting={submitting} />
+          <ForwardNavButton isLast={isLastQuestion} canAdvance={currentAnswered} onNext={goNextQuestion} onFinish={() => setReviewOpen(true)} submitting={submitting} onBack={goPreviousQuestion} canGoBack={currentIndex > 0} />
         </div>
       </div>
 
