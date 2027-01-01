@@ -8,6 +8,7 @@ import { examPaperApi } from "./api";
 import { formatPaperTitle } from "./paperTitle";
 import {
   ExamPaperDocument,
+  buildExamPaperPdfBlob,
   downloadExamPaperPdf,
   type PaperQuestion,
 } from "./ExamPaperDocument";
@@ -223,6 +224,40 @@ export default function ExamPaperPreviewPage() {
     }
   }, [paper, subjectName]);
 
+  // Print only the exam paper: build the same paginated A4 PDF used by the
+  // download, then print that blob in a hidden iframe so the page chrome
+  // (toolbar, back links, app shell) never reaches the printout.
+  const handlePrint = React.useCallback(async () => {
+    if (!docRef.current) return;
+    try {
+      const blob = await buildExamPaperPdfBlob(docRef.current);
+      const url = URL.createObjectURL(blob);
+      const frame = document.createElement("iframe");
+      frame.style.position = "fixed";
+      frame.style.right = "0";
+      frame.style.bottom = "0";
+      frame.style.width = "0";
+      frame.style.height = "0";
+      frame.style.border = "0";
+      frame.src = url;
+      frame.onload = () => {
+        try {
+          frame.contentWindow?.focus();
+          frame.contentWindow?.print();
+        } catch {
+          window.open(url, "_blank", "noopener");
+        }
+      };
+      document.body.appendChild(frame);
+      window.setTimeout(() => {
+        frame.remove();
+        URL.revokeObjectURL(url);
+      }, 120000);
+    } catch (err) {
+      console.error("Failed to print exam paper:", err);
+    }
+  }, []);
+
   React.useEffect(() => {
     if (!autoDownload || loading || error || !paper || autoTriggered.current) return;
     autoTriggered.current = true;
@@ -313,7 +348,7 @@ export default function ExamPaperPreviewPage() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => void handlePrint()}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-sm hover:bg-slate-50"
             >
               <Printer className="w-4 h-4" /> Print

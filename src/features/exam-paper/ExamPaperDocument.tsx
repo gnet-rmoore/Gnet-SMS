@@ -2,7 +2,7 @@
 import { format } from "date-fns";
 import { RichContent } from "../online-exam/RichContent";
 import { RichTextContent } from "../../components/RichTextContent";
-import { downloadPdf } from "../../lib/pdf-download";
+import { createPdfBlob, downloadBlob } from "../../lib/pdf-download";
 import { formatPaperTitle } from "./paperTitle";
 
 export type PaperQuestion = {
@@ -92,9 +92,9 @@ function InfoCard({ label, value }: { label: string; value: string }) {
       style={{
         border: `1px solid ${BORDER}`,
         borderRadius: 10,
-        padding: "10px 12px",
+        padding: "8px 10px",
         background: "#f8fafc",
-        minHeight: 60,
+        minHeight: 48,
         height: "100%",
         display: "block",
         boxSizing: "border-box",
@@ -130,10 +130,10 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
       style={{
         breakInside: "avoid",
         pageBreakInside: "avoid",
-        marginBottom: 16,
+        marginBottom: 12,
         border: `1px solid ${BORDER}`,
-        borderRadius: 12,
-        padding: "14px 16px",
+        borderRadius: 10,
+        padding: "10px 14px",
         background: "#ffffff",
         boxSizing: "border-box",
       }}
@@ -141,25 +141,25 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "34px minmax(0,1fr) auto",
+          gridTemplateColumns: "28px minmax(0,1fr) auto",
           alignItems: "start",
-          columnGap: 12,
-          marginBottom: 10,
+          columnGap: 10,
+          marginBottom: 8,
         }}
       >
         <div
           aria-hidden
           style={{
-            width: 34,
-            height: 34,
-            borderRadius: 8,
+            width: 28,
+            height: 28,
+            borderRadius: 7,
             background: NAVY,
             color: "#fff",
             display: "block",
             textAlign: "center",
-            lineHeight: "34px",
+            lineHeight: "28px",
             fontWeight: 800,
-            fontSize: 14,
+            fontSize: 13,
           }}
         >
           {qNum}
@@ -167,21 +167,21 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
         <div style={{ minWidth: 0, paddingTop: 1 }}>
           <div
             style={{
-              fontSize: 10.5,
+              fontSize: 10,
               fontWeight: 800,
               letterSpacing: "0.1em",
               textTransform: "uppercase",
               color: MUTED,
-              marginBottom: 5,
-              lineHeight: "13px",
+              marginBottom: 4,
+              lineHeight: "12px",
             }}
           >
             Question {qNum} · {questionTypeLabel(q.type)}
           </div>
           <div
             style={{
-              fontSize: 14.5,
-              lineHeight: 1.6,
+              fontSize: 13.5,
+              lineHeight: 1.5,
               color: TEXT,
               fontWeight: 500,
               overflowWrap: "anywhere",
@@ -192,15 +192,15 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
         </div>
         <div
           style={{
-            fontSize: 11.5,
+            fontSize: 11,
             fontWeight: 800,
             color: NAVY,
             background: "#e8eef7",
             border: "1px solid #c8d6ea",
             borderRadius: 999,
-            padding: "5px 12px",
+            padding: "3px 10px",
             whiteSpace: "nowrap",
-            lineHeight: "14px",
+            lineHeight: "16px",
             marginTop: 2,
             display: "inline-block",
             textAlign: "center",
@@ -211,9 +211,9 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
         </div>
       </div>
 
-      <div style={{ marginLeft: 46 }}>
+      <div style={{ marginLeft: 28 }}>
         {q.type === "MULTIPLE_CHOICE" && (
-          <div style={{ display: "grid", gap: 8, marginTop: 2 }}>
+          <div style={{ display: "grid", gap: 4, marginTop: 2 }}>
             {(q.choices && q.choices.length ? q.choices : []).map((c, i) => {
               const label = c.label || String.fromCharCode(65 + i);
               return (
@@ -221,18 +221,13 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
                   key={c.id || i}
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "20px 24px minmax(0,1fr)",
+                    gridTemplateColumns: "20px 20px minmax(0,1fr)",
                     alignItems: "start",
-                    columnGap: 10,
-                    minHeight: 44,
-                    padding: "10px 12px",
-                    border: `1px solid ${BORDER}`,
-                    borderRadius: 10,
-                    background: "#fff",
-                    boxSizing: "border-box",
+                    columnGap: 8,
+                    padding: "2px 0",
                   }}
                 >
-                  <span style={{ display: "block", paddingTop: 4, lineHeight: 0 }}>
+                  <span style={{ display: "block", lineHeight: 0 }}>
                     <input
                       type="radio"
                       name={`q-${q.id || index}`}
@@ -242,30 +237,28 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
                   </span>
                   <span
                     style={{
-                      width: 24,
-                      height: 24,
+                      width: 20,
+                      height: 20,
                       borderRadius: 999,
                       border: `1.5px solid ${BORDER_STRONG}`,
                       display: "block",
                       textAlign: "center",
-                      lineHeight: "21px",
-                      fontSize: 11.5,
+                      lineHeight: "20px",
+                      fontSize: 11,
                       fontWeight: 800,
                       color: NAVY,
                       boxSizing: "border-box",
-                      marginTop: 0,
                     }}
                   >
                     {label}
                   </span>
                   <span
                     style={{
-                      fontSize: 14,
-                      lineHeight: 1.55,
+                      fontSize: 13,
+                      lineHeight: 1.4,
                       color: TEXT,
                       minWidth: 0,
                       overflowWrap: "anywhere",
-                      paddingTop: 1,
                       display: "block",
                     }}
                   >
@@ -275,7 +268,7 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
               );
             })}
             {!q.choices?.length && (
-              <div style={{ color: "#94a3b8", fontSize: 13, fontStyle: "italic", padding: "8px 0", lineHeight: "20px" }}>
+              <div style={{ color: "#94a3b8", fontSize: 13, fontStyle: "italic", padding: "4px 0", lineHeight: "20px" }}>
                 No options provided.
               </div>
             )}
@@ -283,27 +276,22 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
         )}
 
         {q.type === "TRUE_FALSE" && (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(170px, 220px))", gap: 10, marginTop: 4 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0,1fr))", gap: 8, marginTop: 4 }}>
             {["True", "False"].map((label) => (
               <label
                 key={label}
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "18px minmax(0,1fr)",
+                  gridTemplateColumns: "16px minmax(0,1fr)",
                   alignItems: "start",
-                  columnGap: 10,
-                  minHeight: 44,
-                  padding: "10px 12px",
-                  border: `1px solid ${BORDER}`,
-                  borderRadius: 10,
-                  background: "#fff",
-                  fontSize: 14,
+                  columnGap: 8,
+                  padding: "3px 0",
+                  fontSize: 13,
                   fontWeight: 600,
                   color: TEXT,
-                  boxSizing: "border-box",
                 }}
               >
-                <span style={{ display: "block", paddingTop: 3, lineHeight: 0 }}>
+                <span style={{ display: "block", lineHeight: 0 }}>
                   <input
                     type="radio"
                     name={`q-${q.id || index}`}
@@ -311,7 +299,7 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
                     style={{ margin: 0, width: 15, height: 15, accentColor: NAVY, verticalAlign: "top" }}
                   />
                 </span>
-                <span style={{ lineHeight: "22px", display: "block", paddingTop: 0 }}>{label}</span>
+                <span style={{ lineHeight: "20px", display: "block" }}>{label}</span>
               </label>
             ))}
           </div>
@@ -342,13 +330,13 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
                   style={{
                     width: "100%",
                     maxWidth: 560,
-                    height: 32,
+                    height: 28,
                     border: "none",
                     borderBottom: `1.8px solid ${NAVY_SOFT}`,
                     borderRadius: 0,
-                    padding: "4px 2px",
-                    fontSize: 14,
-                    lineHeight: "22px",
+                    padding: "2px 2px",
+                    fontSize: 13,
+                    lineHeight: "20px",
                     color: TEXT,
                     background: "transparent",
                     outline: "none",
@@ -381,15 +369,15 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
               rows={essayLines(points)}
               style={{
                 width: "100%",
-                minHeight: essayLines(points) * 28 + 12,
+                minHeight: essayLines(points) * 24 + 12,
                 border: `1px solid ${BORDER_STRONG}`,
                 borderRadius: 10,
-                padding: "10px 12px",
-                fontSize: 14,
-                lineHeight: "28px",
+                padding: "8px 10px",
+                fontSize: 13,
+                lineHeight: "24px",
                 color: TEXT,
                 backgroundImage:
-                  "repeating-linear-gradient(to bottom, transparent, transparent 27px, #e2e8f0 27px, #e2e8f0 28px)",
+                  "repeating-linear-gradient(to bottom, transparent, transparent 23px, #e2e8f0 23px, #e2e8f0 24px)",
                 backgroundAttachment: "local",
                 resize: "none",
                 outline: "none",
@@ -446,7 +434,6 @@ function PaperHeader({
   questions,
   subjectName,
   className,
-  studentName,
 }: {
   school: ExamPaperDocumentSchool;
   exam: ExamPaperDocumentExam;
@@ -454,7 +441,6 @@ function PaperHeader({
   questions: PaperQuestion[];
   subjectName?: string | null;
   className?: string | null;
-  studentName?: string | null;
 }) {
   const total = totalPoints(questions);
   const mode = pkg?.deliveryMode || exam.deliveryMode || "—";
@@ -464,26 +450,26 @@ function PaperHeader({
     .filter(Boolean);
 
   return (
-    <header className="ep-header" style={{ marginBottom: 16, breakInside: "avoid", pageBreakInside: "avoid" }}>
+    <header className="ep-header" style={{ marginBottom: 12, breakInside: "avoid", pageBreakInside: "avoid" }}>
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "minmax(0,1fr) minmax(220px, auto)",
+          gridTemplateColumns: "minmax(0,1fr) minmax(200px, auto)",
           alignItems: "start",
-          gap: 20,
-          paddingBottom: 14,
+          gap: 16,
+          paddingBottom: 12,
           borderBottom: `2.5px solid ${NAVY}`,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
           {school.logoUrl ? (
             <img
               src={school.logoUrl}
               alt={school.name ? `${school.name} logo` : "School logo"}
               crossOrigin="anonymous"
               style={{
-                width: 68,
-                height: 68,
+                width: 56,
+                height: 56,
                 objectFit: "contain",
                 objectPosition: "center",
                 flexShrink: 0,
@@ -493,16 +479,16 @@ function PaperHeader({
           ) : (
             <div
               style={{
-                width: 68,
-                height: 68,
-                borderRadius: 12,
+                width: 56,
+                height: 56,
+                borderRadius: 10,
                 background: NAVY,
                 color: "#fff",
                 display: "block",
                 textAlign: "center",
-                lineHeight: "68px",
+                lineHeight: "56px",
                 fontWeight: 800,
-                fontSize: 22,
+                fontSize: 20,
                 flexShrink: 0,
               }}
             >
@@ -510,11 +496,11 @@ function PaperHeader({
             </div>
           )}
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.015em", color: NAVY, lineHeight: 1.2 }}>
+            <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.015em", color: NAVY, lineHeight: 1.2 }}>
               {school.name || "School"}
             </div>
             {contact.length > 0 && (
-              <div style={{ marginTop: 5, display: "grid", gap: 2 }}>
+              <div style={{ marginTop: 4, display: "grid", gap: 2 }}>
                 {contact.map((line, i) => (
                   <div key={i} style={{ fontSize: 12, color: MUTED, lineHeight: 1.45, overflowWrap: "anywhere" }}>
                     {line}
@@ -553,11 +539,11 @@ function PaperHeader({
         </div>
       </div>
 
-      <div style={{ marginTop: 16, textAlign: "center" }}>
-        <h1 style={{ margin: 0, fontSize: 28, lineHeight: 1.18, fontWeight: 800, letterSpacing: "-0.02em", color: NAVY }}>
+      <div style={{ marginTop: 14, textAlign: "center" }}>
+        <h1 style={{ margin: 0, fontSize: 24, lineHeight: 1.18, fontWeight: 800, letterSpacing: "-0.02em", color: NAVY }}>
           {displayTitle}
         </h1>
-        {(className || subjectName || studentName) && (
+        {(className || subjectName) && (
           <div
             style={{
               marginTop: 10,
@@ -569,17 +555,16 @@ function PaperHeader({
           >
             {className ? <HeaderTag label="Class" value={className} /> : null}
             {subjectName ? <HeaderTag label="Subject" value={subjectName} /> : null}
-            {studentName ? <HeaderTag label="Student" value={studentName} strong /> : null}
           </div>
         )}
       </div>
 
       <div
         style={{
-          marginTop: 14,
+          marginTop: 12,
           display: "grid",
           gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-          gap: 10,
+          gap: 8,
           alignItems: "stretch",
         }}
       >
@@ -600,22 +585,22 @@ function InstructionsBlock({ instructions }: { instructions?: string | null }) {
       style={{
         border: "1px solid #c8d6ea",
         background: "#f3f6fb",
-        borderRadius: 12,
-        padding: "12px 14px",
-        marginBottom: 16,
+        borderRadius: 10,
+        padding: "10px 12px",
+        marginBottom: 12,
         breakInside: "avoid",
         pageBreakInside: "avoid",
       }}
     >
       <div
         style={{
-          fontSize: 10.5,
+          fontSize: 10,
           fontWeight: 800,
           letterSpacing: "0.1em",
           textTransform: "uppercase",
           color: NAVY,
-          marginBottom: 6,
-          lineHeight: "13px",
+          marginBottom: 4,
+          lineHeight: "12px",
         }}
       >
         General Instructions
@@ -636,10 +621,9 @@ export const ExamPaperDocument = React.forwardRef<
     questions: PaperQuestion[];
     subjectName?: string | null;
     className?: string | null;
-    studentName?: string | null;
   }
 >(function ExamPaperDocument(
-  { school, exam, pkg, questions, subjectName, className, studentName },
+  { school, exam, pkg, questions, subjectName, className },
   ref
 ) {
   const displayTitle = formatPaperTitle(exam.title, subjectName);
@@ -669,7 +653,6 @@ export const ExamPaperDocument = React.forwardRef<
         questions={questions}
         subjectName={subjectName}
         className={className}
-        studentName={studentName}
       />
       <InstructionsBlock instructions={exam.instructions} />
 
@@ -699,8 +682,6 @@ export const ExamPaperDocument = React.forwardRef<
         }}
       >
         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {studentName ? <strong style={{ color: NAVY }}>{studentName}</strong> : null}
-          {studentName ? " · " : ""}
           {school.name || "School"} — {displayTitle}
         </span>
         <span style={{ whiteSpace: "nowrap", fontWeight: 700, color: NAVY_SOFT }}>End of paper</span>
@@ -724,7 +705,8 @@ export const ExamPaperDocument = React.forwardRef<
 function createPageShell(
   school: ExamPaperDocumentSchool,
   exam: ExamPaperDocumentExam,
-  compactHeader: boolean
+  compactHeader: boolean,
+  studentName?: string | null
 ) {
   const page = document.createElement("div");
   page.className = "ep-page";
@@ -795,7 +777,9 @@ function createPageShell(
   footer.style.color = MUTED;
   footer.style.lineHeight = "16px";
   const fLeft = document.createElement("span");
-  fLeft.textContent = `${school.name || "School"} — ${exam.title || "Examination"}`;
+  fLeft.textContent = studentName
+    ? `${studentName} · ${school.name || "School"} — ${exam.title || "Examination"}`
+    : `${school.name || "School"} — ${exam.title || "Examination"}`;
   fLeft.style.minWidth = "0";
   fLeft.style.overflow = "hidden";
   fLeft.style.textOverflow = "ellipsis";
@@ -813,7 +797,11 @@ function createPageShell(
   return page;
 }
 
-export async function downloadExamPaperPdf(element: HTMLElement, filename: string) {
+export async function buildExamPaperPdfBlob(
+  element: HTMLElement,
+  options?: { studentName?: string | null }
+): Promise<Blob> {
+  const studentName = options?.studentName?.trim() || "";
   const root = element.cloneNode(true) as HTMLElement;
   root.id = "exam-paper-export-root";
   root.style.margin = "0";
@@ -830,6 +818,31 @@ export async function downloadExamPaperPdf(element: HTMLElement, filename: strin
   const instructions = root.querySelector(".ep-instructions") as HTMLElement | null;
   const questions = Array.from(root.querySelectorAll(".ep-question")) as HTMLElement[];
 
+  // Per-student class set: place the student's full name prominently on the
+  // cover (first page). The same name is stamped into every page footer via
+  // createPageShell below. This mutates only the cloned export tree, never the
+  // on-screen review/preview document.
+  if (studentName && header) {
+    const nameWrap = root.ownerDocument.createElement("div");
+    nameWrap.style.cssText = "text-align:center;margin:16px auto 2px;";
+    const nameLabel = root.ownerDocument.createElement("div");
+    nameLabel.textContent = "Student Name";
+    nameLabel.style.cssText =
+      "font-size:9.5px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;color:#64748b;";
+    const nameValue = root.ownerDocument.createElement("div");
+    nameValue.textContent = studentName;
+    nameValue.style.cssText =
+      "display:inline-block;margin-top:3px;padding:2px 22px 5px;font-size:18px;line-height:1.25;font-weight:800;color:#0b1f3b;border-bottom:2.5px solid #0b1f3b;min-width:240px;";
+    nameWrap.appendChild(nameLabel);
+    nameWrap.appendChild(nameValue);
+    const titleBlock = header.querySelector("h1")?.parentElement;
+    if (titleBlock && titleBlock.parentElement === header) {
+      titleBlock.insertAdjacentElement("afterend", nameWrap);
+    } else {
+      header.appendChild(nameWrap);
+    }
+  }
+
   const staging = document.createElement("div");
   staging.style.position = "fixed";
   staging.style.left = "-10000px";
@@ -841,7 +854,7 @@ export async function downloadExamPaperPdf(element: HTMLElement, filename: strin
 
   try {
     const built: HTMLElement[] = [];
-    let current = createPageShell(school, exam, false);
+    let current = createPageShell(school, exam, false, studentName);
     staging.appendChild(current);
     let currentContent = current.querySelector(".ep-page-content") as HTMLElement;
     if (header) currentContent.appendChild(header.cloneNode(true));
@@ -863,7 +876,7 @@ export async function downloadExamPaperPdf(element: HTMLElement, filename: strin
         currentContent.appendChild(clone);
         if (currentContent.scrollHeight > currentContent.clientHeight + 1) {
           currentContent.removeChild(clone);
-          current = createPageShell(school, exam, true);
+          current = createPageShell(school, exam, true, studentName);
           staging.appendChild(current);
           currentContent = current.querySelector(".ep-page-content") as HTMLElement;
           built.push(current);
@@ -894,15 +907,20 @@ export async function downloadExamPaperPdf(element: HTMLElement, filename: strin
       });
     });
 
-    await downloadPdf({
-      filename,
-      source: {
-        kind: "pages",
-        elements: built,
-        page: { format: "a4", orientation: "portrait" },
-      },
+    return createPdfBlob({
+      kind: "pages",
+      elements: built,
+      page: { format: "a4", orientation: "portrait" },
     });
   } finally {
     if (staging.parentNode) staging.parentNode.removeChild(staging);
   }
+}
+
+/**
+ * Download the exam paper as a PDF (the formatted document, paginated on A4).
+ */
+export async function downloadExamPaperPdf(element: HTMLElement, filename: string) {
+  const blob = await buildExamPaperPdfBlob(element);
+  await downloadBlob(blob, filename);
 }

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
 import { examPaperApi } from "./api";
+import { BulkClassPapersButton } from "./BulkClassPapersButton";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { alertError, showSwal, showValidationMessage } from "../../lib/swal";
 import { downloadPdf } from "../../lib/pdf-download";
@@ -448,6 +449,13 @@ export default function ExamPaperReviewPage() {
                     >
                       <Download className="w-4 h-4" /> {t("examPaper.review.pdf", { defaultValue: "PDF" })}
                     </Link>
+                    {examId ? (
+                      <BulkClassPapersButton
+                        examId={examId}
+                        classId={pkg.exam?.classId || pkg.classId || null}
+                        className={pkg.className || null}
+                      />
+                    ) : null}
                     {pkg.pdfFileName ? (
                       <button
                         type="button"
