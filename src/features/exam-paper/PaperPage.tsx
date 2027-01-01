@@ -1402,25 +1402,6 @@ export default function ExamPaperPage() {
             ))}
           </div>
         )}
-        {(deliveryMode === "ONLINE" || deliveryMode === "HYBRID") && (
-          <div>
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Max violations (online leg)
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={50}
-              disabled={!canEdit || !canEditSettings}
-              value={maxViolations}
-              onChange={(e) => setMaxViolations(e.target.value)}
-              className="mt-2 w-40 rounded-xl border border-slate-200 px-4 py-3 font-mono disabled:opacity-60"
-            />
-            {!canEditSettings && (
-              <p className="text-xs text-slate-500 mt-1">{t("examPaper.settingsAdminOnly")}</p>
-            )}
-          </div>
-        )}
         <div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <label className="text-xs font-black uppercase tracking-wider text-slate-500">
