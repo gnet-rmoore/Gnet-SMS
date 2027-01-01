@@ -51,6 +51,7 @@ export function QuestionBankPickerModal({
   const [gradeLevelId, setGradeLevelId] = React.useState("");
   const [visibility, setVisibility] = React.useState<"" | BankVisibility>("");
   const [mine, setMine] = React.useState(false);
+  const [category, setCategory] = React.useState("");
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
 
   React.useEffect(() => {
@@ -63,6 +64,7 @@ export function QuestionBankPickerModal({
       setGradeLevelId("");
       setVisibility("");
       setMine(false);
+      setCategory("");
     }
   }, [open, defaultSubjectId]);
 
@@ -99,6 +101,7 @@ export function QuestionBankPickerModal({
           gradeLevelId: gradeLevelId || undefined,
           visibility: visibility || undefined,
           mine,
+          category: category || undefined,
         });
         if (!cancelled) setItems(data.items || []);
       } catch (err: any) {
@@ -111,7 +114,7 @@ export function QuestionBankPickerModal({
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [open, schoolId, search, subjectId, gradeLevelId, visibility, mine]);
+  }, [open, schoolId, search, subjectId, gradeLevelId, visibility, mine, category]);
 
   if (!open) return null;
 
@@ -136,7 +139,7 @@ export function QuestionBankPickerModal({
 
   const defaultSubjectLabel = defaultSubjectId ? subjectName(defaultSubjectId) : "";
   const hasActiveFilters = Boolean(
-    search.trim() || subjectId || gradeLevelId || visibility || mine
+    search.trim() || subjectId || gradeLevelId || visibility || mine || category
   );
   const clearFilters = () => {
     setSearch("");
@@ -144,6 +147,7 @@ export function QuestionBankPickerModal({
     setGradeLevelId("");
     setVisibility("");
     setMine(false);
+    setCategory("");
   };
 
   const handleInsert = () => {
@@ -225,6 +229,21 @@ export function QuestionBankPickerModal({
                     {g.label}
                   </option>
                 ))}
+              </select>
+            </div>
+            <div>
+              <label className={fieldLabel}>Category</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className={`${fieldSelect} mt-1.5`}
+              >
+                <option value="">All categories</option>
+                <option value="EXAM">Exam</option>
+                <option value="QUIZ">Quiz</option>
+                <option value="ASSIGNMENT">Assignment</option>
+                <option value="CLASSWORK">Classwork</option>
+                <option value="OTHER">Other / Bank-only</option>
               </select>
             </div>
             <div>

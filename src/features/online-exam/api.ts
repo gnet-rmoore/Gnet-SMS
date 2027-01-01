@@ -140,6 +140,7 @@ export type BankListFilters = {
   difficulty?: string;
   mine?: boolean;
   search?: string;
+  category?: string;
   page?: number;
   pageSize?: number;
 };
@@ -365,6 +366,7 @@ export const questionBankApi = {
         difficulty: filters.difficulty,
         mine: filters.mine ? "true" : undefined,
         search: filters.search,
+        category: filters.category,
         page: filters.page,
         pageSize: filters.pageSize,
       },

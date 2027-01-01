@@ -131,6 +131,20 @@ function normalizeDifficulty(value: unknown): number | null {
   return i >= 1 && i <= 5 ? i : null;
 }
 
+/**
+ * Normalize an assessment component type (ExamComponent.componentType) into the
+ * bank's source-category filter vocabulary. Bank items themselves only carry a
+ * sourceExamId, so the category is derived from the source exam's component.
+ */
+function normalizeAssessmentCategory(componentType?: string | null): string {
+  const t = String(componentType || "").toUpperCase();
+  if (t.includes("QUIZ")) return "QUIZ";
+  if (t.includes("ASSIGNMENT") || t.includes("HOMEWORK") || t === "HW") return "ASSIGNMENT";
+  if (t.includes("CLASSWORK") || t === "CW") return "CLASSWORK";
+  if (t.includes("EXAM") || t.includes("TEST")) return "EXAM";
+  return "OTHER";
+}
+
 /** Media may be an absolute URL or a storage object key; keep it bounded. */
 function normalizeMediaUrl(value: unknown): string | null {
   if (value === null || value === undefined) return null;
@@ -178,6 +192,7 @@ export const questionBankService = {
       difficulty?: number | string;
       mine?: boolean;
       search?: string;
+      category?: string;
       page?: number | string;
       pageSize?: number | string;
     } = {}
@@ -210,6 +225,40 @@ export const questionBankService = {
     const difficulty = normalizeDifficulty(filters.difficulty);
     if (difficulty !== null) where.difficulty = difficulty;
     if (filters.mine) where.createdBy = actor.id;
+
+    // Source assessment category (Exam / Quiz / Assignment / Classwork / Other),
+    // derived from the source exam's linked assessment component.
+    const category = String(filters.category || "").trim().toUpperCase();
+    if (category) {
+      const sourceExams = await prisma.exam.findMany({
+        where: { schoolId, examComponentId: { not: null } },
+        select: { id: true, examComponentId: true },
+      });
+      const componentIds = [
+        ...new Set(sourceExams.map((e) => e.examComponentId).filter((x): x is string => Boolean(x))),
+      ];
+      const components = componentIds.length
+        ? await prisma.examComponent.findMany({
+            where: { id: { in: componentIds } },
+            select: { id: true, componentType: true },
+          })
+        : [];
+      const typeById = new Map(components.map((c) => [c.id, c.componentType]));
+      const examCategory = new Map(
+        sourceExams.map((e) => [e.id, normalizeAssessmentCategory(typeById.get(e.examComponentId))])
+      );
+      if (category === "OTHER") {
+        const categorizedIds = sourceExams
+          .filter((e) => ["EXAM", "QUIZ", "ASSIGNMENT", "CLASSWORK"].includes(examCategory.get(e.id) || ""))
+          .map((e) => e.id);
+        and.push({
+          OR: [{ sourceExamId: null }, { sourceExamId: { notIn: categorizedIds } }],
+        });
+      } else {
+        const ids = sourceExams.filter((e) => examCategory.get(e.id) === category).map((e) => e.id);
+        where.sourceExamId = { in: ids };
+      }
+    }
 
     const page = Math.max(1, Math.trunc(Number(filters.page) || 1));
     const pageSize = Math.min(

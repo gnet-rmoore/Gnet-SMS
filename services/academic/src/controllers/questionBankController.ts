@@ -26,6 +26,7 @@ export const questionBankController = {
         difficulty: req.query.difficulty as string | undefined,
         mine: req.query.mine === "true" || req.query.mine === "1",
         search: req.query.search as string | undefined,
+        category: req.query.category as string | undefined,
         page: req.query.page as string | undefined,
         pageSize:
           (req.query.pageSize as string | undefined) ??
