@@ -128,4 +128,30 @@ export const examPaperApi = {
       restoredFields?: string[];
       contentVersion?: number | null;
     }>,
+
+  getRevision: (examId: string, revisionId: string) =>
+    api.get(`/api/exams/${examId}/paper/revisions/${revisionId}`) as Promise<{
+      id: string;
+      revision: number;
+      contentVersion?: number | null;
+      status: string;
+      action: string;
+      actorRole?: string | null;
+      reason?: string | null;
+      createdAt: string;
+      questionCount?: number | null;
+      snapshot?: {
+        classId?: string | null;
+        subjectId?: string | null;
+        questions?: Array<{
+          type: string;
+          prompt: string;
+          points?: number;
+          correctAnswer?: string | null;
+          caseSensitive?: boolean;
+          choices?: Array<{ label?: string; text?: string; isCorrect?: boolean }>;
+        }>;
+        [key: string]: unknown;
+      } | null;
+    }>,
 };

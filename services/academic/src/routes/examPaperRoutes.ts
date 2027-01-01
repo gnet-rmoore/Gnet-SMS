@@ -172,6 +172,15 @@ router.get(
   examPaperController.listRevisions
 );
 
+router.get(
+  "/api/exams/:id/paper/revisions/:revisionId",
+  authenticate,
+  requireRoles(WRITE),
+  requireResourceTenant(resourceLoaders.exam),
+  requirePaperAuthor(),
+  examPaperController.getRevision
+);
+
 router.post(
   "/api/exams/:id/paper/revisions/:revisionId/restore",
   authenticate,

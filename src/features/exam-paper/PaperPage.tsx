@@ -1227,6 +1227,19 @@ export default function ExamPaperPage() {
           onClose={() => setVersionsOpen(false)}
           wide
           maxWidthClass="max-w-xl"
+          footer={
+            <button
+              type="button"
+              onClick={() => {
+                setVersionsOpen(false);
+                navigate(`/${school?.slug}/exams/${examId}/paper/history`);
+              }}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-extrabold text-white transition hover:bg-slate-800"
+            >
+              <History className="h-4 w-4" />
+              Open full history &amp; restore any version
+            </button>
+          }
         >
         <div className="space-y-4 p-5 sm:p-6">
         {revisions.length === 0 ? (

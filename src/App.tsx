@@ -105,6 +105,7 @@ const ExamPaper = lazy(() =>
 const ExamPaperReview = lazy(() =>
   import("./pages/School/ExamPaperReview").then((m) => ({ default: m.ExamPaperReview }))
 );
+const ExamPaperHistory = lazy(() => import("./features/exam-paper/HistoryPage"));
 const Gradebook = lazy(() => import("./pages/School/Gradebook").then((m) => ({ default: m.Gradebook })));
 const SchoolGradeImport = lazy(() =>
   import("./features/grade-import/SchoolGradeImportPage").then((m) => ({
@@ -530,6 +531,14 @@ export default function App() {
                     element={
                       <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"]}>
                         <ExamPaper />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="exams/:examId/paper/history"
+                    element={
+                      <ProtectedRoute allowedRoles={["SCHOOL_ADMIN", "PRINCIPAL", "VPI", "TEACHER"]}>
+                        <ExamPaperHistory />
                       </ProtectedRoute>
                     }
                   />

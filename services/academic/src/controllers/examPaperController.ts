@@ -252,6 +252,25 @@ export const examPaperController = {
     }
   },
 
+  async getRevision(req: Request, res: Response) {
+    const user = (req as any).user;
+    if (!TEACHER_ROLES.includes(user.role)) {
+      return res.status(403).json({ error: "Unauthorized" });
+    }
+    try {
+      const row = await examPaperService.getRevision(
+        req.params.id,
+        user.schoolId,
+        req.params.revisionId
+      );
+      res.json(row);
+    } catch (err: any) {
+      res
+        .status(err.status || 500)
+        .json({ error: err.message || "Failed to load version", code: err.code });
+    }
+  },
+
   async restoreRevision(req: Request, res: Response) {
     const user = (req as any).user;
     if (!TEACHER_ROLES.includes(user.role)) {

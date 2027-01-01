@@ -1952,6 +1952,35 @@ export const examPaperService = {
   },
 
   /**
+   * Full detail for one revision, INCLUDING its historical questions, for the
+   * full-page version history browser. The list endpoint intentionally strips
+   * questions; this scoped detail endpoint returns them read-only.
+   */
+  async getRevision(examId: string, schoolId: string, revisionId: string) {
+    const revision = await prisma.examPaperRevision.findFirst({
+      where: { id: revisionId, examId, schoolId },
+    });
+    if (!revision) throw httpError("Version not found", 404, "REVISION_NOT_FOUND");
+    const snapshot = revision.snapshot ? safeParse(revision.snapshot) : null;
+    return {
+      id: revision.id,
+      packageId: revision.packageId,
+      examId: revision.examId,
+      revision: revision.revision,
+      contentVersion: revision.contentVersion ?? null,
+      status: revision.status,
+      deliveryMode: revision.deliveryMode,
+      action: revision.action,
+      actorId: revision.actorId,
+      actorRole: revision.actorRole ?? null,
+      reason: revision.reason ?? null,
+      snapshotBytes: revision.snapshotBytes ?? null,
+      createdAt: revision.createdAt,
+      snapshot,
+    };
+  },
+
+  /**
    * Restore the questions (and paper settings) captured by one revision.
    * Only allowed while the paper is editable; the restore itself is recorded
    * as a new revision so nothing is lost.
