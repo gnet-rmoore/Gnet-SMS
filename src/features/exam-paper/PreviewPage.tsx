@@ -2,7 +2,10 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Download, Loader2, Printer, AlertCircle } from "lucide-react";
 import { useAuthStore } from "../../store/authStore";
+import { api } from "../../services/api";
+import { questionBankApi } from "../online-exam/api";
 import { examPaperApi } from "./api";
+import { formatPaperTitle } from "./paperTitle";
 import {
   ExamPaperDocument,
   downloadExamPaperPdf,
@@ -125,6 +128,35 @@ export default function ExamPaperPreviewPage() {
   );
   const docRef = React.useRef<HTMLDivElement>(null);
   const autoTriggered = React.useRef(false);
+  const [classrooms, setClassrooms] = React.useState<
+    Array<{ id: string; name: string; gradeLevelId?: string | null; parentClassroomId?: string | null }>
+  >([]);
+  const [subjects, setSubjects] = React.useState<Array<{ id: string; name: string }>>([]);
+
+  React.useEffect(() => {
+    if (!school?.id || demoMode) return;
+    let cancelled = false;
+    void Promise.allSettled([
+      api.get(`/api/schools/${school.id}/classrooms`),
+      questionBankApi.fetchSubjects(school.id),
+    ]).then(([rooms, subs]) => {
+      if (cancelled) return;
+      if (rooms.status === "fulfilled") setClassrooms(Array.isArray(rooms.value) ? rooms.value : []);
+      if (subs.status === "fulfilled") setSubjects(Array.isArray(subs.value) ? subs.value : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [school?.id, demoMode]);
+
+  const scopeClassId = paper?.scope?.classId || paper?.exam?.classId || null;
+  const scopeSubjectId = paper?.scope?.subjectId || paper?.exam?.subjectId || null;
+  const scopeRoom = classrooms.find((c) => c.id === scopeClassId) || null;
+  const scopeParentRoom = scopeRoom?.parentClassroomId
+    ? classrooms.find((c) => c.id === scopeRoom.parentClassroomId) || null
+    : null;
+  const className = scopeParentRoom?.name || scopeRoom?.name || null;
+  const subjectName = subjects.find((s) => s.id === scopeSubjectId)?.name || null;
 
   React.useEffect(() => {
     let cancelled = false;
@@ -182,14 +214,14 @@ export default function ExamPaperPreviewPage() {
     if (!docRef.current) return;
     setDownloading(true);
     try {
-      const title = paper?.exam?.title || "Exam_Paper";
+      const title = formatPaperTitle(paper?.exam?.title, subjectName) || "Exam_Paper";
       await downloadExamPaperPdf(docRef.current, `${sanitizeFilename(title)}_Question_Paper.pdf`);
     } catch (err) {
       console.error("Failed to generate PDF:", err);
     } finally {
       setDownloading(false);
     }
-  }, [paper]);
+  }, [paper, subjectName]);
 
   React.useEffect(() => {
     if (!autoDownload || loading || error || !paper || autoTriggered.current) return;
@@ -341,6 +373,8 @@ export default function ExamPaperPreviewPage() {
                 exam={paper.exam || { id: "demo-exam", title: "Examination" }}
                 pkg={paper.package}
                 questions={questions}
+                subjectName={subjectName}
+                className={className}
               />
             </div>
           </div>

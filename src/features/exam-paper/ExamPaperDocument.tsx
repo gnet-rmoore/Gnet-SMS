@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { RichContent } from "../online-exam/RichContent";
 import { RichTextContent } from "../../components/RichTextContent";
 import { downloadPdf } from "../../lib/pdf-download";
+import { formatPaperTitle } from "./paperTitle";
 
 export type PaperQuestion = {
   id: string;
@@ -404,19 +405,60 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
   );
 }
 
+function HeaderTag({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        borderRadius: 999,
+        padding: strong ? "5px 14px" : "4px 12px",
+        fontSize: strong ? 12.5 : 11.5,
+        fontWeight: 800,
+        letterSpacing: "0.01em",
+        color: strong ? "#ffffff" : NAVY,
+        background: strong ? NAVY : "#eef2fb",
+        border: strong ? `1px solid ${NAVY}` : `1px solid #d9e2f5`,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span
+        style={{
+          fontSize: 9.5,
+          fontWeight: 800,
+          letterSpacing: "0.12em",
+          textTransform: "uppercase",
+          color: strong ? "rgba(255,255,255,0.72)" : MUTED,
+        }}
+      >
+        {label}
+      </span>
+      {value}
+    </span>
+  );
+}
+
 function PaperHeader({
   school,
   exam,
   pkg,
   questions,
+  subjectName,
+  className,
+  studentName,
 }: {
   school: ExamPaperDocumentSchool;
   exam: ExamPaperDocumentExam;
   pkg?: ExamPaperDocumentPackage | null;
   questions: PaperQuestion[];
+  subjectName?: string | null;
+  className?: string | null;
+  studentName?: string | null;
 }) {
   const total = totalPoints(questions);
   const mode = pkg?.deliveryMode || exam.deliveryMode || "—";
+  const displayTitle = formatPaperTitle(exam.title, subjectName);
   const contact = [school.address, school.contactPhone, school.contactEmail]
     .map((v) => (v || "").trim())
     .filter(Boolean);
@@ -513,8 +555,23 @@ function PaperHeader({
 
       <div style={{ marginTop: 16, textAlign: "center" }}>
         <h1 style={{ margin: 0, fontSize: 28, lineHeight: 1.18, fontWeight: 800, letterSpacing: "-0.02em", color: NAVY }}>
-          {exam.title || "Examination"}
+          {displayTitle}
         </h1>
+        {(className || subjectName || studentName) && (
+          <div
+            style={{
+              marginTop: 10,
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "center",
+              gap: 8,
+            }}
+          >
+            {className ? <HeaderTag label="Class" value={className} /> : null}
+            {subjectName ? <HeaderTag label="Subject" value={subjectName} /> : null}
+            {studentName ? <HeaderTag label="Student" value={studentName} strong /> : null}
+          </div>
+        )}
       </div>
 
       <div
@@ -577,8 +634,15 @@ export const ExamPaperDocument = React.forwardRef<
     exam: ExamPaperDocumentExam;
     pkg?: ExamPaperDocumentPackage | null;
     questions: PaperQuestion[];
+    subjectName?: string | null;
+    className?: string | null;
+    studentName?: string | null;
   }
->(function ExamPaperDocument({ school, exam, pkg, questions }, ref) {
+>(function ExamPaperDocument(
+  { school, exam, pkg, questions, subjectName, className, studentName },
+  ref
+) {
+  const displayTitle = formatPaperTitle(exam.title, subjectName);
   return (
     <div
       ref={ref}
@@ -598,7 +662,15 @@ export const ExamPaperDocument = React.forwardRef<
         flexDirection: "column",
       }}
     >
-      <PaperHeader school={school} exam={exam} pkg={pkg} questions={questions} />
+      <PaperHeader
+        school={school}
+        exam={exam}
+        pkg={pkg}
+        questions={questions}
+        subjectName={subjectName}
+        className={className}
+        studentName={studentName}
+      />
       <InstructionsBlock instructions={exam.instructions} />
 
       <main style={{ flex: 1 }}>
@@ -627,7 +699,9 @@ export const ExamPaperDocument = React.forwardRef<
         }}
       >
         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {school.name || "School"} — {exam.title || "Examination"}
+          {studentName ? <strong style={{ color: NAVY }}>{studentName}</strong> : null}
+          {studentName ? " · " : ""}
+          {school.name || "School"} — {displayTitle}
         </span>
         <span style={{ whiteSpace: "nowrap", fontWeight: 700, color: NAVY_SOFT }}>End of paper</span>
       </footer>
