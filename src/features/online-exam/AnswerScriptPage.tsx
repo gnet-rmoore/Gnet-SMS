@@ -15,7 +15,8 @@ import { onlineExamApi } from "./api";
 import { RichContent } from "./RichContent";
 import { SchoolLogo } from "../report-cards/components/pages/BifoldChrome";
 import { alertError } from "../../lib/swal";
-import { downloadPdf } from "../../lib/pdf-download";
+import { downloadPdf, createPdfBlob } from "../../lib/pdf-download";
+import { printPdfBlobInFrame } from "../../lib/printPdfFrame";
 import { api } from "../../services/api";
 import { useAuthStore } from "../../store/authStore";
 import { useTranslation } from "react-i18next";
@@ -58,6 +59,7 @@ export default function AnswerScriptPage() {
   const [examDetail, setExamDetail] = React.useState<any>(null);
   const [mode, setMode] = React.useState<MarkedMode>("marked");
   const [downloading, setDownloading] = React.useState(false);
+  const [printing, setPrinting] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
   const [markDraft, setMarkDraft] = React.useState<Record<string, string>>({});
   const [savingQid, setSavingQid] = React.useState<string | null>(null);
@@ -162,6 +164,43 @@ export default function AnswerScriptPage() {
       );
     } finally {
       setDownloading(false);
+    }
+  };
+
+  /**
+   * Print only the answer-script sheet: render the same A4 PDF used by the
+   * download and print its bytes in an isolated frame, so the app sidebar and
+   * toolbar never reach the printer.
+   */
+  const handlePrint = async () => {
+    const element = document.getElementById("answer-script");
+    if (!element || printing) return;
+    setPrinting(true);
+    try {
+      const blob = await createPdfBlob({
+        kind: "pages",
+        elements: [element],
+        page: {
+          format: "a4",
+          orientation: "portrait",
+          pagination: "split",
+          pageBreakSelector: ".answer-block",
+          marginMm: 12,
+        },
+      });
+      printPdfBlobInFrame(blob, { filename: "answer-script.pdf" });
+    } catch (error) {
+      console.error("Failed to print answer script:", error);
+      await alertError(
+        t("onlineExams.answerScript.printFailed", { defaultValue: "Print failed" }),
+        error instanceof Error
+          ? error.message
+          : t("onlineExams.answerScript.printFailedHint", {
+              defaultValue: "Try downloading the PDF and printing it from the PDF viewer.",
+            })
+      );
+    } finally {
+      window.setTimeout(() => setPrinting(false), 800);
     }
   };
 
@@ -283,11 +322,15 @@ export default function AnswerScriptPage() {
             </div>
             <button
               type="button"
-              onClick={() => window.print()}
-              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50"
+              onClick={() => void handlePrint()}
+              disabled={printing}
+              title="Print only this answer script (A4)"
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
             >
-              <Printer className="w-4 h-4" />
-              {t("onlineExams.script.print")}
+              {printing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
+              {printing
+                ? t("onlineExams.script.printing", { defaultValue: "Preparing…" })
+                : t("onlineExams.script.print")}
             </button>
             <button
               type="button"

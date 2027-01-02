@@ -1,9 +1,12 @@
 import React from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Send, Loader2, RotateCcw, Play, School, Pencil, ShieldCheck, Maximize, AlertTriangle, Flag, Check, CircleCheck } from "lucide-react";
-import { onlineExamApi, type KioskConfig, type ProctorLevel } from "./api";
+import { Send, Loader2, RotateCcw, Play, School, Pencil, ShieldCheck, Maximize, AlertTriangle, Flag, Check, CircleCheck, Clock3, Award, ChevronDown, ListChecks, ScrollText, BookOpen, Users } from "lucide-react";
+import { onlineExamApi, questionBankApi, type KioskConfig, type ProctorLevel } from "./api";
+import { api } from "../../services/api";
 import { retakeReasonLabel } from "./retakeReason";
+import { dedupeQuestions, orderPreviewQuestions, previewShuffleSeed } from "./previewQuestionOrder";
+import { formatPaperTitle } from "../exam-paper/paperTitle";
 import {
   ExamRulesBlock,
   IntroFacts,
@@ -138,6 +141,11 @@ export default function TakeOnlineExamPage() {
   const [unsavedCount, setUnsavedCount] = React.useState(0);
   const [totalMs, setTotalMs] = React.useState(0);
   const [introFacts, setIntroFacts] = React.useState<IntroFactsState>(EMPTY_INTRO_FACTS);
+  /** Subject/class display names resolved for the consent header. */
+  const [scopeNames, setScopeNames] = React.useState<{ subjectName: string | null; className: string | null }>({
+    subjectName: null,
+    className: null,
+  });
   const heartbeatFailsRef = React.useRef(0);
   const reportingRef = React.useRef(false);
   const endingRef = React.useRef(false);
@@ -292,7 +300,15 @@ export default function TakeOnlineExamPage() {
       storeAttemptSession(data.attempt.id, data.attempt.sessionId);
       setExamTitle(data.exam?.title || t("onlineExams.take.examFallback"));
       setInstructions(data.exam?.instructions || null);
-      const qs = data.questions || [];
+      // Per-student question order (same full set, different numbering per
+      // student). The seed is stable for student+exam, so refresh/resume keeps
+      // the same order; answers are keyed by question id and scoring is
+      // unaffected. A server-side shuffle (when enabled) is simply composed.
+      const rawQs = Array.isArray(data.questions) ? data.questions : [];
+      const qs = orderPreviewQuestions(
+        dedupeQuestions(rawQs),
+        previewShuffleSeed(useAuthStore.getState().user?.id, examId)
+      );
       setQuestions(qs);
       setViolationCount(data.attempt?.violationCount || 0);
       setMaxViolations(data.attempt?.maxViolations ?? data.exam?.maxViolations ?? 3);
@@ -405,6 +421,44 @@ export default function TakeOnlineExamPage() {
       cancelled = true;
     };
   }, [examId, routeAttemptId, goResults, navigate, school?.slug, hydrateAttempt, t]);
+
+  // Resolve the subject/class display names for the consent header. The exam
+  // record only carries ids; the same classroom/subject catalogs used by the
+  // formatted paper preview provide the human-readable names.
+  React.useEffect(() => {
+    if (!examId || !school?.id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [detail, roomsRes, subjects] = await Promise.allSettled([
+          api.get(`/api/exams/${examId}`),
+          api.get(`/api/schools/${school.id}/classrooms`),
+          questionBankApi.fetchSubjects(school.id),
+        ]);
+        if (cancelled) return;
+        const examDetail: any = detail.status === "fulfilled" ? detail.value : null;
+        const rooms: any[] =
+          roomsRes.status === "fulfilled" && Array.isArray(roomsRes.value) ? roomsRes.value : [];
+        const subjectList: any[] =
+          subjects.status === "fulfilled" && Array.isArray(subjects.value) ? subjects.value : [];
+        const classId = examDetail?.classId || null;
+        const subjectId = examDetail?.subjectId || null;
+        const room = rooms.find((r) => r.id === classId) || null;
+        const parentRoom = room?.parentClassroomId
+          ? rooms.find((r) => r.id === room.parentClassroomId) || null
+          : null;
+        setScopeNames({
+          className: parentRoom?.name || room?.name || examDetail?.className || null,
+          subjectName: subjectList.find((s) => s.id === subjectId)?.name || examDetail?.subjectName || null,
+        });
+      } catch {
+        /* names are optional on the consent screen */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [examId, school?.id]);
 
   // Check retake eligibility when not in an active attempt
   React.useEffect(() => {
@@ -859,8 +913,9 @@ export default function TakeOnlineExamPage() {
     : false;
   const isLastQuestion = questions.length === 0 || currentIndex >= questions.length - 1;
 
+  // Free navigation: students may move forward without answering. Unanswered
+  // questions stay visible in the navigator and the pre-submit summary.
   const goNextQuestion = () => {
-    if (!currentAnswered) return;
     setCurrentIndex((i) => {
       const next = Math.min(i + 1, questions.length - 1);
       setMaxReachedIndex((m) => Math.max(m, next));
@@ -924,103 +979,160 @@ export default function TakeOnlineExamPage() {
   }
 
   if (!started) {
+    const beginDisabled =
+      !consentChecked ||
+      submitting ||
+      (needsScreenConsent && (!screenShareConsented || !screenShareSupported));
+    const consentTitle = formatPaperTitle(examTitle, scopeNames.subjectName);
+    const introChips = [
+      {
+        icon: ListChecks,
+        value: String(introFacts.count || 0),
+        label: t("onlineExams.take.factsQuestions", { defaultValue: "Questions" }),
+      },
+      {
+        icon: Clock3,
+        value: introFacts.duration ? `${introFacts.duration}m` : "—",
+        label: t("onlineExams.take.factsDuration", { defaultValue: "Duration" }),
+      },
+      {
+        icon: Award,
+        value: String(introFacts.points || 0),
+        label: t("onlineExams.take.factsPoints", { defaultValue: "Points" }),
+      },
+    ];
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-start sm:items-center justify-center px-4 py-5 sm:px-6 sm:py-8 overflow-y-auto">
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-start sm:items-center justify-center px-4 py-6 sm:px-6 sm:py-10 overflow-y-auto">
         <motion.div
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2 }}
-          className="max-w-lg w-full rounded-[32px] border border-slate-800 bg-slate-900 p-5 sm:p-8 space-y-4 sm:space-y-6"
+          className="w-full max-w-md rounded-[28px] border border-slate-800 bg-slate-900/95 p-5 shadow-[0_40px_90px_-40px_rgba(2,6,23,0.9)] sm:p-7 space-y-5"
         >
-          <div className="flex items-center gap-3">
-            <div className="shrink-0 rounded-2xl overflow-hidden bg-white p-1.5 border border-slate-800">
-              <SchoolLogo url={school?.logoUrl} size="md" />
+          {/* Identity: school, formatted exam title, subject & class */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-3">
+              <div className="shrink-0 rounded-2xl overflow-hidden bg-white p-1.5 border border-slate-800">
+                <SchoolLogo url={school?.logoUrl} size="md" />
+              </div>
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-[0.18em] text-indigo-300">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{school?.name || t("onlineExams.take.secureIntro")}</span>
+                </p>
+                <h1 className="mt-0.5 text-lg sm:text-xl font-extrabold leading-snug tracking-tight font-dashboard line-clamp-2">
+                  {consentTitle}
+                </h1>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-300 truncate">
-                {school?.name}
-              </p>
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight font-dashboard truncate">
-                {examTitle}
-              </h1>
-              <p className="text-slate-400 text-xs sm:text-sm">{t("onlineExams.take.secureIntro")}</p>
-            </div>
+            {(scopeNames.subjectName || scopeNames.className) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {scopeNames.subjectName && (
+                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-indigo-400/25 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-black text-indigo-200">
+                    <BookOpen className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{scopeNames.subjectName}</span>
+                  </span>
+                )}
+                {scopeNames.className && (
+                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-sky-400/25 bg-sky-500/15 px-2.5 py-1 text-[11px] font-black text-sky-200">
+                    <Users className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{scopeNames.className}</span>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {user?.name && (
-            <p className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-sm text-slate-300">
-              <School className="w-4 h-4 text-indigo-300" />
-              <span className="text-slate-500 text-xs font-bold uppercase tracking-wider">
-                {t("onlineExams.take.candidateLabel")}
+            <p className="inline-flex max-w-full items-center gap-2 rounded-full border border-slate-800 bg-slate-950/60 py-1.5 pl-2.5 pr-3.5 text-[13px] text-slate-300">
+              <School className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+              <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                {t("onlineExams.take.candidateLabel", { defaultValue: "Candidate" })}
               </span>
-              <span className="font-semibold text-slate-100">{user.name}</span>
+              <span className="truncate font-bold text-slate-100">{user.name}</span>
             </p>
           )}
 
-          <IntroFacts
-            duration={introFacts.duration}
-            questionCount={introFacts.count}
-            totalPoints={introFacts.points}
-            maxViolations={maxViolations}
-            proctorLevel={proctorLevel}
-            windowStart={introFacts.start}
-            windowEnd={introFacts.end}
-          />
+          {/* Essential facts only */}
+          <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+            {introChips.map((chip) => (
+              <div
+                key={chip.label}
+                className="rounded-2xl border border-slate-800 bg-slate-950/60 px-2 py-2.5 text-center"
+              >
+                <chip.icon className="mx-auto h-4 w-4 text-indigo-300" />
+                <p className="mt-1 font-dashboard text-base font-black leading-none text-white">
+                  {chip.value}
+                </p>
+                <p className="mt-1 truncate text-[9.5px] font-black uppercase tracking-wider text-slate-500">
+                  {chip.label}
+                </p>
+              </div>
+            ))}
+          </div>
 
-          <SystemCheck
-            screenShareRequired={needsScreenConsent}
-            screenShareReady={screenSharing}
-            screenShareSupported={screenShareSupported}
-          />
-
-          <ExamRulesBlock
-            requireFullscreen={kioskConfig.requireFullscreen}
-            needsScreenConsent={needsScreenConsent}
-            maxViolations={maxViolations}
-          />
-          {instructions && (
-            <div className="text-xs sm:text-sm text-slate-400 border border-slate-800 rounded-2xl p-3 sm:p-4">
-              <RichTextContent value={instructions} className="rich-instructions-dark" />
+          {/* Consent — the only reading required up front */}
+          {!attemptId ? (
+            <div className="space-y-2.5 rounded-2xl border border-slate-800 bg-slate-950/40 p-3.5">
+              <label className="flex cursor-pointer items-start gap-3 text-[13px] leading-relaxed text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={consentChecked}
+                  onChange={(e) => setConsentChecked(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500"
+                />
+                <span>{t("onlineExams.take.consentLabel")}</span>
+              </label>
+              {needsScreenConsent && (
+                <>
+                  <label className="flex cursor-pointer items-start gap-3 text-[13px] leading-relaxed text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={screenShareConsented}
+                      onChange={(e) => setScreenShareConsented(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500"
+                    />
+                    <span>{t("onlineExams.take.screenShareConsentLabel")}</span>
+                  </label>
+                  {!screenShareSupported && (
+                    <p className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[12px] font-bold text-rose-300">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      {t("onlineExams.take.screenShareUnavailable", {
+                        defaultValue:
+                          "Screen sharing is not available in this browser. Use a current version of Chrome or Edge, or contact the invigilator.",
+                      })}
+                    </p>
+                  )}
+                </>
+              )}
             </div>
+          ) : (
+            <p className="flex items-start gap-2 rounded-2xl border border-indigo-500/25 bg-indigo-500/10 px-3.5 py-3 text-[13px] font-semibold leading-relaxed text-indigo-200">
+              <Play className="mt-0.5 h-4 w-4 shrink-0" />
+              {t("onlineExams.take.resumeHint", {
+                defaultValue:
+                  "Your answers are saved on this device and the exam clock is running. Enter fullscreen to resume where you left off.",
+              })}
+            </p>
           )}
-          {!attemptId && (
-            <label className="flex items-start gap-3 text-sm text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={consentChecked}
-                onChange={(e) => setConsentChecked(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-indigo-500"
-              />
-              <span>{t("onlineExams.take.consentLabel")}</span>
-            </label>
-          )}
-          {!attemptId && needsScreenConsent && (
-            <label className="flex items-start gap-3 text-sm text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={screenShareConsented}
-                onChange={(e) => setScreenShareConsented(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-indigo-500"
-              />
-              <span>{t("onlineExams.take.screenShareConsentLabel")}</span>
-            </label>
-          )}
+
+          {/* Primary actions */}
           {retakeEligibility?.eligible && !attemptId && (
             <button
               type="button"
               onClick={beginExam}
-              disabled={!consentChecked || submitting || (needsScreenConsent && (!screenShareConsented || !screenShareSupported))}
-              className="w-full bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl inline-flex items-center justify-center gap-2"
+              disabled={beginDisabled}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-600 py-3.5 text-sm font-black text-white shadow-[0_18px_36px_-16px_rgba(217,119,6,0.9)] transition-all hover:bg-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {retakeEligibility.isFirstAttempt ? (
                 <>
-                  <Play className="w-4 h-4" />
+                  <Play className="h-4 w-4" />
                   {t("onlineExams.take.agreeAndBegin")}
                 </>
               ) : (
                 <>
-                  <RotateCcw className="w-4 h-4" />
+                  <RotateCcw className="h-4 w-4" />
                   {t("onlineExams.take.retakeExam", { attempt: retakeEligibility.nextAttemptNumber })}
                 </>
               )}
@@ -1029,7 +1141,7 @@ export default function TakeOnlineExamPage() {
           {!retakeEligibility?.eligible && !attemptId && (() => {
             const label = retakeReasonLabel(retakeEligibility?.reason);
             return label ? (
-              <p className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+              <p className="rounded-2xl border border-amber-200/30 bg-amber-500/10 px-4 py-3 text-[13px] font-bold text-amber-300">
                 {t(label.key, { defaultValue: label.fallback })}
               </p>
             ) : null;
@@ -1038,10 +1150,10 @@ export default function TakeOnlineExamPage() {
             <button
               type="button"
               onClick={beginExam}
-              disabled={!consentChecked || submitting || (needsScreenConsent && (!screenShareConsented || !screenShareSupported))}
-              className="w-full bg-[#0b1f3b] hover:bg-[#1e3a5f] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl inline-flex items-center justify-center gap-2"
+              disabled={beginDisabled}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1d4ed8] py-3.5 text-sm font-black text-white shadow-[0_18px_40px_-16px_rgba(29,78,216,0.95)] transition-all hover:bg-[#1e40af] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {t("onlineExams.take.agreeAndBegin")}
             </button>
           )}
@@ -1050,12 +1162,53 @@ export default function TakeOnlineExamPage() {
               type="button"
               onClick={beginKiosk}
               disabled={submitting}
-              className="w-full bg-[#0b1f3b] hover:bg-[#1e3a5f] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl inline-flex items-center justify-center gap-2"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1d4ed8] py-3.5 text-sm font-black text-white shadow-[0_18px_40px_-16px_rgba(29,78,216,0.95)] transition-all hover:bg-[#1e40af] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {t("onlineExams.take.enterFullscreen")}
             </button>
           )}
+
+          {/* Everything else stays one tap away, not in the student's face. */}
+          <details className="group rounded-2xl border border-slate-800 bg-slate-950/40">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-[11px] font-black uppercase tracking-[0.14em] text-slate-400 transition-colors hover:text-slate-200 [&::-webkit-details-marker]:hidden">
+              <span className="inline-flex items-center gap-2">
+                <ScrollText className="h-4 w-4" />
+                {instructions
+                  ? t("onlineExams.take.detailsWithInstructions", {
+                      defaultValue: "Instructions, rules & system check",
+                    })
+                  : t("onlineExams.take.rulesTitle")}
+              </span>
+              <ChevronDown className="h-4 w-4 transition-transform duration-200 group-open:rotate-180" />
+            </summary>
+            <div className="space-y-4 border-t border-slate-800 px-4 py-4">
+              {instructions && (
+                <div className="text-[13px] leading-relaxed text-slate-300">
+                  <RichTextContent value={instructions} className="rich-instructions-dark" />
+                </div>
+              )}
+              <IntroFacts
+                duration={introFacts.duration}
+                questionCount={introFacts.count}
+                totalPoints={introFacts.points}
+                maxViolations={maxViolations}
+                proctorLevel={proctorLevel}
+                windowStart={introFacts.start}
+                windowEnd={introFacts.end}
+              />
+              <SystemCheck
+                screenShareRequired={needsScreenConsent}
+                screenShareReady={screenSharing}
+                screenShareSupported={screenShareSupported}
+              />
+              <ExamRulesBlock
+                requireFullscreen={kioskConfig.requireFullscreen}
+                needsScreenConsent={needsScreenConsent}
+                maxViolations={maxViolations}
+              />
+            </div>
+          </details>
         </motion.div>
       </div>
     );
@@ -1292,10 +1445,10 @@ export default function TakeOnlineExamPage() {
                   )}
                   {currentAnswered
                     ? t("onlineExams.take.answerRecorded", {
-                        defaultValue: "Answer saved — continue when ready.",
+                        defaultValue: "Answer saved — use Next or the question grid to move.",
                       })
-                    : t("onlineExams.take.answerToContinue", {
-                        defaultValue: "Answer this question to continue.",
+                    : t("onlineExams.take.answerOptional", {
+                        defaultValue: "Not answered yet — you can move on and return to it later.",
                       })}
                 </p>
                 <p className="hidden text-[11px] font-black uppercase tracking-[0.14em] text-slate-400 sm:block">
@@ -1315,6 +1468,7 @@ export default function TakeOnlineExamPage() {
                 canGoBack={currentIndex > 0}
                 onSkip={() => void skipQuestion()}
                 canSkip={!currentAnswered}
+                freeNavigation
               />
             </div>
           </div>

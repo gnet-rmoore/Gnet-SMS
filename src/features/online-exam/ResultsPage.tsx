@@ -25,6 +25,7 @@ import { useAuthStore } from "../../store/authStore";
 import { onlineExamApi } from "./api";
 import { retakeReasonLabel } from "./retakeReason";
 import { RichContent } from "./RichContent";
+import { dedupeQuestions, orderPreviewQuestions, previewShuffleSeed } from "./previewQuestionOrder";
 import { alertError, alertSuccess, promptAction } from "../../lib/swal";
 import { useTranslation } from "react-i18next";
 
@@ -395,7 +396,18 @@ export default function OnlineExamResultsPage() {
   })();
 
   /* ── Derived analytics ── */
-  const questions: any[] = Array.isArray(data.questions) ? data.questions : [];
+  // The student's own result review uses the same stable per-student order
+  // as the runner, so question numbers match what they answered. Staff and
+  // parents keep the server's canonical order for grading/review.
+  const rawResultQuestions: any[] = Array.isArray(data.questions) ? data.questions : [];
+  const isOwnStudentResult =
+    user?.role === "STUDENT" && (!attempt?.studentId || attempt.studentId === user.id);
+  const questions: any[] = isOwnStudentResult
+    ? orderPreviewQuestions(
+        dedupeQuestions(rawResultQuestions),
+        previewShuffleSeed(user?.id, examId)
+      )
+    : rawResultQuestions;
   const states = questions.map((q) => classifyQuestion(q));
   const countBy = (s: QState) => states.filter((x) => x === s).length;
   const correctCount = countBy("correct");

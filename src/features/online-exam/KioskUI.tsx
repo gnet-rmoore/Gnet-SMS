@@ -1,8 +1,9 @@
 ﻿/**
  * Shared kiosk chrome for the student online exam and the staff demo preview.
  *
- * Forward-only, single-question-at-a-time experience with exam-paper styling
- * cues (navy/white hierarchy) and no backtrack/jump navigation.
+ * Single-question-at-a-time experience with exam-paper styling cues
+ * (navy/white hierarchy). The live student runner uses free back/forth and
+ * palette jumping; the staff preview can stay answer-gated via its own props.
  */
 import React from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -772,7 +773,7 @@ export function IntroFacts({
     });
   }
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+    <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2 sm:grid-cols-3 sm:gap-3">
       {facts.map((f) => (
         <div key={f.label} className="rounded-xl border border-slate-800 bg-slate-950/60 px-2.5 py-2 sm:px-3 sm:py-2.5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{f.label}</p>
@@ -912,6 +913,7 @@ export function ForwardNavButton({
   canGoBack,
   onSkip,
   canSkip,
+  freeNavigation = false,
 }: {
   isLast: boolean;
   canAdvance: boolean;
@@ -924,8 +926,15 @@ export function ForwardNavButton({
   /** Leave this question unanswered after an explicit confirmation. */
   onSkip?: () => void;
   canSkip?: boolean;
+  /**
+   * When true the Next button is always enabled and the separate Skip action
+   * is hidden: students move freely and unanswered items are caught by the
+   * navigator / pre-submit summary.
+   */
+  freeNavigation?: boolean;
 }) {
   const { t } = useTranslation(["pages", "common"]);
+  const nextDisabled = freeNavigation ? submitting : !canAdvance || submitting;
   return (
     <div className="w-full rounded-[22px] border border-slate-200/90 bg-white/95 p-2 shadow-[0_1px_2px_rgb(15,23,42,0.05),0_18px_40px_-24px_rgb(15,23,42,0.5)] backdrop-blur sm:p-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -945,7 +954,7 @@ export function ForwardNavButton({
           ) : null}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {!isLast && onSkip && canSkip ? (
+          {!isLast && !freeNavigation && onSkip && canSkip ? (
             <button
               type="button"
               onClick={onSkip}
@@ -976,7 +985,7 @@ export function ForwardNavButton({
             <button
               type="button"
               onClick={onNext}
-              disabled={!canAdvance}
+              disabled={nextDisabled}
               className="inline-flex h-12 items-center gap-2 rounded-2xl bg-[#0b1f3b] px-5 text-sm font-black text-white shadow-[0_16px_30px_-12px_rgba(22,51,95,0.85)] transition-all hover:bg-[#1e3a5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f3b] focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
             >
               {t("onlineExams.take.nextQuestion", { defaultValue: "Next" })}

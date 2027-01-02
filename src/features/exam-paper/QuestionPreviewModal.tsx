@@ -167,13 +167,26 @@ export function QuestionPreviewModal({
         )}
 
         {q.type === "ESSAY" && (
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
-            <div className="min-h-[7rem] w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-400">
-              Students write their essay response here…
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
+              <div className="min-h-[7rem] w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-400">
+                Students write their essay response here…
+              </div>
+              <p className="mt-2 text-[11px] font-semibold text-slate-400">
+                Essay answers are graded manually after submission.
+              </p>
             </div>
-            <p className="mt-2 text-[11px] font-semibold text-slate-400">
-              Essay answers are graded manually after submission.
-            </p>
+            {q.correctAnswer.trim() ? (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+                <p className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-700">
+                  <CircleCheck className="h-3.5 w-3.5" />
+                  Model answer / marking key
+                </p>
+                <div className="mt-1.5 text-sm font-medium leading-relaxed text-emerald-950">
+                  <RichContent content={q.correctAnswer} />
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
       </div>

@@ -24,7 +24,23 @@ export function formatPaperTitle(
   const subject = String(subjectName || "").replace(/\s+/g, " ").trim();
   if (!subject) return base;
 
-  // Avoid duplicating the subject when the title already starts with it.
-  if (base.toLowerCase().startsWith(subject.toLowerCase())) return base;
+  // Compare on normalized alphanumeric tokens so punctuation / spacing
+  // differences ("Mathematics" vs "Mathematics -") do not defeat the check.
+  const normalize = (value: string) =>
+    value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const baseNorm = normalize(base);
+  const subjectNorm = normalize(subject);
+  if (!subjectNorm) return base;
+
+  // Avoid duplicating the subject when the title already leads with it or
+  // already mentions it anywhere (e.g. "Term 1 Final — Mathematics").
+  if (
+    baseNorm === subjectNorm ||
+    baseNorm.startsWith(`${subjectNorm} `) ||
+    baseNorm.includes(` ${subjectNorm} `) ||
+    baseNorm.endsWith(` ${subjectNorm}`)
+  ) {
+    return base;
+  }
   return `${subject} ${base}`.replace(/\s+/g, " ").trim();
 }

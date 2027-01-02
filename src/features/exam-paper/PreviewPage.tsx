@@ -13,6 +13,8 @@ import {
   type PaperQuestion,
 } from "./ExamPaperDocument";
 import { downloadBlob } from "../../lib/pdf-download";
+import { printPdfBlobInFrame } from "../../lib/printPdfFrame";
+import { alertError } from "../../lib/swal";
 
 function sanitizeFilename(value: string) {
   return (
@@ -22,35 +24,6 @@ function sanitizeFilename(value: string) {
       .replace(/_+/g, "_")
       .replace(/^_+|_+$/g, "") || "Exam_Paper"
   );
-}
-
-/** Print a PDF blob in a hidden iframe so only the document reaches the printer. */
-function printPdfBlobInFrame(blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  frame.style.position = "fixed";
-  frame.style.right = "0";
-  frame.style.bottom = "0";
-  frame.style.width = "0";
-  frame.style.height = "0";
-  frame.style.border = "0";
-  frame.src = url;
-  frame.onload = () => {
-    try {
-      frame.contentWindow?.focus();
-      frame.contentWindow?.print();
-    } catch {
-      // If the embedded frame cannot print, offer the PDF directly.
-      window.open(url, "_blank", "noopener");
-    }
-  };
-  document.body.appendChild(frame);
-  // Keep the frame and blob URL alive through the native print dialog.
-  window.setTimeout(() => {
-    frame.remove();
-    URL.revokeObjectURL(url);
-  }, 120_000);
 }
 
 /** Save a PDF reached by URL, downloading as a blob when CORS allows it. */
@@ -168,9 +141,11 @@ export default function ExamPaperPreviewPage() {
   const examId = (params.get("examId") || "").trim();
   const demoMode = params.get("demo") === "1";
   const autoDownload = params.get("download") === "1";
+  const autoPrint = params.get("print") === "1";
   const { school, user } = useAuthStore();
   const [loading, setLoading] = React.useState(!demoMode);
   const [downloading, setDownloading] = React.useState(false);
+  const [printing, setPrinting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [pdfUrl, setPdfUrl] = React.useState<string | null>(null);
   const [paper, setPaper] = React.useState<any>(demoMode ? buildDemoPaper() : null);
@@ -180,6 +155,7 @@ export default function ExamPaperPreviewPage() {
   const docRef = React.useRef<HTMLDivElement>(null);
   const pdfFrameRef = React.useRef<HTMLIFrameElement | null>(null);
   const autoTriggered = React.useRef(false);
+  const autoPrinted = React.useRef(false);
   const [classrooms, setClassrooms] = React.useState<
     Array<{ id: string; name: string; gradeLevelId?: string | null; parentClassroomId?: string | null }>
   >([]);
@@ -299,41 +275,55 @@ export default function ExamPaperPreviewPage() {
   // papers (an uploaded original with no structured questions) print the
   // PDF already shown in the viewer instead.
   const handlePrint = React.useCallback(async () => {
-    if (docRef.current) {
-      try {
+    if (printing) return;
+    setPrinting(true);
+    try {
+      if (docRef.current) {
+        // Build the same paginated A4 PDF used by Download, then print that
+        // blob in an isolated frame so no app chrome reaches the printer.
         const blob = await buildExamPaperPdfBlob(docRef.current);
-        printPdfBlobInFrame(blob);
-      } catch (err) {
-        console.error("Failed to generate exam paper PDF for printing:", err);
+        printPdfBlobInFrame(blob, { filename: "exam-paper.pdf" });
+        return;
       }
-      return;
-    }
 
-    if (pdfUrl) {
-      // The uploaded PDF is already rendered in the viewer frame; printing
-      // that frame keeps the gesture and avoids an extra download.
-      const viewer = pdfFrameRef.current;
-      if (viewer?.contentWindow) {
+      if (pdfUrl) {
+        // Prefer fetching the uploaded PDF bytes and printing the blob frame:
+        // this reliably prints only the PDF even when the viewer is cross-origin.
         try {
-          viewer.contentWindow.focus();
-          viewer.contentWindow.print();
-          return;
+          const res = await fetch(pdfUrl);
+          if (res.ok) {
+            printPdfBlobInFrame(await res.blob(), { filename: "exam-paper.pdf" });
+            return;
+          }
         } catch {
-          /* cross-origin viewer: fall through to a blob fetch */
+          /* fall through to the embedded viewer / source tab */
         }
-      }
-      try {
-        const res = await fetch(pdfUrl);
-        if (res.ok) {
-          printPdfBlobInFrame(await res.blob());
-          return;
+        const viewer = pdfFrameRef.current;
+        if (viewer?.contentWindow) {
+          try {
+            viewer.contentWindow.focus();
+            viewer.contentWindow.print();
+            return;
+          } catch {
+            /* cross-origin viewer: open the source instead */
+          }
         }
-      } catch {
-        /* fall through to opening the source URL */
+        window.open(pdfUrl, "_blank", "noopener");
+        return;
       }
-      window.open(pdfUrl, "_blank", "noopener");
+
+      await alertError("Nothing to print", "This paper does not have a printable document yet.");
+    } catch (err: any) {
+      console.error("Failed to generate exam paper PDF for printing:", err);
+      await alertError(
+        "Print failed",
+        err?.message || "The paper could not be prepared for printing. Try downloading the PDF instead."
+      );
+    } finally {
+      // Give the print dialog a moment before clearing the busy state.
+      window.setTimeout(() => setPrinting(false), 800);
     }
-  }, [pdfUrl]);
+  }, [pdfUrl, printing]);
 
   React.useEffect(() => {
     if (!autoDownload || loading || error || !paper || autoTriggered.current) return;
@@ -343,6 +333,17 @@ export default function ExamPaperPreviewPage() {
     }, 350);
     return () => window.clearTimeout(t);
   }, [autoDownload, loading, error, paper, handleDownload]);
+
+  // Deep link used by the staff review queue's Print action: open the formatted
+  // paper in its own tab and bring up the print dialog automatically.
+  React.useEffect(() => {
+    if (!autoPrint || loading || error || !paper || autoPrinted.current) return;
+    autoPrinted.current = true;
+    const t = window.setTimeout(() => {
+      void handlePrint();
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [autoPrint, loading, error, paper, handlePrint]);
 
   const backTo = React.useMemo(() => {
     const slug = school?.slug;
@@ -426,9 +427,12 @@ export default function ExamPaperPreviewPage() {
             <button
               type="button"
               onClick={() => void handlePrint()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-sm hover:bg-slate-50"
+              disabled={printing || loading}
+              title="Print only the exam paper (A4)"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold text-sm hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
             >
-              <Printer className="w-4 h-4" /> Print
+              {printing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
+              {printing ? "Preparing…" : "Print"}
             </button>
             <button
               type="button"

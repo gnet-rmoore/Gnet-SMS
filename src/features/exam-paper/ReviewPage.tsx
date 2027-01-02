@@ -15,6 +15,7 @@ import {
   KeyRound,
   Loader2,
   Paperclip,
+  Printer,
   RotateCcw,
   Search,
 } from "lucide-react";
@@ -360,6 +361,7 @@ export default function ExamPaperReviewPage() {
             const examId = pkg.examId || pkg.exam?.id;
             const previewHref = `/${school?.slug}/exam-paper-preview?examId=${encodeURIComponent(examId || "")}`;
             const downloadHref = `${previewHref}&download=1`;
+            const printHref = `${previewHref}&print=1`;
             const preview = previews[pkg.id] || { loading: true };
             const isExpanded = expandedId === pkg.id;
             const ageHours = Number(pkg.submittedAgeHours);
@@ -460,6 +462,15 @@ export default function ExamPaperReviewPage() {
                       title="Download formatted question paper as PDF"
                     >
                       <Download className="w-4 h-4" /> {t("examPaper.review.pdf", { defaultValue: "PDF" })}
+                    </Link>
+                    <Link
+                      to={printHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
+                      title="Open the formatted paper and print only the exam pages"
+                    >
+                      <Printer className="w-4 h-4" /> {t("examPaper.review.print", { defaultValue: "Print" })}
                     </Link>
                     {examId ? (
                       <BulkClassPapersButton

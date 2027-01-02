@@ -77,12 +77,26 @@ function questionTypeLabel(type: PaperQuestion["type"]) {
 }
 
 function fillBlankLines(points: number) {
-  return Math.max(1, Math.min(3, Math.ceil(points || 1)));
+  return Math.max(1, Math.min(2, Math.ceil(points || 1)));
 }
 
 function essayLines(points: number) {
   const p = Math.max(1, Number(points) || 1);
-  return Math.min(22, Math.max(8, p * 2));
+  return Math.min(18, Math.max(6, Math.round(p * 1.8)));
+}
+
+/**
+ * Lay choice options out in as many columns as their text length allows so a
+ * short 4-option MCQ occupies one compact block instead of four tall rows.
+ * Long options stay single-column to avoid cramped, heavily-wrapped cells.
+ */
+function choiceColumns(choices: Array<{ text?: string | null }> | undefined): number {
+  const list = choices || [];
+  if (list.length < 2) return 1;
+  const maxLen = list.reduce((max, c) => Math.max(max, String(c.text || "").length), 0);
+  if (list.length >= 3 && maxLen <= 16) return Math.min(4, list.length);
+  if (maxLen <= 44) return 2;
+  return 1;
 }
 
 function InfoCard({ label, value }: { label: string; value: string }) {
@@ -91,10 +105,10 @@ function InfoCard({ label, value }: { label: string; value: string }) {
       className="ep-info-card"
       style={{
         border: `1px solid ${BORDER}`,
-        borderRadius: 10,
-        padding: "8px 10px",
+        borderRadius: 8,
+        padding: "5px 9px 6px",
         background: "#f8fafc",
-        minHeight: 48,
+        minHeight: 40,
         height: "100%",
         display: "block",
         boxSizing: "border-box",
@@ -102,18 +116,18 @@ function InfoCard({ label, value }: { label: string; value: string }) {
     >
       <div
         style={{
-          fontSize: 10,
+          fontSize: 9,
           fontWeight: 800,
-          letterSpacing: "0.1em",
+          letterSpacing: "0.09em",
           textTransform: "uppercase",
           color: MUTED,
-          marginBottom: 4,
-          lineHeight: "12px",
+          marginBottom: 2,
+          lineHeight: "11px",
         }}
       >
         {label}
       </div>
-      <div style={{ fontSize: 13.5, fontWeight: 700, color: TEXT, lineHeight: "18px" }}>{value}</div>
+      <div style={{ fontSize: 12.5, fontWeight: 700, color: TEXT, lineHeight: "16px" }}>{value}</div>
     </div>
   );
 }
@@ -123,17 +137,20 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
   const marksText = `${points} ${points === 1 ? "mark" : "marks"}`;
   const qNum = index + 1;
 
+  const columns = choiceColumns(q.choices);
+
   return (
     <section
       className="ep-question"
       data-question-index={index}
+      data-question-type={questionTypeLabel(q.type)}
       style={{
         breakInside: "avoid",
         pageBreakInside: "avoid",
-        marginBottom: 12,
+        marginBottom: 8,
         border: `1px solid ${BORDER}`,
-        borderRadius: 10,
-        padding: "10px 14px",
+        borderRadius: 8,
+        padding: "8px 12px 9px",
         background: "#ffffff",
         boxSizing: "border-box",
       }}
@@ -141,49 +158,36 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "28px minmax(0,1fr) auto",
+          gridTemplateColumns: "22px minmax(0,1fr) auto",
           alignItems: "start",
-          columnGap: 10,
-          marginBottom: 8,
+          columnGap: 8,
         }}
       >
         <div
           aria-hidden
           style={{
-            width: 28,
-            height: 28,
-            borderRadius: 7,
+            width: 22,
+            height: 22,
+            borderRadius: 6,
             background: NAVY,
             color: "#fff",
             display: "block",
             textAlign: "center",
-            lineHeight: "28px",
+            lineHeight: "22px",
             fontWeight: 800,
-            fontSize: 13,
+            fontSize: 12,
+            marginTop: 1,
           }}
         >
           {qNum}
         </div>
-        <div style={{ minWidth: 0, paddingTop: 1 }}>
+        <div style={{ minWidth: 0 }}>
           <div
             style={{
-              fontSize: 10,
-              fontWeight: 800,
-              letterSpacing: "0.1em",
-              textTransform: "uppercase",
-              color: MUTED,
-              marginBottom: 4,
-              lineHeight: "12px",
-            }}
-          >
-            Question {qNum} · {questionTypeLabel(q.type)}
-          </div>
-          <div
-            style={{
-              fontSize: 13.5,
-              lineHeight: 1.5,
+              fontSize: 13,
+              lineHeight: 1.45,
               color: TEXT,
-              fontWeight: 500,
+              fontWeight: 600,
               overflowWrap: "anywhere",
             }}
           >
@@ -191,17 +195,18 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
           </div>
         </div>
         <div
+          title={`${questionTypeLabel(q.type)} · ${marksText}`}
           style={{
-            fontSize: 11,
+            fontSize: 10.5,
             fontWeight: 800,
             color: NAVY,
             background: "#e8eef7",
             border: "1px solid #c8d6ea",
             borderRadius: 999,
-            padding: "3px 10px",
+            padding: "2px 8px",
             whiteSpace: "nowrap",
-            lineHeight: "16px",
-            marginTop: 2,
+            lineHeight: "15px",
+            marginTop: 1,
             display: "inline-block",
             textAlign: "center",
             boxSizing: "border-box",
@@ -211,64 +216,60 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
         </div>
       </div>
 
-      <div style={{ marginLeft: 38 }}>
+      <div style={{ marginLeft: 30, marginTop: 5 }}>
         {q.type === "MULTIPLE_CHOICE" && (
-          <div style={{ display: "grid", gap: 4, marginTop: 2 }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              columnGap: 16,
+              rowGap: 1,
+              marginTop: 2,
+            }}
+          >
             {(q.choices && q.choices.length ? q.choices : []).map((c, i) => {
               const label = c.label || String.fromCharCode(65 + i);
               return (
-                <label
+                <div
                   key={c.id || i}
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: "20px 20px minmax(0,1fr)",
-                    alignItems: "start",
-                    columnGap: 8,
-                    padding: "2px 0",
+                    display: "flex",
+                    alignItems: "baseline",
+                    gap: 6,
+                    minWidth: 0,
+                    padding: "1px 0",
+                    breakInside: "avoid",
+                    pageBreakInside: "avoid",
                   }}
                 >
-                  <span style={{ display: "block", lineHeight: 0 }}>
-                    <input
-                      type="radio"
-                      name={`q-${q.id || index}`}
-                      aria-label={`Option ${label}`}
-                      style={{ margin: 0, width: 14, height: 14, accentColor: NAVY, verticalAlign: "top" }}
-                    />
-                  </span>
                   <span
+                    aria-hidden
                     style={{
-                      width: 20,
-                      height: 20,
-                      borderRadius: 999,
-                      border: `1.5px solid ${BORDER_STRONG}`,
-                      display: "block",
-                      textAlign: "center",
-                      lineHeight: "20px",
-                      fontSize: 11,
+                      flexShrink: 0,
+                      fontSize: 12.5,
+                      lineHeight: 1.4,
                       fontWeight: 800,
                       color: NAVY,
-                      boxSizing: "border-box",
                     }}
                   >
-                    {label}
+                    {label}.
                   </span>
                   <span
                     style={{
-                      fontSize: 13,
+                      fontSize: 12.5,
                       lineHeight: 1.4,
                       color: TEXT,
                       minWidth: 0,
                       overflowWrap: "anywhere",
-                      display: "block",
                     }}
                   >
                     <RichContent content={c.text || ""} />
                   </span>
-                </label>
+                </div>
               );
             })}
             {!q.choices?.length && (
-              <div style={{ color: "#94a3b8", fontSize: 13, fontStyle: "italic", padding: "4px 0", lineHeight: "20px" }}>
+              <div style={{ color: "#94a3b8", fontSize: 12.5, fontStyle: "italic", padding: "2px 0", lineHeight: "18px" }}>
                 No options provided.
               </div>
             )}
@@ -276,51 +277,40 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
         )}
 
         {q.type === "TRUE_FALSE" && (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0,1fr))", gap: 8, marginTop: 4 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0,1fr))", columnGap: 16, rowGap: 1, marginTop: 2 }}>
             {["True", "False"].map((label) => (
-              <label
+              <div
                 key={label}
                 style={{
-                  display: "grid",
-                  gridTemplateColumns: "16px minmax(0,1fr)",
-                  alignItems: "start",
-                  columnGap: 8,
-                  padding: "3px 0",
-                  fontSize: 13,
-                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 7,
+                  padding: "1px 0",
+                  fontSize: 12.5,
+                  fontWeight: 700,
                   color: TEXT,
                 }}
               >
-                <span style={{ display: "block", lineHeight: 0 }}>
-                  <input
-                    type="radio"
-                    name={`q-${q.id || index}`}
-                    aria-label={label}
-                    style={{ margin: 0, width: 15, height: 15, accentColor: NAVY, verticalAlign: "top" }}
-                  />
-                </span>
-                <span style={{ lineHeight: "20px", display: "block" }}>{label}</span>
-              </label>
+                <span
+                  aria-hidden
+                  style={{
+                    width: 13,
+                    height: 13,
+                    borderRadius: 999,
+                    border: `1.5px solid ${BORDER_STRONG}`,
+                    flexShrink: 0,
+                    boxSizing: "border-box",
+                  }}
+                />
+                {label}
+              </div>
             ))}
           </div>
         )}
 
         {q.type === "FILL_BLANK" && (
-          <div style={{ marginTop: 6 }}>
-            <div
-              style={{
-                fontSize: 10.5,
-                fontWeight: 800,
-                color: MUTED,
-                marginBottom: 8,
-                textTransform: "uppercase",
-                letterSpacing: "0.08em",
-                lineHeight: "13px",
-              }}
-            >
-              Answer
-            </div>
-            <div style={{ display: "grid", gap: 10 }}>
+          <div style={{ marginTop: 4 }}>
+            <div style={{ display: "grid", gap: 7 }}>
               {Array.from({ length: fillBlankLines(points) }).map((_, i) => (
                 <input
                   key={i}
@@ -330,13 +320,13 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
                   style={{
                     width: "100%",
                     maxWidth: 560,
-                    height: 28,
+                    height: 23,
                     border: "none",
-                    borderBottom: `1.8px solid ${NAVY_SOFT}`,
+                    borderBottom: `1.5px solid ${NAVY_SOFT}`,
                     borderRadius: 0,
-                    padding: "2px 2px",
-                    fontSize: 13,
-                    lineHeight: "20px",
+                    padding: "1px 2px",
+                    fontSize: 12.5,
+                    lineHeight: "18px",
                     color: TEXT,
                     background: "transparent",
                     outline: "none",
@@ -349,35 +339,22 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
         )}
 
         {q.type === "ESSAY" && (
-          <div style={{ marginTop: 6 }}>
-            <div
-              style={{
-                fontSize: 10.5,
-                fontWeight: 800,
-                color: MUTED,
-                marginBottom: 8,
-                textTransform: "uppercase",
-                letterSpacing: "0.08em",
-                lineHeight: "13px",
-              }}
-            >
-              Response
-            </div>
+          <div style={{ marginTop: 4 }}>
             <textarea
               name={`q${qNum}_response`}
               aria-label={`Question ${qNum} response`}
               rows={essayLines(points)}
               style={{
                 width: "100%",
-                minHeight: essayLines(points) * 24 + 12,
+                minHeight: essayLines(points) * 22 + 10,
                 border: `1px solid ${BORDER_STRONG}`,
-                borderRadius: 10,
-                padding: "8px 10px",
-                fontSize: 13,
-                lineHeight: "24px",
+                borderRadius: 8,
+                padding: "6px 10px",
+                fontSize: 12.5,
+                lineHeight: "22px",
                 color: TEXT,
                 backgroundImage:
-                  "repeating-linear-gradient(to bottom, transparent, transparent 23px, #e2e8f0 23px, #e2e8f0 24px)",
+                  "repeating-linear-gradient(to bottom, transparent, transparent 21px, #e2e8f0 21px, #e2e8f0 22px)",
                 backgroundAttachment: "local",
                 resize: "none",
                 outline: "none",
@@ -399,10 +376,10 @@ function HeaderTag({ label, value, strong }: { label: string; value: string; str
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: 6,
+        gap: 5,
         borderRadius: 999,
-        padding: strong ? "5px 14px" : "4px 12px",
-        fontSize: strong ? 12.5 : 11.5,
+        padding: strong ? "4px 12px" : "3px 10px",
+        fontSize: strong ? 12 : 11,
         fontWeight: 800,
         letterSpacing: "0.01em",
         color: strong ? "#ffffff" : NAVY,
@@ -450,26 +427,26 @@ function PaperHeader({
     .filter(Boolean);
 
   return (
-    <header className="ep-header" style={{ marginBottom: 12, breakInside: "avoid", pageBreakInside: "avoid" }}>
+    <header className="ep-header" style={{ marginBottom: 9, breakInside: "avoid", pageBreakInside: "avoid" }}>
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "minmax(0,1fr) minmax(200px, auto)",
+          gridTemplateColumns: "minmax(0,1fr) minmax(190px, auto)",
           alignItems: "start",
-          gap: 16,
-          paddingBottom: 12,
-          borderBottom: `2.5px solid ${NAVY}`,
+          gap: 12,
+          paddingBottom: 9,
+          borderBottom: `2px solid ${NAVY}`,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
           {school.logoUrl ? (
             <img
               src={school.logoUrl}
               alt={school.name ? `${school.name} logo` : "School logo"}
               crossOrigin="anonymous"
               style={{
-                width: 56,
-                height: 56,
+                width: 46,
+                height: 46,
                 objectFit: "contain",
                 objectPosition: "center",
                 flexShrink: 0,
@@ -479,16 +456,16 @@ function PaperHeader({
           ) : (
             <div
               style={{
-                width: 56,
-                height: 56,
-                borderRadius: 10,
+                width: 46,
+                height: 46,
+                borderRadius: 9,
                 background: NAVY,
                 color: "#fff",
                 display: "block",
                 textAlign: "center",
-                lineHeight: "56px",
+                lineHeight: "46px",
                 fontWeight: 800,
-                fontSize: 20,
+                fontSize: 17,
                 flexShrink: 0,
               }}
             >
@@ -496,13 +473,13 @@ function PaperHeader({
             </div>
           )}
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: "-0.015em", color: NAVY, lineHeight: 1.2 }}>
+            <div style={{ fontSize: 15.5, fontWeight: 800, letterSpacing: "-0.015em", color: NAVY, lineHeight: 1.2 }}>
               {school.name || "School"}
             </div>
             {contact.length > 0 && (
-              <div style={{ marginTop: 4, display: "grid", gap: 2 }}>
+              <div style={{ marginTop: 2, display: "grid", gap: 1 }}>
                 {contact.map((line, i) => (
-                  <div key={i} style={{ fontSize: 12, color: MUTED, lineHeight: 1.45, overflowWrap: "anywhere" }}>
+                  <div key={i} style={{ fontSize: 10.5, color: MUTED, lineHeight: 1.35, overflowWrap: "anywhere" }}>
                     {line}
                   </div>
                 ))}
@@ -514,24 +491,24 @@ function PaperHeader({
         <div style={{ textAlign: "right", justifySelf: "end" }}>
           <div
             style={{
-              fontSize: 10.5,
+              fontSize: 9,
               fontWeight: 800,
-              letterSpacing: "0.16em",
+              letterSpacing: "0.15em",
               textTransform: "uppercase",
               color: MUTED,
-              marginBottom: 6,
-              lineHeight: "13px",
+              marginBottom: 3,
+              lineHeight: "12px",
             }}
           >
             Examination Information
           </div>
-          <div style={{ fontSize: 15, fontWeight: 800, color: NAVY, lineHeight: 1.25 }}>Examination Paper</div>
-          <div style={{ marginTop: 6, display: "grid", gap: 3, fontSize: 12, color: MUTED, justifyItems: "end" }}>
-            <div style={{ lineHeight: "16px" }}>
+          <div style={{ fontSize: 13.5, fontWeight: 800, color: NAVY, lineHeight: 1.2 }}>Examination Paper</div>
+          <div style={{ marginTop: 4, display: "grid", gap: 1, fontSize: 11, color: MUTED, justifyItems: "end" }}>
+            <div style={{ lineHeight: "15px" }}>
               <strong style={{ color: TEXT }}>Mode:</strong> {mode}
             </div>
             {pkg?.revision ? (
-              <div style={{ lineHeight: "16px" }}>
+              <div style={{ lineHeight: "15px" }}>
                 <strong style={{ color: TEXT }}>Revision:</strong> {pkg.revision}
               </div>
             ) : null}
@@ -539,18 +516,18 @@ function PaperHeader({
         </div>
       </div>
 
-      <div style={{ marginTop: 14, textAlign: "center" }}>
-        <h1 style={{ margin: 0, fontSize: 24, lineHeight: 1.18, fontWeight: 800, letterSpacing: "-0.02em", color: NAVY }}>
+      <div style={{ marginTop: 9, textAlign: "center" }}>
+        <h1 style={{ margin: 0, fontSize: 20, lineHeight: 1.2, fontWeight: 800, letterSpacing: "-0.02em", color: NAVY }}>
           {displayTitle}
         </h1>
         {(className || subjectName) && (
           <div
             style={{
-              marginTop: 10,
+              marginTop: 7,
               display: "flex",
               flexWrap: "wrap",
               justifyContent: "center",
-              gap: 8,
+              gap: 6,
             }}
           >
             {className ? <HeaderTag label="Class" value={className} /> : null}
@@ -561,10 +538,10 @@ function PaperHeader({
 
       <div
         style={{
-          marginTop: 12,
+          marginTop: 9,
           display: "grid",
           gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-          gap: 8,
+          gap: 6,
           alignItems: "stretch",
         }}
       >
@@ -585,27 +562,27 @@ function InstructionsBlock({ instructions }: { instructions?: string | null }) {
       style={{
         border: "1px solid #c8d6ea",
         background: "#f3f6fb",
-        borderRadius: 10,
-        padding: "10px 12px",
-        marginBottom: 12,
+        borderRadius: 8,
+        padding: "7px 11px 8px",
+        marginBottom: 9,
         breakInside: "avoid",
         pageBreakInside: "avoid",
       }}
     >
       <div
         style={{
-          fontSize: 10,
+          fontSize: 9,
           fontWeight: 800,
           letterSpacing: "0.1em",
           textTransform: "uppercase",
           color: NAVY,
-          marginBottom: 4,
-          lineHeight: "12px",
+          marginBottom: 2,
+          lineHeight: "11px",
         }}
       >
         General Instructions
       </div>
-      <div style={{ fontSize: 13.5, lineHeight: 1.65, color: TEXT }}>
+      <div style={{ fontSize: 12.5, lineHeight: 1.5, color: TEXT }}>
         <RichTextContent value={instructions} className="rich-instructions" />
       </div>
     </div>
@@ -638,7 +615,7 @@ export const ExamPaperDocument = React.forwardRef<
         margin: "0 auto",
         background: "#ffffff",
         color: TEXT,
-        padding: "15mm 15mm 16mm",
+        padding: "12mm 13mm 13mm",
         boxSizing: "border-box",
         fontFamily:
           'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
@@ -670,15 +647,15 @@ export const ExamPaperDocument = React.forwardRef<
         className="ep-footer"
         style={{
           marginTop: "auto",
-          paddingTop: 10,
+          paddingTop: 7,
           borderTop: `1px solid ${BORDER}`,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
           gap: 12,
-          fontSize: 10.5,
+          fontSize: 10,
           color: MUTED,
-          lineHeight: "16px",
+          lineHeight: "15px",
         }}
       >
         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -712,7 +689,7 @@ function createPageShell(
   page.className = "ep-page";
   page.style.width = "210mm";
   page.style.height = "297mm";
-  page.style.padding = "15mm 15mm 14mm";
+  page.style.padding = "12mm 13mm 11mm";
   page.style.boxSizing = "border-box";
   page.style.background = "#ffffff";
   page.style.color = TEXT;
@@ -729,12 +706,12 @@ function createPageShell(
     h.style.gridTemplateColumns = "1fr auto";
     h.style.alignItems = "center";
     h.style.borderBottom = `1.5px solid ${BORDER}`;
-    h.style.paddingBottom = "8px";
-    h.style.marginBottom = "14px";
+    h.style.paddingBottom = "5px";
+    h.style.marginBottom = "9px";
     h.style.columnGap = "12px";
     const left = document.createElement("div");
     left.textContent = school.name || "School";
-    left.style.fontSize = "11.5px";
+    left.style.fontSize = "11px";
     left.style.fontWeight = "700";
     left.style.color = NAVY;
     left.style.lineHeight = "16px";
@@ -744,7 +721,7 @@ function createPageShell(
     left.style.whiteSpace = "nowrap";
     const right = document.createElement("div");
     right.textContent = exam.title || "Examination";
-    right.style.fontSize = "11px";
+    right.style.fontSize = "10.5px";
     right.style.color = MUTED;
     right.style.textAlign = "right";
     right.style.lineHeight = "16px";
@@ -767,15 +744,15 @@ function createPageShell(
   const footer = document.createElement("footer");
   footer.className = "ep-page-footer";
   footer.style.marginTop = "auto";
-  footer.style.paddingTop = "10px";
+  footer.style.paddingTop = "7px";
   footer.style.borderTop = `1px solid ${BORDER}`;
   footer.style.display = "grid";
   footer.style.gridTemplateColumns = "1fr auto";
   footer.style.alignItems = "center";
   footer.style.columnGap = "12px";
-  footer.style.fontSize = "10.5px";
+  footer.style.fontSize = "10px";
   footer.style.color = MUTED;
-  footer.style.lineHeight = "16px";
+  footer.style.lineHeight = "15px";
   const fLeft = document.createElement("span");
   fLeft.textContent = studentName
     ? `${studentName} · ${school.name || "School"} — ${exam.title || "Examination"}`
@@ -824,15 +801,15 @@ export async function buildExamPaperPdfBlob(
   // on-screen review/preview document.
   if (studentName && header) {
     const nameWrap = root.ownerDocument.createElement("div");
-    nameWrap.style.cssText = "text-align:center;margin:16px auto 2px;";
+    nameWrap.style.cssText = "text-align:center;margin:10px auto 2px;";
     const nameLabel = root.ownerDocument.createElement("div");
     nameLabel.textContent = "Student Name";
     nameLabel.style.cssText =
-      "font-size:9.5px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;color:#64748b;";
+      "font-size:9px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;color:#64748b;";
     const nameValue = root.ownerDocument.createElement("div");
     nameValue.textContent = studentName;
     nameValue.style.cssText =
-      "display:inline-block;margin-top:3px;padding:2px 22px 5px;font-size:18px;line-height:1.25;font-weight:800;color:#0b1f3b;border-bottom:2.5px solid #0b1f3b;min-width:240px;";
+      "display:inline-block;margin-top:2px;padding:1px 20px 4px;font-size:17px;line-height:1.25;font-weight:800;color:#0b1f3b;border-bottom:2.5px solid #0b1f3b;min-width:220px;";
     nameWrap.appendChild(nameLabel);
     nameWrap.appendChild(nameValue);
     const titleBlock = header.querySelector("h1")?.parentElement;
