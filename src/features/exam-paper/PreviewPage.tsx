@@ -12,6 +12,7 @@ import {
   downloadExamPaperPdf,
   type PaperQuestion,
 } from "./ExamPaperDocument";
+import { downloadBlob } from "../../lib/pdf-download";
 
 function sanitizeFilename(value: string) {
   return (
@@ -50,6 +51,26 @@ function printPdfBlobInFrame(blob: Blob) {
     frame.remove();
     URL.revokeObjectURL(url);
   }, 120_000);
+}
+
+/** Save a PDF reached by URL, downloading as a blob when CORS allows it. */
+async function downloadPdfUrl(url: string, filename: string) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`PDF download failed: ${res.status}`);
+    downloadBlob(await res.blob(), filename);
+    return;
+  } catch {
+    // Cross-origin / fetch blocked: let the browser handle the URL directly.
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.target = "_blank";
+    anchor.rel = "noopener";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  }
 }
 
 function buildDemoPaper() {
@@ -242,17 +263,35 @@ export default function ExamPaperPreviewPage() {
   }, [examId, demoMode]);
 
   const handleDownload = React.useCallback(async () => {
-    if (!docRef.current) return;
-    setDownloading(true);
-    try {
-      const title = formatPaperTitle(paper?.exam?.title, subjectName) || "Exam_Paper";
-      await downloadExamPaperPdf(docRef.current, `${sanitizeFilename(title)}_Question_Paper.pdf`);
-    } catch (err) {
-      console.error("Failed to generate PDF:", err);
-    } finally {
-      setDownloading(false);
+    const title = formatPaperTitle(paper?.exam?.title, subjectName) || "Exam_Paper";
+    const safeTitle = sanitizeFilename(title);
+
+    // Structured paper: render the formatted, paginated question paper.
+    if (docRef.current) {
+      setDownloading(true);
+      try {
+        await downloadExamPaperPdf(docRef.current, `${safeTitle}_Question_Paper.pdf`);
+      } catch (err) {
+        console.error("Failed to generate PDF:", err);
+      } finally {
+        setDownloading(false);
+      }
+      return;
     }
-  }, [paper, subjectName]);
+
+    // PDF-only paper: no formatted document is mounted, so save the original.
+    if (pdfUrl) {
+      setDownloading(true);
+      try {
+        await downloadPdfUrl(pdfUrl, `${safeTitle}.pdf`);
+      } catch (err) {
+        console.error("Failed to download original PDF:", err);
+        window.open(pdfUrl, "_blank", "noopener");
+      } finally {
+        setDownloading(false);
+      }
+    }
+  }, [paper, subjectName, pdfUrl]);
 
   // Print only the exam paper: build the same paginated A4 PDF used by the
   // download, then print that blob in a hidden iframe so the page chrome
@@ -398,7 +437,11 @@ export default function ExamPaperPreviewPage() {
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-sm hover:bg-indigo-700 disabled:opacity-60"
             >
               {downloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-              {downloading ? "Generating PDF…" : "Download formatted PDF"}
+              {downloading
+                ? "Preparing download…"
+                : pdfUrl
+                  ? "Download original PDF"
+                  : "Download formatted PDF"}
             </button>
           </div>
         </div>
