@@ -905,7 +905,12 @@ export async function buildExamPaperPdfBlob(
       });
     });
 
-    return createPdfBlob({
+    // `return await` is essential here: the `finally` below removes the staging
+    // element that owns every `.ep-page` shell. Returning the promise without
+    // awaiting it would run `finally` (and detach the pages) before
+    // createPdfBlob's async capture measures them, causing
+    // "The document page has no rendered dimensions".
+    return await createPdfBlob({
       kind: "pages",
       elements: built,
       page: { format: "a4", orientation: "portrait" },

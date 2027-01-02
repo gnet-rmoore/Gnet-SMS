@@ -28,6 +28,7 @@ type Room = {
   name: string;
   parentClassroomId?: string | null;
   subjectId?: string | null;
+  gradeLevelId?: string | null;
 };
 
 type Student = { id: string; name: string };
@@ -111,20 +112,48 @@ function studentsFromRows(rows: any[], strictRole: boolean): Student[] {
  * class group, or (when a group is scoped) its child subject rooms.
  */
 async function resolveClassStudents(classId: string, rooms: Room[]): Promise<Student[]> {
-  const roomIds = new Set<string>([classId]);
-  const room = rooms.find((r) => r.id === classId);
-  if (room?.parentClassroomId) roomIds.add(room.parentClassroomId);
+  const room = rooms.find((r) => r.id === classId) || null;
+  const parentId = room?.parentClassroomId || null;
+
+  // First ring: the scoped room, its parent class group, and its child rooms.
+  const coreIds = new Set<string>([classId]);
+  if (parentId) coreIds.add(parentId);
   for (const child of rooms) {
-    if (child.parentClassroomId === classId) roomIds.add(child.id);
+    if (child.parentClassroomId === classId) coreIds.add(child.id);
   }
 
-  const rows: any[] = [];
-  for (const id of roomIds) {
-    rows.push(...(await fetchRawMembers(id)));
+  const collect = async (ids: Set<string>): Promise<any[]> => {
+    const out: any[] = [];
+    for (const id of ids) out.push(...(await fetchRawMembers(id)));
+    return out;
+  };
+
+  let rows = await collect(coreIds);
+  let students = studentsFromRows(rows, true);
+
+  // Second ring (only when the first ring yields no enrolled students): some
+  // schools attach membership to homerooms linked by grade level rather than
+  // parentClassroomId, or to sibling homerooms under the same class group.
+  if (students.length === 0) {
+    const parentRoom = parentId ? rooms.find((r) => r.id === parentId) || null : null;
+    const gradeId = room?.gradeLevelId || parentRoom?.gradeLevelId || null;
+    const extra = new Set<string>();
+    if (gradeId) {
+      for (const r of rooms) {
+        if (r.id === classId || coreIds.has(r.id)) continue;
+        if (r.gradeLevelId === gradeId) extra.add(r.id);
+      }
+    }
+    if (parentId) {
+      for (const r of rooms) {
+        if (r.parentClassroomId === parentId) extra.add(r.id);
+      }
+    }
+    if (extra.size > 0) rows = rows.concat(await collect(extra));
+    students = studentsFromRows(rows, true);
   }
 
-  const strict = studentsFromRows(rows, true);
-  const students = strict.length ? strict : studentsFromRows(rows, false);
+  if (students.length === 0) students = studentsFromRows(rows, false);
   return students.sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -155,11 +184,15 @@ export function BulkClassPapersButton({
   const [currentName, setCurrentName] = React.useState("");
   const [message, setMessage] = React.useState("");
   const [failures, setFailures] = React.useState<string[]>([]);
+  const runningRef = React.useRef(false);
 
   const canRun = Boolean(examId && !disabled);
 
   const start = async () => {
     if (!examId || disabled) return;
+    // Guard against a fast double-click spawning two heavy runs.
+    if (runningRef.current) return;
+    runningRef.current = true;
     setOpen(true);
     setPhase("preparing");
     setMessage("Loading paper and class roster…");
@@ -260,8 +293,12 @@ export function BulkClassPapersButton({
 
       setTotal(students.length);
       setPhase("working");
+      // Let the progress modal paint its working state before heavy captures.
+      await new Promise((r) => window.setTimeout(r, 80));
+
       const zip = createZipWriter();
-      const failed: string[] = [];
+      const failed: Array<{ name: string; reason: string }> = [];
+      let succeeded = 0;
 
       for (let i = 0; i < students.length; i += 1) {
         const student = students[i];
@@ -275,12 +312,43 @@ export function BulkClassPapersButton({
             40
           )}_${safeFilePart(title, 50)}.pdf`;
           zip.addFile(fileName, bytes);
-        } catch (err) {
+          succeeded += 1;
+        } catch (err: any) {
+          const reason = err?.message || String(err);
           console.error("Class paper failed for", student.name, err);
-          failed.push(student.name);
+          failed.push({ name: student.name, reason });
         }
         // Allow the progress UI to paint between heavy captures.
         await new Promise((r) => window.setTimeout(r, 40));
+      }
+
+      // Never download a ZIP that contains zero papers — surface the cause.
+      if (succeeded === 0) {
+        const detail = failed
+          .slice(0, 3)
+          .map((f) => `${f.name}: ${f.reason}`)
+          .join("  |  ");
+        throw new Error(
+          `None of the ${students.length} student PDFs could be generated.${
+            detail ? ` ${detail}` : ""
+          }`
+        );
+      }
+
+      if (failed.length > 0) {
+        try {
+          zip.addFile(
+            "errors.txt",
+            new TextEncoder().encode(
+              [
+                `${failed.length} of ${students.length} papers failed:`,
+                ...failed.map((f) => `- ${f.name}: ${f.reason}`),
+              ].join("\n")
+            )
+          );
+        } catch {
+          /* errors.txt is best-effort */
+        }
       }
 
       setMessage("Packaging ZIP…");
@@ -292,18 +360,19 @@ export function BulkClassPapersButton({
       )}_${safeFilePart(title, 50)}_Class_Set.zip`;
       downloadBlob(new Blob([zipBytes as BlobPart], { type: "application/zip" }), zipName);
 
-      setFailures(failed);
+      setFailures(failed.map((f) => f.name));
       setPhase("done");
       setMessage(
         failed.length
-          ? `Downloaded ${students.length - failed.length} of ${students.length} papers. ${failed.length} failed.`
-          : `Downloaded ${students.length} personalized papers in one ZIP.`
+          ? `Downloaded ${succeeded} of ${students.length} papers. ${failed.length} failed (see errors.txt in the ZIP).`
+          : `Downloaded ${succeeded} personalized papers in one ZIP.`
       );
     } catch (err: any) {
       console.error("Bulk class papers failed", err);
       setMessage(err?.message || "Bulk download failed.");
       setPhase("error");
     } finally {
+      runningRef.current = false;
       // Give the browser a tick to start the download before tearing down.
       await new Promise((r) => window.setTimeout(r, 200));
       try {
@@ -326,7 +395,7 @@ export function BulkClassPapersButton({
       <button
         type="button"
         onClick={() => void start()}
-        disabled={!canRun}
+        disabled={!canRun || open}
         title="Download a ZIP with one named PDF per student in this paper's class"
         className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
       >
