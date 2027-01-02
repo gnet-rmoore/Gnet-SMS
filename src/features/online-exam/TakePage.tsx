@@ -1038,7 +1038,7 @@ export default function TakeOnlineExamPage() {
               type="button"
               onClick={beginExam}
               disabled={!consentChecked || submitting || (needsScreenConsent && (!screenShareConsented || !screenShareSupported))}
-              className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl inline-flex items-center justify-center gap-2"
+              className="w-full bg-[#0b1f3b] hover:bg-[#1e3a5f] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl inline-flex items-center justify-center gap-2"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               {t("onlineExams.take.agreeAndBegin")}
@@ -1049,7 +1049,7 @@ export default function TakeOnlineExamPage() {
               type="button"
               onClick={beginKiosk}
               disabled={submitting}
-              className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl inline-flex items-center justify-center gap-2"
+              className="w-full bg-[#0b1f3b] hover:bg-[#1e3a5f] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl inline-flex items-center justify-center gap-2"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               {t("onlineExams.take.enterFullscreen")}
@@ -1069,7 +1069,7 @@ export default function TakeOnlineExamPage() {
               <SchoolLogo url={school?.logoUrl} size="sm" />
             </div>
             <div className="min-w-0">
-              <p className="hidden truncate text-[10px] font-black uppercase tracking-[0.16em] text-[#2f66c4] sm:block">{school?.name}</p>
+              <p className="hidden truncate text-[10px] font-black uppercase tracking-[0.16em] text-[#0b1f3b] sm:block">{school?.name}</p>
               <p className="truncate text-sm font-black tracking-tight text-slate-900 sm:text-base">{examTitle}</p>
               <div className="mt-0.5"><ViolationShield count={violationCount} max={maxViolations} /></div>
             </div>
@@ -1098,7 +1098,7 @@ export default function TakeOnlineExamPage() {
               onClick={() => void enterFullscreen()}
               title={t("onlineExams.take.enterFullscreen")}
               aria-label={t("onlineExams.take.enterFullscreen")}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-all hover:border-[#9db9e4] hover:bg-[#f4f8ff] hover:text-[#1e3a5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4]/50 active:scale-95"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-all hover:border-slate-300 hover:bg-slate-50 hover:text-[#1e3a5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f3b]/50 active:scale-95"
             >
               <Maximize className="h-[18px] w-[18px]" />
             </button>
@@ -1107,7 +1107,7 @@ export default function TakeOnlineExamPage() {
               onClick={() => setReviewOpen(true)}
               disabled={submitting}
               aria-label={t("common:submit")}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-b from-[#2456a6] to-[#16335f] px-3 text-sm font-black text-white shadow-[0_14px_26px_-12px_rgba(22,51,95,0.9)] transition-all hover:from-[#2b63bd] hover:to-[#1b3d70] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4] focus-visible:ring-offset-2 active:scale-[0.97] disabled:opacity-60 sm:px-5"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0b1f3b] px-3 text-sm font-black text-white shadow-[0_14px_26px_-12px_rgba(22,51,95,0.9)] transition-all hover:bg-[#1e3a5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f3b] focus-visible:ring-offset-2 active:scale-[0.97] disabled:opacity-60 sm:px-5"
             >
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               <span className="hidden sm:inline">{t("common:submit")}</span>
@@ -1150,15 +1150,15 @@ export default function TakeOnlineExamPage() {
                   transition={{ duration: 0.2, ease: "easeOut" }}
                   className="relative overflow-hidden rounded-[26px] border border-slate-200/90 bg-white shadow-[0_1px_2px_rgb(15,23,42,0.05),0_30px_64px_-34px_rgb(15,23,42,0.5)]"
                 >
-                  <div className="h-1.5 w-full bg-gradient-to-r from-[#0b1f3b] via-[#2f66c4] to-[#8ab6f2]" />
+                  <div className="h-1.5 w-full bg-[#0b1f3b]" />
                   <div className="p-5 sm:p-8">
                     <div className="flex items-start gap-3.5 sm:gap-4">
-                      <div className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2f66c4] to-[#0b1f3b] text-base font-black text-white shadow-[0_14px_24px_-10px_rgba(11,31,59,0.95)] sm:h-12 sm:w-12 sm:text-lg">
+                      <div className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#0b1f3b] text-base font-black text-white shadow-[0_14px_24px_-10px_rgba(11,31,59,0.95)] sm:h-12 sm:w-12 sm:text-lg">
                         {currentIndex + 1}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center rounded-full bg-[#eef4ff] px-2.5 py-1 text-[10.5px] font-black uppercase tracking-[0.1em] text-[#1e3a5f] ring-1 ring-inset ring-[#cdddf3]">
+                          <span className="inline-flex items-center rounded-full bg-[#e8eef7] px-2.5 py-1 text-[10.5px] font-black uppercase tracking-[0.1em] text-[#1e3a5f] ring-1 ring-inset ring-[#c8d6ea]">
                             {questionTypeLabel(currentQuestion.type, t)}
                           </span>
                           <span className="inline-flex items-center rounded-full bg-slate-900 px-2.5 py-1 text-[10.5px] font-black uppercase tracking-[0.08em] text-white">
@@ -1204,10 +1204,10 @@ export default function TakeOnlineExamPage() {
                         return (
                           <label
                             key={c.id}
-                            className={`group relative flex cursor-pointer items-start gap-3 rounded-2xl border-2 px-3 py-3 transition-all duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#2f66c4]/60 has-[:focus-visible]:ring-offset-1 sm:gap-3.5 sm:px-4 sm:py-3.5 ${
+                            className={`group relative flex cursor-pointer items-start gap-3 rounded-2xl border-2 px-3 py-3 transition-all duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#0b1f3b]/60 has-[:focus-visible]:ring-offset-1 sm:gap-3.5 sm:px-4 sm:py-3.5 ${
                               selected
-                                ? "border-[#2f66c4] bg-gradient-to-r from-[#eef4ff] to-[#f8fbff] shadow-[0_16px_34px_-20px_rgba(37,99,235,0.8)]"
-                                : "border-slate-200 bg-white hover:-translate-y-px hover:border-[#9db9e4] hover:bg-[#f7faff]"
+                                ? "border-[#0b1f3b] bg-[#eef4fb] shadow-[0_16px_34px_-22px_rgba(11,31,59,0.55)]"
+                                : "border-slate-200 bg-white hover:-translate-y-px hover:border-slate-300 hover:bg-slate-50"
                             }`}
                           >
                             <input
@@ -1223,7 +1223,7 @@ export default function TakeOnlineExamPage() {
                             <span
                               className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-[13px] font-black transition-all ${
                                 selected
-                                  ? "border-[#16335f] bg-gradient-to-br from-[#2f66c4] to-[#16335f] text-white shadow-[0_8px_16px_-8px_rgba(22,51,95,0.95)]"
+                                  ? "border-[#0b1f3b] bg-[#0b1f3b] text-white shadow-[0_8px_16px_-8px_rgba(22,51,95,0.95)]"
                                   : "border-slate-300 bg-white text-slate-600 group-hover:border-[#7fa3d8] group-hover:text-[#1e3a5f]"
                               }`}
                             >
@@ -1235,7 +1235,7 @@ export default function TakeOnlineExamPage() {
                             <span
                               className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-all ${
                                 selected
-                                  ? "border-[#1d4ed8] bg-[#1d4ed8] text-white"
+                                  ? "border-[#0b1f3b] bg-[#0b1f3b] text-white"
                                   : "border-slate-300 text-transparent group-hover:border-[#9db9e4]"
                               }`}
                             >
@@ -1262,7 +1262,7 @@ export default function TakeOnlineExamPage() {
                           setAnswers((prev) => ({ ...prev, [currentQuestion.id]: { textAnswer: e.target.value } }));
                           try { dirtyRef.current.add(currentQuestion.id); } catch {}
                         }}
-                        className="w-full max-w-xl rounded-2xl border-2 border-slate-200 bg-slate-50/70 px-4 py-3 text-[15.5px] font-semibold text-slate-900 transition-all placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-[#2f66c4] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#2f66c4]/15"
+                        className="w-full max-w-xl rounded-2xl border-2 border-slate-200 bg-slate-50/70 px-4 py-3 text-[15.5px] font-semibold text-slate-900 transition-all placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-[#0b1f3b] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#0b1f3b]/15"
                         placeholder={t("onlineExams.take.typeAnswerPlaceholder", { defaultValue: "Type your answer here…" })}
                         autoComplete="off"
                         spellCheck={false}
@@ -1289,7 +1289,7 @@ export default function TakeOnlineExamPage() {
                           try { dirtyRef.current.add(currentQuestion.id); } catch {}
                         }}
                         rows={Math.min(16, Math.max(7, (Number(currentQuestion.points) || 1) * 2))}
-                        className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50/70 px-4 py-3.5 text-[15px] leading-7 text-slate-900 transition-all placeholder:text-slate-400 hover:border-slate-300 focus:border-[#2f66c4] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#2f66c4]/15"
+                        className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50/70 px-4 py-3.5 text-[15px] leading-7 text-slate-900 transition-all placeholder:text-slate-400 hover:border-slate-300 focus:border-[#0b1f3b] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#0b1f3b]/15"
                         placeholder={t("onlineExams.take.writeAnswer", { defaultValue: "Write your answer here…" })}
                       />
                       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -1297,7 +1297,7 @@ export default function TakeOnlineExamPage() {
                           type="button"
                           onClick={() => setSketchOpen(true)}
                           title={t("onlineExams.take.roughWorkHint")}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black text-slate-600 transition-all hover:border-[#9db9e4] hover:bg-[#f4f8ff] hover:text-[#1e3a5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4]/50 active:scale-95"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black text-slate-600 transition-all hover:border-slate-300 hover:bg-slate-50 hover:text-[#1e3a5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f3b]/50 active:scale-95"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           {t("onlineExams.take.roughWork")}

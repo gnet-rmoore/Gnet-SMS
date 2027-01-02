@@ -81,7 +81,7 @@ export function QuestionProgress({
     <div className="rounded-[22px] border border-slate-200/90 bg-white/95 px-4 py-3.5 shadow-[0_1px_2px_rgb(15,23,42,0.05),0_16px_38px_-24px_rgb(15,23,42,0.4)] backdrop-blur sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2f66c4] to-[#0b1f3b] text-white shadow-[0_12px_20px_-10px_rgba(11,31,59,0.9)]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0b1f3b] text-white shadow-[0_12px_20px_-10px_rgba(11,31,59,0.9)]">
             <ListChecks className="h-5 w-5" />
           </div>
           <div className="min-w-0">
@@ -105,7 +105,7 @@ export function QuestionProgress({
             type="button"
             onClick={onOpenNavigator}
             aria-haspopup="dialog"
-            className="inline-flex items-center gap-2 rounded-xl border border-[#cdddf3] bg-[#eef4ff] px-3.5 py-2 text-xs font-black text-[#1e3a5f] transition-all hover:border-[#9db9e4] hover:bg-[#e2ecfd] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4]/50 active:scale-95 lg:hidden"
+            className="inline-flex items-center gap-2 rounded-xl border border-[#c8d6ea] bg-[#e8eef7] px-3.5 py-2 text-xs font-black text-[#1e3a5f] transition-all hover:border-[#9db9e4] hover:bg-[#dde7f4] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f3b]/50 active:scale-95 lg:hidden"
           >
             <LayoutGrid className="h-4 w-4" />
             {t("onlineExams.take.questionNav", { defaultValue: "Questions" })}
@@ -117,7 +117,7 @@ export function QuestionProgress({
       </div>
       <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
         <motion.div
-          className="h-full rounded-full bg-gradient-to-r from-[#2b5cb0] via-[#2f66c4] to-emerald-500"
+          className="h-full rounded-full bg-[#0b1f3b]"
           initial={false}
           animate={{ width: `${pct}%` }}
           transition={{ duration: 0.45, ease: "easeOut" }}
@@ -125,7 +125,7 @@ export function QuestionProgress({
       </div>
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <p className="inline-flex min-w-0 items-start gap-1.5 text-[11.5px] font-semibold leading-snug text-slate-500">
-          <Info className="mt-px h-3.5 w-3.5 shrink-0 text-[#2f66c4]" />
+          <Info className="mt-px h-3.5 w-3.5 shrink-0 text-[#0b1f3b]" />
           {freeNavigation
             ? t("onlineExams.take.navFreedomHint", {
                 defaultValue:
@@ -179,10 +179,10 @@ export function QuestionPaletteGrid({
         const current = i === currentIndex;
         const isFlagged = Boolean(flagged?.[q.id]);
         const stateClasses = current
-          ? "bg-gradient-to-b from-[#2f66c4] to-[#1e3a5f] text-white ring-2 ring-[#1e3a5f]/25 shadow-[0_10px_18px_-8px_rgba(30,58,95,0.85)]"
+          ? "bg-[#0b1f3b] text-white ring-2 ring-[#1e3a5f]/25 shadow-[0_10px_18px_-8px_rgba(30,58,95,0.85)]"
           : answered
             ? "border border-emerald-200 bg-emerald-50 text-emerald-700 hover:-translate-y-0.5 hover:bg-emerald-100 hover:shadow-[0_10px_18px_-10px_rgba(5,150,105,0.8)]"
-            : "border border-slate-200 bg-white text-slate-600 hover:-translate-y-0.5 hover:border-[#9db9e4] hover:bg-[#f4f8ff] hover:text-[#1e3a5f]";
+            : "border border-slate-200 bg-white text-slate-600 hover:-translate-y-0.5 hover:border-[#9db9e4] hover:bg-[#eef4fb] hover:text-[#1e3a5f]";
         return (
           <button
             key={q.id || i}
@@ -193,7 +193,7 @@ export function QuestionPaletteGrid({
               defaultValue: "Go to question {{n}}",
               n: i + 1,
             })}
-            className={`relative flex h-10 w-10 items-center justify-center rounded-xl text-sm font-black transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4] focus-visible:ring-offset-1 active:scale-90 ${stateClasses}`}
+            className={`relative flex h-10 w-10 items-center justify-center rounded-xl text-sm font-black transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f3b] focus-visible:ring-offset-1 active:scale-90 ${stateClasses}`}
           >
             {i + 1}
             {isFlagged ? (
@@ -211,7 +211,7 @@ export function QuestionPaletteLegend() {
   const items: { label: string; swatch: string; dot?: boolean }[] = [
     {
       label: t("onlineExams.take.legendCurrent", { defaultValue: "Current" }),
-      swatch: "bg-gradient-to-b from-[#2f66c4] to-[#1e3a5f] border-transparent",
+      swatch: "bg-[#0b1f3b] border-transparent",
     },
     {
       label: t("onlineExams.take.legendAnswered", { defaultValue: "Answered" }),
@@ -259,7 +259,7 @@ export function QuestionNavigator({
   const pct = total ? Math.round((answered / total) * 100) : 0;
   return (
     <div className="overflow-hidden rounded-[24px] border border-slate-200/90 bg-white shadow-[0_1px_2px_rgb(15,23,42,0.05),0_24px_50px_-28px_rgb(15,23,42,0.45)]">
-      <div className="bg-gradient-to-br from-[#0b1f3b] via-[#16335f] to-[#1e3a5f] px-5 py-4 text-white">
+      <div className="bg-[#0b1f3b] px-5 py-4 text-white">
         <div className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15">
             <LayoutGrid className="h-[18px] w-[18px]" />
@@ -287,7 +287,7 @@ export function QuestionNavigator({
           </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
             <motion.div
-              className="h-full rounded-full bg-gradient-to-r from-emerald-300 to-emerald-400"
+              className="h-full rounded-full bg-emerald-400"
               initial={false}
               animate={{ width: `${pct}%` }}
               transition={{ duration: 0.45, ease: "easeOut" }}
@@ -316,7 +316,7 @@ export function QuestionNavigator({
         <button
           type="button"
           onClick={onReview}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-[#2456a6] to-[#16335f] px-5 py-3 text-sm font-black text-white shadow-[0_14px_28px_-12px_rgba(22,51,95,0.8)] transition-all hover:from-[#2b63bd] hover:to-[#1b3d70] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4] focus-visible:ring-offset-2 active:scale-[0.98]"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0b1f3b] px-5 py-3 text-sm font-black text-white shadow-[0_14px_28px_-12px_rgba(22,51,95,0.8)] transition-all hover:bg-[#1e3a5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f3b] focus-visible:ring-offset-2 active:scale-[0.98]"
         >
           <ListChecks className="h-[18px] w-[18px]" />
           {t("onlineExams.take.reviewSubmit", { defaultValue: "Review & submit" })}
@@ -374,7 +374,7 @@ export function QuestionNavigatorSheet({
                 type="button"
                 onClick={onClose}
                 aria-label={t("common:close", { defaultValue: "Close" })}
-                className="shrink-0 rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4]"
+                className="shrink-0 rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f3b]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -396,7 +396,7 @@ export function QuestionNavigatorSheet({
                   onClose();
                   nav.onReview?.();
                 }}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-[#2456a6] to-[#16335f] px-5 py-3 text-sm font-black text-white shadow-[0_14px_28px_-12px_rgba(22,51,95,0.8)] transition-all hover:from-[#2b63bd] hover:to-[#1b3d70] active:scale-[0.98]"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0b1f3b] px-5 py-3 text-sm font-black text-white shadow-[0_14px_28px_-12px_rgba(22,51,95,0.8)] transition-all hover:bg-[#1e3a5f] active:scale-[0.98]"
               >
                 <ListChecks className="h-[18px] w-[18px]" />
                 {t("onlineExams.take.reviewSubmit", { defaultValue: "Review & submit" })}
@@ -573,9 +573,9 @@ export function SubmitSummarySheet({
             className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border border-slate-200 bg-white shadow-2xl sm:rounded-[28px]"
           >
             {/* Header */}
-            <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-[#0b1f3b] via-[#16335f] to-[#1e3a5f] px-6 py-5 text-white sm:px-7">
+            <div className="relative shrink-0 overflow-hidden bg-[#0b1f3b] px-6 py-5 text-white sm:px-7">
               <div
-                className="pointer-events-none absolute -right-10 -top-14 h-44 w-44 rounded-full bg-[#3b82f6]/25 blur-2xl"
+                className="pointer-events-none absolute -right-10 -top-14 h-44 w-44 rounded-full bg-white/10 blur-2xl"
                 aria-hidden
               />
               <div className="relative flex items-start justify-between gap-4">
@@ -608,7 +608,7 @@ export function SubmitSummarySheet({
                 </div>
                 <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white/15">
                   <motion.div
-                    className="h-full rounded-full bg-gradient-to-r from-emerald-300 to-emerald-400"
+                    className="h-full rounded-full bg-emerald-400"
                     initial={false}
                     animate={{ width: `${pct}%` }}
                     transition={{ duration: 0.45, ease: "easeOut" }}
@@ -935,7 +935,7 @@ export function ForwardNavButton({
               type="button"
               onClick={onBack}
               disabled={!canGoBack || submitting}
-              className="inline-flex h-12 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 text-sm font-black text-slate-600 transition-all hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4]/50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 sm:px-4"
+              className="inline-flex h-12 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 text-sm font-black text-slate-600 transition-all hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f3b]/50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 sm:px-4"
             >
               <ArrowLeft className="h-4 w-4 shrink-0" />
               <span className="hidden sm:inline">
@@ -977,7 +977,7 @@ export function ForwardNavButton({
               type="button"
               onClick={onNext}
               disabled={!canAdvance}
-              className="inline-flex h-12 items-center gap-2 rounded-2xl bg-gradient-to-b from-[#2456a6] to-[#16335f] px-5 text-sm font-black text-white shadow-[0_16px_30px_-12px_rgba(22,51,95,0.85)] transition-all hover:from-[#2b63bd] hover:to-[#1b3d70] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4] focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
+              className="inline-flex h-12 items-center gap-2 rounded-2xl bg-[#0b1f3b] px-5 text-sm font-black text-white shadow-[0_16px_30px_-12px_rgba(22,51,95,0.85)] transition-all hover:bg-[#1e3a5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0b1f3b] focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:px-7"
             >
               {t("onlineExams.take.nextQuestion", { defaultValue: "Next" })}
               <ArrowRight className="h-4 w-4" />
