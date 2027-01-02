@@ -112,7 +112,7 @@
     "test:student-template": "tsx tests/student-import-template-bundle.test.ts",
     "test:import-templates": "tsx tests/import-template-dropdowns.test.ts",
     "test:parent-multi-student": "tsx tests/parent-multi-student.test.ts",
-    "test:online-exam": "tsx tests/online-exam-scoring.test.ts && tsx tests/online-exam-gradebook.test.ts && tsx tests/online-exam-kiosk.test.ts && tsx tests/online-exam-screen.test.ts && tsx tests/live-exam-events.test.ts && tsx tests/math-equation.test.ts",
+    "test:online-exam": "tsx tests/online-exam-scoring.test.ts && tsx tests/online-exam-gradebook.test.ts && tsx tests/online-exam-kiosk.test.ts && tsx tests/online-exam-screen.test.ts && tsx tests/live-exam-events.test.ts && tsx tests/math-equation.test.ts && tsx tests/preview-question-order.test.ts",
     "test:clamav": "tsx tests/clamav.test.ts",
     "test:exam-paper": "tsx tests/exam-paper-rules.test.ts && tsx tests/exam-token-shape.test.ts && tsx tests/question-archive.test.ts && tsx tests/revision-retention.test.ts && tsx tests/paper-notices.test.ts",
     "test:exam-token-shape": "tsx tests/exam-token-shape.test.ts",
