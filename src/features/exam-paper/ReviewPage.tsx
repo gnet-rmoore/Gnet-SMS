@@ -21,6 +21,9 @@ import {
 import { useAuthStore } from "../../store/authStore";
 import { examPaperApi } from "./api";
 import { BulkClassPapersButton } from "./BulkClassPapersButton";
+import { QuestionPreviewModal } from "./QuestionPreviewModal";
+import { toPreviewQuestion } from "./questionPreviewAdapter";
+import type { DraftQuestion } from "../online-exam/types";
 import { PageToast, usePageToast } from "../academics-shared/PageToast";
 import { alertError, showSwal, showValidationMessage } from "../../lib/swal";
 import { downloadPdf } from "../../lib/pdf-download";
@@ -70,6 +73,15 @@ export default function ExamPaperReviewPage() {
   const [queryDraft, setQueryDraft] = React.useState("");
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
   const [previews, setPreviews] = React.useState<Record<string, PreviewState>>({});
+  /** Per-question student-view preview (with the answer key revealed). */
+  const [questionPreview, setQuestionPreview] = React.useState<{
+    question: DraftQuestion;
+    index: number;
+  } | null>(null);
+
+  const openQuestionPreview = (question: any, index: number) => {
+    setQuestionPreview({ question: toPreviewQuestion(question), index });
+  };
 
   const load = React.useCallback(async () => {
     if (!school?.id) return;
@@ -541,18 +553,41 @@ export default function ExamPaperReviewPage() {
                             {(preview.questions || []).map((question: any, index: number) => (
                               <li
                                 key={question.id || index}
-                                className="rounded-xl border border-slate-200 bg-white px-4 py-3"
+                                className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 transition-colors hover:border-indigo-200"
                               >
                                 <div className="flex items-start justify-between gap-3">
-                                  <p className="text-sm text-slate-800 whitespace-pre-wrap">
-                                    <span className="font-mono font-bold mr-2">
+                                  <p className="min-w-0 flex-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
+                                    <span className="mr-2 font-mono font-bold text-indigo-500">
                                       {index + 1}.
                                     </span>
                                     {String(question.prompt || "").slice(0, 800)}
                                   </p>
-                                  <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                                    {question.type} · {question.points} pt
-                                  </span>
+                                  <div className="flex shrink-0 items-center gap-2">
+                                    <span className="hidden text-[11px] font-bold uppercase tracking-wider text-slate-400 lg:inline">
+                                      {question.type} · {question.points} pt
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => openQuestionPreview(question, index)}
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 transition-all hover:border-indigo-300 hover:bg-indigo-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 active:scale-95"
+                                      title={t("examPaper.review.previewQuestionTitle", {
+                                        defaultValue:
+                                          "Preview this question as students see it, with the answer key",
+                                      })}
+                                      aria-label={t("examPaper.review.previewQuestionAria", {
+                                        defaultValue:
+                                          "Preview question {{n}} with the correct answer",
+                                        n: index + 1,
+                                      })}
+                                    >
+                                      <Eye className="h-3.5 w-3.5" />
+                                      <span className="hidden sm:inline">
+                                        {t("examPaper.review.previewQuestion", {
+                                          defaultValue: "Preview",
+                                        })}
+                                      </span>
+                                    </button>
+                                  </div>
                                 </div>
                                 {Array.isArray(question.choices) && question.choices.length > 0 && (
                                   <ul className="mt-2 space-y-1 text-sm text-slate-600">
@@ -662,6 +697,13 @@ export default function ExamPaperReviewPage() {
           </button>
         </div>
       </div>
+
+      <QuestionPreviewModal
+        open={Boolean(questionPreview)}
+        question={questionPreview?.question ?? null}
+        index={questionPreview?.index}
+        onClose={() => setQuestionPreview(null)}
+      />
     </div>
   );
 }

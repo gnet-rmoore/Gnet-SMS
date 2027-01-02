@@ -1,13 +1,15 @@
 import React from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Send, Loader2, RotateCcw, Play, School, Pencil, ShieldCheck, Maximize, AlertTriangle } from "lucide-react";
+import { Send, Loader2, RotateCcw, Play, School, Pencil, ShieldCheck, Maximize, AlertTriangle, Flag, Check, CircleCheck } from "lucide-react";
 import { onlineExamApi, type KioskConfig, type ProctorLevel } from "./api";
 import { retakeReasonLabel } from "./retakeReason";
 import {
   ExamRulesBlock,
   IntroFacts,
   QuestionProgress,
+  QuestionNavigator,
+  QuestionNavigatorSheet,
   SubmitSummarySheet,
   ForwardNavButton,
   SaveIndicator,
@@ -125,6 +127,12 @@ export default function TakeOnlineExamPage() {
   const [offline, setOffline] = React.useState(false);
   const [reviewOpen, setReviewOpen] = React.useState(false);
   const [sketchOpen, setSketchOpen] = React.useState(false);
+  /** Mobile question-palette sheet. */
+  const [navOpen, setNavOpen] = React.useState(false);
+  /** Locally flagged questions for review before submit (not persisted). */
+  const [flagged, setFlagged] = React.useState<Record<string, boolean>>({});
+  /** Stable anchor used to scroll the active question below the sticky header. */
+  const questionAnchorRef = React.useRef<HTMLDivElement | null>(null);
   /** Answers edited but not yet accepted by the server (U-07). */
   const [unsavedCount, setUnsavedCount] = React.useState(0);
   const [totalMs, setTotalMs] = React.useState(0);
@@ -861,6 +869,33 @@ export default function TakeOnlineExamPage() {
 
   const goPreviousQuestion = () => setCurrentIndex((i) => Math.max(0, i - 1));
 
+  /** Free navigation via the question palette (answers are keyed by id). */
+  const jumpToQuestion = (index: number) => {
+    const next = Math.max(0, Math.min(index, questions.length - 1));
+    setCurrentIndex(next);
+    setMaxReachedIndex((m) => Math.max(m, next));
+    setNavOpen(false);
+  };
+
+  const toggleFlag = (questionId: string) =>
+    setFlagged((prev) => ({ ...prev, [questionId]: !prev[questionId] }));
+
+  // Keep the active question just below the sticky header when navigating,
+  // including palette jumps. The anchor is stable (not the keyed card).
+  React.useEffect(() => {
+    if (!started) return;
+    const el = questionAnchorRef.current;
+    if (!el) return;
+    const reduce =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const id = window.setTimeout(() => {
+      el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    }, 70);
+    return () => window.clearTimeout(id);
+  }, [currentIndex, started]);
+
   /** Leave a question unanswered, but only after an explicit confirmation. */
   const skipQuestion = async () => {
     const ok = await confirmAction({
@@ -1026,16 +1061,16 @@ export default function TakeOnlineExamPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f1f5f9] select-none">
-      <div className="sticky top-0 z-20 border-b-2 border-[#0b1f3b] bg-white/95 backdrop-blur shadow-sm">
-        <div className="max-w-4xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="shrink-0 rounded-xl overflow-hidden bg-white p-1 border border-slate-200">
+    <div className="exam-runner min-h-screen select-none bg-[#eef2f8]">
+      <div className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <div className="shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1 shadow-[0_6px_16px_-10px_rgb(15,23,42,0.5)]">
               <SchoolLogo url={school?.logoUrl} size="sm" />
             </div>
             <div className="min-w-0">
-              <p className="hidden sm:block text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#1e3a5f] truncate">{school?.name}</p>
-              <p className="font-extrabold tracking-tight text-slate-900 truncate text-sm sm:text-base">{examTitle}</p>
+              <p className="hidden truncate text-[10px] font-black uppercase tracking-[0.16em] text-[#2f66c4] sm:block">{school?.name}</p>
+              <p className="truncate text-sm font-black tracking-tight text-slate-900 sm:text-base">{examTitle}</p>
               <div className="mt-0.5"><ViolationShield count={violationCount} max={maxViolations} /></div>
             </div>
           </div>
@@ -1063,18 +1098,18 @@ export default function TakeOnlineExamPage() {
               onClick={() => void enterFullscreen()}
               title={t("onlineExams.take.enterFullscreen")}
               aria-label={t("onlineExams.take.enterFullscreen")}
-              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-all hover:border-[#9db9e4] hover:bg-[#f4f8ff] hover:text-[#1e3a5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4]/50 active:scale-95"
             >
-              <Maximize className="w-4 h-4" />
+              <Maximize className="h-[18px] w-[18px]" />
             </button>
             <button
               type="button"
               onClick={() => setReviewOpen(true)}
               disabled={submitting}
               aria-label={t("common:submit")}
-              className="bg-[#1e3a5f] hover:bg-[#172e4a] disabled:opacity-60 text-white font-bold px-3 sm:px-5 py-2.5 rounded-xl inline-flex items-center gap-2 shadow-sm"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-b from-[#2456a6] to-[#16335f] px-3 text-sm font-black text-white shadow-[0_14px_26px_-12px_rgba(22,51,95,0.9)] transition-all hover:from-[#2b63bd] hover:to-[#1b3d70] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4] focus-visible:ring-offset-2 active:scale-[0.97] disabled:opacity-60 sm:px-5"
             >
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               <span className="hidden sm:inline">{t("common:submit")}</span>
             </button>
           </div>
@@ -1092,71 +1127,119 @@ export default function TakeOnlineExamPage() {
         <TimeProgress remainingMs={remainingMs} totalMs={totalMs} />
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
-        <QuestionProgress
-          questions={questions}
-          answers={answers}
-          currentIndex={currentIndex}
-          maxReachedIndex={maxReachedIndex}
-        />
+      <div className="mx-auto w-full max-w-7xl px-3 py-5 sm:px-6 sm:py-8">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-7 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="min-w-0 space-y-4 sm:space-y-5">
+            <QuestionProgress
+              questions={questions}
+              answers={answers}
+              currentIndex={currentIndex}
+              maxReachedIndex={maxReachedIndex}
+              onOpenNavigator={() => setNavOpen(true)}
+              freeNavigation
+            />
 
-        <AnimatePresence mode="wait">
-          {currentQuestion && (
-            <motion.section
-              key={currentQuestion.id}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.18 }}
-              className="rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgb(15,23,42,0.04),0_8px_24px_rgb(15,23,42,0.06)] overflow-hidden"
-            >
-              <div className="px-5 sm:px-7 py-5 space-y-4">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div className="shrink-0 w-9 h-9 rounded-lg bg-[#0b1f3b] text-white flex items-center justify-center font-extrabold text-sm">
-                      {currentIndex + 1}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-slate-500 mb-1">
-                        {t("onlineExams.take.questionLabel", "Question {{n}}", { n: currentIndex + 1 })} ? {questionTypeLabel(currentQuestion.type, t)}
+            <div ref={questionAnchorRef} className="scroll-mt-36">
+            <AnimatePresence mode="wait">
+              {currentQuestion && (
+                <motion.section
+                  key={currentQuestion.id}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.2, ease: "easeOut" }}
+                  className="relative overflow-hidden rounded-[26px] border border-slate-200/90 bg-white shadow-[0_1px_2px_rgb(15,23,42,0.05),0_30px_64px_-34px_rgb(15,23,42,0.5)]"
+                >
+                  <div className="h-1.5 w-full bg-gradient-to-r from-[#0b1f3b] via-[#2f66c4] to-[#8ab6f2]" />
+                  <div className="p-5 sm:p-8">
+                    <div className="flex items-start gap-3.5 sm:gap-4">
+                      <div className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2f66c4] to-[#0b1f3b] text-base font-black text-white shadow-[0_14px_24px_-10px_rgba(11,31,59,0.95)] sm:h-12 sm:w-12 sm:text-lg">
+                        {currentIndex + 1}
                       </div>
-                      <div className="text-[15px] leading-relaxed text-slate-900 font-medium">
-                        <RichContent content={currentQuestion.prompt} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center rounded-full bg-[#eef4ff] px-2.5 py-1 text-[10.5px] font-black uppercase tracking-[0.1em] text-[#1e3a5f] ring-1 ring-inset ring-[#cdddf3]">
+                            {questionTypeLabel(currentQuestion.type, t)}
+                          </span>
+                          <span className="inline-flex items-center rounded-full bg-slate-900 px-2.5 py-1 text-[10.5px] font-black uppercase tracking-[0.08em] text-white">
+                            {t("onlineExams.take.pointsShort", { count: currentQuestion.points })}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleFlag(currentQuestion.id)}
+                            aria-pressed={Boolean(flagged[currentQuestion.id])}
+                            title={t("onlineExams.take.flagForReview", { defaultValue: "Flag this question for review" })}
+                            className={`ml-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-black transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 active:scale-95 ${
+                              flagged[currentQuestion.id]
+                                ? "bg-amber-400 text-amber-950 shadow-[0_10px_18px_-8px_rgba(245,158,11,0.95)] hover:bg-amber-300"
+                                : "border border-slate-200 bg-white text-slate-500 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
+                            }`}
+                          >
+                            <Flag
+                              className="h-3.5 w-3.5"
+                              fill={flagged[currentQuestion.id] ? "currentColor" : "none"}
+                            />
+                            <span className="hidden sm:inline">
+                              {flagged[currentQuestion.id]
+                                ? t("onlineExams.take.flagged", { defaultValue: "Flagged" })
+                                : t("onlineExams.take.flag", { defaultValue: "Flag" })}
+                            </span>
+                          </button>
+                        </div>
+                        <div className="mt-2.5 text-[16px] font-semibold leading-[1.75] text-slate-900 sm:text-[17px]">
+                          <RichContent content={currentQuestion.prompt} />
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <span className="shrink-0 inline-flex items-center rounded-full border border-[#c8d6ea] bg-[#e8eef7] px-3 py-1 text-[11.5px] font-extrabold text-[#0b1f3b] whitespace-nowrap">
-                    {t("onlineExams.take.pointsShort", { count: currentQuestion.points })}
-                  </span>
-                </div>
 
-                <div className="sm:ml-12 space-y-3">
+                    <div className="mt-6 sm:mt-7">
                   {(currentQuestion.type === "MULTIPLE_CHOICE" || currentQuestion.type === "TRUE_FALSE") && (
-                    <div className="space-y-2">
+                    <div
+                      role="radiogroup"
+                      aria-label={questionTypeLabel(currentQuestion.type, t)}
+                      className="space-y-2.5 sm:space-y-3"
+                    >
                       {(currentQuestion.choices || []).map((c: any) => {
                         const selected = currentAnswer.selectedChoiceId === c.id;
                         return (
                           <label
                             key={c.id}
-                            className={`grid grid-cols-[20px_28px_minmax(0,1fr)] items-start gap-2.5 rounded-xl border px-3.5 py-3 cursor-pointer transition-colors ${selected ? "border-[#1e3a5f] bg-[#eef4fb]" : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"}`}
+                            className={`group relative flex cursor-pointer items-start gap-3 rounded-2xl border-2 px-3 py-3 transition-all duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#2f66c4]/60 has-[:focus-visible]:ring-offset-1 sm:gap-3.5 sm:px-4 sm:py-3.5 ${
+                              selected
+                                ? "border-[#2f66c4] bg-gradient-to-r from-[#eef4ff] to-[#f8fbff] shadow-[0_16px_34px_-20px_rgba(37,99,235,0.8)]"
+                                : "border-slate-200 bg-white hover:-translate-y-px hover:border-[#9db9e4] hover:bg-[#f7faff]"
+                            }`}
                           >
-                            <span className="pt-1 leading-none">
-                              <input
-                                type="radio"
-                                name={`q-${currentQuestion.id}`}
-                                checked={selected}
-                                onChange={() => {
-                                  setAnswers((prev) => ({ ...prev, [currentQuestion.id]: { selectedChoiceId: c.id } }));
-                                  try { dirtyRef.current.add(currentQuestion.id); } catch {}
-                                }}
-                                className="w-4 h-4 accent-[#0b1f3b]"
-                              />
-                            </span>
-                            <span className={`w-7 h-7 rounded-full border flex items-center justify-center text-xs font-extrabold ${selected ? "border-[#1e3a5f] text-[#0b1f3b] bg-white" : "border-slate-400 text-slate-700"}`}>
+                            <input
+                              type="radio"
+                              name={`q-${currentQuestion.id}`}
+                              checked={selected}
+                              onChange={() => {
+                                setAnswers((prev) => ({ ...prev, [currentQuestion.id]: { selectedChoiceId: c.id } }));
+                                try { dirtyRef.current.add(currentQuestion.id); } catch {}
+                              }}
+                              className="sr-only"
+                            />
+                            <span
+                              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 text-[13px] font-black transition-all ${
+                                selected
+                                  ? "border-[#16335f] bg-gradient-to-br from-[#2f66c4] to-[#16335f] text-white shadow-[0_8px_16px_-8px_rgba(22,51,95,0.95)]"
+                                  : "border-slate-300 bg-white text-slate-600 group-hover:border-[#7fa3d8] group-hover:text-[#1e3a5f]"
+                              }`}
+                            >
                               {c.label}
                             </span>
-                            <span className="text-[14.5px] leading-relaxed text-slate-800 pt-0.5 min-w-0">
+                            <span className="min-w-0 flex-1 pt-1 text-[14.5px] font-medium leading-relaxed text-slate-800 sm:text-[15px]">
                               <RichContent content={c.text} />
+                            </span>
+                            <span
+                              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-all ${
+                                selected
+                                  ? "border-[#1d4ed8] bg-[#1d4ed8] text-white"
+                                  : "border-slate-300 text-transparent group-hover:border-[#9db9e4]"
+                              }`}
+                            >
+                              <Check className="h-3.5 w-3.5" strokeWidth={3.5} />
                             </span>
                           </label>
                         );
@@ -1166,51 +1249,67 @@ export default function TakeOnlineExamPage() {
 
                   {currentQuestion.type === "FILL_BLANK" && (
                     <div className="space-y-2">
-                      <p className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500">{t("onlineExams.take.answerLabel", "Answer")}</p>
+                      <label
+                        htmlFor={`fill-${currentQuestion.id}`}
+                        className="text-[11px] font-black uppercase tracking-[0.14em] text-slate-500"
+                      >
+                        {t("onlineExams.take.answerLabel", { defaultValue: "Your answer" })}
+                      </label>
                       <input
+                        id={`fill-${currentQuestion.id}`}
                         value={currentAnswer.textAnswer || ""}
                         onChange={(e) => {
                           setAnswers((prev) => ({ ...prev, [currentQuestion.id]: { textAnswer: e.target.value } }));
                           try { dirtyRef.current.add(currentQuestion.id); } catch {}
                         }}
-                        className="w-full max-w-xl rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-[15px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1e3a5f]/30 focus:border-[#1e3a5f]"
-                        placeholder={t("onlineExams.take.yourAnswer")}
+                        className="w-full max-w-xl rounded-2xl border-2 border-slate-200 bg-slate-50/70 px-4 py-3 text-[15.5px] font-semibold text-slate-900 transition-all placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-[#2f66c4] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#2f66c4]/15"
+                        placeholder={t("onlineExams.take.typeAnswerPlaceholder", { defaultValue: "Type your answer here…" })}
                         autoComplete="off"
+                        spellCheck={false}
                       />
                     </div>
                   )}
 
                   {currentQuestion.type === "ESSAY" && (
-                    <div className="space-y-2">
-                      <p className="text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-slate-500">{t("onlineExams.take.responseLabel", "Response")}</p>
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <label
+                          htmlFor={`essay-${currentQuestion.id}`}
+                          className="text-[11px] font-black uppercase tracking-[0.14em] text-slate-500"
+                        >
+                          {t("onlineExams.take.responseLabel", { defaultValue: "Your response" })}
+                        </label>
+                        <WordCountBadge text={currentAnswer.textAnswer} />
+                      </div>
                       <textarea
+                        id={`essay-${currentQuestion.id}`}
                         value={currentAnswer.textAnswer || ""}
                         onChange={(e) => {
                           setAnswers((prev) => ({ ...prev, [currentQuestion.id]: { textAnswer: e.target.value } }));
                           try { dirtyRef.current.add(currentQuestion.id); } catch {}
                         }}
                         rows={Math.min(16, Math.max(7, (Number(currentQuestion.points) || 1) * 2))}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-[15px] leading-7 text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1e3a5f]/30 focus:border-[#1e3a5f]"
-                        placeholder={t("onlineExams.take.writeAnswer")}
+                        className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50/70 px-4 py-3.5 text-[15px] leading-7 text-slate-900 transition-all placeholder:text-slate-400 hover:border-slate-300 focus:border-[#2f66c4] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#2f66c4]/15"
+                        placeholder={t("onlineExams.take.writeAnswer", { defaultValue: "Write your answer here…" })}
                       />
-                      <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                         <button
                           type="button"
                           onClick={() => setSketchOpen(true)}
                           title={t("onlineExams.take.roughWorkHint")}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black text-slate-600 transition-all hover:border-[#9db9e4] hover:bg-[#f4f8ff] hover:text-[#1e3a5f] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2f66c4]/50 active:scale-95"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          <Pencil className="h-3.5 w-3.5" />
                           {t("onlineExams.take.roughWork")}
                         </button>
-                        <WordCountBadge text={currentAnswer.textAnswer} />
+                        <p className="inline-flex min-w-0 items-start gap-1.5 text-[11px] font-semibold leading-snug text-amber-700">
+                          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
+                          {t("onlineExams.take.roughWorkNotSubmitted", {
+                            defaultValue:
+                              "Rough work stays on this device and is not submitted with your answer.",
+                          })}
+                        </p>
                       </div>
-                      <p className="text-[11px] font-medium text-amber-700">
-                        {t("onlineExams.take.roughWorkNotSubmitted", {
-                          defaultValue:
-                            "Rough work stays on this device and is not submitted with your answer.",
-                        })}
-                      </p>
                     </div>
                   )}
                 </div>
@@ -1218,22 +1317,61 @@ export default function TakeOnlineExamPage() {
             </motion.section>
           )}
         </AnimatePresence>
+            </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <p className="text-sm text-slate-600 font-medium">
-            {currentAnswered ? t("onlineExams.take.answerRecorded") : t("onlineExams.take.answerToContinue")}
-          </p>
-          <ForwardNavButton
-            isLast={isLastQuestion}
-            canAdvance={currentAnswered}
-            onNext={goNextQuestion}
-            onFinish={() => setReviewOpen(true)}
-            submitting={submitting}
-            onBack={goPreviousQuestion}
-            canGoBack={currentIndex > 0}
-            onSkip={() => void skipQuestion()}
-            canSkip={!currentAnswered}
-          />
+            <div className="space-y-3 pt-0.5">
+              <div className="flex min-h-[22px] flex-wrap items-center justify-between gap-2 px-1">
+                <p
+                  className={`inline-flex items-center gap-1.5 text-[13px] font-black ${
+                    currentAnswered ? "text-emerald-700" : "text-slate-500"
+                  }`}
+                >
+                  {currentAnswered ? (
+                    <CircleCheck className="h-4 w-4 text-emerald-500" />
+                  ) : (
+                    <span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden />
+                  )}
+                  {currentAnswered
+                    ? t("onlineExams.take.answerRecorded", {
+                        defaultValue: "Answer saved — continue when ready.",
+                      })
+                    : t("onlineExams.take.answerToContinue", {
+                        defaultValue: "Answer this question to continue.",
+                      })}
+                </p>
+                <p className="hidden text-[11px] font-black uppercase tracking-[0.14em] text-slate-400 sm:block">
+                  {t("onlineExams.take.questionProgress", {
+                    current: currentIndex + 1,
+                    total: questions.length,
+                  })}
+                </p>
+              </div>
+              <ForwardNavButton
+                isLast={isLastQuestion}
+                canAdvance={currentAnswered}
+                onNext={goNextQuestion}
+                onFinish={() => setReviewOpen(true)}
+                submitting={submitting}
+                onBack={goPreviousQuestion}
+                canGoBack={currentIndex > 0}
+                onSkip={() => void skipQuestion()}
+                canSkip={!currentAnswered}
+              />
+            </div>
+          </div>
+
+          <aside className="hidden lg:block">
+            <div className="sticky top-28">
+              <QuestionNavigator
+                questions={questions}
+                answers={answers}
+                currentIndex={currentIndex}
+                flagged={flagged}
+                onJump={jumpToQuestion}
+                onReview={() => setReviewOpen(true)}
+              />
+            </div>
+          </aside>
         </div>
       </div>
 
@@ -1241,9 +1379,26 @@ export default function TakeOnlineExamPage() {
         open={reviewOpen}
         questions={questions}
         answers={answers}
+        currentIndex={currentIndex}
+        flagged={flagged}
+        onJump={(i) => {
+          setReviewOpen(false);
+          jumpToQuestion(i);
+        }}
         onClose={() => setReviewOpen(false)}
         onSubmit={() => void handleSubmit()}
         submitting={submitting}
+      />
+
+      <QuestionNavigatorSheet
+        open={navOpen}
+        onClose={() => setNavOpen(false)}
+        questions={questions}
+        answers={answers}
+        currentIndex={currentIndex}
+        flagged={flagged}
+        onJump={jumpToQuestion}
+        onReview={() => setReviewOpen(true)}
       />
 
       <SketchPad
