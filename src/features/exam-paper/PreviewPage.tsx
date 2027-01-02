@@ -23,6 +23,35 @@ function sanitizeFilename(value: string) {
   );
 }
 
+/** Print a PDF blob in a hidden iframe so only the document reaches the printer. */
+function printPdfBlobInFrame(blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.position = "fixed";
+  frame.style.right = "0";
+  frame.style.bottom = "0";
+  frame.style.width = "0";
+  frame.style.height = "0";
+  frame.style.border = "0";
+  frame.src = url;
+  frame.onload = () => {
+    try {
+      frame.contentWindow?.focus();
+      frame.contentWindow?.print();
+    } catch {
+      // If the embedded frame cannot print, offer the PDF directly.
+      window.open(url, "_blank", "noopener");
+    }
+  };
+  document.body.appendChild(frame);
+  // Keep the frame and blob URL alive through the native print dialog.
+  window.setTimeout(() => {
+    frame.remove();
+    URL.revokeObjectURL(url);
+  }, 120_000);
+}
+
 function buildDemoPaper() {
   return {
     exam: {
@@ -128,6 +157,7 @@ export default function ExamPaperPreviewPage() {
     demoMode ? buildDemoQuestions() : []
   );
   const docRef = React.useRef<HTMLDivElement>(null);
+  const pdfFrameRef = React.useRef<HTMLIFrameElement | null>(null);
   const autoTriggered = React.useRef(false);
   const [classrooms, setClassrooms] = React.useState<
     Array<{ id: string; name: string; gradeLevelId?: string | null; parentClassroomId?: string | null }>
@@ -226,37 +256,45 @@ export default function ExamPaperPreviewPage() {
 
   // Print only the exam paper: build the same paginated A4 PDF used by the
   // download, then print that blob in a hidden iframe so the page chrome
-  // (toolbar, back links, app shell) never reaches the printout.
+  // (toolbar, back links, app shell) never reaches the printout. PDF-only
+  // papers (an uploaded original with no structured questions) print the
+  // PDF already shown in the viewer instead.
   const handlePrint = React.useCallback(async () => {
-    if (!docRef.current) return;
-    try {
-      const blob = await buildExamPaperPdfBlob(docRef.current);
-      const url = URL.createObjectURL(blob);
-      const frame = document.createElement("iframe");
-      frame.style.position = "fixed";
-      frame.style.right = "0";
-      frame.style.bottom = "0";
-      frame.style.width = "0";
-      frame.style.height = "0";
-      frame.style.border = "0";
-      frame.src = url;
-      frame.onload = () => {
-        try {
-          frame.contentWindow?.focus();
-          frame.contentWindow?.print();
-        } catch {
-          window.open(url, "_blank", "noopener");
-        }
-      };
-      document.body.appendChild(frame);
-      window.setTimeout(() => {
-        frame.remove();
-        URL.revokeObjectURL(url);
-      }, 120000);
-    } catch (err) {
-      console.error("Failed to print exam paper:", err);
+    if (docRef.current) {
+      try {
+        const blob = await buildExamPaperPdfBlob(docRef.current);
+        printPdfBlobInFrame(blob);
+      } catch (err) {
+        console.error("Failed to generate exam paper PDF for printing:", err);
+      }
+      return;
     }
-  }, []);
+
+    if (pdfUrl) {
+      // The uploaded PDF is already rendered in the viewer frame; printing
+      // that frame keeps the gesture and avoids an extra download.
+      const viewer = pdfFrameRef.current;
+      if (viewer?.contentWindow) {
+        try {
+          viewer.contentWindow.focus();
+          viewer.contentWindow.print();
+          return;
+        } catch {
+          /* cross-origin viewer: fall through to a blob fetch */
+        }
+      }
+      try {
+        const res = await fetch(pdfUrl);
+        if (res.ok) {
+          printPdfBlobInFrame(await res.blob());
+          return;
+        }
+      } catch {
+        /* fall through to opening the source URL */
+      }
+      window.open(pdfUrl, "_blank", "noopener");
+    }
+  }, [pdfUrl]);
 
   React.useEffect(() => {
     if (!autoDownload || loading || error || !paper || autoTriggered.current) return;
@@ -383,6 +421,7 @@ export default function ExamPaperPreviewPage() {
               </a>
             </div>
             <iframe
+              ref={pdfFrameRef}
               title="Uploaded exam paper PDF"
               src={pdfUrl}
               className="w-full rounded-2xl border border-slate-200 bg-white"

@@ -211,7 +211,7 @@ function QuestionBlock({ q, index }: { q: PaperQuestion; index: number }) {
         </div>
       </div>
 
-      <div style={{ marginLeft: 28 }}>
+      <div style={{ marginLeft: 38 }}>
         {q.type === "MULTIPLE_CHOICE" && (
           <div style={{ display: "grid", gap: 4, marginTop: 2 }}>
             {(q.choices && q.choices.length ? q.choices : []).map((c, i) => {
