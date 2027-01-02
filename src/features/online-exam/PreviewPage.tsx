@@ -15,7 +15,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { onlineExamApi, type KioskConfig, type ProctorLevel } from "./api";
-import { orderPreviewQuestions, previewShuffleSeed } from "./previewQuestionOrder";
+import { dedupeQuestions, orderPreviewQuestions, previewShuffleSeed } from "./previewQuestionOrder";
 import {
   QuestionProgress,
   SubmitSummarySheet,
@@ -173,9 +173,12 @@ export default function OnlineExamPreviewPage() {
           ? await onlineExamApi.getDemoPreview(demoToken as string)
           : await onlineExamApi.getExamPreview(examId as string);
       const list = Array.isArray(data?.questions) ? data.questions : [];
-      // Each student gets their own question order (same set, different order).
+      // Guard against any repeated source row, then give each student their
+      // own question order (same set, different order). The result is a
+      // permutation of the unique list: every question appears exactly once.
+      const unique = dedupeQuestions(list);
       const ordered = orderPreviewQuestions(
-        list,
+        unique,
         previewShuffleSeed(user?.id, examId, demoToken)
       );
       setExam(data?.exam || null);
@@ -189,7 +192,7 @@ export default function OnlineExamPreviewPage() {
       const startIdx = firstUnansweredIndex(ordered, {});
       setCurrentIndex(startIdx);
       setMaxReachedIndex(startIdx);
-      setPhase(list.length ? "intro" : "unavailable");
+      setPhase(ordered.length ? "intro" : "unavailable");
     } catch (err: any) {
       await alertError(t("onlineExams.preview.loadFailed"), err?.message);
       setPhase("unavailable");

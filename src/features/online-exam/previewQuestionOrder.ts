@@ -50,6 +50,40 @@ export function orderPreviewQuestions<T>(questions: T[], seed: string): T[] {
 }
 
 /**
+ * Guarantee every question identity is present exactly once.
+ *
+ * A seeded shuffle is already a permutation of its input, so it can never
+ * duplicate a question on its own. This guards the *source* list: if the API
+ * ever returns the same question row twice (a double import, a join artifact,
+ * a merge), the duplicate would otherwise share one answer-map entry (answers
+ * are keyed by id) and could make the paper look like it repeats. Keep the
+ * first occurrence of each id; rows without a usable id are kept since they
+ * cannot be de-duplicated safely.
+ */
+export function dedupeQuestions<T extends { id?: string | null }>(questions: T[]): T[] {
+  if (!Array.isArray(questions)) return [];
+  const seen = new Set<string>();
+  const out: T[] = [];
+  let duplicates = 0;
+  for (const question of questions) {
+    const key = question?.id != null ? String(question.id) : "";
+    if (key) {
+      if (seen.has(key)) {
+        duplicates += 1;
+        continue;
+      }
+      seen.add(key);
+    }
+    out.push(question);
+  }
+  if (duplicates > 0 && typeof console !== "undefined") {
+    // Surface upstream data issues without breaking the sitting.
+    console.warn(`[online-exam] Removed ${duplicates} duplicate question row(s) before ordering.`);
+  }
+  return out;
+}
+
+/**
  * Stable seed for the preview: student id + exam id when signed in, otherwise
  * the exam/demo token for anonymous previews.
  */
